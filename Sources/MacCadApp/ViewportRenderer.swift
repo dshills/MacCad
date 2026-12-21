@@ -315,7 +315,8 @@ final class ViewportRenderer {
             return .instanced(runs)
         }
 
-        func encode(_ encoder: MTLRenderCommandEncoder, bodies: [ActiveBody], drawIndices: [Int], wires: Bool) {
+        func encode(_ encoder: MTLRenderCommandEncoder, bodies: [ActiveBody], drawIndices: [Int], wires: Bool,
+                    transparentStart: Int?, blending: MTLRenderPipelineState? = nil) {
             guard !drawIndices.isEmpty else { return }
             if wires {
                 let stride: UInt32 = isInstanced ? UInt32(MemoryLayout<Vertex>.stride / MemoryLayout<SIMD4<UInt32>>.stride) : 1
@@ -325,7 +326,8 @@ final class ViewportRenderer {
             case .packed(let mesh):
                 encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
                 var runStart = 0
-                for i in 1...drawIndices.count where i == drawIndices.count || drawIndices[i] != drawIndices[i - 1] + 1 {
+                for i in 1...drawIndices.count where i == drawIndices.count || i == transparentStart || drawIndices[i] != drawIndices[i - 1] + 1 {
+                    if runStart == transparentStart, let blending { encoder.setRenderPipelineState(blending) }
                     let lo = drawIndices[runStart], hi = drawIndices[i - 1] + 1
                     if wires {
                         let start = mesh.wireStarts[lo], count = mesh.wireStarts[hi] - start
@@ -355,11 +357,12 @@ final class ViewportRenderer {
                                                       instanceCount: i - first, baseVertex: 0, baseInstance: first)
                     }
                 }
-                if drawIndices.count == bodies.count {
+                if drawIndices.count == bodies.count, transparentStart == nil {
                     for run in runs { drawRun(run.lowerBound, run.upperBound) }
                 } else {
                     var first = 0
-                    for i in 1...drawIndices.count where i == drawIndices.count || bodies[drawIndices[i]].bufferID != bodies[drawIndices[first]].bufferID {
+                    for i in 1...drawIndices.count where i == drawIndices.count || i == transparentStart || bodies[drawIndices[i]].bufferID != bodies[drawIndices[first]].bufferID {
+                        if first == transparentStart, let blending { encoder.setRenderPipelineState(blending) }
                         drawRun(first, i)
                         first = i
                     }
@@ -378,7 +381,7 @@ final class ViewportRenderer {
     // immutable buffers, which may safely outlive any number of in-flight frames.
     private struct Stationary {
         var started = false
-        var saved: (poses: MTLBuffer, styles: MTLBuffer, base: UInt32, finish: StudioSettings.Finish?)?
+        var saved: (poses: MTLBuffer, styles: MTLBuffer, base: UInt32, finish: StudioSettings.Finish?, glass: [Int])?
     }
     private var stationary = Stationary(), navigationStationary = Stationary()
     var allowsStationaryReuse = true
@@ -389,7 +392,7 @@ final class ViewportRenderer {
     private(set) var batchDrawCount = 0
 
     private struct GeometryPipelines {
-        let batch, wires: MTLRenderPipelineState?
+        let batch, translucentBatch, wires: MTLRenderPipelineState?
         let surface, datum: MTLRenderPipelineState
     }
 
@@ -570,6 +573,8 @@ final class ViewportRenderer {
     private(set) var navigationTriangleCount = 0
     var hasNavigationMeshes: Bool { !navigationBodies.isEmpty }
     private var drawIndices: [Int] = []
+    private var transparentStart: Int?
+    private var transparentBodies = [(index: Int, depth: Double)]()
     var submittedBodyCount: Int { drawIndices.count }
     private var bodyOffsets: [SIMD3<Double>] = []
     private var bodyRotations: [Int: BodyRotation] = [:]
@@ -685,6 +690,7 @@ final class ViewportRenderer {
         func geometry(samples: Int) throws -> GeometryPipelines {
             try GeometryPipelines(
                 batch: try? programs.render("assemblyVertex", "assemblyFragment", samples: samples, depth: true),
+                translucentBatch: try? programs.render("assemblyVertex", "assemblyFragment", samples: samples, depth: true, blend: .alpha),
                 wires: try? programs.render("assemblyWireVertex", "viewportFragment", samples: samples, depth: true),
                 surface: programs.render("viewportVertex", "viewportFragment", samples: samples, depth: true),
                 datum: programs.render("viewportVertex", "viewportFragment", samples: samples, depth: true, blend: .alpha))
@@ -804,6 +810,42 @@ final class ViewportRenderer {
 
     typealias PathPreview = @MainActor (Int, CGImage) -> Void
     private lazy var integratePipeline = programs.compute("accumulateStudioPass")
+
+    // A movie can submit its next frame while the previous one is being
+    // encoded. Each frame owns its color texture. The ordered Metal queue can
+    // reuse the private depth attachment after the preceding pass has read it.
+    private var movieDepth: MTLTexture?
+    typealias PendingImage = @MainActor @Sendable () async throws -> CGImage
+
+    func enqueueMovieFrame(camera: Camera, section: ViewportSection?, clearColor: MTLClearColor,
+                           studio: StudioSettings?) throws -> PendingImage {
+        let width = 1920, height = 1080
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        descriptor.storageMode = .shared; descriptor.usage = .renderTarget
+        if movieDepth == nil {
+            movieDepth = makeTexture(.depth32Float, width: width, height: height, storage: .private, usage: [.renderTarget, .shaderRead])
+        }
+        guard let depth = movieDepth, let target = captureTarget(descriptor),
+              let command = queue.makeCommandBuffer() else { throw Failure.allocation }
+        let pass = Self.presentationPass(color: target, depth: depth)
+        pass.colorAttachments[0].clearColor = clearColor
+        guard encode(on: command, pass: pass, camera: camera, aspect: Float(width) / Float(height),
+                     section: section, light: bodyAppearance.light, studio: studio) else {
+            throw studio?.rayTracing == true ? Failure.rayTracing : Failure.viewportImage
+        }
+        let capture = CompletedCapture(target)
+        let (completion, signal) = AsyncThrowingStream<Void, Error>.makeStream()
+        command.addCompletedHandler { buffer in
+            if buffer.status == .completed { signal.finish() }
+            else { signal.finish(throwing: buffer.error ?? Failure.viewportImage) }
+        }
+        command.commit()
+        return {
+            for try await _ in completion {}
+            try Task.checkCancellation()
+            return try capture.image()
+        }
+    }
 
     func captureViewport(width: Int, height: Int, camera: Camera, framing: CaptureFraming?,
                          blueprintSplit: Double?, section: ViewportSection?, clearColor: MTLClearColor,
@@ -1775,12 +1817,23 @@ final class ViewportRenderer {
         let shadedProjection = projectionMatrix(), inspecting = studio?.inspectingSurface == true
         prepareDrawIndices(camera: camera, projection: shadedProjection,
                            pixels: min(colorTexture?.width ?? 0, colorTexture?.height ?? 0), split: divider != nil)
+        transparentStart = nil
         if studio != nil, !inspecting, bodyAppearance.presets.values.contains(where: \.translucent) {
-            func order(_ i: Int) -> Double {
-                guard bodyAppearance.presets[i]?.translucent == true, let bounds = studioBounds(i) else { return -.infinity }
-                return simd_dot(bounds.minimum + bounds.maximum, SIMD3<Double>(camera.eyeDirection))
+            // Keep opaque order. Sort only the glass, calculating each depth once.
+            let eye = SIMD3<Double>(camera.eyeDirection)
+            transparentBodies.removeAll(keepingCapacity: true)
+            drawIndices.removeAll { index in
+                guard bodyAppearance.presets[index]?.translucent == true else { return false }
+                let bounds = studioBounds(index)
+                let depth = bounds.map { simd_dot($0.minimum + $0.maximum, eye) } ?? -.infinity
+                transparentBodies.append((index, depth))
+                return true
             }
-            drawIndices.sort { order($0) < order($1) }
+            if !transparentBodies.isEmpty {
+                transparentStart = drawIndices.count
+                transparentBodies.sort { $0.depth < $1.depth }
+                drawIndices.append(contentsOf: transparentBodies.lazy.map(\.index))
+            }
         }
         var studioLighting = studio?.lighting ?? .init()
         if studio?.lightRig == .gallery, !inspecting { studioLighting.gallery = galleryFrame(relativeTo: camera.center) }
@@ -2083,14 +2136,14 @@ final class ViewportRenderer {
                 encoder.setFragmentBuffer(trace.materials, offset: 0, index: 6)
                 encoder.fragmentValue(trace.cameraOffset, at: 7)
             }
-            // Batch both full and frustum-culled opaque assemblies via reusable triple-buffered pose/style rings.
+            // Batch both full and frustum-culled assemblies via reusable triple-buffered pose/style rings.
             var packed: (mesh: AssemblyDraws, poses: MTLBuffer, styles: MTLBuffer, pipeline: MTLRenderPipelineState)?
             var reuse = false
             // The renderer uses independent draw slots. The OCCT interference
             // limit applies to authored solids, not repeated display instances.
             if allowBatch, allowsAssemblyBatch, (8...65_536).contains(activeBodies.count),
                !drawIndices.isEmpty, selectedFaces.isEmpty, trace == nil, studio?.decal == nil,
-               let pipeline = pipelines.batch, !style.presets.values.contains(where: \.translucent) {
+               let pipeline = pipelines.batch, transparentStart == nil || pipelines.translucentBatch != nil {
                 if !triedBatch {
                     if allowsInstancing { assemblyBatch = .instances(activeBodies) }
                     if assemblyBatch == nil, (64...GeometryService.maximumAssemblyBodyCount).contains(activeBodies.count), let packPipeline,
@@ -2108,17 +2161,21 @@ final class ViewportRenderer {
                     let count = mesh.isInstanced ? drawIndices.count : activeBodies.count
                     let poseBytes = count * MemoryLayout<AssemblyTransform>.stride
                     let styleBytes = count * MemoryLayout<SurfaceStyle>.stride
-                    // Model lights and camera position are frame uniforms. Only the fallback
-                    // finish changes the style table when switching to or from Classic.
-                    let stable = allowsStationaryReuse && studio == nil && comparisonMeshes.isEmpty && drawIndices.count == activeBodies.count
-                    if stable, let saved = stationary.saved, saved.base == bodiesOriginBase, saved.finish == rig?.finish {
+                    // Packed tables use body IDs. Instanced tables use draw slots, so
+                    // retain the depth-sorted glass suffix to catch a change of order.
+                    let end = drawIndices.endIndex
+                    let glass = drawIndices[(mesh.isInstanced ? transparentStart ?? end : end)...]
+                    let stable = allowsStationaryReuse && studio == nil && comparisonMeshes.isEmpty
+                        && drawIndices.count == activeBodies.count
+                    if stable, let saved = stationary.saved, saved.base == bodiesOriginBase,
+                       saved.finish == rig?.finish, saved.glass.elementsEqual(glass) {
                         packed = (mesh, saved.poses, saved.styles, pipeline)
                         reuse = true
                         reusedFrameCount += 1
                     } else if stable, stationary.started,
                               let poses = device.makeBuffer(length: poseBytes, options: .storageModeShared),
                               let styles = device.makeBuffer(length: styleBytes, options: .storageModeShared) {
-                        stationary.saved = (poses, styles, bodiesOriginBase, rig?.finish)
+                        stationary.saved = (poses, styles, bodiesOriginBase, rig?.finish, Array(glass))
                         packed = (mesh, poses, styles, pipeline)
                     } else if let poses = poseRing.next(device: device, length: poseBytes),
                               let styles = styleRing.next(device: device, length: styleBytes) {
@@ -2134,7 +2191,7 @@ final class ViewportRenderer {
             var blending = false
             for (slot, index) in drawIndices.prefix(reuse ? 0 : drawIndices.count).enumerated() {
                 let body = activeBodies[index]
-                if !blending, !skipFinish, rig != nil, style.presets[index]?.translucent == true {
+                if packed == nil, !skipFinish, slot == transparentStart {
                     blending = true; encoder.setRenderPipelineState(pipelines.datum)
                 }
                 let mesh = body.mesh, isChanged = studio == nil && style.changedBodies.contains(index)
@@ -2185,7 +2242,8 @@ final class ViewportRenderer {
                 encoder.setRenderPipelineState(packed.pipeline)
                 encoder.setVertexBuffer(packed.poses, offset: 0, index: 7)
                 encoder.setFragmentBuffer(packed.styles, offset: 0, index: 0)
-                packed.mesh.encode(encoder, bodies: activeBodies, drawIndices: drawIndices, wires: false)
+                packed.mesh.encode(encoder, bodies: activeBodies, drawIndices: drawIndices, wires: false,
+                                   transparentStart: transparentStart, blending: pipelines.translucentBatch)
                 if packed.mesh.isInstanced { instancedDrawCount += 1 }
                 batchDrawCount += 1
             }
@@ -2235,7 +2293,8 @@ final class ViewportRenderer {
                 if let packed, let pipeline = pipelines.wires {
                     encoder.setDepthStencilState(edgeDepth); encoder.setDepthBias(-0.00008, slopeScale: 0, clamp: 0)
                     encoder.setRenderPipelineState(pipeline); color(outline)
-                    packed.mesh.encode(encoder, bodies: activeBodies, drawIndices: drawIndices, wires: true)
+                    packed.mesh.encode(encoder, bodies: activeBodies, drawIndices: drawIndices, wires: true,
+                                       transparentStart: transparentStart)
                     encoder.setRenderPipelineState(pipelines.surface)
                 } else { drawBodyLines(\.edges, bias: -0.00008) { _ in outline } }
             }

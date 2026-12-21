@@ -284,6 +284,11 @@ struct MotionMovie {
     }
 
     func image(at frame: Int) async throws -> CGImage {
+        let finish = try await enqueue(frame)
+        return try await finish()
+    }
+
+    private func enqueue(_ frame: Int) async throws -> ViewportRenderer.PendingImage {
         let position = Double(frame) / Double(frameCount - 1)
         let step = removal?.frame(at: position)
         let visible = step.map { current in bodies.filter { !current.absent.contains($0.id) } } ?? bodies
@@ -320,10 +325,9 @@ struct MotionMovie {
         if mode == .turntable { view.angles.x += Float(frame) * 2 * .pi / Float(frameCount) }
         renderer.setBodyTransforms(offsets: translations, rotations: rotations)
         let background = StudioSettings.clearColor(lighting, light: light, increasedContrast: false, forPNG: false)
-        let image = try await renderer.captureViewport(width: 1920, height: 1080, camera: view, framing: nil,
-            blueprintSplit: nil, section: plane, clearColor: background, contourWidth: 1, studio: lighting)
-        if let removal, let step { return try removal.caption(image, frame: step) }
-        return image
+        let finish = try renderer.enqueueMovieFrame(camera: view, section: plane, clearColor: background, studio: lighting)
+        guard let removal, let step else { return finish }
+        return { try await removal.caption(finish(), frame: step) }
     }
 
     // Codec discovery, AVAssetWriter setup and pixel conversion can all block.
@@ -347,6 +351,9 @@ struct MotionMovie {
         writer.startSession(atSourceTime: .zero)
         defer { if writer.status == .writing { writer.cancelWriting() } }
         guard let pool = adaptor.pixelBufferPool else { throw MovieFailure() }
+        // At most two in flight, within the renderer’s three-buffer rings.
+        // Consume in order and stop submitting whenever the encoder backs up.
+        var pending = try await enqueue(0)
         for i in 0..<frameCount {
             try Task.checkCancellation()
             try ticket.validate()
@@ -355,7 +362,9 @@ struct MotionMovie {
                 guard writer.status == .writing, ContinuousClock.now < deadline else { throw writer.error ?? MovieFailure() }
                 try await Task.sleep(for: .milliseconds(5))
             }
-            let image = try await image(at: i)
+            let current = pending
+            if i + 1 < frameCount { pending = try await enqueue(i + 1) }
+            let image = try await current()
             try Task.checkCancellation()
             try ticket.validate()
             try autoreleasepool {

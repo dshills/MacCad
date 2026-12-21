@@ -368,10 +368,31 @@ final class AssemblyGPU: XCTestCase {
             XCTAssertTrue(reference == instanced)
         }
         XCTAssertEqual(renderer.instancedDrawCount, 2)
-        let totalDraws = renderer.batchDrawCount
+        // Glass splits the opaque run, even when every instance uses one mesh.
+        // Compare both buffer layouts with individual draws as depth order changes.
         renderer.bodyAppearance.presets[0] = .glass
-        _ = try await frame(studio)
-        XCTAssertEqual(renderer.batchDrawCount, totalDraws)
+        renderer.bodyAppearance.presets[27] = .glass
+        renderer.bodyAppearance.presets[79] = .glass
+        for instanced in [true, false] {
+            renderer.allowsInstancing = instanced
+            try renderer.setMeshes(meshes)
+            renderer.setBodyTransforms(offsets: offsets, rotations: [27: spin])
+            let model = ModelLighting.midnight.settings(light: false, edges: true)
+            _ = try await frame(model)
+            let reuse = renderer.reusedFrameCount
+            for angle: Float in [0.3, 0.3, 3.4] {
+                camera.angles.x = angle
+                renderer.allowsAssemblyBatch = false
+                let reference = try await frame(model)
+                renderer.allowsAssemblyBatch = true
+                let before = renderer.batchDrawCount
+                let glass = try await frame(model)
+                XCTAssertEqual(renderer.batchDrawCount, before + 1)
+                XCTAssertTrue(reference == glass, "Mixed glass and metal at angle \(angle), instanced \(instanced)")
+            }
+            XCTAssertGreaterThan(renderer.reusedFrameCount, reuse)
+        }
+        let totalDraws = renderer.batchDrawCount
         renderer.bodyAppearance.presets = [:]
         try renderer.setMesh(mesh)
         _ = try await frame(nil)
@@ -385,16 +406,18 @@ extension AssemblyGPU {
     @MainActor private func orbitReport(at path: String) async throws {
         var reports = [[String: Any]]()
         func orbit(_ title: String, _ meshes: [DisplayMesh], _ offsets: [SIMD3<Double>], _ camera: Camera,
-                   navigation: [UUID: NavigationMesh] = [:]) async throws {
+                   navigation: [UUID: NavigationMesh] = [:], finishes: [Int: BodyAppearancePreset] = [:]) async throws {
+            let lighting = finishes.isEmpty ? nil : ModelLighting.midnight.settings(light: false, edges: false)
             let renderers = try [ViewportRenderer(), ViewportRenderer()]
             for (index, renderer) in renderers.enumerated() {
                 try renderer.setMeshes(meshes)
+                renderer.bodyAppearance.presets = finishes
                 if !navigation.isEmpty { await renderer.prepareNavigationMeshes(navigation) }
                 renderer.setBodyOffsets(offsets)
                 if index == 0 {
                     // Prior to 0.27 the renderer fell back to per-solid draws
                     // for reduced navigation meshes and over-limit assemblies.
-                    renderer.allowsAssemblyBatch = meshes.count <= GeometryService.maximumAssemblyBodyCount && !renderer.hasNavigationMeshes
+                    renderer.allowsAssemblyBatch = finishes.isEmpty && meshes.count <= GeometryService.maximumAssemblyBodyCount && !renderer.hasNavigationMeshes
                     renderer.allowsStationaryReuse = false
                 }
             }
@@ -408,7 +431,7 @@ extension AssemblyGPU {
                     let start = clock.now
                     let image = try await renderers[i].captureViewport(width: 1920, height: 1080, camera: camera,
                         framing: nil, blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background,
-                        contourWidth: 1, navigating: true)
+                        contourWidth: 1, studio: lighting, navigating: true)
                     let data = try XCTUnwrap(image.dataProvider?.data) as Data
                     if frame >= 4 { times[i].append(milliseconds(start.duration(to: clock.now))) }
                     if let reference { XCTAssertTrue(reference == data, "\(title) frame \(frame)") }
@@ -438,7 +461,7 @@ extension AssemblyGPU {
         var camera = Camera()
         camera.fit(minimum: .zero, maximum: SIMD3(2000, 2000, 12))
         try await orbit("10,000 repeated blocks", Array(repeating: mesh, count: offsets.count), offsets, camera)
-        for name in ["204 Monarch Toolroom Lathe", "218 Aurelia Chronograph", "273 Maranello Grand Prix"] {
+        for name in ["204 Monarch Toolroom Lathe", "218 Aurelia Chronograph", "273 Maranello Grand Prix", "295 Breguet Astronomical Clock"] {
             let doc = try await openDocument(at: copyExample(name))
             defer { doc.cancelOperations() }
             let bodies = doc.part.visibleBodies
@@ -446,6 +469,15 @@ extension AssemblyGPU {
             let hi = bodies.reduce(SIMD3<Double>(repeating: -.infinity)) { simd_max($0, $1.scene.properties.maximum) }
             var fit = Camera()
             fit.fit(minimum: lo, maximum: hi)
+            // A glass cover formerly forced individual draws across the entire scene.
+            // Keep the full meshes on both paths to isolate mixed-material batching.
+            if name.hasPrefix("295 ") {
+                let records = MacCadMCP.bodyRecords(in: doc.part)
+                let finishes = Dictionary(uniqueKeysWithValues: bodies.enumerated().map { ($0.offset, records[$0.element.id]?.appearance ?? .default) })
+                XCTAssertTrue(finishes.values.contains(where: \.translucent))
+                try await orbit(name, bodies.map(\.scene.mesh), [], fit, finishes: finishes)
+                continue
+            }
             let reduced = try await NavigationMesh.prepare(bodies, using: geometry)
             try await orbit(name, bodies.map(\.scene.mesh), [], fit, navigation: reduced)
         }
