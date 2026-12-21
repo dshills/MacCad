@@ -47,7 +47,7 @@ parser.add_argument("--renders",type=Path)
 parser.add_argument("--export",action="store_true")
 parser.add_argument("--poses",action="store_true")
 args=parser.parse_args()
-with temp_client(args.app,name="Cascata",isolate_home=True) as (client,folder):
+with temp_client(args.app,name="Cascata",isolate_home=True,timeout=600) as (client,folder):
     if args.build:
         model=Cascata().build()
         path=folder/MODEL
@@ -68,10 +68,10 @@ with temp_client(args.app,name="Cascata",isolate_home=True) as (client,folder):
         print("Home",q["scopePairCount"],"pairs passed")
         if args.movie:
             shots={v["name"]:v["id"] for v in model["savedCameraViews"]}
-            names=["Cascata","Planetarium","Race","Index","Race","Passage","Cascata"]
+            names=["Race","Cascata","Planetarium","Cascata","Passage","Race"]
             out=d.edit("export_animation",mode="showreel",path=str(args.movie.resolve()),
                        viewIDs=[shots[name] for name in names],driveTurns=4,seconds=16,
-                       viewFractions=[0,.17,.32,.48,.63,.8,1],holdPercent=27,fps=24)
+                       viewFractions=[0,.18,.36,.58,.79,1],holdPercent=27,fps=24)
             assert out["frames"]==384
             print("384 movie frames")
         if args.renders:
