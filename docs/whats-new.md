@@ -4,7 +4,7 @@
 
 ## MacCad 0.34.0
 
-**Local development build 37** · [Print Studio](print-studio.md) · [Maker Tools](maker-tools.md) · [MCP](mcp.md#plan-a-print-in-print-studio)
+**Build 37** · [Installation](getting-started.md#install-maccad) · [Print Studio](print-studio.md) · [Maker Tools](maker-tools.md) · [MCP](mcp.md#plan-a-print-in-print-studio)
 
 Open **Help → Example Gallery** and filter by **3D printing**. Try [Cascata](cascata.md) or [nine smaller builds](printable-examples.md). The editable examples are offline. Download their 3MF plates separately and review supports and hardware in your slicer before committing filament.
 

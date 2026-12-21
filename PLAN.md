@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current local release** · [MacCad 0.33.0](docs/whats-new.md#maccad-0330) · Argento, build 36, December 2026.
+**Current local release** · [MacCad 0.34.0](docs/whats-new.md#maccad-0340) · Cascata, build 37, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -11,10 +11,6 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
 | What shipped in each release | [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
-
-## Now
-
-[0.34 · Print Studio](specs/proposals/v0.34.0-print-studio.md) · Printer profiles, geometric checks, maker tools, fitting, calibration and MCP. Verify on Cascata and nine smaller projects.
 
 ## Open items
 
