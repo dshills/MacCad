@@ -6,6 +6,8 @@ Show the sweep of a watch train, slow down to study the tourbillon and pull back
 
 ## Direct the Argento camera
 
+![Argento in the native Cinema Timeline editor with camera keys, drive, build and section tracks](screenshots/cinema-timeline.png)
+
 [Watch the native 16-second loop](../Examples/videos/296-cinema.mp4) · [Download the editable timeline](../Examples/videos/296-cinema.json)
 
 Open [Argento](../Examples/296%20Argento%20Rangefinder.maccad), choose **File → Cinema Timeline** and select **Timeline → Open JSON**. Load `296-cinema.json`. The shot moves from the leather case into the exposed helicoid, follows the iris closing and rises over the release before revealing the complete assembly. The camera then retraces its path.

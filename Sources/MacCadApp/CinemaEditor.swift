@@ -90,8 +90,10 @@ struct CinemaEditor: View {
     }
 
     private func field(_ title: String, _ binding: Binding<Double?>, default initial: Double,
-                       limits: ClosedRange<Double>, step: Double = 1) -> some View {
+                       limits: ClosedRange<Double>, step: Double = 1, travel: Double? = nil) -> some View {
         let number = value(binding, initial)
+        let radius = min(limits.upperBound, max(abs(number.wrappedValue), travel ?? limits.upperBound))
+        let track = travel == nil ? limits : -radius...radius
         return VStack(spacing: 3) {
             HStack {
                 Text(title)
@@ -104,7 +106,7 @@ struct CinemaEditor: View {
                     .buttonStyle(.plain).disabled(binding.wrappedValue == nil)
                     .accessibilityLabel("Restore " + title)
             }
-            Slider(value: number, in: limits, step: step).accessibilityLabel(title)
+            Slider(value: number, in: track, step: step).accessibilityLabel(title)
         }.controlSize(.small)
     }
 
@@ -113,7 +115,7 @@ struct CinemaEditor: View {
         let rig = source.map { StudioSettings(saved: $0) } ?? document.effectiveStudioSettings ?? StudioSettings.Preset.gallery.settings
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Picker("Key", selection: Binding(get: { selection }, set: select)) {
+                Picker("Key", selection: Binding(get: { selection }, set: { select($0) })) {
                     ForEach(keys.indices, id: \.self) { i in
                         Text("\(i + 1)   ·   \(keys[i].fraction * Double(peak) / Double(recipe.fps), specifier: "%.2f") s").tag(i)
                     }
@@ -148,7 +150,7 @@ struct CinemaEditor: View {
             }
             Divider()
             field("Focus offset · mm", key.focusOffsetMM, default: rig.focusOffsetMM,
-                  limits: SavedCameraView.Studio.focusRange, step: 0.1)
+                  limits: SavedCameraView.Studio.focusRange, step: 0.1, travel: max(10, Double(document.camera.radius)))
             field("Aperture · ƒ", key.aperture, default: rig.aperture, limits: SavedCameraView.Studio.apertureRange, step: 0.1)
             field("Light · °", key.lightRotation, default: rig.lightRotation, limits: -180...180)
             field("Exposure · EV", key.exposure, default: rig.exposure, limits: -2...2, step: 0.05)
@@ -370,6 +372,7 @@ struct CinemaEditor: View {
             }
         }
         .padding(18)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: count) { frame = min(frame, count - 1) }
         .task(id: Request(recipe: recipe, evaluation: document.part.evaluationID, frame: frame, playing: playing)) {
             await update()

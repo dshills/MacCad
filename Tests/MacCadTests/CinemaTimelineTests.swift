@@ -72,19 +72,22 @@ final class CinemaTimelineTests: XCTestCase {
     @MainActor private func capture(_ name: String) async throws {
         let (doc, _) = try await openExampleDocument(name)
         defer { doc.cancelOperations() }
-        let host = NSHostingView(rootView: CinemaEditor(document: doc, close: { nil }).preferredColorScheme(.dark))
+        let host = NSHostingView(rootView: CinemaEditor(document: doc, close: { nil }).environment(\.colorScheme, .dark))
         let panel = NSPanel(contentRect: CGRect(x: -23000, y: -23000, width: 1000, height: 675),
                             styleMask: [.titled], backing: .buffered, defer: false)
         panel.contentView = host
         panel.appearance = NSAppearance(named: .darkAqua)
-        panel.alphaValue = 0
+        panel.setFrameOrigin(NSPoint(x: -23000, y: -23000))
         panel.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
         defer { panel.close() }
-        try await Task.sleep(for: .seconds(3))
+        try await Task.sleep(for: .seconds(5))
         host.layoutSubtreeIfNeeded()
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        XCTAssertGreaterThan(png.count, 120_000, "The native frame did not render.")
         try png.write(to: repoRoot.appendingPathComponent(".build/CinemaData/editor.png"))
     }
 }
