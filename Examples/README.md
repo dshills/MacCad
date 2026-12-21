@@ -2,7 +2,13 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 297 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 307 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+
+## From the screen to your workbench · 0.34.0
+
+[![The Cascata crank, lift wheel and twin spiral tracks](screenshots/298-cascata.png)](#298-cascata-marble-machine)
+
+[Run Cascata](../docs/cascata.md) · [Pick a smaller project](../docs/printable-examples.md) · [Check your printer](../docs/print-studio.md) · [Make an oversized part fit](../docs/maker-tools.md)
 
 ## The camera and the dial · 0.33.0
 
@@ -4001,6 +4007,90 @@ Recall **Signature** to inspect the raised lettering and compass rose, then **He
 ![Sestante tuning dial with a sculpted housing and graduated scale](screenshots/297-sestante.png)
 
 Select the final **Wrap** and choose **Edit Feature**. Change **Major every** from **5** to **10**, then preview and apply. The dial keeps all sixty cuts, with six full-length graduations.
+
+## Print Studio
+
+These ten editable designs include 3MF plates for a slicer. Meshes and layouts have been checked in software. Test the fit with your own printer, filament and hardware.
+
+### 298 Cascata Marble Machine
+
+[Editable model](298%20Cascata%20Marble%20Machine.maccad) · [Assembly guide](../docs/cascata.md) · [17 plates and illustrated map](prints/298/Cascata.zip)
+
+![Cascata with a planetary crank, pocket wheel and twin spiral tracks](screenshots/298-cascata.png)
+
+Choose **Model → Parameters…** and change **grip_reach** from 21 to 26 mm. The grip and its arbor extend 5 mm. Inspect the clearance beside the wheel, then open **File → Print Studio** to check the revised pieces.
+
+### 299 Scalo Phone Stand
+
+[Editable model](299%20Scalo%20Phone%20Stand.maccad) · [Build notes and plate files](../docs/printable-examples.md#download-the-plates)
+
+![Scalo Phone Stand in MacCad](screenshots/299-scalo.png)
+
+In **Model → Parameters…**, change **foot_thickness** from 6 to 8 mm. The foot thickens beneath the original pivot. Inspect the result in **File → Print Studio**.
+
+### 300 Banco Tool Organizer
+
+[Editable model](300%20Banco%20Tool%20Organizer.maccad) · [Build notes and plate files](../docs/printable-examples.md#download-the-plates)
+
+![Banco Tool Organizer in MacCad](screenshots/300-banco.png)
+
+In **Model → Parameters…**, change **low_cup_height** from 43.7 to 55 mm. The cyan liner nearly reaches the yellow rim. Inspect the result in **File → Print Studio**.
+
+### 301 Maglia Cable Chain
+
+[Editable model](301%20Maglia%20Cable%20Chain.maccad) · [Build notes and plate files](../docs/printable-examples.md#download-the-plates)
+
+![Maglia Cable Chain in MacCad](screenshots/301-maglia.png)
+
+In **Model → Parameters…**, change **link_height** from 30 to 34 mm. All six top straps rise by 4 mm. Inspect the result in **File → Print Studio**.
+
+### 302 Fiore Iris Box
+
+[Editable model](302%20Fiore%20Iris%20Box.maccad) · [Build notes and plate files](../docs/printable-examples.md#download-the-plates)
+
+![Fiore Iris Box in MacCad](screenshots/302-fiore.png)
+
+In **Model → Parameters…**, change **floor_thickness** from 4 to 12 mm. The depth drops from 35 to 27 mm. Inspect the result in **File → Print Studio**.
+
+### 303 Orbita Planetary Gearbox
+
+[Editable model](303%20Orbita%20Planetary%20Gearbox.maccad) · [Build notes and plate files](../docs/printable-examples.md#download-the-plates)
+
+![Orbita Planetary Gearbox in MacCad](screenshots/303-orbita.png)
+
+In **Model → Parameters…**, change **hub_height** from 5 to 7 mm. The carrier and all three arms thicken together. Inspect the result in **File → Print Studio**.
+
+### 304 Segreto Puzzle Box
+
+[Editable model](304%20Segreto%20Puzzle%20Box.maccad) · [Build notes and plate files](../docs/printable-examples.md#download-the-plates)
+
+![Segreto Puzzle Box in MacCad](screenshots/304-segreto.png)
+
+In **Model → Parameters…**, change **cap_thickness** from 6 to 9 mm. The indexed lid thickens above the lock. Inspect the result in **File → Print Studio**.
+
+### 305 Fabbro Bench Vise
+
+[Editable model](305%20Fabbro%20Bench%20Vise.maccad) · [Build notes and plate files](../docs/printable-examples.md#download-the-plates)
+
+![Fabbro Bench Vise in MacCad](screenshots/305-fabbro.png)
+
+In **Model → Parameters…**, change **bed_thickness** from 7 to 8 mm. The bench bed grows toward the slider. Inspect the result in **File → Print Studio**.
+
+### 306 Luce Folding Lamp
+
+[Editable model](306%20Luce%20Folding%20Lamp.maccad) · [Build notes and plate files](../docs/printable-examples.md#download-the-plates)
+
+![Luce Folding Lamp in MacCad](screenshots/306-luce.png)
+
+In **Model → Parameters…**, change **base_thickness** from 12 to 14 mm. The ballast tray deepens by 2 mm. Inspect the result in **File → Print Studio**.
+
+### 307 Rosone Clock
+
+[Editable model](307%20Rosone%20Clock.maccad) · [Build notes and plate files](../docs/printable-examples.md#download-the-plates)
+
+![Rosone Clock in MacCad](screenshots/307-rosone.png)
+
+In **Model → Parameters…**, change **index_height** from 6 to 7 mm. All twelve hour batons rise together by 1 mm. Inspect the result in **File → Print Studio**.
 
 ## Precision exercises
 

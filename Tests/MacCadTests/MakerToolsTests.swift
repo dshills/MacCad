@@ -3,6 +3,7 @@ import XCTest
 @testable import MacCad
 @testable import MacCadCore
 
+/// MOD-68 · native print details, seams and fit gauges.
 final class MakerToolsTests: XCTestCase {
     @MainActor func testThreadCouponExportsCoaxialPrintSolids() async throws {
         let pair = try await geometry.threadCoupon(clearance: 0.25)

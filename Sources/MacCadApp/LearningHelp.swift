@@ -153,6 +153,11 @@ enum LearningHelp {
         .init("measure", "Measure and check fit", "Inspection", "Inspect selected geometry or find the center of mass of the visible assembly.", "planetary-mass.png", 229, "measure dimensions distance angle clearance gap fit interference collision mass properties weight volume density checks", [
                 "Use Measure to pick the geometry for distance or angle. Choose the matching pick type before selecting.", "For weight and balance choose Measure → Mass Properties. Pick one body or set Scope to Visible.", "Choose Saved density to use each body’s assigned value. Compare the centroid after isolating a component."
               ], ["If the total seems low, exit isolation and check visibility and saved densities."]),
+        .init("printing", "Will it print?", "Files & automation", "See whether a part fits your printer and inspect the build orientation.", "303-orbita.png", 303, "printer 3mf print studio fdm plate maker fit supports filament calibration", [
+                "Choose File → Print Studio. Set printer, nozzle and material. Choose the ring, sun and three planets in Orbita. Turn on Print in place so they stay meshed.",
+                "Choose As modeled (+Z). Read the warnings, drag to orbit and double-click a part to see its options. Inspect highlights downward surfaces.",
+                "Save the reviewed plate. For the carrier alone, turn Print in place off and choose Upside down. Confirm supports, placement and gap in the slicer."
+              ], ["Try Calibration kit first. Enter measured clearances in Printer & material. For a part too large for the bed, choose Make It Fit & Maker Tools."]),
         .init("checks", "Run manufacturing checks", "Inspection", "Find potential issues with a print, machined part or laser cut.", "01-first-plate.png", 1, "manufacturing checks design cnc machining laser fdm 3d print overhang", [
                 "Choose Model → Manufacturing Checks. Select FDM, CNC or Laser and choose thresholds for your equipment.", "Choose Check. Select a finding and press Fit Finding to see the affected geometry.", "If Preview Correction is available, compare the proposed change with the current part before applying."
               ], ["For a hole reported by CNC, compare the bore diameter with the tool and check the drill reach separately."]),
@@ -218,6 +223,7 @@ enum LearningHelp {
         else if d.motorEditorID != nil || d.playbackDrive != nil || d.handCrank != nil { "motion" }
         else if d.assemblyMotionEditorID != nil || d.jointPlayback != nil || d.mechanismOpen { "joint" }
         else if d.measurementMode != nil { "measure" }
+        else if d.printStudioOpen { "printing" }
         else if d.manufacturingChecksEditorID != nil { "checks" }
         else if d.explodedEditorID != nil { "exploded" }
         else if d.showsStudio { "studio" }

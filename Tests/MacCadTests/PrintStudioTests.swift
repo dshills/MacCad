@@ -5,6 +5,7 @@ import MacCadSketch
 import MacCadPersistence
 @testable import MacCad
 
+/// UI-36, XCHG-11 · verified placements and physical screening.
 final class PrintStudioTests: XCTestCase {
     private func piece(_ dimensions: SIMD3<Double>, _ origin: SIMD3<Double> = .zero) async throws -> PrintStudio.Body {
         let box = try await geometry.box(width:dimensions.x,depth:dimensions.y,height:dimensions.z)
@@ -39,6 +40,14 @@ final class PrintStudioTests: XCTestCase {
         let fixed = try await PrintStudio.plan([a],printer:p,orientation:.upright,geometry:geometry)
         XCTAssertTrue(fixed.report.blocked)
         XCTAssertEqual(fixed.report.plateCount,0)
+        let pinned = try await PrintStudio.plan([a,b],printer:p,orientation:.upright,geometry:geometry,overrides:[a.id:.front])
+        XCTAssertFalse(pinned.report.blocked)
+        XCTAssertEqual(pinned.report.placements.first { $0.body == a.id }?.pose.orientation,.front)
+        XCTAssertEqual(pinned.report.placements.first { $0.body == b.id }?.pose.orientation,.upright)
+        do {
+            _ = try await PrintStudio.plan([a,b],printer:p,assembled:true,geometry:geometry,overrides:[a.id:.front])
+            XCTFail("Independent rotations would destroy relative placements.")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("separate")) }
     }
 
     func testPrintInPlacePreservesGapAndFlagsThroughWallAndOverlap() async throws {
@@ -51,6 +60,12 @@ final class PrintStudioTests: XCTestCase {
         let c = try await piece([1,1,1])
         let bad = try await PrintStudio.plan([a,c],printer:.presets[0],assembled:true,geometry:geometry)
         XCTAssertTrue(bad.report.blocked)
+        let separated = try await PrintStudio.plan([a,c],printer:.presets[0],geometry:geometry)
+        XCTAssertFalse(separated.report.blocked)
+        XCTAssertEqual(separated.report.plateCount,1)
+        let places = separated.report.placements
+        XCTAssertTrue(places[1].minimum.x >= places[0].minimum.x+places[0].size.x+3 ||
+                      places[1].minimum.y >= places[0].minimum.y+places[0].size.y+3)
         var p = PrinterProfile.presets[0]
         p.nozzle = .nan
         XCTAssertThrowsError(try p.validate())
