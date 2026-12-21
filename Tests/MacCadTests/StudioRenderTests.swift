@@ -21,6 +21,10 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertFalse(quick.reflectionShadows); XCTAssertFalse(quick.showsAmbientOcclusion)
         XCTAssertEqual(studio, StudioSettings(saved: saved)); XCTAssertEqual(studio.reflectionDepth, 2)
         XCTAssertGreaterThan(studio.lighting.reflectionSamples, 1)
+        let real = try XCTUnwrap(ModelLighting.realism.settings(light: false, edges: false))
+        XCTAssertEqual(real.pathSamples, StudioSettings.rayTracingSupported ? 12 : 0)
+        XCTAssertFalse(real.movingPreview.rayTracing)
+        XCTAssertEqual(real.rayTracing, StudioSettings.rayTracingSupported)
         let plate = StudioSettings.Preset.illustration.settings
         XCTAssertEqual(try StudioSettings(saved: plate.snapshot()), plate); XCTAssertTrue(plate.showsModelEdges)
     }
@@ -353,6 +357,17 @@ final class StudioRenderTests: XCTestCase {
         let front = try await render([window, red]), back = try await render([red, window])
         XCTAssertEqual(front, back); XCTAssertEqual(front.w, 255)
         XCTAssertGreaterThan(front.x, front.z)
+        // ARCH-01 · Closed glass traces the exit boundary before shading the red stock.
+        if StudioSettings.rayTracingSupported {
+            studio.rayTracing = true
+            let traced = try await render([window, red])
+            let reversed = try await render([red, window])
+            XCTAssertEqual(traced, reversed)
+            XCTAssertGreaterThan(traced.x, traced.z)
+            XCTAssertNotEqual(traced, front)
+            let clear = try await render([window])
+            XCTAssertLessThan(clear.w, 255)
+        }
     }
 
     @MainActor func testStudioLensChangesPerspectiveAndFocusTracksDepth() async throws {

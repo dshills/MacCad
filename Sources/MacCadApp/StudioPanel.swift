@@ -311,7 +311,7 @@ struct StudioPanel: View {
         if settings.rayTracing {
             Stepper(value: $document.studioSettings.pathSamples, in: 0...64) {
                 Text(settings.pathSamples > 0 ? "Path samples · \(settings.pathSamples)" : "Path samples · Off")
-            }.help("Accumulate multi-bounce lighting in still exports. More samples reduce grain. Use 0 for preview lighting.")
+            }.help("Hold the view still to refine the light. Still exports use the same sample count. Choose 0 for direct preview lighting.")
             if settings.pathSamples > 0 {
                 Button("Preview Path Trace…", systemImage: "camera.aperture") { proof = true }
                     .disabled(!document.canExportImage(.studio))

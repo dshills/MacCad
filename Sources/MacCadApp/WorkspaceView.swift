@@ -3033,7 +3033,7 @@ enum BodyFinishPalette {
         Family(id: "Transparent", presets: [.glass, .acrylic, .frostedGlass, .amberGrease]),
         Family(id: "Clearcoat Paint", presets: [.cobaltMetallic, .garnetMetallic, .pearlWhite]),
         Family(id: "Marine", presets: [.mahogany, .marineVarnish, .polishedChrome, .stitchedLeather, .brushedBronze]),
-        Family(id: "Workshop", presets: [.walnut, .oak, .agedBrass, .leather, .wovenLinen]),
+        Family(id: "Workshop", presets: [.walnut, .oak, .agedBrass, .leather, .blackLeather, .wovenLinen]),
         Family(id: "Motorsport", presets: [.carbonTwill, .slickRubber, .anodizedTitanium, .forgedMagnesium, .auroraPearl, .milledAluminum, .rossoMetallic]),
         Family(id: "Anodized", presets: [.anodizedBlack, .anodizedBlue, .anodizedRed]),
         Family(id: "Ceramic & Enamel", presets: [.ceramicIvory, .racingEnamel]),

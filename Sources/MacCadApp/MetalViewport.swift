@@ -232,6 +232,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var navigationPreparation: Task<Void, Never>?, navigationCamera: Camera?, navigationSettle: Task<Void, Never>?
     private(set) var usingNavigationMeshes = false
     var navigationTriangleCount: Int { renderer.navigationTriangleCount }
+    private var refinementEpoch: UInt64 = 0
+    private(set) var completedSamples = 0
+    private func interruptRefinement() {
+        refinementEpoch &+= 1
+        completedSamples = 0
+    }
+
     private var studioOcclusionCamera: Camera?, pendingStudioOcclusion: Task<Void, Never>?
     private static let signposts = OSSignposter(subsystem: "org.maccad.app", category: "performance")
 
@@ -704,6 +711,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if interference?.id != displayedInterference || lightChanged {
             renderer.setInterference(interference, light: light); displayedInterference = interference?.id
         }
+        interruptRefinement()
         updateNavigationDetail(document); needsDisplay = true
     }
 
@@ -757,7 +765,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     private func stopNavigationDetail() { navigationSettle?.cancel(); navigationSettle = nil; usingNavigationMeshes = false }
 
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { cancelViewportPlacementDrag(); needsDisplay = true }
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { cancelViewportPlacementDrag(); interruptRefinement(); needsDisplay = true }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if let window { NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window) }
@@ -895,7 +903,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         } else if !renderingFailed, let tracker = document.qualificationPresentations, let generation = displayedGeneration {
             tracker.track(drawable, command: command, generation: generation)
         }
-        let settled = studioSettled(studio, camera: camera), preview = settled ? studio : studio?.movingPreview
+        let settled = studioSettled(studio, camera: camera)
+        var preview = settled ? studio : studio?.movingPreview
+        let samples = settled && blueprintSplit == nil && preview?.rayTracing == true &&
+            preview?.inspectingSurface == false && displayedMotion.isEmpty ? (preview?.pathSamples ?? 0) : 0
+        if lastDrawnPose?.camera != camera || samples == 0 { interruptRefinement() }
+        if studio?.rayTracing != true || studio?.pathSamples == 0 { renderer.discardRefinement() }
+        let output = samples > 0 ? renderer.beginRefining(pass) : nil
+        defer { if let output { pass.colorAttachments[0].texture = output } }
+        let step = min(samples, completedSamples + 1)
+        if output != nil { preview?.pathPass = step }
         guard renderer.encode(on: command, pass: pass, camera: camera, aspect: aspect,
                               blueprintSplit: orbit == nil ? blueprintSplit : nil, section: orbit == nil ? section : nil,
                               light: light, contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded()),
@@ -908,6 +925,22 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 }
             }
             return
+        }
+        if let output {
+            guard renderer.refine(step, on: command, into: output) else { interruptRefinement(); return }
+            completedSamples = step
+            // Never queue a backlog of samples while the user is trying to navigate.
+            if step < samples {
+                let epoch = refinementEpoch
+                command.addCompletedHandler { [weak self] buffer in
+                    guard buffer.status == .completed else { return }
+                    Task { @MainActor [weak self] in
+                        guard let self, self.refinementEpoch == epoch, self.completedSamples == step,
+                              self.window?.occlusionState.contains(.visible) == true else { return }
+                        self.needsDisplay = true
+                    }
+                }
+            }
         }
         lastDrawnPose = (displayedGeneration, camera, displayedBodyOffsets, displayedMotion)
         command.present(drawable); command.commit()

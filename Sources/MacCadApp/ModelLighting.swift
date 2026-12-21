@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A display choice for a modeling window. Never applied to the saved Studio rig or the camera lens.
 enum ModelLighting: String, CaseIterable, Sendable {
-    case automatic, daylight, midnight, amber, classic
+    case automatic, daylight, midnight, amber, realism, classic
 
     var title: String { rawValue.capitalized }
     var icon: String {
@@ -13,6 +13,7 @@ enum ModelLighting: String, CaseIterable, Sendable {
         case .daylight: "sun.max"
         case .midnight: "moon.stars"
         case .amber: "sun.haze"
+        case .realism: "camera.aperture"
         case .classic: "cube"
         }
     }
@@ -36,7 +37,7 @@ enum ModelLighting: String, CaseIterable, Sendable {
             rig.gradientEnd = OpaqueSRGB(247, 249, 250)
             rig.gradientAngle = 15
             rig.exposure = -0.22
-        case .midnight:
+        case .midnight, .realism:
             rig.environmentIntensity = 83
             rig.softboxShape = .strip
             rig.gradientStart = OpaqueSRGB(6, 11, 20)
@@ -64,6 +65,16 @@ enum ModelLighting: String, CaseIterable, Sendable {
             }
             rig.gradientStart = tint(light ? -0.12 : -0.025)
             rig.gradientEnd = tint(light ? 0.02 : 0.14)
+        }
+        if self == .realism && StudioSettings.rayTracingSupported {
+            rig.rayTracing = true
+            rig.pathSamples = 12
+            rig.shadowQuality = .fast
+            rig.reflectionQuality = .mirror
+            rig.reflectionDepth = 2
+            rig.showsAmbientOcclusion = true
+            rig.occlusionRadiusMM = 5
+            rig.colorBounce = 36
         }
         return rig
     }

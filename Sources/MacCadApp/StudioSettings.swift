@@ -260,6 +260,7 @@ struct StudioSettings: Equatable, Sendable {
     var movingPreview: StudioSettings {
         if forModel {
             var quick = self
+            quick.rayTracing = false
             quick.showsGroundShadow = false
             quick.showsAmbientOcclusion = false
             return quick
@@ -577,6 +578,7 @@ extension BodyAppearancePreset {
         case .mahogany: return b(151, 59, 30, 0.015, 0.33, 36)
         case .marineVarnish: return b(189, 85, 35, 0.02, 0.19, 37)
         case .polishedChrome: return b(218, 228, 239, 0.99, 0.075, 16)
+        case .blackLeather: return b(39, 38, 40, 0, 0.59, 39)
         case .stitchedLeather: return b(247, 224, 183, 0, 0.57, 38)
         case .brushedBronze: return b(197, 133, 74, 0.89, 0.33, 2)
         case .walnut: return b(134, 70, 36, 0.03, 0.44, 31)

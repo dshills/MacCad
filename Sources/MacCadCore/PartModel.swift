@@ -3878,7 +3878,7 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
     case oilFilm, wornSteel, flyCutAluminum, engravedBrass
     case carbonTwill, slickRubber, anodizedTitanium, forgedMagnesium, auroraPearl, milledAluminum, rossoMetallic
     case walnut, oak, agedBrass, leather, wovenLinen
-    case mahogany, marineVarnish, polishedChrome, stitchedLeather, brushedBronze
+    case mahogany, marineVarnish, polishedChrome, stitchedLeather, brushedBronze, blackLeather
     case custom(BodyFinish)
 
     // Keep the existing strings for the fixed palette. Custom finishes
@@ -3892,7 +3892,7 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
         .oilFilm, .wornSteel, .flyCutAluminum, .engravedBrass,
         .carbonTwill, .slickRubber, .anodizedTitanium, .forgedMagnesium, .auroraPearl, .milledAluminum, .rossoMetallic,
         .walnut, .oak, .agedBrass, .leather, .wovenLinen,
-        .mahogany, .marineVarnish, .polishedChrome, .stitchedLeather, .brushedBronze
+        .mahogany, .marineVarnish, .polishedChrome, .stitchedLeather, .brushedBronze, .blackLeather
     ]
 
         public var rawValue: String {
@@ -3912,7 +3912,7 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
             case .anodizedTitanium: "anodizedTitanium"; case .forgedMagnesium: "forgedMagnesium"; case .auroraPearl: "auroraPearl"
             case .milledAluminum: "milledAluminum"; case .rossoMetallic: "rossoMetallic"; case .mahogany: "mahogany"
             case .marineVarnish: "marineVarnish"; case .polishedChrome: "polishedChrome"; case .stitchedLeather: "stitchedLeather"
-            case .brushedBronze: "brushedBronze"; case .walnut: "walnut"; case .oak: "oak"
+            case .blackLeather: "blackLeather"; case .brushedBronze: "brushedBronze"; case .walnut: "walnut"; case .oak: "oak"
             case .agedBrass: "agedBrass"; case .leather: "leather"; case .wovenLinen: "wovenLinen"; case .custom: "custom"
             }
         }

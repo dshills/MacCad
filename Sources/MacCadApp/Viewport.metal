@@ -665,6 +665,17 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
             surface = mix(surface, float2(0.26, 0.75), oxide);
             break;
         }
+        case 39u: {
+            // Pebbled leather with fine broken creases in object space.
+            const float grain = volumeGrain(grainPoint * 1.95);
+            const float pore = volumeGrain(grainPoint * 7.1);
+            const float creases = exp(-38.0 * grain * grain);
+            const float visible = 1 - smoothstep(0.20, 1.3, length(fwidth(grainPoint)));
+            color *= 1 + visible * (0.25 * grain - 0.33 * creases + 0.14 * pore);
+            surface.y = saturate(surface.y + visible * (0.15 * creases + 0.06 * pore));
+            normal = relief(v.color.rgb, normal, visible * (0.057 * grain - 0.022 * creases + 0.007 * pore));
+            break;
+        }
         case 34u: case 38u: {
             const float pores = volumeGrain(grainPoint * 1.3);
             color *= 1 + 0.22 * pores + 0.16 * volumeGrain(grainPoint * 0.09);
@@ -873,6 +884,53 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
     tracer.accept_any_intersection(false);
     const float3 tints[] = {lighting.keyTint.rgb, lighting.fillTint.rgb, lighting.rimTint.rgb};
     const float4 lights[] = {lighting.keyDirection, lighting.fillDirection, lighting.rimDirection};
+    // Follow the transmitted path through closed, air-spaced optical elements.
+    // Each intersection uses the original surface normal, including on exit.
+    if (style.response.w == 12 || style.response.w == 13) {
+        const float facing = dot(n, towardEye);
+        if (facing <= 0) discard_fragment();
+        const float4 coating = viewportColor(v, style, section, eye, lighting, float4(1), float4(0), probe, logo);
+        float3 dir = -towardEye, location = point, normal = n, filter = 1;
+        float index = 1, weight = 1;
+        SurfaceStyle medium = style;
+        for (uint step = 0; step < 14; ++step) {
+            const bool entering = dot(normal, dir) < 0;
+            const float3 outward = entering ? normal : -normal;
+            const float next = entering ? (medium.response.w == 13 ? 1.49 : 1.52) : 1;
+            const float3 bent = refract(dir, outward, index / next);
+            if (dot(bent, bent) < 0.001) {
+                dir = reflect(dir, outward);
+            } else {
+                const float ratio = (index - next) / (index + next);
+                weight *= (1 - ratio * ratio) * (1 - powr(1 - saturate(-dot(dir, outward)), 5.0));
+                dir = bent;
+                index = next;
+            }
+            const float bias = traceBias(location);
+            const float3 start = location + dir * bias;
+            const float4 clip = float4(section.xyz, dot(section, float4(start - relativeOrigin.xyz, 1)));
+            const auto hit = tracer.intersect(studioRay(start, dir, clip, bias), scene);
+            if (hit.type != raytracing::intersection_type::triangle) return coating;
+            if (index > 1) filter *= exp(-0.026 * hit.distance * (1 - saturate(medium.tint.rgb)));
+            const TraceSurface part = studioHitSurface(vertices, materials, hit.primitive_id, hit.triangle_barycentric_coord,
+                                                        hit.distance, start, dir, clip);
+            medium = part.material;
+            if (medium.response.w != 12 && medium.response.w != 13) {
+                const float3 transmitted = studioRadiance(medium.tint.rgb, part.normal, -dir, medium.response,
+                    lighting, float4(1), float4(0), part.point - relativeOrigin.xyz, probe, float3(0), false);
+                const float3 outer = lighting.environment.w > 0 ?
+                    incidentLight(reflect(-towardEye, n), style.response.y, lighting.environment, probe) * lighting.environment.z :
+                    linearFromSRGB(coating.rgb);
+                const float3 result = mix(outer, transmitted * filter, weight);
+                return float4(studioDisplayColor(result * lighting.exposure, lighting.printResponse.x), 1);
+            }
+            location = part.point;
+            normal = part.normal;
+        }
+        return coating;
+    }
+    if (style.response.w == 18 || style.response.w == 19)
+        return viewportColor(v, style, section, eye, lighting, float4(1), float4(0), probe, logo);
     const float pass = lighting.printResponse.w;
     const float noise = interleavedNoise(v.position.xy);
     const float phase = 6.2831853 * fract(noise + pass * 0.61803399);
@@ -1317,6 +1375,19 @@ kernel void presentationAnchors(texture2d<float, access::read> owners [[texture(
     const uint rank = 2u * abs(dy) - uint(dy < 0);
     const uint key = (1u << 25) | (uint(inside) << 24) | (p.x << 12) | (4095u - rank);
     atomic_fetch_max_explicit(&winners[id - 1], key, memory_order_relaxed);
+}
+
+kernel void refineStudioPass(texture2d<float, access::read> source [[texture(0)]],
+                             texture2d<half, access::read_write> mean [[texture(1)]],
+                             constant uint &pass [[buffer(0)]], uint2 p [[thread_position_in_grid]]) {
+    const float4 encoded = source.read(p);
+    const float4 value = float4(linearFromSRGB(encoded.rgb), encoded.a);
+    mean.write(half4(pass == 1 ? value : mix(float4(mean.read(p)), value, 1.0 / float(pass))), p);
+}
+
+fragment float4 studioMeanFragment(float4 position [[position]], texture2d<half, access::read> mean [[texture(0)]]) {
+    const float4 value = float4(mean.read(uint2(position.xy)));
+    return float4(srgbFromLinear(value.rgb), value.a);
 }
 
 kernel void accumulateStudioPass(texture2d<float, access::read> source [[texture(0)]],

@@ -812,6 +812,44 @@ final class ViewportRenderer {
     }
 
     typealias PathPreview = @MainActor (Int, CGImage) -> Void
+    // One reusable sample and linear running mean per active viewport. The drawable stays
+    // framebuffer-only. The compute and display passes share the renderer's ordered queue.
+    private var refinement: (sample: MTLTexture, mean: MTLTexture)?
+    private lazy var refinePipeline = programs.compute("refineStudioPass")
+    private lazy var displayMean = try? programs.render("blueprintContourVertex", "studioMeanFragment")
+
+    func beginRefining(_ pass: MTLRenderPassDescriptor) -> MTLTexture? {
+        guard let output = pass.colorAttachments[0].texture, output.sampleCount == 1,
+              output.pixelFormat == .bgra8Unorm, refinePipeline != nil, displayMean != nil else { return nil }
+        let w = output.width, h = output.height
+        if refinement?.sample.width != w || refinement?.sample.height != h {
+            refinement = nil
+            guard let sample = makeTexture(.bgra8Unorm, width: w, height: h, storage: .private, usage: [.shaderRead, .renderTarget]),
+                  let mean = makeTexture(.rgba16Float, width: w, height: h, storage: .private, usage: [.shaderRead, .shaderWrite])
+            else { return nil }
+            refinement = (sample, mean)
+        }
+        pass.colorAttachments[0].texture = refinement?.sample
+        return output
+    }
+
+    func discardRefinement() { refinement = nil }
+
+    func refine(_ index: Int, on command: MTLCommandBuffer, into output: MTLTexture) -> Bool {
+        guard let refinement, let pipeline = refinePipeline, let displayMean,
+              let compute = command.makeComputeCommandEncoder() else { return false }
+        var pass = UInt32(index)
+        compute.setComputePipelineState(pipeline)
+        compute.setTexture(refinement.sample, index: 0)
+        compute.setTexture(refinement.mean, index: 1)
+        compute.setBytes(&pass, length: MemoryLayout<UInt32>.stride, index: 0)
+        let w = pipeline.threadExecutionWidth
+        compute.dispatchThreads(MTLSize(width: output.width, height: output.height, depth: 1),
+            threadsPerThreadgroup: MTLSize(width: w, height: min(8, pipeline.maxTotalThreadsPerThreadgroup / w), depth: 1))
+        compute.endEncoding()
+        return command.drawScreen(displayMean, into: output) { $0.setFragmentTexture(refinement.mean, index: 0) }
+    }
+
     private lazy var integratePipeline = programs.compute("accumulateStudioPass")
 
     // A movie can submit its next frame while the previous one is being
@@ -1895,7 +1933,7 @@ final class ViewportRenderer {
         if divider == nil, !inspecting, let studio, studio.rayTracing, hasSurfaces, !usesVertexColor {
             guard let frame = prepareTraceFrame(on: command, camera: camera, studio: studio) else { return false }
             trace = frame
-        } else if !inspecting || studio?.rayTracing != true { traceGeometry = nil }
+        } else if studio?.forModel != true && (!inspecting || studio?.rayTracing != true) { traceGeometry = nil }
         let shadow = if divider == nil, !inspecting, studio?.showsGroundShadow == true {
             prepareStudioGroundShadow(section: section, camera: camera, projection: shadedProjection,
                                       lighting: studioLighting, on: command)
@@ -2240,7 +2278,11 @@ final class ViewportRenderer {
             for (slot, index) in drawIndices.prefix(reuse ? 0 : drawIndices.count).enumerated() {
                 let body = activeBodies[index]
                 if packed == nil, !skipFinish, slot == transparentStart {
-                    blending = true; encoder.setRenderPipelineState(pipelines.datum)
+                    blending = true
+                    if let trace, let optics = try? programs.render("viewportVertex", "studioTraceFragment",
+                        samples: trace.surface === tracePipelines?.multisampled ? Self.coverageSamples : 1, depth: true, blend: .alpha) {
+                        encoder.setRenderPipelineState(optics)
+                    } else { encoder.setRenderPipelineState(pipelines.datum) }
                 }
                 let mesh = body.mesh, isChanged = studio == nil && style.changedBodies.contains(index)
                 let checkingInterference = studio == nil && style.checkingInterference
