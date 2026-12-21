@@ -15,11 +15,13 @@ struct ReviewExport: Sendable {
         let color: SIMD3<Float>
         let metallic, roughness, opacity: Float
         let decal: StudioDecal?
+        let explodedOffset: SIMD3<Double>
     }
     let parts: [Part]
 
     @MainActor init(_ doc: SceneDocument, bodies: [SceneDocument.ExportScope.Body]) throws {
         let mark = doc.effectiveStudioSettings?.decal
+        let offsets = doc.part.package.manifest.explodedView?.offsets ?? [:]
         parts = try bodies.map { item in
             guard let version = doc.part.active[item.id], let body = doc.part.assembledBody(version) else {
                 throw SketchError.invalid("Rebuild the assembly before exporting.")
@@ -29,7 +31,7 @@ struct ReviewExport: Sendable {
             return Part(label: item.label, mesh: body.scene.mesh, color: item.displayRGB,
                         metallic: finish?.metallic ?? 0, roughness: finish?.roughness ?? 0.5,
                         opacity: preset.studioOpacity,
-                        decal: mark?.body == item.id ? mark : nil)
+                        decal: mark?.body == item.id ? mark : nil, explodedOffset: offsets[item.id] ?? .zero)
         }
     }
 
@@ -85,7 +87,9 @@ struct ReviewExport: Sendable {
         }
     }
 
-    func write(to url: URL, format: String) throws {
+    func write(to url: URL, format: String, title: String = "MacCad") throws {
+        let interactive = format == "html"
+        if interactive && parts.count > 10_000 { throw SketchError.invalid("Choose at most 10,000 solids for interactive review.") }
         var glb = GLB(), layer = Data("""
         #usda 1.0
         (
@@ -98,7 +102,7 @@ struct ReviewExport: Sendable {
         """.utf8)
         var texture: Data?
         var index = 0, vertices = 0, triangles = 0
-        for part in parts {
+        for (partIndex, part) in parts.enumerated() {
             try Task.checkCancellation()
             vertices += part.mesh.vertices.count
             triangles += part.mesh.indices.count / 3
@@ -116,17 +120,52 @@ struct ReviewExport: Sendable {
             for group in groups {
                 let surface = try Surface(part, placement: group)
                 guard !surface.indices.isEmpty else { continue }
-                if format == "glb" { glb.add(surface) }
+                if interactive || format == "glb" {
+                    glb.add(surface)
+                    if interactive {
+                        let v = part.explodedOffset * 0.001
+                        glb.nodes[index]["extras"] = ["part": partIndex, "offset": [v.x, v.z, -v.y]] as GLB.Object
+                    }
+                }
                 else { try Self.append(surface, index: index, to: &layer) }
                 index += 1
             }
         }
         guard index > 0 else { throw SketchError.invalid("Choose at least one solid for review.") }
-        if format == "glb" { try glb.write(to: url, texture: texture) }
+        if interactive || format == "glb" {
+            let file = try glb.encode(texture: texture, title: interactive ? title : nil)
+            if interactive { try Self.writeHTML(file, to: url) }
+            else { try file.write(to: url, options: .withoutOverwriting) }
+        }
         else {
             layer.append(contentsOf: "}\n".utf8)
             try USDZArchive.write(to: url, layer: layer, texture: texture)
         }
+    }
+
+    /// Encode all user-supplied strings inside the GLB. No labels, filenames,
+    /// or model bytes are interpolated into executable JavaScript or markup.
+    private static func writeHTML(_ file: Data, to url: URL) throws {
+        guard file.count <= 144 * 1024 * 1024 else {
+            throw SketchError.invalid("Choose fewer solids to keep the interactive file under 192 MiB of encoded model data.")
+        }
+        guard let resource = Bundle.main.url(forResource: "ReviewExplorer", withExtension: "html") else {
+            throw SketchError.invalid("The interactive review template is missing.")
+        }
+        let template = try String(contentsOf: resource, encoding: .utf8)
+            .replacingOccurrences(of: "__NONCE__", with: UUID().uuidString)
+            .components(separatedBy: "__MODEL_GLB__")
+        guard template.count == 2 else { throw SketchError.invalid("Cannot read the interactive review template.") }
+        var page = Data(template[0].utf8)
+        page.reserveCapacity(file.count * 4 / 3 + 48_000)
+        let chunk = 3 * 1024 * 1024
+        for start in stride(from: 0, to: file.count, by: chunk) {
+            try Task.checkCancellation()
+            page.append(file[start..<min(start + chunk, file.count)].base64EncodedData())
+        }
+        page.append(contentsOf: template[1].utf8)
+        try Task.checkCancellation()
+        try page.write(to: url, options: .withoutOverwriting)
     }
 
     private static func composite(_ mark: StudioDecal, over color: SIMD3<Float>) throws -> Data {
@@ -200,10 +239,11 @@ struct ReviewExport: Sendable {
             meshes.append(["primitives": [primitive]])
         }
 
-        mutating func write(to url: URL, texture: Data?) throws {
+        mutating func encode(texture: Data?, title: String?) throws -> Data {
             var root: Object = ["asset": ["version": "2.0", "generator": "MacCad"], "scene": 0,
                 "scenes": [["nodes": Array(nodes.indices)]], "nodes": nodes, "meshes": meshes,
                 "materials": materials, "accessors": accessors]
+            if let title { root["extras"] = ["title": title] }
             if let texture {
                 let id = texture.withUnsafeBytes { buffer($0) }
                 root["images"] = [["bufferView": id, "mimeType": "image/png"] as Object]
@@ -221,7 +261,7 @@ struct ReviewExport: Sendable {
             words(UInt32(binary.count), 0x004e4942)
             file.append(binary)
             try Task.checkCancellation()
-            try file.write(to: url, options: .withoutOverwriting)
+            return file
         }
     }
 

@@ -376,6 +376,7 @@
 		57A10001000000000000000A /* ConfigurationFabricationPackageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000009 /* ConfigurationFabricationPackageTests.swift */; };
 		82F45F4C24C1F7755DD52E4D /* ModelDimensionField.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */; };
 		85D13E6477413A22303B041A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 216D19A265F795E00E801C03 /* Assets.xcassets */; };
+		22E6546593BD5972C2B26C29 /* ReviewExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = E2D410F2FB4F18C4BC812085 /* ReviewExplorer.html */; };
 		969158C5CF2C4FE8B220F66C /* StudyExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = 259118934C62401E8DFE8F39 /* StudyExplorer.html */; };
 		4A07DE16FFB04ECBB7CD5D2D /* TravelExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = 73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */; };
 		76E28DF4C47246348DDE8D8C /* TurningExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = A518E719DBEB4E49A9BC161B /* TurningExplorer.html */; };
@@ -791,6 +792,7 @@
 		5F8AD1B6146849579C7381BA /* BodyGroupMovePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyGroupMovePanel.swift; sourceTree = "<group>"; };
 		2125EB0C36D3283DB9258012 /* EditingSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditingSessions.swift; sourceTree = "<group>"; };
 		216D19A265F795E00E801C03 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E2D410F2FB4F18C4BC812085 /* ReviewExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = ReviewExplorer.html; sourceTree = "<group>"; };
 		259118934C62401E8DFE8F39 /* StudyExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = StudyExplorer.html; sourceTree = "<group>"; };
 		73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = TravelExplorer.html; sourceTree = "<group>"; };
 		A518E719DBEB4E49A9BC161B /* TurningExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = TurningExplorer.html; sourceTree = "<group>"; };
@@ -1400,6 +1402,7 @@
 			isa = PBXGroup;
 			children = (
 				216D19A265F795E00E801C03 /* Assets.xcassets */,
+				E2D410F2FB4F18C4BC812085 /* ReviewExplorer.html */,
 				259118934C62401E8DFE8F39 /* StudyExplorer.html */,
 				73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */,
 				A518E719DBEB4E49A9BC161B /* TurningExplorer.html */,
@@ -1862,6 +1865,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				85D13E6477413A22303B041A /* Assets.xcassets in Resources */,
+				22E6546593BD5972C2B26C29 /* ReviewExplorer.html in Resources */,
 				969158C5CF2C4FE8B220F66C /* StudyExplorer.html in Resources */,
 				4A07DE16FFB04ECBB7CD5D2D /* TravelExplorer.html in Resources */,
 				76E28DF4C47246348DDE8D8C /* TurningExplorer.html in Resources */,

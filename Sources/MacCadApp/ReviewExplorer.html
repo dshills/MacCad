@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'; script-src 'nonce-__NONCE__'; base-uri 'none'; form-action 'none'">
+<title>MacCad · Interactive 3D</title>
+<style>
+:root{color-scheme:dark;--ink:#f2f6fa;--soft:#aec2d1;--accent:#f6c582;--line:#b0cbe32e;--panel:#102030be}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#0a111b radial-gradient(ellipse at 50% 39%,#34475a,#142233 52%,#080f18 96%);font:14px/1.35 system-ui,sans-serif;display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:350px;padding:clamp(12px,2.6vw,36px);gap:14px}
+header,footer,nav,.actions,label,.brand{display:flex;align-items:center;gap:10px}
+header,footer{justify-content:space-between}
+.brand{font-size:15px;font-weight:680;letter-spacing:.02em}
+svg{color:var(--accent);width:28px;height:30px}
+small{font-size:11px;font-weight:600;color:var(--accent);text-transform:uppercase;letter-spacing:.14em;border-left:1px solid var(--line);padding-left:12px}
+h1{font:normal clamp(24px,3.3vw,50px)/1.16 Georgia,serif;margin:9px 0 0;letter-spacing:-.025em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+header>div{min-width:0}
+button,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--panel);cursor:pointer;min-height:40px}
+button{font-weight:550}
+button:hover,button[aria-pressed=true],select:hover{color:var(--accent);border-color:currentColor}
+select{width:min(30vw,300px);text-overflow:ellipsis}
+option{background:#132336}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+main{position:relative;min-height:140px;flex:1}
+canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#issue{position:absolute;top:42%;left:12%;right:12%;text-align:center;color:var(--soft)}
+footer{flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px}
+.actions{flex:1;justify-content:flex-end;gap:22px}
+label{font-weight:550}
+input{accent-color:var(--accent);width:clamp(80px,11vw,200px);height:30px;margin:0;cursor:pointer}
+output{color:var(--accent);min-width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+aside{color:var(--soft);text-align:center;line-height:1.5;font-size:13px}
+[hidden]{display:none!important}
+@media(max-width:870px){footer{flex-direction:column;gap:12px}.actions{justify-content:center;flex-wrap:wrap;gap:8px 20px}input{width:min(24vw,160px)}}
+@media(max-width:610px){body{gap:8px;font-size:13px}header{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.brand{font-size:14px}small{font-size:10px}h1{margin-top:3px}select{width:100%}footer{padding-top:8px;gap:6px}
+button{padding:8px 12px}label{gap:7px}input{width:40vw}.actions{gap:0;flex-direction:column}aside{font-size:11px}}
+@media(max-height:540px){body{gap:4px;padding:10px}h1{font-size:20px;margin-top:0}.brand,aside{display:none}header{display:flex}select{width:35vw}footer{padding-top:5px;gap:4px}.actions{flex-direction:row;gap:16px}input{width:16vw}}
+</style>
+<header>
+  <div>
+    <div class="brand">
+      <svg viewBox="0 0 32 36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+        <path d="M16 2 30 10V26L16 34 2 26V10Z M2 10 16 18 30 10M16 18V34 M9 30V19L16 23 23 19V30"/>
+      </svg> MacCad <small id="count">Interactive 3D</small>
+    </div>
+    <h1 id="name">Design review</h1>
+  </div>
+  <select id="part" aria-label="Isolate a part"><option value="-1">All parts</option></select>
+</header>
+<main>
+  <canvas tabindex="0" aria-label="3D model. Arrow keys orbit. Plus and minus zoom. Home resets the view."></canvas>
+  <div id="issue" role="status">Opening model…</div>
+</main>
+<footer>
+  <nav aria-label="Camera">
+    <button id="spin" aria-pressed="false">Spin</button>
+    <button id="front">Front</button><button id="top">Top</button><button id="reset">Reset</button>
+  </nav>
+  <div class="actions">
+    <label hidden id="explosion">Explode<input id="explode" type="range" value="0"><output for="explode">0%</output></label>
+    <label>Section<input id="cut" type="range" value="0"><output for="cut">0%</output></label>
+  </div>
+</footer>
+<aside>Drag to orbit · Shift-drag to pan · Scroll to zoom · Use two fingers to pan and pinch</aside>
+<script type="application/octet-stream" id="model">__MODEL_GLB__</script>
+<script nonce="__NONCE__">
+"use strict";
+const byID=id=>document.getElementById(id), canvas=document.querySelector("canvas"), issue=byID("issue");
+function unpack(){
+  // Decode in bounded blocks. Body names and title only ever reach text nodes.
+  const source=byID("model").textContent;
+  byID("model").remove();
+  const bytes=new Uint8Array(source.length*3/4);
+  for(let start=0;start<source.length;start+=1048576){
+    const chunk=atob(source.slice(start,start+1048576)), base=start*3/4;
+    for(let i=0;i<chunk.length;i++) bytes[base+i]=chunk.charCodeAt(i);
+  }
+  const header=new DataView(bytes.buffer), n=header.getUint32(12,true);
+  const model=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+n)));
+  return {model,bin:bytes.subarray(28+n)};
+}
+const vertex=`#version 300 es
+layout(location=0) in vec3 point;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 texCoord;
+uniform mat3 view;
+uniform vec3 center,scale,shift;
+uniform vec2 pan;
+out vec3 N;
+out float clipX;
+out vec2 uv;
+void main(){
+  vec3 p=(point-center)+shift;
+  vec3 v=(view*p)*scale;
+  gl_Position=vec4(v.xy+pan,-v.z,1.);
+  N=view*normal;
+  clipX=p.x;
+  uv=texCoord;
+}`;
+const fragment=`#version 300 es
+precision highp float;
+in vec3 N;
+in float clipX;
+in vec2 uv;
+uniform vec4 color;
+uniform float metal,rough,cutoff;
+uniform bool marked;
+uniform sampler2D imageMap;
+out vec4 pixel;
+void main(){
+  if(clipX>cutoff) discard;
+  vec3 n=normalize(N)*(gl_FrontFacing?1.:-1.);
+  vec3 r=reflect(vec3(0.,0.,-1.),n);
+  vec3 base=marked?texture(imageMap,uv).rgb:color.rgb;
+  float key=max(dot(n,normalize(vec3(-.45,.74,.55))),0.);
+  float fill=max(dot(n,normalize(vec3(.62,.24,.76))),0.);
+  float rim=pow(1.-max(0.,n.z),3.);
+  float strip=pow(max(0.,dot(r,normalize(vec3(-.65,.7,.35)))),mix(80.,5.,rough));
+  float bounce=pow(max(0.,dot(r,normalize(vec3(.92,.1,.3)))),mix(42.,3.,rough));
+  vec3 sky=mix(vec3(.18,.22,.3),vec3(1.,1.08,1.15),smoothstep(-.22,.18,r.y));
+  sky*=.57+.64*smoothstep(-.55,.72,r.x);
+  sky+=vec3(.72,.81,.91)*exp(-pow(abs(r.x+.46)/(.08+rough*.22),2.));
+  sky+=strip*1.9+vec3(.85,.93,1.)*bounce;
+  vec3 diffuse=base*(.35+.69*key+.24*fill);
+  vec3 rgb=mix(diffuse,base*(.22+sky*.91),metal)+vec3(.98,.95,.88)*strip*(.42-.23*rough);
+  rgb+=vec3(.24,.31,.4)*rim+vec3(.14,.22,.36)*bounce;
+  if(!gl_FrontFacing) rgb=mix(rgb,vec3(.68,.37,.15),.5);
+  pixel=vec4(pow(max(rgb,vec3(0.)),vec3(.45455)),color.a);
+}`;
+async function start(){
+  const gl=canvas.getContext("webgl2",{alpha:true,antialias:true,premultipliedAlpha:false});
+  if(!gl) throw Error("WebGL 2 is unavailable. Open this file in a browser with graphics acceleration enabled.");
+  canvas.addEventListener("webglcontextlost",()=>{issue.hidden=false;issue.textContent="Graphics interrupted. Reload this file to resume."});
+  const program=gl.createProgram();
+  for(const [kind,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+    const shader=gl.createShader(kind);
+    gl.shaderSource(shader,source); gl.compileShader(shader);
+    if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program,shader);
+  }
+  gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  const u={};
+  for(const key of "view center scale shift pan color metal rough cutoff marked".split(" ")) u[key]=gl.getUniformLocation(program,key);
+  const {model,bin}=unpack();
+  const part=byID("part"),explode=byID("explode"),cut=byID("cut"),spin=byID("spin");
+  byID("name").textContent=model.extras.title;
+  document.title=model.extras.title+" · MacCad";
+  function data(index){
+    const view=model.bufferViews[index];
+    return bin.subarray(view.byteOffset, view.byteOffset+view.byteLength);
+  }
+  // The exporter emits packed, non-interleaved GLB accessors and one optional decal.
+  const texture=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,texture);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  if(model.images){
+    const img=new Image(), url=URL.createObjectURL(new Blob([data(model.images[0].bufferView)],{type:"image/png"}));
+    try {
+      img.src=url; await img.decode();
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.SRGB8_ALPHA8,gl.RGBA,gl.UNSIGNED_BYTE,img);
+    } finally {URL.revokeObjectURL(url)}
+  } else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
+  const seen=new Set(),items=[];
+  for(const node of model.nodes){
+    const {offset,part:id}=node.extras, primitive=model.meshes[node.mesh].primitives[0];
+    const {POSITION,NORMAL,TEXCOORD_0}=primitive.attributes;
+    const marked=TEXCOORD_0!==undefined, material=model.materials[primitive.material].pbrMetallicRoughness;
+    if(!seen.has(id)){
+      part.add(new Option((id+1)+" · "+node.name,String(id)));
+      seen.add(id);
+    }
+    const vao=gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    function upload(index,location,size){
+      const target=location<0?gl.ELEMENT_ARRAY_BUFFER:gl.ARRAY_BUFFER;
+      gl.bindBuffer(target,gl.createBuffer());
+      gl.bufferData(target,data(model.accessors[index].bufferView),gl.STATIC_DRAW);
+      if(location>=0){
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location,size,gl.FLOAT,false,0,0);
+      }
+    }
+    upload(POSITION,0,3);upload(NORMAL,1,3);
+    if(marked) upload(TEXCOORD_0,2,2);
+    upload(primitive.indices,-1,1);
+    const {min,max}=model.accessors[POSITION];
+    items.push({id,offset,min,max,vao,material,marked,count:model.accessors[primitive.indices].count});
+  }
+  gl.bindVertexArray(null);
+  if(gl.getError()!==gl.NO_ERROR) throw Error("The graphics device could not load this model. Export fewer solids and retry.");
+  byID("count").textContent=seen.size.toLocaleString()+" "+(seen.size===1?"part":"parts");
+  part.hidden=seen.size===1;
+  gl.enable(gl.DEPTH_TEST);
+  gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  let yaw,pitch,zoom,panX,panY,center,radius,reach,lo,hi,opaque,glass,spinning=false,frame=0,last=0;
+  const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+  function schedule(){
+    if(!frame) frame=requestAnimationFrame(draw);
+  }
+  function layout(){
+    const all=part.value==="-1", visible=all?items:items.filter(obj=>obj.id===Number(part.value));
+    const amount=all?explode.valueAsNumber/100:0;
+    byID("explosion").hidden=!all||!items.some(obj=>obj.offset.some(n=>n!==0));
+    for(const slider of [cut,explode]) slider.nextElementSibling.value=slider.value+"%";
+    lo=[Infinity,Infinity,Infinity];hi=[-Infinity,-Infinity,-Infinity];
+    opaque=[];glass=[];
+    for(const obj of visible){
+      obj.shift=obj.offset.map(n=>n*amount);
+      obj.middle=obj.min.map((n,i)=>(n+obj.max[i])/2+obj.shift[i]);
+      for(let i=0;i<3;i++){
+        lo[i]=Math.min(lo[i],obj.min[i]+obj.shift[i]);
+        hi[i]=Math.max(hi[i],obj.max[i]+obj.shift[i]);
+      }
+      (obj.material.baseColorFactor[3]<1?glass:opaque).push(obj);
+    }
+    center=lo.map((n,i)=>(n+hi[i])/2);
+    // A tall clock and a flat platter both need breathing room as they spin.
+    // Fit the swept bounds of each body, avoiding empty corners of the assembly.
+    radius=reach=1e-9;
+    for(const obj of visible){
+      const [x,y,z]=obj.middle.map((n,i)=>Math.abs(n-center[i])+(obj.max[i]-obj.min[i])/2);
+      radius=Math.max(radius,Math.hypot(x,y,z));
+      reach=Math.max(reach,Math.hypot(x,z));
+    }
+    schedule();
+  }
+  function draw(now){
+    frame=0;
+    if(spinning){
+      if(last)yaw+=Math.min(50,now-last)*.00035;
+      last=now;schedule();
+    }
+    gl.viewport(0,0,canvas.width,canvas.height);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    const a=Math.sin(yaw),b=Math.cos(yaw),c=Math.sin(pitch),d=Math.cos(pitch);
+    gl.uniformMatrix3fv(u.view,false,[b,-a*c,a*d,0,d,c,-a,-b*c,b*d]);
+    const k=.94*zoom*Math.min(canvas.width/reach,canvas.height/radius);
+    gl.uniform3f(u.scale,k/canvas.width,k/canvas.height,.96/radius);
+    gl.uniform3fv(u.center,center);
+    gl.uniform2f(u.pan,panX,panY);
+    gl.uniform1f(u.cutoff,cut.valueAsNumber?(hi[0]-lo[0])*(.5-cut.valueAsNumber/100):radius*2);
+    function render(obj){
+      const m=obj.material;
+      gl.uniform4fv(u.color,m.baseColorFactor);gl.uniform1f(u.metal,m.metallicFactor);gl.uniform1f(u.rough,m.roughnessFactor);
+      gl.uniform1i(u.marked,obj.marked?1:0);gl.uniform3fv(u.shift,obj.shift);
+      gl.bindVertexArray(obj.vao);
+      gl.drawElements(gl.TRIANGLES,obj.count,gl.UNSIGNED_INT,0);
+    }
+    opaque.forEach(render);
+    if(glass.length){
+      const depth=({middle:p})=>p[0]*a*d+p[1]*c+p[2]*b*d;
+      gl.enable(gl.BLEND);gl.depthMask(false);gl.enable(gl.CULL_FACE);
+      glass.sort((l,r)=>depth(l)-depth(r)).forEach(render);
+      gl.disable(gl.CULL_FACE);gl.depthMask(true);gl.disable(gl.BLEND);
+    }
+  }
+  function play(on){
+    spinning=on;last=0;spin.setAttribute("aria-pressed",String(on));
+    spin.textContent=on?"Pause":"Spin";schedule();
+  }
+  function pose(y,p){
+    play(false);yaw=y;pitch=p;zoom=1;panX=panY=0;
+  }
+  function reset(){
+    part.value="-1";cut.value=explode.value="0";pose(.48,.29);layout();
+  }
+  function orbit(dx,dy){
+    yaw-=dx*.009; pitch=clamp(pitch+dy*.009,-Math.PI/2,Math.PI/2);schedule();
+  }
+  function pan(dx,dy){
+    panX+=2*dx/canvas.clientWidth;panY-=2*dy/canvas.clientHeight;schedule();
+  }
+  function magnify(factor,x=0,y=0){
+    const value=clamp(zoom*factor,.12,32);
+    panX=x+(panX-x)*value/zoom;panY=y+(panY-y)*value/zoom;
+    zoom=value;schedule();
+  }
+  spin.onclick=()=>play(!spinning);byID("reset").onclick=reset;
+  byID("front").onclick=()=>pose(0,0);byID("top").onclick=()=>pose(0,Math.PI/2);
+  part.onchange=()=>{zoom=1;panX=panY=0;cut.value="0";layout()};
+  explode.oninput=cut.oninput=layout;
+  canvas.oncontextmenu=e=>e.preventDefault();
+  canvas.onwheel=e=>{
+    e.preventDefault();
+    magnify(Math.exp(-e.deltaY*(e.deltaMode?.03:.0015)),2*e.offsetX/canvas.clientWidth-1,1-2*e.offsetY/canvas.clientHeight);
+  };
+  const pointers=new Map();
+  canvas.onpointerdown=e=>{
+    play(false);canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e);
+  };
+  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>pointers.delete(e.pointerId);
+  canvas.onpointermove=e=>{
+    const prev=pointers.get(e.pointerId);if(!prev)return;
+    pointers.set(e.pointerId,e);
+    const dx=e.clientX-prev.clientX,dy=e.clientY-prev.clientY;
+    if(pointers.size===2){
+      const other=[...pointers.values()].find(p=>p.pointerId!==e.pointerId);
+      const distance=p=>Math.hypot(p.clientX-other.clientX,p.clientY-other.clientY);
+      pan(dx/2,dy/2);
+      if(distance(prev)>1) magnify(distance(e)/distance(prev));
+    } else if(e.shiftKey||e.buttons===2) pan(dx,dy);
+    else if(pointers.size===1) orbit(dx,dy);
+  };
+  canvas.onkeydown=e=>{
+    const commands={ArrowLeft:()=>orbit(-10,0),ArrowRight:()=>orbit(10,0),ArrowUp:()=>orbit(0,-10),
+      ArrowDown:()=>orbit(0,10),"+":()=>magnify(1.2),"=":()=>magnify(1.2),"-":()=>magnify(1/1.2),Home:reset};
+    if(Object.hasOwn(commands,e.key)){e.preventDefault();play(false);commands[e.key]()}
+  };
+  new ResizeObserver(()=>{
+    const ratio=Math.min(devicePixelRatio||1,2,4096/Math.max(1,canvas.clientWidth,canvas.clientHeight));
+    canvas.width=Math.max(1,Math.round(canvas.clientWidth*ratio));
+    canvas.height=Math.max(1,Math.round(canvas.clientHeight*ratio));schedule();
+  }).observe(canvas);
+  reset();
+  issue.hidden=true;
+}
+start().catch(e=>{issue.textContent=e.message||"Could not load this model."});
+</script>
+</html>

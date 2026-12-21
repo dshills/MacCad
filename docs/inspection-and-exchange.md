@@ -516,6 +516,21 @@ Choose **File → Save or Export…** or find **Save or Export** with Command-K.
 
 Each choice opens its usual options or save panel. If MacCad reports that the document or selection changed, reopen **Save or Export** to use the current model.
 
+### Share an interactive 3D view
+
+Send someone the [Breguet clock](../Examples/README.md#295-breguet-astronomical-clock) they can take apart in a browser. The viewer runs offline and needs only the exported file.
+
+1. Open **295 Breguet Astronomical Clock**. Leave the bodies you want to share visible. Choose **File → Export Interactive 3D…** and save `Breguet.html`. The file name becomes the presentation title.
+2. Open the saved file in a browser with WebGL 2 enabled. Drag to orbit, Shift-drag to pan and scroll to zoom. On a touch screen use one finger to orbit and two to pan or pinch. Choose **Spin** for an automatic turntable.
+3. Slide **Explode** toward 75% to separate the saved groups. **Section** clips the visible meshes from the positive X side. This is an open cut for inspection. Use a section drawing for dimensions or hatching.
+4. Choose a body in **All parts** to inspect it alone. Choose **Front** or **Top** to square up the view. **Reset** restores the assembly and camera.
+
+![Breguet at 75% explosion in the offline browser viewer](screenshots/breguet-interactive.png)
+
+The file carries display meshes, names, finishes and the active Studio decal. It omits feature history and motion. **Explode** appears only when the exported bodies have saved [exploded offsets](#exploded-views) and the full set is displayed. A one-body export has no part picker. To keep large reviews responsive, hide unneeded bodies or specify a smaller set through MCP. Keep exports within 10,000 bodies, 3 million vertices, 5 million triangles and 144 MiB of embedded GLB data.
+
+For automation, use `maccad_export_model` with `format: "html"`, an absolute `.html` path and the document ID. Supply `bodies` to export specific active IDs instead of the visible set, `revision` to check the model version and `overwrite: true` only to replace an existing file.
+
 ## Open, export, and recover files
 
 - Drag one `.maccad` package from Finder into a MacCad document window. MacCad follows your [tab and window preference](getting-started.md#work-with-multiple-models). If the model is already open, MacCad selects its tab or window. Unsaved changes in the current document stay open.

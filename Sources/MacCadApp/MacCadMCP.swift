@@ -476,8 +476,8 @@ struct MacCadMCP {
              requiring: ["revision", "path"]),
         tool("plan_step_export", "Preview component-aware STEP file membership and rebuild issues for the current selection. Omit bodies for all visible. No file is written. Use export_model with format stepZip and the returned revision for a verified ZIP.",
              ["bodies": strings], readOnly: true),
-        tool("export_model", "Export visible or specified active bodies to STEP, STEP ZIP, verified IGES (.igs, .iges, up to 256 flat solids, no names or colors), STL, GLB or USDZ. For 3MF use maccad_export_print. For a single STEP, preserveAssembly:true keeps native components and imported branches. Requires grouped bodies. Use stepZip with revision and a .zip path for multiple verified STEP files with a body manifest. Ordinary step supports at most 2048 bodies. GLB and USDZ use assembled meshes in meters with body finishes and the active Studio decal. Supply revision to require a particular model revision. If features or assembly relationships failed, review the problems before opting into allowPartial with the current revision. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. Set overwrite explicitly to replace a file.",
-             ["format": choice(["step", "stepZip", "iges", "stl", "glb", "usdz"]), "preserveAssembly": boolean, "path": string, "bodies": strings, "overwrite": boolean,
+        tool("export_model", "Export visible or specified active bodies to STEP, STEP ZIP, verified IGES (.igs, .iges, up to 256 flat solids, no names or colors), STL, GLB, USDZ or standalone interactive HTML. HTML embeds the review mesh with its finishes, decal and saved exploded offsets for offline WebGL 2 orbit, isolation and section cuts. For 3MF use maccad_export_print. For a single STEP, preserveAssembly:true keeps native components and imported branches. Requires grouped bodies. Use stepZip with revision and a .zip path for multiple verified STEP files with a body manifest. Ordinary step supports at most 2048 bodies. GLB and USDZ use assembled meshes in meters with body finishes and the active Studio decal. Supply revision to require a particular model revision. If features or assembly relationships failed, review the problems before opting into allowPartial with the current revision. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. Set overwrite explicitly to replace a file.",
+             ["format": choice(["step", "stepZip", "iges", "stl", "glb", "usdz", "html"]), "preserveAssembly": boolean, "path": string, "bodies": strings, "overwrite": boolean,
               "revision": integer, "allowPartial": boolean, "stlQuality": choice(STLQuality.self)], requiring: ["format", "path"]),
         tool("export_print", "Verify and export STL or 3MF at the current revision. Mode 3mf writes one .3mf package with millimeter units, named objects, display colors and assembly positions. Choose bodies or omit for all visible. Use action write with an absolute path. Review unresolved model problems before setting allowPartial:true on write. perBody writes one .stl or a .zip for multiple bodies. nativeUnion writes a fused .stl. For a separated 3mf layout, preview with action layout and plate (width, depth, height, optional margin 5 and gap 3 in mm, allowRotation defaults true). Repeat plate with mode 3mf on write, without a shell review. For assembled 3mf or separateShells with multiple bodies, first call action inspect with the same selection and revision, then pass its reviewID and, if needed, acknowledgeWarnings:true to write. A new inspection replaces this document’s previous review.",
              ["revision": integer, "action": choice(["inspect", "layout", "write"]), "bodies": strings, "mode": choice(PrintingSTLExport.Mode.self), "plate": printPlate,
@@ -2323,8 +2323,8 @@ struct MacCadMCP {
         case "step": suffixes = ["step", "stp"]
         case "iges": suffixes = ["igs", "iges"]
         case "stepZip": try requireRevision(args, in: doc); suffixes = ["zip"]
-        case "stl", "glb", "usdz": suffixes = [format]
-        default: throw MCPFailure("Choose step, stepZip, iges, stl, glb or usdz.")
+        case "stl", "glb", "usdz", "html": suffixes = [format]
+        default: throw MCPFailure("Choose step, stepZip, iges, stl, glb, usdz or html.")
         }
         let quality: STLQuality?
         if format == "stl" { quality = try args.choice("stlQuality", as: STLQuality.self) ?? .standard }
@@ -2340,13 +2340,13 @@ struct MacCadMCP {
             throw MCPFailure("A single STEP supports 2048 bodies. Use stepZip with the current revision and a .zip path.")
         }
         let plan = format == "stepZip" ? STEPSet(selected) : nil, documentID = doc.part.package.manifest.documentId
-        let review = try ["glb", "usdz"].contains(format) ? ReviewExport(doc, bodies: selected) : nil, geometry = doc.geometry
+        let review = try ["glb", "usdz", "html"].contains(format) ? ReviewExport(doc, bodies: selected) : nil, geometry = doc.geometry
         try await withModelExportTicket(in: window) { ticket in
             try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
                 if let plan {
                     let prepared = try await plan.prepare(using: geometry, documentID: documentID, revision: revision, problems: scope.problems)
                     try ticket.validate(); try prepared.write(to: staged)
-                } else if let review { try review.write(to: staged, format: format) }
+                } else if let review { try review.write(to: staged, format: format, title: url.deletingPathExtension().lastPathComponent) }
                 else if let quality { try await geometry.writeSTL(bodies, to: staged, quality: quality) }
                 else if format == "iges" { try await geometry.verifiedIGES(bodies).bytes.write(to: staged) }
                 else { try await geometry.writeVerifiedSTEPExchange(bodies, to: staged) }

@@ -1246,7 +1246,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let revision = target.sceneDocument.part.package.manifest.revision
         MacCadSavePanel.beginSheet(for: window, name: "\((window.title as NSString).deletingPathExtension).\(format)",
                                    types: [UTType(filenameExtension: format) ?? .data],
-                                   message: "Export visible assembled solids with body finishes and the active Studio decal.") { url in
+                                   message: format == "html"
+                                       ? "Share a standalone 3D view of the visible solids and saved exploded layout. Opens offline in a WebGL 2 browser."
+                                       : "Export visible assembled solids with body finishes and the active Studio decal.") { url in
             Task { @MainActor in
                 do {
                     _ = try await MacCadMCP(application: self).export(.init(values: [
@@ -1474,6 +1476,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Export IGES…", to: file, noSheet: true, when: \.canChooseExport) { doc in doc.chooseExport(.step, iges: true) }
         docCmd("Export STL or 3MF…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.chooseExport(.stl) }
         docCmd("Export GLB…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("glb") }
+        docCmd("Export Interactive 3D…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("html") }
         docCmd("Export USDZ…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("usdz") }
         add("Import Sketch DXF…", #selector(importSketchDXF), to: file)
         add("Export Sketch DXF…", #selector(exportSketchDXF), to: file)
