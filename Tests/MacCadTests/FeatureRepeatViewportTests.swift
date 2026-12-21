@@ -167,6 +167,8 @@ final class FeatureRepeatViewportTests: XCTestCase {
                                                    in document: SceneDocument) throws -> RepeatArrangementDiagram {
         let plan = try XCTUnwrap(document.repeatArrangementDiagram(for: try XCTUnwrap(document.command)))
         canvas.update(document: document, diagram: plan, style: WorkspaceStyle(light: false))
+        // Exercise the on-screen label drawing path even in a hidden test window.
+        canvas.display()
         return plan
     }
 

@@ -363,8 +363,11 @@ final class RepeatArrangementCanvas: NSView {
     }
 
     private func label(_ title: String, at point: CGPoint, color: NSColor) {
+        // Core Text copies the attributes during layer display. Give it a concrete
+        // color instead of the SwiftUI-backed NSColor from the workspace theme.
+        let ink = color.usingColorSpace(.sRGB) ?? NSColor.textColor
         (title as NSString).draw(at: point, withAttributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 9, weight: .medium), .foregroundColor: color,
+            .font: NSFont.monospacedSystemFont(ofSize: 9, weight: .medium), .foregroundColor: ink,
         ])
     }
 }
