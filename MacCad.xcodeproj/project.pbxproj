@@ -156,6 +156,12 @@
 		E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */; };
 		172685C3427D41638359558B /* PlateLayoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F4005EF737477284557EE9 /* PlateLayoutView.swift */; };
 		A5C108A50000000000000008 /* ManufacturingChecksEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */; };
+		1E4A166E9E284D0DB731194A /* PrintCalibration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53E0BEAA0D99470A9F14E8C4 /* PrintCalibration.swift */; };
+		E561D8938EDF47CABB5BDC40 /* PrintBedScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB963112069449F4BA5F5430 /* PrintBedScene.swift */; };
+		FC03768BD47044B8A97D505E /* PrintStudioSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F298B57D93E047818521532A /* PrintStudioSheet.swift */; };
+		92542945D2AC4119A6D5540C /* MCPPrintStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1E7B920CBDD40CB84BE2D59 /* MCPPrintStudio.swift */; };
+		303BDF062ED046D3A9813816 /* MakerToolsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EFD5FDBA44B40D8B43D5834 /* MakerToolsSheet.swift */; };
+		438905D9A8C84A6BBBA805F4 /* MakerTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2393B92BF58B40D58C88C2DD /* MakerTools.swift */; };
 		B47E677002ED48838DB20302 /* AssemblyInterference.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20301 /* AssemblyInterference.swift */; };
 		B47E677002ED48838DB20202 /* AssemblyJoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20201 /* AssemblyJoints.swift */; };
 		CDE10F02283BF635E05A6889 /* Suspension.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD8858BED561583E0B2AA003 /* Suspension.swift */; };
@@ -178,6 +184,7 @@
 		1F48FA18F63411D6741174AE /* LinkedAssembly.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EA91691C628D3FB70B80AE1 /* LinkedAssembly.swift */; };
 		F457E5010000000000000002 /* HardwareCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000001 /* HardwareCatalog.swift */; };
 		A5C108A50000000000000002 /* ManufacturingChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000001 /* ManufacturingChecks.swift */; };
+		B633F21E10DA4C5BA08D6580 /* ThreadCoupon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3076A1CC3F02469EB59F82F9 /* ThreadCoupon.swift */; };
 		A5C108A50000000000000004 /* ManufacturingCorrectionPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000003 /* ManufacturingCorrectionPreview.swift */; };
 		F110A7101C23400000000002 /* FittedPartGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000001 /* FittedPartGeometry.swift */; };
 		1EAD5C4E0010000000000002 /* LeadScrewParameters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000001 /* LeadScrewParameters.swift */; };
@@ -384,6 +391,7 @@
 		F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000003 /* HardwareCatalogTests.swift */; };
 		A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000005 /* ManufacturingChecksTests.swift */; };
 		9420A41C75CD4A7DB9311D03 /* PrintStudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AC66A9E6ED1458A98AA6FC8 /* PrintStudioTests.swift */; };
+		E59BA803A233497D8FC54013 /* MakerToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11CED72942ED46468B4C910C /* MakerToolsTests.swift */; };
 		F457E5010000000000000006 /* AdvancedThreadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000005 /* AdvancedThreadTests.swift */; };
 		5C4E0D410000000000000004 /* ScrewDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000003 /* ScrewDriveTests.swift */; };
 		C0F160010000000000000008 /* ModelConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000007 /* ModelConfigurationTests.swift */; };
@@ -723,6 +731,12 @@
 		C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurningRecoverySheet.swift; sourceTree = "<group>"; };
 		C8F4005EF737477284557EE9 /* PlateLayoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlateLayoutView.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksEditor.swift; sourceTree = "<group>"; };
+		53E0BEAA0D99470A9F14E8C4 /* PrintCalibration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintCalibration.swift; sourceTree = "<group>"; };
+		BB963112069449F4BA5F5430 /* PrintBedScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintBedScene.swift; sourceTree = "<group>"; };
+		F298B57D93E047818521532A /* PrintStudioSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintStudioSheet.swift; sourceTree = "<group>"; };
+		E1E7B920CBDD40CB84BE2D59 /* MCPPrintStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPrintStudio.swift; sourceTree = "<group>"; };
+		7EFD5FDBA44B40D8B43D5834 /* MakerToolsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MakerToolsSheet.swift; sourceTree = "<group>"; };
+		2393B92BF58B40D58C88C2DD /* MakerTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MakerTools.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20301 /* AssemblyInterference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyInterference.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20201 /* AssemblyJoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyJoints.swift; sourceTree = "<group>"; };
 		BD8858BED561583E0B2AA003 /* Suspension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Suspension.swift; sourceTree = "<group>"; };
@@ -745,6 +759,7 @@
 		4EA91691C628D3FB70B80AE1 /* LinkedAssembly.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedAssembly.swift; sourceTree = "<group>"; };
 		F457E5010000000000000001 /* HardwareCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalog.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000001 /* ManufacturingChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecks.swift; sourceTree = "<group>"; };
+		3076A1CC3F02469EB59F82F9 /* ThreadCoupon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadCoupon.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000003 /* ManufacturingCorrectionPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingCorrectionPreview.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000001 /* FittedPartGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartGeometry.swift; sourceTree = "<group>"; };
 		1EAD5C4E0010000000000001 /* LeadScrewParameters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewParameters.swift; sourceTree = "<group>"; };
@@ -994,6 +1009,7 @@
 		F457E5010000000000000003 /* HardwareCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalogTests.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000005 /* ManufacturingChecksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksTests.swift; sourceTree = "<group>"; };
 		9AC66A9E6ED1458A98AA6FC8 /* PrintStudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintStudioTests.swift; sourceTree = "<group>"; };
+		11CED72942ED46468B4C910C /* MakerToolsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MakerToolsTests.swift; sourceTree = "<group>"; };
 		F457E5010000000000000005 /* AdvancedThreadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedThreadTests.swift; sourceTree = "<group>"; };
 		5C4E0D410000000000000003 /* ScrewDriveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDriveTests.swift; sourceTree = "<group>"; };
 		C0F160010000000000000007 /* ModelConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelConfigurationTests.swift; sourceTree = "<group>"; };
@@ -1198,6 +1214,7 @@
 				F457E5010000000000000003 /* HardwareCatalogTests.swift */,
 				A5C108A50000000000000005 /* ManufacturingChecksTests.swift */,
 				9AC66A9E6ED1458A98AA6FC8 /* PrintStudioTests.swift */,
+				11CED72942ED46468B4C910C /* MakerToolsTests.swift */,
 				F457E5010000000000000005 /* AdvancedThreadTests.swift */,
 				5C4E0D410000000000000003 /* ScrewDriveTests.swift */,
 				C0F160010000000000000007 /* ModelConfigurationTests.swift */,
@@ -1376,6 +1393,7 @@
 				4EA91691C628D3FB70B80AE1 /* LinkedAssembly.swift */,
 				F457E5010000000000000001 /* HardwareCatalog.swift */,
 				A5C108A50000000000000001 /* ManufacturingChecks.swift */,
+				3076A1CC3F02469EB59F82F9 /* ThreadCoupon.swift */,
 				5D505C170000000000000011 /* PartsList.swift */,
 				19E46A170000000000000011 /* SavedCameraView.swift */,
 				A5C108A50000000000000003 /* ManufacturingCorrectionPreview.swift */,
@@ -1480,6 +1498,12 @@
 				C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */,
 				C8F4005EF737477284557EE9 /* PlateLayoutView.swift */,
 				A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */,
+				53E0BEAA0D99470A9F14E8C4 /* PrintCalibration.swift */,
+				BB963112069449F4BA5F5430 /* PrintBedScene.swift */,
+				F298B57D93E047818521532A /* PrintStudioSheet.swift */,
+				E1E7B920CBDD40CB84BE2D59 /* MCPPrintStudio.swift */,
+				7EFD5FDBA44B40D8B43D5834 /* MakerToolsSheet.swift */,
+				2393B92BF58B40D58C88C2DD /* MakerTools.swift */,
 				3C45AB170000000000000021 /* PartLibraryThumbnail.swift */,
 				3C45AB170000000000000011 /* PartLibraryWindow.swift */,
 				5D505C170000000000000031 /* PartsListPanel.swift */,
@@ -2052,6 +2076,12 @@
 				E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */,
 				172685C3427D41638359558B /* PlateLayoutView.swift in Sources */,
 				A5C108A50000000000000008 /* ManufacturingChecksEditor.swift in Sources */,
+				1E4A166E9E284D0DB731194A /* PrintCalibration.swift in Sources */,
+				E561D8938EDF47CABB5BDC40 /* PrintBedScene.swift in Sources */,
+				FC03768BD47044B8A97D505E /* PrintStudioSheet.swift in Sources */,
+				92542945D2AC4119A6D5540C /* MCPPrintStudio.swift in Sources */,
+				303BDF062ED046D3A9813816 /* MakerToolsSheet.swift in Sources */,
+				438905D9A8C84A6BBBA805F4 /* MakerTools.swift in Sources */,
 				3C45AB170000000000000022 /* PartLibraryThumbnail.swift in Sources */,
 				3C45AB170000000000000012 /* PartLibraryWindow.swift in Sources */,
 				5D505C170000000000000032 /* PartsListPanel.swift in Sources */,
@@ -2309,6 +2339,7 @@
 				1F48FA18F63411D6741174AE /* LinkedAssembly.swift in Sources */,
 				F457E5010000000000000002 /* HardwareCatalog.swift in Sources */,
 				A5C108A50000000000000002 /* ManufacturingChecks.swift in Sources */,
+				B633F21E10DA4C5BA08D6580 /* ThreadCoupon.swift in Sources */,
 				5D505C170000000000000012 /* PartsList.swift in Sources */,
 				19E46A170000000000000012 /* SavedCameraView.swift in Sources */,
 				A5C108A50000000000000004 /* ManufacturingCorrectionPreview.swift in Sources */,
@@ -2396,6 +2427,7 @@
 				F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */,
 				A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */,
 				9420A41C75CD4A7DB9311D03 /* PrintStudioTests.swift in Sources */,
+				E59BA803A233497D8FC54013 /* MakerToolsTests.swift in Sources */,
 				F457E5010000000000000006 /* AdvancedThreadTests.swift in Sources */,
 				5C4E0D410000000000000004 /* ScrewDriveTests.swift in Sources */,
 				C0F160010000000000000008 /* ModelConfigurationTests.swift in Sources */,

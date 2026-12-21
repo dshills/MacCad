@@ -3891,6 +3891,16 @@ final class SceneDocument: ObservableObject {
     }
 
     /// The caller has reviewed shell warnings for these bodies at the supplied revision.
+    func exportPrintStudio(_ review: PrintReviewSnapshot, to url: URL, plate: Int?, replace: Bool) async throws {
+        try review.validate(self)
+        guard canShowSaveOrExport, !fileFinalizing else { throw SketchError.invalid("Finish editing before exporting plates.") }
+        let geometry = geometry, plan = review.plan
+        var failure: Error?
+        try await awaitFileExport(startExchangeExport(evaluationID: review.evaluationID, revision: review.revision,
+            to: url, replacingExisting: replace, activity: "Writing print plates…", onFailure: { failure = $0 },
+            using: { stage in try await plan.write(to:stage,geometry:geometry,plate:plate) })) { failure }
+    }
+
     func writePrintingSTL(_ bodies: [ExportScope.Body], evaluationID: UUID, revision: UInt64,
                           mode: PrintingSTLExport.Mode, quality: STLQuality, to url: URL,
                           replacingExisting: Bool, plate: PrintPlate? = nil) async throws -> PrintingSTLExport.Receipt {
@@ -7620,6 +7630,7 @@ final class SceneDocument: ObservableObject {
 
     @Published var localFaceEditor: LocalFaceEdit?
     @Published var meshInspection: MeshInspection?
+    @Published var printStudioOpen = false
     @Published var shapeStudyOpen = false
     @Published var sculptEditor: SculptEditorItem?
     @Published var surfaceEditor: SurfaceEdit?

@@ -325,7 +325,7 @@ struct MakerTools {
 extension MacCadMCP {
     static var makerToolsTool: Tool {
         tool("maker_tools", """
-             Suggest or preview a native Make It Fit split, fastening detail, bore, vent or edge connector. Require revision and body. \
+             Suggest or preview a native Make It Fit split, fastening detail, bore, vent or edge connector. Require revision and body. Optional preset or savedPrinter + savedMaterial supplies calibrated gaps and dimensions. \
              Use preview then plan_status and apply_plan or cancel_plan. Sizes in mm. Split tries rotations and 2–4 pieces on one axis. \
              Use pieces 0 for automatic, joint key (1.5×size wide), round or plain, shiftMM along the cutting normal. \
              Axis x/y/z selects YZ/XZ/XY, normals +X/−Y/+Z. uMM,vMM are offsets from the bounding center on that plane. \
@@ -336,6 +336,7 @@ extension MacCadMCP {
              """, ["revision":integer,"body":string,"action":choice(["suggest","preview"]),"kind":choice(MakerTools.Kind.self),
                    "axis":choice(MakerTools.Axis.self),"joint":choice(MakerTools.Joint.self),
                    "widthMM":number,"depthMM":number,"heightMM":number,"marginMM":number,
+                   "preset":string,"savedPrinter":string,"savedMaterial":string,
                    "sizeMM":number,"lengthMM":number,"clearanceMM":number,"pieces":integer,
                    "uMM":number,"vMM":number,"shiftMM":number,"slots":integer],
              requiring:["revision","body","action","kind"])
@@ -349,9 +350,19 @@ extension MacCadMCP {
         m.kind = try args.required("kind")
         m.axis = try args.optional("axis") ?? .auto
         m.joint = try args.optional("joint") ?? .key
-        m.bed = try SIMD3(args.optional("widthMM") ?? 180, args.optional("depthMM") ?? 180, args.optional("heightMM") ?? 180)
-        m.margin = try args.optional("marginMM") ?? 5
-        m.clearance = try args.optional("clearanceMM") ?? (m.kind == .insert ? 0 : 0.25)
+        let p = args.hasAny(["preset","savedPrinter","savedMaterial"]) ? try printer(args) : nil
+        m.bed = try SIMD3(args.optional("widthMM") ?? p?.width ?? 180,
+                          args.optional("depthMM") ?? p?.depth ?? 180,
+                          args.optional("heightMM") ?? p?.height ?? 180)
+        m.margin = try args.optional("marginMM") ?? p?.margin ?? 5
+        let gap: Double? = switch m.kind {
+        case .insert: 0
+        case .keeper: p?.snap
+        case .magnet, .teardrop: p.map { $0.holeAllowance / 2 }
+        case .hinge, .bearing: p?.clearance
+        default: p?.sliding
+        }
+        m.clearance = try args.optional("clearanceMM") ?? gap ?? 0.25
         m.size = try args.optional("sizeMM") ?? m.kind.defaults.0
         m.length = try args.optional("lengthMM") ?? m.kind.defaults.1
         m.u = try args.optional("uMM") ?? 0
@@ -359,11 +370,12 @@ extension MacCadMCP {
         m.shift = try args.optional("shiftMM") ?? 0
         m.pieces = try args.optional("pieces") ?? 0
         m.slots = try args.optional("slots") ?? 3
-        let p = body.scene.properties
-        let proposal = try m.propose(minimum:p.minimum, maximum:p.maximum, target:id)
+        let bounds = body.scene.properties
+        let proposal = try m.propose(minimum:bounds.minimum, maximum:bounds.maximum, target:id)
         var response = proposal.details
         response["summary"] = proposal.summary
         response["instructions"] = proposal.instructions
+        response["clearanceMM"] = m.clearance
         response["assemblySVG"] = proposal.assemblySVG
         response["steps"] = proposal.recipe.steps
         if action == "preview" {

@@ -1573,6 +1573,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Inspect STL Reference…", to: file, noSheet: true, when: { !$0.editing }) { [weak self] _ in self?.inspectSTL() }
         docCmd("Export STEP…", key: "e", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.chooseExport(.step) }
         docCmd("Export IGES…", to: file, noSheet: true, when: \.canChooseExport) { doc in doc.chooseExport(.step, iges: true) }
+        docCmd("Print Studio…", to: file, noSheet: true, when: \.canChooseExport) { $0.printStudioOpen = true }
         docCmd("Export STL or 3MF…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.chooseExport(.stl) }
         docCmd("Export GLB…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("glb") }
         docCmd("Export Interactive 3D…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("html") }

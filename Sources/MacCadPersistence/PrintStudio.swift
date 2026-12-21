@@ -133,7 +133,10 @@ public struct PrintStudio: Sendable {
 
     public static func plan(_ bodies:[Body], printer p:PrinterProfile, orientation:Orientation = .automatic,
                             assembled:Bool = false, quality:STLQuality = .standard, geometry:GeometryService,
-                            loadAxis:Int? = nil) async throws -> Self {
+                            loadAxis:Int? = nil, overrides:[CADID:Orientation] = [:]) async throws -> Self {
+        guard overrides.isEmpty || (!assembled && Set(overrides.keys).isSubset(of:Set(bodies.map(\.id)))) else {
+            throw SketchError.invalid("Choose separate parts before setting individual orientations.")
+        }
         try p.validate()
         try PrintingSTLExport.validate(bodies)
         guard bodies.count <= 512 else { throw SketchError.invalid("Choose at most 512 solids per print project.") }
@@ -155,7 +158,7 @@ public struct PrintStudio: Sendable {
         if assembled && parts.count > 1 {
             try await checkFits(parts,p,geometry,&warnings)
         }
-        return try arrange(parts,p,orientation,assembled,quality,loadAxis,warnings)
+        return try arrange(parts,p,orientation,assembled,quality,loadAxis,warnings,overrides)
     }
 }
 
@@ -190,7 +193,7 @@ extension PrintStudio {
             let lo = parts.reduce(V(repeating: .infinity)) { simd_min($0,$1.mesh.minimum) }
             let hi = parts.reduce(V(repeating: -.infinity)) { simd_max($0,$1.mesh.maximum) }
             lower = lo; upper = hi
-            let threshold = -sin(p.overhang * .pi / 180)
+            let threshold = -cos(p.overhang * .pi / 180)
             options = Orientation.axes.map { o in
                 let size = abs(o.rotate(hi-lo)), base = min(o.rotate(lo).z,o.rotate(hi).z)
                 var contact = 0.0, down = 0.0
@@ -224,10 +227,10 @@ extension PrintStudio {
         let plate:Int, x,y,w,d:Double
     }
     static func arrange(_ parts:[Part], _ p:PrinterProfile, _ mode:Orientation, _ assembled:Bool, _ quality:STLQuality,
-                        _ loadAxis:Int?, _ initial:[Finding]) throws -> Self {
+                        _ loadAxis:Int?, _ initial:[Finding], _ overrides:[CADID:Orientation]) throws -> Self {
         var findings = initial
         let groups = assembled && !parts.isEmpty ? [Group(parts,p)] : parts.map { Group([$0],p) }
-        let ranked = groups.map { ($0,$0.best(mode)) }.sorted {
+        let ranked = groups.map { ($0,$0.best(overrides[$0.parts[0].body.id] ?? mode)) }.sorted {
             let a = $0.1.size, b = $1.1.size
             return (max(a.x,a.y),a.x*a.y) > (max(b.x,b.y),b.x*b.y)
         }
@@ -288,7 +291,7 @@ extension PrintStudio {
     private static func inspect(_ part:Part, _ pos:Placement, _ p:PrinterProfile, _ loadAxis:Int?,
                                 _ findings:inout [Finding]) throws {
         let id = part.body.id, pose = pos.pose
-        let threshold = -sin(p.overhang * .pi / 180), base = 0.001
+        let threshold = -cos(p.overhang * .pi / 180), base = 0.001
         var down = 0.0, contact = 0.0, worst = 0.0, point = V.zero
         for face in part.triangles {
             let n = pose.vector(face.normal)

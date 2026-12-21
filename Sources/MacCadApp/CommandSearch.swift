@@ -52,7 +52,7 @@ struct CommandSearch: View {
         case vertexPlaneSketch, explodedView, assemblyMotion, mechanism, suspension, structural, loadOptimization, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
-        case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
+        case productConfigurations, printStudio, manufacturingChecks, modelingWorkflows, dependencyInspector
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, angledRectangle, resizeRectangle, dimensionedSlot, dimensionedKeyhole, dimensionedBelt, dimensionedArc, dimensionedArcSlot
         case dimensionedShaft, dimensionedKeyway, angledKeyway, dimensionedSplinedShaft, indexedSplinedShaft
         case regularPolygon, angledPolygon, roundedRectangle, angledRoundedRectangle, dogbonePocket, tBonePocket
@@ -175,6 +175,7 @@ struct CommandSearch: View {
             case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider helical cylindrical pin-slot planar ball lead drive travel interference", { $0.part.active.count >= 2 || !$0.assemblyMotionJoints.isEmpty || !$0.assemblyMotionScrewDrives.isEmpty ? nil : "Create or import two bodies" }) { $0.beginAssemblyMotion() }
             case .screwDrive: Spec("Screw Drive", "create edit lead screw match nut threaded joint assemble axial travel", { $0.canStartScrewDriveSearch ? nil : "Choose an available lead screw and matching nut" }) { $0.beginScrewDrive() }
             case .productConfigurations: Spec("Product Configurations", "parameter overrides save current capture recapture compare variant alternatives family table", { $0.documentParameters.isEmpty && $0.productConfigurations.isEmpty ? "Add document parameters" : nil }) { $0.beginProductConfigurations() }
+            case .printStudio: Spec("Print Studio", "3d printer maker tools build plate fdm filament calibration 3mf supports make it fit", { $0.entry == nil ? "Create or import a solid" : nil }) { $0.printStudioOpen = true }
             case .manufacturingChecks: Spec("Manufacturing Checks", "fabrication fdm 3d printing cnc machining laser sheet cutting overhang tool fit clearance minimum wall", { $0.part.active.isEmpty ? "Create or import a solid" : nil }) { $0.beginManufacturingChecks() }
             case .fitSelection: Spec("Fit Selection", "zoom selected detail focus", { $0.canFitSelection ? nil : "Select a visible sketch, body, or subshape" }) { $0.fitSelection() }
             case .tangentEdges: Spec("Toggle Tangent Edges", "show hide smooth joins viewport") { $0.toggleTangentEdges() }
@@ -302,6 +303,7 @@ struct CommandSearch: View {
                  .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                  .measureSketchPointDistance, .measureCenterDistance, .measureWallThickness: "ruler"
             case .partLibrary, .saveBodyToLibrary, .saveComponentToLibrary: "books.vertical"
+            case .printStudio: "printer.fill"
             case .manufacturingChecks: "checklist"
             case .moveBodies, .moveComponent, .sketchMove: "move.3d"
             default: "pencil.and.outline"
@@ -362,7 +364,7 @@ struct CommandSearch: View {
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .playDrive, .playExplosion, .explodedView,
                        .frameDesigner, .rolledSheet, .gussetPlate, .flexibleComponents, .linkageStudy, .synthesis, .rightAngleDrive, .driveEngineering, .precisionInspection, .compoundMotion,
-                       .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
+                       .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .printStudio, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]

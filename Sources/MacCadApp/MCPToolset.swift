@@ -3,7 +3,7 @@ import Foundation
 extension MacCadMCP {
     /// Optional catalogs reduce the definitions a client loads. They are workflow presets, not a sandbox for an untrusted MCP client.
     enum Toolset: String, CaseIterable {
-        case studies, inspect, studio, drawings, motion, turning, plate, spatial
+        case studies, inspect, studio, drawings, motion, turning, plate, spatial, printing
 
         static func parse(_ args: [String]) throws -> Set<Self> {
             let positions = args.indices.filter { args[$0] == "--mcp-tools" }
@@ -22,6 +22,7 @@ extension MacCadMCP {
 
         var names: Set<String> {
             switch self {
+            case .printing: Self.plans.union(["new_document","import_step","print_studio","export_print","maker_tools","manufacturing_checks","get_topology","measure","check_clearances","set_parameters","edit_parameter","set_body","create_sketch_geometry","extrude","hole","thread","history","design_options","save_document"])
             case .spatial: Self.editable.union(["preview_plan", "plan_status", "apply_plan", "cancel_plan", "new_document", "import_step", "create_sketch_geometry", "get_sketch", "edit_parameter", "set_parameters", "sketch_3d", "frame", "frame_stock", "rolled_sheet", "gusset", "export_tube_pattern", "flexible_components", "spatial_loft", "surface", "shape_study", "sculpt", "reverse_engineer", "inspect_stl", "wrap", "edit_face", "engrave", "extrude", "recognize_features", "get_topology", "measure", "set_body", "check_design", "export_model", "exploded_view", "studio"])
             case .studies: Self.plans.union(["design_options", "shape_study", "surface", "structural", "optimize_loads", "set_requirements", "probe_drivers", "repair_design", "design_study", "tolerance_study", "tolerance_budget", "goal_seek", "solve_pair", "study_status", "cancel_study", "preview_study", "render_study", "export_study", "check_design", "edit_parameter", "set_body", "visual_pick", "probe_stack", "recognize_turning", "measure", "check_clearances", "inspect_clearance", "inspect_fixture", "material_difference", "list_motions", "check_travel", "check_drive", "check_assembly", "plan_removal", "inspect_pull", "motion_envelope", "drive_envelope", "shaft_fit", "iso_fit", "tolerance_stack", "trace_dependencies"])
             case .inspect: Self.common.union(["structural", "visual_pick", "probe_stack", "recognize_turning", "recognize_plate", "capture_fixture", "inspect_fixture", "fit_bolt_circle", "recognize_features", "get_topology", "get_planar_face", "measure_geometry", "measure_section", "measure", "check_design", "verify_design", "tolerance_budget", "check_clearances", "inspect_clearance", "trace_dependencies", "compare_feature", "compare_configurations", "parts_list", "shaft_fit", "iso_fit", "tolerance_stack", "get_sheet_metal", "list_joints", "list_motions", "check_travel", "check_drive", "check_assembly", "plan_removal", "inspect_pull", "motion_envelope", "drive_envelope"])

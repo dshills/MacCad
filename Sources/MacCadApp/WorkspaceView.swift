@@ -714,6 +714,7 @@ struct WorkspaceView: View {
         }
         .sheet(item: $document.meshInspection) { MeshReferencePanel(request: $0, document: document) }
         .sheet(item: $document.localFaceEditor) { LocalFaceEditor(document: document, item: $0) }
+        .sheet(isPresented: $document.printStudioOpen) { PrintStudioSheet(document: document) }
         .sheet(isPresented: $document.shapeStudyOpen) { ShapeStudyPanel(document: document) }
         .sheet(item: $document.sculptEditor) { SculptEditor(document: document, item: $0) }
         .sheet(item: $document.surfaceEditor) { SurfaceEditor(document: document, item: $0) }
@@ -1280,6 +1281,7 @@ struct WorkspaceView: View {
                             .disabled(!document.canOptimizeLoads)
                         Button("Suspension Study…", action: document.openSuspension).disabled(!document.canStartFeature)
                         Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
+                        Button("Print Studio…", systemImage: "printer.fill") { document.printStudioOpen = true }.disabled(!document.canChooseExport)
                         Button("Manufacturing Checks…", action: document.beginManufacturingChecks).disabled(!document.canBeginManufacturingChecks)
                         Button("Make Independent…", action: document.beginMakeInstanceIndependent)
                             .disabled(!document.canMakeInstanceIndependent)

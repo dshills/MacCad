@@ -70,6 +70,8 @@ struct MacCadMCP {
     let visualFrames = NSMapTable<SceneDocument, MCPVisualFrame>(
         keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
 
+    let printStudioReviews = NSMapTable<SceneDocument, PrintReviewSnapshot>(
+        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
     private let printReviews = NSMapTable<SceneDocument, PrintReview>(
         keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
 
@@ -326,7 +328,7 @@ struct MacCadMCP {
         traceDependenciesTool,
         briefTool, visualPickTool, probeStackTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        recognitionTool, topologyTool, measureGeometryTool, exportWallMapTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, exportMillTool, recoverPlateTool, matchPlateTool, designAdapterTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
+        recognitionTool, topologyTool, measureGeometryTool, exportWallMapTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, exportMillTool, recoverPlateTool, matchPlateTool, designAdapterTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool, printStudioTool, makerToolsTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
@@ -917,6 +919,8 @@ struct MacCadMCP {
                 "revision": doc.part.package.manifest.revision, "bodies": bodies.count, "problems": scope.problems
             ]) { _, new in new }
         case "maccad_export_model": return try await export(args, from: window)
+        case "maccad_print_studio": return try await printStudio(args,in:doc,images:&pngs)
+        case "maccad_maker_tools": return try await makerTools(args,in:doc)
         case "maccad_export_print": return try await exportPrint(args, from: doc)
         case "maccad_export_sketch_dxf": return try await exportSketchDXF(args, from: doc)
         case "maccad_manufacturing_checks": return try await manufacturingChecks(args, in: doc)
@@ -2362,7 +2366,7 @@ struct MacCadMCP {
         }
     }
 
-    private func checkExportProblems(_ problems: [String], _ args: Arguments) throws {
+    func checkExportProblems(_ problems: [String], _ args: Arguments) throws {
         guard !problems.isEmpty else { return }
         guard args.values["revision"] != nil, try args.optional("allowPartial") == true else {
             let detail = problems.prefix(5).joined(separator: "\n")
