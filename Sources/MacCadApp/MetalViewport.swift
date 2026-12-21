@@ -309,6 +309,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         let scale = max(1, Int(convertToBacking(NSSize(width: 1, height: 1)).width.rounded()))
         let studio = document.viewportLighting(light: outputLight, increasedContrast: increasedContrast)
+        let faceFinishes = document.viewportFaceFinishes
         let presets = document.viewportAppearancePresets
         // Offscreen hosts can have an old initial drawable but no presentation
         // loop. In that case the latest uploaded pose is the frame to export.
@@ -320,7 +321,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             let rgb = body.rgba.flatMap { values in
                 values.count >= 3 ? SIMD3(Float(values[0]), Float(values[1]), Float(values[2])) : nil
             }
-            return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset, motion: motions[body.id], id: body.id)
+            return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset, motion: motions[body.id], id: body.id, coatings: faceFinishes[body.id] ?? [:])
         }
         var camera = frozen?.camera ?? document.camera
         if let body {
@@ -612,7 +613,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                                 selectedBodies: selection, tools: tools, showingRoles: showingRoles,
                                                 checkingInterference: checkingInterference, changedBodies: changed,
                                                 increasedContrast: increasedContrast, light: light, presets: committedFinishes,
-                                                sources: parts.map { ($0.id, $0.scene.mesh) }, interactionColors: interactionColors)
+                                                sources: parts.map { ($0.id, $0.scene.mesh) }, coatings: document.viewportFaceFinishes, interactionColors: interactionColors)
                 spatialRoutes = exploded ? [] : document.viewportSpatialRoutes
                 sketches = exploded ? [] : document.viewportSketches; sketchProjection = nil
                 try updateSketchPaths(for: document)

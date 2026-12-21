@@ -2222,6 +2222,11 @@ final class SceneDocument: ObservableObject {
     // Only the live viewport reads this draft. Saving and exporting use committed finishes.
     @Published var finishPreview: (body: CADID, finish: BodyFinish)?
 
+    var viewportFaceFinishes: [CADID: [String: BodyAppearancePreset]] {
+        Dictionary(uniqueKeysWithValues: displayPart.package.manifest.bodies.compactMap {
+            $0.faceFinishes.isEmpty ? nil : ($0.id, $0.faceFinishes)
+        })
+    }
     var viewportAppearancePresets: [CADID: BodyAppearancePreset] {
         Dictionary(uniqueKeysWithValues: displayPart.package.manifest.bodies.compactMap { body in
             body.appearance == .default ? nil : (body.id, body.appearance)
@@ -10772,6 +10777,18 @@ final class SceneDocument: ObservableObject {
     func setBodyAppearance(_ appearance: BodyAppearancePreset, for id: CADID) { setBodyAppearance(appearance, for: [id]) }
     func setBodyAppearance(_ appearance: BodyAppearancePreset, for ids: Set<CADID>) {
         saveHistorySetting(when: canStartFeature) { try history.setBodyAppearance(appearance, for: ids) }
+    }
+    func finishTarget(_ id: CADID) -> String? {
+        guard picks.count == 1, let face = picks.first, face.kind == .face,
+              face.version.bodyId == id, part.active[id] == face.version,
+              let mesh = part.visibleAssembledBodies.first(where: { $0.id == id })?.scene.mesh else { return nil }
+        let key = mesh.preferredFaceReference(face.key)
+        return mesh.faceOrdinal(for: key) == nil ? nil : key
+    }
+
+    func coatFace(_ finish: BodyAppearancePreset?, on id: CADID, reference: String) {
+        guard finishTarget(id) == reference else { return }
+        saveHistorySetting(when: canStartFeature) { try history.setFaceFinish(finish, on: id, reference: reference) }
     }
     func canSetAllBodiesVisible(_ shown: Bool) -> Bool {
         guard !editing else { return false }

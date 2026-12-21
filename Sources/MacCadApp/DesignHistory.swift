@@ -64,7 +64,7 @@ struct DesignComparison: Sendable {
                 case .translated(let offset): translation = offset; reasons.append("Moved")
                 case .geometry: reasons.append("Shape or orientation")
                 }
-                if original[id]?.appearance != current[id]?.appearance || l.rgba != r.rgba { reasons.append("Finish") }
+                if original[id]?.appearance != current[id]?.appearance || original[id]?.faceFinishes != current[id]?.faceFinishes || l.rgba != r.rgba { reasons.append("Finish") }
                 if original[id]?.name != current[id]?.name { reasons.append("Name") }
                 if original[id]?.visible != current[id]?.visible { reasons.append("Visibility") }
                 if original[id]?.densityKgM3 != current[id]?.densityKgM3 { reasons.append("Density") }

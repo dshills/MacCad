@@ -1298,6 +1298,10 @@ public final class PartHistory {
         try commitMetadata { $0.setBodyVisibility(shown, for: ids) }
     }
 
+    public func setFaceFinish(_ finish: BodyAppearancePreset?, on id: CADID, reference: String) throws -> Bool {
+        try commitMetadata { try $0.setFaceFinish(finish, on: id, reference: reference) }
+    }
+
     public func setBodyAppearance(_ appearance: BodyAppearancePreset, for id: CADID) throws -> Bool {
         try setBodyAppearance(appearance, for: [id])
     }

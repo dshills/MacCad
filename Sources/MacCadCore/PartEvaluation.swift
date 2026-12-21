@@ -222,6 +222,12 @@ public struct PartEvaluation: Sendable {
     mutating func setMotorDrive(_ drive: MotorDrive?) { package.manifest.motorDrive = drive }
     mutating func setExplodedView(_ layout: ExplodedViewLayout?) { package.manifest.explodedView = layout }
     mutating func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) -> Bool { updateActiveBodies(ids, field: \.visible, value: shown, requireAll: false) }
+    mutating func setFaceFinish(_ finish: BodyAppearancePreset?, on id: CADID, reference: String) throws -> Bool {
+        guard var body = package.manifest.bodies.first(where: { $0.id == id }) else { return false }
+        body.faceFinishes[reference] = finish
+        try body.validateFaceFinishes()
+        return updateActiveBodies([id], field: \.faceFinishes, value: body.faceFinishes)
+    }
     mutating func setBodyAppearance(_ appearance: BodyAppearancePreset, for ids: Set<CADID>) -> Bool { updateActiveBodies(ids, field: \.appearance, value: appearance) }
     mutating func setBodyDensity(_ densityKgM3: Double?, for ids: Set<CADID>) throws -> Bool {
         try BodyRecord.validateDensity(densityKgM3)

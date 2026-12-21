@@ -507,7 +507,7 @@ extension SavedCameraView.Studio.Backdrop {
 
 extension BodyAppearancePreset {
     var studioOpacity: Float {
-        switch self { case .glass: 0.28; case .acrylic: 0.55; case .frostedGlass: 0.68; case .amberGrease: 0.52; default: 1 }
+        switch self { case .custom(let f): Float(f.opacity ?? 1); case .glass: 0.28; case .acrylic: 0.55; case .frostedGlass: 0.68; case .amberGrease: 0.52; default: 1 }
     }
 
     var translucent: Bool { studioOpacity < 1 }
@@ -591,8 +591,9 @@ extension BodyAppearancePreset {
             // The integral part selects the finish, the fractional part encodes a half turn (180°).
             let detail: Float = switch finish.texture {
             case .brushed: 2; case .textured: 3; case .turned: 4; case .metallicFlake: 5; case .pearl: 29
-            case .twill, .milled:
-                (finish.texture == .twill ? Float(24) : Float(30))
+            case .leather: 39; case .rubber: 26; case .enamel: 41; case .ceramic: 42
+            case .twill, .milled, .wood:
+                (finish.texture == .twill ? Float(24) : (finish.texture == .wood ? Float(40) : Float(30)))
                     + min(Float(0.999998), Float(((finish.grainAngleDegrees ?? (finish.texture == .twill ? 45 : 0)) + 180)
                         .truncatingRemainder(dividingBy: 180) / 180))
             case .oxidized: 14; case .anodized: 15; case .polished: 16; case nil: 0

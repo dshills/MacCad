@@ -23,6 +23,7 @@ struct SurfaceStyle {
     float4 tint;
     float4 response;
     float4 decalU, decalV;
+    float2 optical;
 };
 
 struct StudioLighting {
@@ -123,7 +124,7 @@ static float3 domeLight(float3 normal, float3 eye, float3 base, float2 surface, 
 static float3 studioRadiance(float3 color, float3 normal, float3 eye, float4 response,
                              constant StudioLighting &lighting, float4 visibility, float4 reflectedScene,
                              float3 cameraRelative, texture2d<half> probe, float3 indirect = float3(0),
-                             bool detailedDome = true) {
+                             bool detailedDome = true, float reflectivity = 1) {
     const float2 surface = response.xy;
     const uint detail = uint(response.w);
     const float grazing = 1.0 - saturate(dot(normal, eye));
@@ -137,7 +138,7 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float4 res
         const float3 edge = mix(float3(0.47), float3(0.60, 0.79, 1.07), pearl);
         base *= mix(float3(1.0), edge, smoothstep(0.10, 0.85, grazing));
     }
-    const float3 reflectedColor = mix(float3(0.04), base, surface.x);
+    const float3 reflectedColor = reflectivity * mix(float3(0.04), base, surface.x);
     float3 shaded = base * (lighting.ambient * visibility.w + indirect * (1.0 - 0.5 * surface.x));
     const bool gallery = lighting.gallery.w > 0;
     const float3 local = (cameraRelative - lighting.gallery.xyz) * lighting.gallery.w;
@@ -163,8 +164,8 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float4 res
         if (polish > 0.0) {
             environment += polish * (fresnel * studioMetalRoom(ray, surface.y, lighting) * visibility.w - shaded * (0.94 - metalFill));
         }
-        shaded += lighting.reflections * mix(environment, reflectedScene.rgb * fresnel - shaded, reflectedScene.a * gloss);
-        if (detail == 5u || detail == 29u || detail == 37u || detail == 24u) {
+        shaded += reflectivity * lighting.reflections * mix(environment, reflectedScene.rgb * fresnel - shaded, reflectedScene.a * gloss);
+        if (detail == 5u || detail == 29u || detail == 37u || detail == 24u || detail == 41u) {
             shaded = clearcoat(shaded, ray, grazing, local, lighting, visibility, reflectedScene);
         }
     }
@@ -648,8 +649,19 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
             surface.y += 0.09 * forging; normal = relief(v.color.rgb, normal, 0.016 * forging);
             break;
         }
-        case 31u: case 32u: case 36u: case 37u: {
-            const float3 p = style.response.z == -2 ? grainPoint.zxy : (style.response.z == -1 ? grainPoint.yzx : grainPoint);
+        case 41u: case 42u: {
+            const float fine = volumeGrain(grainPoint * 3.5);
+            normal = relief(v.color.rgb, normal, (detail == 41u ? 0.004 : 0.010) * fine);
+            surface.y = saturate(surface.y + 0.022 * fine);
+            color *= 1 + (detail == 41u ? 0.012 : 0.043) * fine;
+            break;
+        }
+        case 40u: case 31u: case 32u: case 36u: case 37u: {
+            float3 p = style.response.z == -2 ? grainPoint.zxy : (style.response.z == -1 ? grainPoint.yzx : grainPoint);
+            if (detail == 40u) {
+                const float a = fract(style.response.w) * M_PI_F;
+                p.xy = float2(p.x * cos(a) - p.y * sin(a), p.y * cos(a) + p.x * sin(a));
+            }
             const float wander = volumeGrain(p * float3(0.007, 0.023, 0.021));
             const float t = (length(p.yz + float2(12.0, 39.0)) + 4.2 * wander) * (detail == 31u ? 1.65 : 2.5);
             const float ring = sin(t) * (1 - smoothstep(0.8, 3.0, fwidth(t)));
@@ -717,7 +729,7 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
             return float4(saturate(plate * sqrt(lighting.exposure)), v.color.a);
         }
         float3 radiance = studioRadiance(color, normal, towardEye, float4(surface, style.response.zw),
-                                         lighting, visibility, reflectedScene, v.cameraRelative, probe, indirect);
+                                         lighting, visibility, reflectedScene, v.cameraRelative, probe, indirect, true, style.optical.y);
         if (detail == 4u || detail == 6u || detail == 7u) {
             radiance = turnedReflection(radiance, color, v.color.rgb, normal, towardEye, surface.y,
                                         lighting, visibility, reflectedScene.a, detail);
@@ -729,6 +741,11 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
                                                     visibility, reflectedScene, v.cameraRelative, probe, indirect), ink.a);
         }
         float alpha = v.color.a;
+        if (style.optical.x < 1) {
+            const float cosine = dot(normal, towardEye);
+            if (cosine <= 0) discard_fragment();
+            alpha *= mix(style.optical.x, 1.0, powr(1.0 - saturate(cosine), 4.0));
+        }
         if (detail == 12u || detail == 13u || detail == 18u || detail == 19u) {
             const float facing = dot(normal, towardEye);
             if (facing <= 0) discard_fragment();

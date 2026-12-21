@@ -104,9 +104,11 @@ enum ViewportPNG {
     struct Body: Sendable {
         let mesh: DisplayMesh, color: SIMD3<Float>?, preset: BodyAppearancePreset
         let offset: SIMD3<Double>, motion: MotorDrive.Motion?, id: CADID?
+        let coatings: [String: BodyAppearancePreset]
 
         init(mesh: DisplayMesh, color: SIMD3<Float>? = nil, preset: BodyAppearancePreset = .default,
-             offset: SIMD3<Double> = .zero, motion: MotorDrive.Motion? = nil, id: CADID? = nil) {
+             offset: SIMD3<Double> = .zero, motion: MotorDrive.Motion? = nil, id: CADID? = nil, coatings: [String: BodyAppearancePreset] = [:]) {
+            self.coatings = coatings
             self.id = id; self.motion = motion; self.mesh = mesh; self.color = color; self.preset = preset; self.offset = offset
         }
     }
@@ -176,7 +178,10 @@ enum ViewportPNG {
         })
         renderer.bodyAppearance = .init(previewHighlights: cues, increasedContrast: snapshot.increasedContrast, light: snapshot.light,
                                         showsTangentEdges: snapshot.showsTangentEdges, presets: presets,
-                                        sources: snapshot.bodies.map { ($0.id, $0.mesh) })
+                                        sources: snapshot.bodies.map { ($0.id, $0.mesh) },
+                                        coatings: snapshot.bodies.reduce(into: [:]) { result, body in
+                                            if let id = body.id, !body.coatings.isEmpty { result[id] = body.coatings }
+                                        })
         let background = StudioSettings.clearColor(snapshot.studio, light: snapshot.light, increasedContrast: snapshot.increasedContrast,
                                                    forPNG: true)
         let image = try await renderer.captureViewport(width: dimensions.width, height: dimensions.height,
@@ -238,7 +243,7 @@ extension ViewportPNG {
         bodies.map { body in
             ViewportPNG.Body(mesh: body.scene.mesh,
                 color: body.rgba.flatMap { $0.count < 3 ? nil : SIMD3(Float($0[0]), Float($0[1]), Float($0[2])) },
-                preset: records[body.id]?.appearance ?? .default, id: body.id)
+                preset: records[body.id]?.appearance ?? .default, id: body.id, coatings: records[body.id]?.faceFinishes ?? [:])
         }
     }
 

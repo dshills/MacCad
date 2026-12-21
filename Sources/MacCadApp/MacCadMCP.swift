@@ -121,7 +121,8 @@ struct MacCadMCP {
                                            requiring: ["run", "along", "across", "diameter"])
     static let customFinish = modelingObject([
         "hex": string, "metallic": range(0...1), "roughness": range(0.01...1),
-        "texture": choice(BodyFinish.Texture.self), "grainScale": range(0.25...8), "grainAngleDegrees": range(-180...180)
+        "texture": choice(BodyFinish.Texture.self), "grainScale": range(0.25...8), "grainAngleDegrees": range(-180...180),
+        "opacity": range(0.01...1), "reflectivity": range(0...1)
     ], requiring: ["hex", "metallic", "roughness"])
     static let printPlate = modelingObject([
         "width": range(1...10000), "depth": range(1...10000), "height": range(1...10000),
@@ -432,10 +433,10 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "distance"]),
         tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset. \(formulaFunctionHelp)",
              ["revision": integer, "parameters": array(object)], requiring: ["revision", "parameters"]),
-        tool("set_body", "Set a body's name, appearance, visibility or density as one undoable edit. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), optionally texture and grainScale (0.25–8), with grainAngleDegrees (−180 to 180) for twill and milled, or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
+        tool("set_body", "Set a body's name, appearance, visibility or density as one undoable edit. To coat one face, give faceReference from the current mesh plus one opaque appearance or customFinish. Use clearFaceFinish:true with the reference to remove it. For custom finishes, reflectivity controls reflected light, opacity controls whole-body transparency, and wood supports grainAngleDegrees. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), optionally texture and grainScale (0.25–8), with grainAngleDegrees (−180 to 180) for twill and milled, or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
              ["revision": integer, "body": string, "name": string, "visible": boolean, "densityKgM3": densitySchema, "clearDensity": boolean,
               "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish,
-              "copyAppearanceFrom": string, "additionalBodies": array(string, max: 255)],
+              "copyAppearanceFrom": string, "additionalBodies": array(string, max: 255), "faceReference": string, "clearFaceFinish": boolean],
              requiring: ["revision", "body"]),
         tool("set_sketch_visibility", "Show or hide a finished sketch in Solid.",
              ["revision": integer, "sketch": string, "visible": boolean], requiring: ["revision", "sketch", "visible"]),
@@ -1788,7 +1789,22 @@ struct MacCadMCP {
             if !ids.isEmpty { for i in package.manifest.bodies.indices where ids.contains(package.manifest.bodies[i].id) { package.manifest.bodies[i].appearance = appearance } }
             record.name = try args.optional("name") ?? record.name
             record.visible = try args.optional("visible") ?? record.visible
-            record.appearance = appearance
+            if let reference: String = try args.optional("faceReference") {
+                let clear: Bool = try args.optional("clearFaceFinish") ?? false
+                guard additional.isEmpty, clear == choices.isEmpty else {
+                    throw MCPFailure("Choose a single face and either a finish or clearFaceFinish.")
+                }
+                let mesh = body.scene.mesh
+                let key = mesh.preferredFaceReference(reference)
+                guard !reference.isEmpty, mesh.faceOrdinal(for: key) != nil || (clear && record.faceFinishes[reference] != nil) else {
+                    throw MCPFailure("Choose an existing face reference on this body.")
+                }
+                record.faceFinishes[clear && record.faceFinishes[reference] != nil ? reference : key] = clear ? nil : appearance
+                try record.validateFaceFinishes()
+            } else {
+                guard !args.has("clearFaceFinish") else { throw MCPFailure("Supply the face reference to clear.") }
+                record.appearance = appearance
+            }
             package.manifest.bodies[index] = record
         case "maccad_set_sketch_visibility":
             let sketch: CADID = try args.required("sketch")

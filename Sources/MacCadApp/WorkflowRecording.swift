@@ -44,6 +44,7 @@ struct WorkflowRecording {
             if case .custom(let f) = preset {
                 var custom: Object = ["hex": f.hex, "metallic": f.metallic, "roughness": f.roughness]
                 custom["texture"] = f.texture?.rawValue; custom["grainScale"] = f.grainScale; custom["grainAngleDegrees"] = f.grainAngleDegrees
+                custom["opacity"] = f.opacity; custom["reflectivity"] = f.reflectivity
                 args["customFinish"] = custom
             } else { args["appearance"] = preset.rawValue }
         }
@@ -52,6 +53,16 @@ struct WorkflowRecording {
         var byFinish: [BodyAppearancePreset: [String]] = [:]
         for body in after.bodies where current.active[body.id] != nil {
             guard let prior = oldBodies[body.id], prior != body else { continue }
+            if body.faceFinishes != prior.faceFinishes {
+                for key in Set(body.faceFinishes.keys).union(prior.faceFinishes.keys).sorted()
+                    where body.faceFinishes[key] != prior.faceFinishes[key] {
+                    var change: Object = ["body": body.id.description, "faceReference": key]
+                    if let coating = body.faceFinishes[key] { setFinish(coating, in: &change) }
+                    else { change["clearFaceFinish"] = true }
+                    try edited.add(.setBody, change)
+                }
+                if body.name == prior.name && body.visible == prior.visible && body.appearance == prior.appearance { continue }
+            }
             var args: Object = ["body": body.id.description]
             if body.name != prior.name { args["name"] = body.name }
             if body.visible != prior.visible { args["visible"] = body.visible }

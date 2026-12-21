@@ -50,6 +50,7 @@ struct MotionMovie {
     let timing: ShotTiming?
     let timeline: CinemaTimeline?
     private let finishes: [CADID: BodyAppearancePreset]
+    private let coatings: [CADID: [String: BodyAppearancePreset]]
     private let tangents: Bool
 
     /// Fractions mark the centers of the holds. Interpolate only between holds, so
@@ -198,6 +199,7 @@ struct MotionMovie {
         renderer.flexibleScene = FlexibleScene(document.part)
         var presets = document.viewportAppearancePresets
         for id in ghosts { presets[id] = .glass }
+        coatings = document.viewportFaceFinishes.filter { !ghosts.contains($0.key) }
         finishes = presets
         tangents = document.viewportShowsTangentEdges
         try load(bodies, presets: presets, tangents: tangents)
@@ -211,7 +213,7 @@ struct MotionMovie {
         try renderer.setMeshes(bodies.map(\.scene.mesh), colors: colors, light: light)
         renderer.bodyAppearance = .init(increasedContrast: false, light: light, showsTangentEdges: tangents,
             presets: Dictionary(uniqueKeysWithValues: bodies.enumerated().map { ($0.offset, presets[$0.element.id] ?? .default) }),
-            sources: bodies.map { ($0.id, $0.scene.mesh) })
+            sources: bodies.map { ($0.id, $0.scene.mesh) }, coatings: coatings)
     }
 
     // Animate copies of the lens and lights. Start and finish on the authored pose.

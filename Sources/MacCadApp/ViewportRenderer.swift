@@ -425,9 +425,13 @@ final class ViewportRenderer {
     private struct SurfaceFinish {
         let color: SIMD3<Float>
         let response: SIMD4<Float>
+        var optical = SIMD2<Float>(1, 1)
 
         init?(_ preset: BodyAppearancePreset) {
             guard let m = preset.studioMaterial else { return nil }
+            if case .custom(let finish) = preset {
+                optical = SIMD2(Float(finish.opacity ?? 1), Float(finish.reflectivity ?? 1))
+            }
             color = m.color
             response = SIMD4(m.metallic, m.roughness, m.scale, m.detail)
         }
@@ -445,6 +449,7 @@ final class ViewportRenderer {
         let tint, response: SIMD4<Float>
         var decalU = SIMD4<Float>.zero
         var decalV = SIMD4<Float>.zero
+        var optical = SIMD2<Float>(1, 1)
     }
 
     private var decalCache: (UUID, StudioDecal, StudioDecalPlacement, MTLTexture)?
@@ -478,6 +483,7 @@ final class ViewportRenderer {
         var showsTangentEdges = false
         var presets: [Int: BodyAppearancePreset] = [:]
         var sources: [(CADID?, DisplayMesh)] = []
+        var coatings: [CADID: [String: BodyAppearancePreset]] = [:]
         var interactionColors: InteractionColors?
     }
 
@@ -1751,7 +1757,7 @@ final class ViewportRenderer {
         let styles = activeBodies.enumerated().map { index, body in
             let finish = bodyAppearance.presets[index].flatMap(SurfaceFinish.init)
                 ?? SurfaceFinish(studio.finish, base: body.color ?? neutral)
-            return SurfaceStyle(tint: SIMD4(finish.color, -1), response: finish.response)
+            return SurfaceStyle(tint: SIMD4(finish.color, -1), response: finish.response, optical: finish.optical)
         }
         guard let materials = traceMaterialRing.upload(styles, device: device),
               let geometry = traceGeometry ?? buildTraceGeometry(on: command, expand: pipelines.expand) else { return nil }
@@ -2127,7 +2133,7 @@ final class ViewportRenderer {
                 response.z = max(4, Float((.pi * diameter / 1.85).rounded()))
                 if turnedAxis != 2 { response.w = turnedAxis == 0 ? 10 : 11 }
             }
-            return SurfaceStyle(tint: tint, response: response, decalU: decal?.u ?? .zero, decalV: decal?.v ?? .zero)
+            return SurfaceStyle(tint: tint, response: response, decalU: decal?.u ?? .zero, decalV: decal?.v ?? .zero, optical: finish?.optical ?? SIMD2(1, 1))
         }
         func color(_ tint: SIMD4<Float>, finish: SurfaceFinish? = nil, mesh: CachedMesh? = nil, decal: StudioDecalPlacement? = nil) {
             encoder.fragmentValue(surfaceStyle(tint, finish: finish, mesh: mesh, decal: decal), at: 0)
@@ -2207,7 +2213,7 @@ final class ViewportRenderer {
             var reuse = false
             // The renderer uses independent draw slots. The OCCT interference
             // limit applies to authored solids, not repeated display instances.
-            if allowBatch, allowsAssemblyBatch, (8...65_536).contains(activeBodies.count),
+            if allowBatch, style.coatings.isEmpty, allowsAssemblyBatch, (8...65_536).contains(activeBodies.count),
                !drawIndices.isEmpty, selectedFaces.isEmpty, trace == nil, studio?.decal == nil,
                let pipeline = pipelines.batch, transparentStart == nil || pipelines.translucentBatch != nil {
                 if !triedBatch {
@@ -2323,6 +2329,34 @@ final class ViewportRenderer {
                 }
                 var start = 0
                 let ranges = studio == nil ? (selectedFaces[index] ?? []) : (mark.flatMap { mesh.faces[$0.face] } ?? [])
+                if !style.coatings.isEmpty, !skipFinish, !isChanged, !checkingInterference,
+                   !style.previewHighlights.contains(index), style.sources.indices.contains(index),
+                   let id = style.sources[index].0, let coatings = style.coatings[id] {
+                    let source = style.sources[index].1
+                    // Selection takes priority over coatings. Preserve decal coordinates on the marked face.
+                    var spans: [(Range<Int>, SurfaceFinish?, Bool)] = []
+                    var seen = Set<UInt32>()
+                    for key in coatings.keys.sorted() {
+                        guard let ordinal = source.faceOrdinal(for: source.preferredFaceReference(key)),
+                              seen.insert(ordinal).inserted, let painted = mesh.faces[ordinal],
+                              let preset = coatings[key], let material = SurfaceFinish(preset) else { continue }
+                        for span in painted where mark != nil || !ranges.contains(span) {
+                            spans.append((span, material, ordinal == mark?.face))
+                        }
+                    }
+                    for span in ranges where !spans.contains(where: { $0.0 == span }) {
+                        spans.append((span, nil, mark != nil))
+                    }
+                    for (span, material, marked) in spans.sorted(by: { $0.0.lowerBound < $1.0.lowerBound }) {
+                        guard start <= span.lowerBound else { continue }
+                        triangles(start..<span.lowerBound, color: tint, finish: finish)
+                        let color = material.map { SIMD4($0.color, -1) } ?? (marked ? tint : SIMD4(selectionTint, -1))
+                        triangles(span, color: color, finish: material ?? (marked ? finish : nil), decal: marked ? mark : nil)
+                        start = span.upperBound
+                    }
+                    triangles(start..<mesh.indexCount, color: tint, finish: finish)
+                    continue
+                }
                 for selected in ranges {
                     triangles(start..<selected.lowerBound, color: tint, finish: finish)
                     if let mark { triangles(selected, color: tint, finish: finish, decal: mark) }

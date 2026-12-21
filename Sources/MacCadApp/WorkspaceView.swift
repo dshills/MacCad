@@ -3105,6 +3105,65 @@ enum BodyFinishPalette {
     }
 }
 
+private struct MaterialLibrary: View {
+    let current: BodyAppearancePreset
+    let face: Bool
+    let choose: (BodyAppearancePreset?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    @State private var selection: BodyAppearancePreset?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "circle.grid.3x3.fill").foregroundStyle(Color.accentColor)
+                Text(face ? "Finish Selected Face" : "Material Library").font(.title2.weight(.semibold))
+                Spacer()
+                TextField("Find a material", text: $search).textFieldStyle(.roundedBorder).frame(width: 184)
+            }
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(BodyFinishPalette.families) { family in
+                        let items = family.presets.filter {
+                            (!face || !$0.translucent) && (search.isEmpty || family.id.localizedCaseInsensitiveContains(search)
+                                || $0.displayName.localizedCaseInsensitiveContains(search))
+                        }
+                        if !items.isEmpty {
+                            Text(family.id).font(.headline).foregroundStyle(.secondary)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
+                                ForEach(items, id: \.self) { material in
+                                    Button { selection = material } label: {
+                                        VStack(spacing: 5) {
+                                            if let sphere = BodyFinishPalette.swatch(for: material) {
+                                                Image(nsImage: sphere).resizable().interpolation(.high).frame(width: 50, height: 50)
+                                            }
+                                            Text(material.displayName).font(.caption).lineLimit(2).frame(height: 30)
+                                        }
+                                        .frame(maxWidth: .infinity).padding(.vertical, 7)
+                                        .background(RoundedRectangle(cornerRadius: 9).fill(.quaternary.opacity(0.5)))
+                                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(selection == material ? Color.accentColor : .clear, lineWidth: 2))
+                                        .padding(2)
+                                    }.buttonStyle(.plain).accessibilityAddTraits(selection == material ? .isSelected : [])
+                                }
+                            }
+                        }
+                    }
+                }.padding(.trailing, 8)
+            }
+            Divider()
+            HStack {
+                if face { Button("Use Body Finish") { choose(nil) } }
+                Text(selection?.displayName ?? "Choose a material").foregroundStyle(.secondary)
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") { if let selection { choose(selection) } }
+                    .keyboardShortcut(.defaultAction).disabled(selection == nil)
+            }
+        }.padding(20).frame(width: 628, height: 556)
+            .onAppear { if !face && current != .default { selection = current } }
+    }
+}
+
 private struct BodyFinishInspector: View {
     @ObservedObject var document: SceneDocument
     let bodyID: CADID
@@ -3115,12 +3174,17 @@ private struct BodyFinishInspector: View {
     @State private var texture: BodyFinish.Texture?
     @State private var grainScale = 1.0
     @State private var grainAngle = 0.0
+    @State private var opacity = 1.0
+    @State private var reflectivity = 1.0
+    @State private var library = false
+    @State private var faceTarget: String?
 
     private var current: BodyAppearancePreset { document.bodyAppearance(for: bodyID) }
     private var finish: BodyFinish? {
         try? BodyFinish(hex: hex.trimmingCharacters(in: .whitespacesAndNewlines), metallic: metallic, roughness: roughness,
                         texture: texture, grainScale: texture == nil ? nil : grainScale,
-                        grainAngleDegrees: texture == .twill || texture == .milled ? grainAngle : nil)
+                        grainAngleDegrees: texture == .twill || texture == .milled || texture == .wood ? grainAngle : nil,
+                        opacity: opacity == 1 ? nil : opacity, reflectivity: reflectivity == 1 ? nil : reflectivity)
     }
 
     private func setColor(_ r: Double, _ g: Double, _ b: Double) {
@@ -3129,7 +3193,11 @@ private struct BodyFinishInspector: View {
     }
 
     private func start() {
+        opacity = Double(current.studioOpacity)
+        reflectivity = 1
         if case .custom(let saved) = current {
+            opacity = saved.opacity ?? 1
+            reflectivity = saved.reflectivity ?? 1
             hex = saved.hex
             metallic = saved.metallic
             roughness = saved.roughness
@@ -3140,6 +3208,11 @@ private struct BodyFinishInspector: View {
             grainScale = 1
             grainAngle = current == .carbonTwill ? 45 : 0
             texture = switch current {
+            case .blackLeather, .leather, .stitchedLeather: .leather
+            case .walnut, .oak, .mahogany, .marineVarnish: .wood
+            case .ceramicIvory: .ceramic
+            case .racingEnamel: .enamel
+            case .rubber, .slickRubber: .rubber
             case .carbonTwill: .twill
             case .milledAluminum: .milled
             case .auroraPearl: .pearl
@@ -3190,7 +3263,24 @@ private struct BodyFinishInspector: View {
         }
         .pickerStyle(.menu).menuOrder(.fixed).disabled(!document.canStartFeature)
         .help("Set the finish shown in the shaded viewport and Photo Studio")
+        Button("Material Library…", systemImage: "circle.grid.3x3.fill") {
+            faceTarget = nil
+            library = true
+        }.disabled(!document.canStartFeature)
+        if let key = document.finishTarget(bodyID) {
+            Button("Finish Selected Face…", systemImage: "paintbrush.pointed") {
+                faceTarget = key
+                library = true
+            }.disabled(!document.canStartFeature)
+        }
         Button("Custom Finish…", systemImage: "paintpalette", action: start)
+            .sheet(isPresented: $library) {
+                MaterialLibrary(current: current, face: faceTarget != nil) { choice in
+                    if let key = faceTarget { document.coatFace(choice, on: bodyID, reference: key) }
+                    else if let choice { document.setBodyAppearance(choice, for: bodyID) }
+                    library = false
+                }
+            }
             .disabled(!document.canStartFeature)
             .popover(isPresented: $editing) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -3206,13 +3296,15 @@ private struct BodyFinishInspector: View {
                             Text(pattern == .metallicFlake ? "Metallic flake" : pattern.rawValue.capitalized).tag(Optional(pattern))
                         }
                     }
-                    if texture == .twill || texture == .milled {
-                        slider(texture == .twill ? "Weave angle" : "Cut direction", $grainAngle, range: -180...180, step: 1,
+                    if texture == .twill || texture == .milled || texture == .wood {
+                        slider(texture == .twill ? "Weave angle" : "Grain direction", $grainAngle, range: -180...180, step: 1,
                                display: String(format: "%.0f°", grainAngle), accessibility: "Grain direction")
                     }
                     if texture != nil {
                         slider("Grain size", $grainScale, range: 0.25...8, step: 0.25, display: String(format: "%.2f×", grainScale))
                     }
+                    slider("Opacity", $opacity, range: 0.01...1, step: 0.01, display: opacity.formatted(.percent.precision(.fractionLength(0))))
+                    slider("Reflectivity", $reflectivity, range: 0...1, step: 0.01, display: reflectivity.formatted(.percent.precision(.fractionLength(0))))
                     slider("Metallic", $metallic, range: 0...1, step: 0.01, display: metallic.formatted(.percent.precision(.fractionLength(0))))
                     slider("Roughness", $roughness, range: 0.01...1, step: 0.01, display: roughness.formatted(.percent.precision(.fractionLength(0))))
                     HStack {

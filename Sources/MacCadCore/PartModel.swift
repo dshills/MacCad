@@ -3835,15 +3835,22 @@ public struct BodyFinish: Hashable, Codable, Sendable {
     public let metallic, roughness: Double
     public enum Texture: String, Codable, CaseIterable, Sendable {
         case brushed, turned, textured, oxidized, anodized, polished, metallicFlake, twill, milled, pearl
+        case leather, wood, rubber, enamel, ceramic
     }
     public let texture: Texture?
-    public let grainScale, grainAngleDegrees: Double?
-    private enum CodingKeys: String, CodingKey { case color = "hex", metallic, roughness, texture, grainScale, grainAngleDegrees }
+    public let grainScale, grainAngleDegrees, opacity, reflectivity: Double?
+    private enum CodingKeys: String, CodingKey { case color = "hex", metallic, roughness, texture, grainScale, grainAngleDegrees, opacity, reflectivity }
 
     public init(hex: String, metallic: Double, roughness: Double,
-                texture: Texture? = nil, grainScale: Double? = nil, grainAngleDegrees: Double? = nil) throws {
-        if let angle = grainAngleDegrees, !(texture == .twill || texture == .milled) || !(-180...180).contains(angle) {
-            throw SketchError.invalid("Use a grain direction from −180° to 180° for twill or milled surfaces.")
+                texture: Texture? = nil, grainScale: Double? = nil, grainAngleDegrees: Double? = nil,
+                opacity: Double? = nil, reflectivity: Double? = nil) throws {
+        guard (0.01...1).contains(opacity ?? 1), (0...1).contains(reflectivity ?? 1) else {
+            throw SketchError.invalid("Use opacity from 0.01 to 1 and reflectivity from 0 to 1.")
+        }
+        self.opacity = opacity
+        self.reflectivity = reflectivity
+        if let angle = grainAngleDegrees, !(texture == .twill || texture == .milled || texture == .wood) || !(-180...180).contains(angle) {
+            throw SketchError.invalid("Use a grain direction from −180° to 180° for wood, twill or milled surfaces.")
         }
         if let grainScale, texture == nil || !(0.25...8).contains(grainScale) {
             throw SketchError.invalid("Choose a surface texture and a grain scale from 0.25 to 8.")
@@ -3856,13 +3863,14 @@ public struct BodyFinish: Hashable, Codable, Sendable {
         self.texture = texture; self.grainScale = grainScale; self.grainAngleDegrees = grainAngleDegrees
     }
 
-    private static let allowedKeys: Set<String> = ["hex", "metallic", "roughness", "texture", "grainScale", "grainAngleDegrees"]
+    private static let allowedKeys: Set<String> = ["hex", "metallic", "roughness", "texture", "grainScale", "grainAngleDegrees", "opacity", "reflectivity"]
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.wireContainer(requiring: Self.allowedKeys)
         try self.init(hex: values.get("hex"), metallic: values.get("metallic"), roughness: values.get("roughness"),
                       texture: values.getPresent("texture"), grainScale: values.getPresent("grainScale"),
-                      grainAngleDegrees: values.getPresent("grainAngleDegrees"))
+                      grainAngleDegrees: values.getPresent("grainAngleDegrees"),
+                      opacity: values.getPresent("opacity"), reflectivity: values.getPresent("reflectivity"))
     }
 
     public var rgb: SIMD3<Float> { color.rgb }
@@ -3941,6 +3949,23 @@ public struct BodyRecord: Identifiable, Codable, Equatable, Sendable {
     public var name: String
     public var visible: Bool
     public var appearance: BodyAppearancePreset
+    /// Persistent references survive retessellation. Never substitute an ordinal for a missing face.
+    public var faceFinishes: [String: BodyAppearancePreset] = [:]
+    public func validateFaceFinishes() throws {
+        guard faceFinishes.count <= 512,
+              faceFinishes.keys.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 4096 && !$0.contains(where: \.isNewline) }) else {
+            throw SketchError.invalid("Use at most 512 named face finishes per body.")
+        }
+        for value in faceFinishes.values {
+            switch value {
+            case .glass, .acrylic, .frostedGlass, .amberGrease:
+                throw SketchError.invalid("Apply a transparent finish to a whole body.")
+            case .custom(let finish) where (finish.opacity ?? 1) < 1:
+                throw SketchError.invalid("Apply opacity to a whole body.")
+            default: break
+            }
+        }
+    }
     /// Physical density is independent of the visual finish. Absent means unassigned.
     public var densityKgM3: Double?
 
@@ -3956,18 +3981,22 @@ public struct BodyRecord: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
-    private static let allowedKeys: Set<String> = ["id", "name", "visible", "appearance", "densityKgM3"]
+    private static let allowedKeys: Set<String> = ["id", "name", "visible", "appearance", "densityKgM3", "faceFinishes"]
 
     public init(from decoder: Decoder) throws {
         let o = try decoder.wireContainer(requiring: Self.allowedKeys)
         self.init(id: try o.get("id"), name: try o.get("name"), visible: try o.get("visible"),
                   appearance: try o.get("appearance", default: .default), densityKgM3: try o.getPresent("densityKgM3"))
+        faceFinishes = try o.get("faceFinishes", default: [:])
+        try validateFaceFinishes()
         try Self.validateDensity(densityKgM3)
     }
 
     public func encode(to encoder: Encoder) throws {
+        try validateFaceFinishes()
         try Self.validateDensity(densityKgM3)
         var o = encoder.container(keyedBy: WireKey.self)
+        if !faceFinishes.isEmpty { try o.encode(faceFinishes, forKey: "faceFinishes") }
         try o.encode(id, forKey: "id"); try o.encode(name, forKey: "name"); try o.encode(visible, forKey: "visible")
         try o.encodeIfNotDefault(appearance, default: .default, forKey: "appearance")
         try o.encodeIfPresent(densityKgM3, forKey: "densityKgM3")
