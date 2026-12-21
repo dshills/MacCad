@@ -10,10 +10,11 @@ import UniformTypeIdentifiers
 @MainActor
 struct MotionMovie {
     enum Mode: String, CaseIterable, Codable {
-        case showreel, compound, motor, turntable, cinematic, storyboard, cutaway, cinematicCutaway, exploded, stagedExplosion, removal
+        case timeline, showreel, compound, motor, turntable, cinematic, storyboard, cutaway, cinematicCutaway, exploded, stagedExplosion, removal
         var sections: Bool { self == .cutaway || self == .cinematicCutaway }
         var title: String {
             switch self {
+            case .timeline: "Cinema Timeline"
             case .showreel: "Showreel · cameras and motion"
             case .compound: "Compound motion"
             case .motor: "Motor drive"
@@ -47,6 +48,9 @@ struct MotionMovie {
     let compound: CompoundMotion?
     let driveTurns: Double
     let timing: ShotTiming?
+    let timeline: CinemaTimeline?
+    private let finishes: [CADID: BodyAppearancePreset]
+    private let tangents: Bool
 
     /// Fractions mark the centers of the holds. Interpolate only between holds, so
     /// the mechanism keeps moving even when the viewer is studying a detail.
@@ -76,7 +80,12 @@ struct MotionMovie {
     }
 
     init(document: SceneDocument, mode: Mode, seconds: Double?, fps: Int, removal: RemovalMovie? = nil, ghostBodyIDs: [CADID] = [],
-         viewIDs: [CADID]? = nil, viewFractions: [Double]? = nil, holdPercent: Double? = nil, driveTurns: Double? = nil) throws {
+         viewIDs: [CADID]? = nil, viewFractions: [Double]? = nil, holdPercent: Double? = nil, driveTurns: Double? = nil,
+         timeline: CinemaTimeline? = nil) throws {
+        guard (mode == .timeline) == (timeline != nil) else {
+            throw SketchError.invalid("Supply a timeline only in Cinema Timeline mode.")
+        }
+        self.timeline = timeline
         guard (mode == .removal) == (removal != nil), removal?.steps.isEmpty != true else {
             throw SketchError.invalid("Provide a verified removal sequence.")
         }
@@ -85,7 +94,7 @@ struct MotionMovie {
         geometry = document.geometry
         self.mode = mode
         let manifest = document.part.package.manifest
-        let program = mode == .compound || mode == .showreel ? manifest.compoundMotion : nil
+        let program = mode == .compound || mode == .showreel || mode == .timeline ? manifest.compoundMotion : nil
         guard mode != .compound || program != nil else { throw SketchError.invalid("Save a compound motion rig first.") }
         if let program {
             try program.validate(members: Set(document.part.assembledBodies.map(\.id)))
@@ -96,7 +105,10 @@ struct MotionMovie {
         }
         compound = program
         self.driveTurns = driveTurns ?? 1
-        if mode == .storyboard || mode == .showreel {
+        if let timeline {
+            guard viewIDs == nil else { throw SketchError.invalid("Set viewID on individual timeline keys.") }
+            path = try timeline.poses(in: document, settings: document.effectiveStudioSettings ?? StudioSettings.Preset.gallery.settings)
+        } else if mode == .storyboard || mode == .showreel {
             let saved = manifest.savedCameraViews.filter { $0.pose.studio != nil }
             let ids = viewIDs ?? saved.map(\.id)
             guard (2...SavedCameraView.maximumCount).contains(ids.count) else {
@@ -112,10 +124,10 @@ struct MotionMovie {
             guard viewIDs == nil else { throw SketchError.invalid("Choose Storyboard or Showreel for saved cameras.") }
             path = []
         }
-        let motor = (mode == .motor || mode.sections || (mode == .showreel && program == nil)) ? try manifest.motorDrive?.resolve(in: document.part) : nil
+        let motor = (mode == .motor || mode.sections || ((mode == .showreel || mode == .timeline) && program == nil)) ? try manifest.motorDrive?.resolve(in: document.part) : nil
         if mode == .motor, motor == nil { throw SketchError.invalid("Save a motor drive first.") }
         drive = motor
-        let automatic: Double? = mode == .showreel ? max(6, Double(path.count - 1) * 3) : nil
+        let automatic: Double? = mode == .timeline ? 12 : mode == .showreel ? max(6, Double(path.count - 1) * 3) : nil
         let removalSeconds = removal.map { Double($0.segmentCount) * 2 } ?? 6.0
         let defaultSeconds = automatic ?? motor?.duration ?? removalSeconds
         let duration = seconds ?? defaultSeconds
@@ -130,7 +142,14 @@ struct MotionMovie {
         timing = mode == .showreel ? try ShotTiming(count: path.count, frames: frameCount,
             fractions: viewFractions, hold: holdPercent ?? 24) : nil
         guard frameCount >= path.count else { throw SketchError.invalid("Allow a frame for each Studio view.") }
-        bodies = removal == nil ? document.visibleGeometry : document.part.assembledBodies
+        let source = removal == nil ? document.visibleGeometry : document.part.assembledBodies
+        try timeline?.validate(frames: frameCount, visible: Set(source.map(\.id)), drive: program != nil || motor != nil,
+                               explosion: manifest.explodedView != nil)
+        if let order = timeline?.buildOrder {
+            let records = Dictionary(uniqueKeysWithValues: source.map { ($0.id, $0) })
+            let first = Set(order)
+            bodies = order.compactMap { records[$0] } + source.filter { !first.contains($0.id) }
+        } else { bodies = source }
         guard (1...GeometryService.maximumAssemblyBodyCount).contains(bodies.count) else { throw ViewportPNG.Failure.invalidScene }
         let ghosts = Set(ghostBodyIDs)
         guard ghosts.count == ghostBodyIDs.count, ghosts.isSubset(of: Set(bodies.map(\.id))),
@@ -156,7 +175,7 @@ struct MotionMovie {
         let lens = document.camera.studioLens(settings)
         if let removal {
             offsets = [:]; camera = try removal.fitted(lens, bodies: bodies)
-        } else if mode == .storyboard || mode == .showreel {
+        } else if !path.isEmpty {
             offsets = manifest.explodedView?.offsets ?? [:]; camera = Camera(savedPose: path[0])
         } else if mode == .exploded || mode == .stagedExplosion {
             guard let layout = manifest.explodedView else { throw SketchError.invalid("Save an exploded layout first.") }
@@ -179,7 +198,9 @@ struct MotionMovie {
         renderer.flexibleScene = FlexibleScene(document.part)
         var presets = document.viewportAppearancePresets
         for id in ghosts { presets[id] = .glass }
-        try load(bodies, presets: presets, tangents: document.viewportShowsTangentEdges)
+        finishes = presets
+        tangents = document.viewportShowsTangentEdges
+        try load(bodies, presets: presets, tangents: tangents)
     }
 
     private func load(_ bodies: [EvaluatedBody], presets: [CADID: BodyAppearancePreset], tangents: Bool) throws {
@@ -214,12 +235,14 @@ struct MotionMovie {
     // saved lens, exposure, focus plane, light direction and exploded layout.
     func pathPose(_ position: Double) -> (Camera, StudioSettings)? {
         guard path.count >= 2 else { return nil }
+        let sample = timeline?.sample(at: position)
         let phase = timing?.phase(position) ?? (min(1, max(0, position)) * Double(path.count - 1))
-        let index = min(path.count - 2, Int(phase))
+        let index = sample?.index ?? min(path.count - 2, Int(phase))
         let a = path[index], b = path[index + 1]
         guard let left = a.studio, let right = b.studio, let first = path[0].studio else { return nil }
-        let progress = phase - Double(index)
-        let t = progress * progress * (3 - 2 * progress)
+        let progress = sample?.progress ?? (phase - Double(index))
+        let t = sample?.blend ?? (progress * progress * (3 - 2 * progress))
+        let start = timeline?.keys[index], end = timeline?.keys[index + 1]
         func lerp(_ x: Double, _ y: Double) -> Double { x + t * (y - x) }
         func angle(_ x: Double, _ y: Double) -> Double {
             (x + t * (y - x).remainder(dividingBy: 360)).remainder(dividingBy: 360)
@@ -228,12 +251,15 @@ struct MotionMovie {
         if !StudioSettings.rayTracingSupported { photo.rayTracing = false }
         photo.transparentPNG = false
         photo.focalLengthMM = lerp(left.focalLengthMM, right.focalLengthMM)
-        photo.focusOffsetMM = lerp(left.focusOffsetMM, right.focusOffsetMM)
-        photo.aperture = lerp(left.aperture, right.aperture)
-        photo.exposure = lerp(left.exposure, right.exposure)
-        photo.lightRotation = angle(left.lightRotation, right.lightRotation)
+        if let timeline, timeline.keys.contains(where: { $0.focusOffsetMM != nil || $0.aperture != nil }) {
+            photo.depthOfField = true
+        }
+        photo.focusOffsetMM = lerp(start?.focusOffsetMM ?? left.focusOffsetMM, end?.focusOffsetMM ?? right.focusOffsetMM)
+        photo.aperture = lerp(start?.aperture ?? left.aperture, end?.aperture ?? right.aperture)
+        photo.exposure = lerp(start?.exposure ?? left.exposure, end?.exposure ?? right.exposure)
+        photo.lightRotation = angle(start?.lightRotation ?? left.lightRotation, end?.lightRotation ?? right.lightRotation)
         photo.environmentRotation = angle(left.environmentRotation, right.environmentRotation)
-        photo.explodedPercent = lerp(left.explodedPercent, right.explodedPercent)
+        photo.explodedPercent = lerp(start?.explodedPercent ?? left.explodedPercent, end?.explodedPercent ?? right.explodedPercent)
         return (.move(from: Camera(savedPose: a), to: Camera(savedPose: b), progress: Float(progress)), photo)
     }
 
@@ -259,14 +285,16 @@ struct MotionMovie {
                                keepPositive: positive)
     }
 
-    private func caps(_ plane: ViewportSection, motions: [CADID: MotorDrive.Motion]) async throws -> ViewportSectionGeometry {
+    private func caps(_ plane: ViewportSection, visible: [EvaluatedBody], translations: [SIMD3<Double>], motions: [CADID: MotorDrive.Motion]) async throws -> ViewportSectionGeometry {
         var slices: [ViewportSectionGeometry.Slice] = []
-        for body in bodies {
+        for (index, body) in visible.enumerated() {
             try Task.checkCancellation()
             var solid = body.scene.solid
             var bounds = body.scene.properties
-            if let pose = motions[body.id], pose.angle != 0 || pose.translation != .zero {
-                solid = try await geometry.transform(solid, by: pose.transform)
+            var transform = motions[body.id]?.transform ?? RigidTransform()
+            transform.translation = translations[index]
+            if transform.rotation != .zero || transform.translation != .zero {
+                solid = try await geometry.transform(solid, by: transform)
                 bounds = try await geometry.properties(of: solid)
             }
             guard plane.intersects(bounds) else { continue }
@@ -279,8 +307,17 @@ struct MotionMovie {
     }
 
     func motions(at position: Double) -> [CADID: MotorDrive.Motion] {
-        if let compound { return compound.pose(SIMD3(360 * driveTurns * position, 0, 0)) }
-        return drive?.pose(at: position) ?? [:]
+        let phase = timeline?.sample(at: position).drive ?? position
+        if let compound { return compound.pose(SIMD3(360 * driveTurns * phase, 0, 0)) }
+        return drive?.pose(at: phase) ?? [:]
+    }
+
+    func png(at frame: Int) async throws -> Data {
+        let image = try await image(at: frame)
+        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw ViewportPNG.Failure.encode
+        }
+        return data
     }
 
     func image(at frame: Int) async throws -> CGImage {
@@ -289,11 +326,18 @@ struct MotionMovie {
     }
 
     private func enqueue(_ frame: Int) async throws -> ViewportRenderer.PendingImage {
-        let position = Double(frame) / Double(frameCount - 1)
+        guard (0..<frameCount).contains(frame) else { throw SketchError.invalid("Choose a frame inside the movie.") }
+        let position = timeline?.position(frame: frame, count: frameCount) ?? (Double(frame) / Double(frameCount - 1))
+        let sample = timeline?.sample(at: position)
         let step = removal?.frame(at: position)
-        let visible = step.map { current in bodies.filter { !current.absent.contains($0.id) } } ?? bodies
-        if let removal, renderer.bodyAppearance.sources.count != visible.count {
-            try load(visible, presets: removal.records.mapValues(\.appearance), tangents: false)
+        var visible = step.map { current in bodies.filter { !current.absent.contains($0.id) } } ?? bodies
+        if let sample, sample.build < 100 {
+            // Keep the base visible even at zero. Add complete bodies without altering the model.
+            visible = Array(bodies.prefix(1 + Int((Double(bodies.count - 1) * sample.build / 100).rounded())))
+        }
+        if renderer.bodyAppearance.sources.count != visible.count {
+            try load(visible, presets: removal?.records.mapValues(\.appearance) ?? finishes,
+                     tangents: removal == nil && tangents)
         }
         let motions = motions(at: position)
         let poseOnPath = pathPose(position)
@@ -316,10 +360,10 @@ struct MotionMovie {
         if mode == .cinematic || mode == .cinematicCutaway { (view, lighting) = cinematicPose(position) }
         // The progressive still budget belongs to PNG exports, not every movie frame.
         lighting?.pathSamples = 0
-        let plane = mode.sections ? sweepPlane(position) : nil
+        let plane = mode.sections ? sweepPlane(position) : timeline?.cut(at: sample?.section ?? 0, in: bodies)
         if let plane {
-            try renderer.setSection(try await caps(plane, motions: motions))
-        } else if mode.sections {
+            try renderer.setSection(try await caps(plane, visible: visible, translations: translations, motions: motions))
+        } else if mode.sections || timeline != nil {
             try renderer.setSection(nil)
         }
         if mode == .turntable { view.angles.x += Float(frame) * 2 * .pi / Float(frameCount) }
@@ -426,7 +470,7 @@ extension SceneDocument {
             case .compound: manifest.compoundMotion != nil
             case .motor: manifest.motorDrive != nil
             case .turntable, .cinematic, .cutaway, .cinematicCutaway: true
-            case .removal: false
+            case .removal, .timeline: false
             case .storyboard, .showreel: manifest.savedCameraViews.filter { $0.pose.studio != nil }.count >= 2
             case .exploded, .stagedExplosion: manifest.explodedView != nil
             }

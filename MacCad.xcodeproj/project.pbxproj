@@ -297,6 +297,8 @@
 		F065E2CEDB5AF6EE140519DC /* ManufacturingPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CB290E51EF087B2408A2624 /* ManufacturingPlan.swift */; };
 		A5259E564B53D2AD5A61ACE4 /* MechanismCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017D638808D038083C49416A /* MechanismCatalog.swift */; };
 		C2298F7C34DD3EB9BB37AD07 /* MotionMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */; };
+		C33AF0110000000000000001 /* CinemaEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C33AF0120000000000000001 /* CinemaEditor.swift */; };
+		C33AF0110000000000000000 /* CinemaTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = C33AF0120000000000000000 /* CinemaTimeline.swift */; };
 		BB486FD028A54ED199F51823 /* RemovalMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF5CDCA6ACF54225928013CE /* RemovalMovie.swift */; };
 		9A9B9DC6C2454953859DC4FD /* JointPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 369F4985D38A4C2880E3157D /* JointPlayback.swift */; };
 		CD9FAB106C6AE4F584C16118 /* MotorEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A23D80EDF902D53678A417C /* MotorEditor.swift */; };
@@ -464,6 +466,7 @@
 		51A74C1700000000000000B2 /* StudioGroundShadow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000000B1 /* StudioGroundShadow.swift */; };
 		51A74C1700000000000000D2 /* StudioAmbientOcclusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000000D1 /* StudioAmbientOcclusion.swift */; };
 		51A74C170000000000000032 /* StudioRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000031 /* StudioRenderTests.swift */; };
+		C33AF0110000000000000002 /* CinemaTimelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C33AF0120000000000000002 /* CinemaTimelineTests.swift */; };
 		DC5140030000000000000032 /* MechanicalIntelligenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC5140030000000000000031 /* MechanicalIntelligenceTests.swift */; };
 		51A74C1700000000000000C2 /* StudioGroundShadowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000000C1 /* StudioGroundShadowTests.swift */; };
 		51A74C1700000000000000F2 /* StudioAmbientOcclusionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000000F1 /* StudioAmbientOcclusionTests.swift */; };
@@ -902,6 +905,8 @@
 		9CB290E51EF087B2408A2624 /* ManufacturingPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingPlan.swift; sourceTree = "<group>"; };
 		017D638808D038083C49416A /* MechanismCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanismCatalog.swift; sourceTree = "<group>"; };
 		7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionMovie.swift; sourceTree = "<group>"; };
+		C33AF0120000000000000001 /* CinemaEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaEditor.swift; sourceTree = "<group>"; };
+		C33AF0120000000000000000 /* CinemaTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaTimeline.swift; sourceTree = "<group>"; };
 		FF5CDCA6ACF54225928013CE /* RemovalMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemovalMovie.swift; sourceTree = "<group>"; };
 		369F4985D38A4C2880E3157D /* JointPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JointPlayback.swift; sourceTree = "<group>"; };
 		6A23D80EDF902D53678A417C /* MotorEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorEditor.swift; sourceTree = "<group>"; };
@@ -1033,6 +1038,7 @@
 		51A74C1700000000000000B1 /* StudioGroundShadow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioGroundShadow.swift; sourceTree = "<group>"; };
 		51A74C1700000000000000D1 /* StudioAmbientOcclusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioAmbientOcclusion.swift; sourceTree = "<group>"; };
 		51A74C170000000000000031 /* StudioRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioRenderTests.swift; sourceTree = "<group>"; };
+		C33AF0120000000000000002 /* CinemaTimelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaTimelineTests.swift; sourceTree = "<group>"; };
 		DC5140030000000000000031 /* MechanicalIntelligenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanicalIntelligenceTests.swift; sourceTree = "<group>"; };
 		51A74C1700000000000000C1 /* StudioGroundShadowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioGroundShadowTests.swift; sourceTree = "<group>"; };
 		51A74C1700000000000000F1 /* StudioAmbientOcclusionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioAmbientOcclusionTests.swift; sourceTree = "<group>"; };
@@ -1276,6 +1282,7 @@
 				51A74C1700000000000000A1 /* BodyRotationHandleTests.swift */,
 				51A74C170000000000000041 /* StudioWorkspaceTests.swift */,
 				51A74C170000000000000031 /* StudioRenderTests.swift */,
+				C33AF0120000000000000002 /* CinemaTimelineTests.swift */,
 				DC5140030000000000000031 /* MechanicalIntelligenceTests.swift */,
 				51A74C1700000000000000C1 /* StudioGroundShadowTests.swift */,
 				51A74C1700000000000000F1 /* StudioAmbientOcclusionTests.swift */,
@@ -1589,6 +1596,8 @@
 				9CB290E51EF087B2408A2624 /* ManufacturingPlan.swift */,
 				017D638808D038083C49416A /* MechanismCatalog.swift */,
 				7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */,
+				C33AF0120000000000000001 /* CinemaEditor.swift */,
+				C33AF0120000000000000000 /* CinemaTimeline.swift */,
 				FF5CDCA6ACF54225928013CE /* RemovalMovie.swift */,
 				369F4985D38A4C2880E3157D /* JointPlayback.swift */,
 				6A23D80EDF902D53678A417C /* MotorEditor.swift */,
@@ -2215,6 +2224,8 @@
 				F065E2CEDB5AF6EE140519DC /* ManufacturingPlan.swift in Sources */,
 				A5259E564B53D2AD5A61ACE4 /* MechanismCatalog.swift in Sources */,
 				C2298F7C34DD3EB9BB37AD07 /* MotionMovie.swift in Sources */,
+				C33AF0110000000000000001 /* CinemaEditor.swift in Sources */,
+				C33AF0110000000000000000 /* CinemaTimeline.swift in Sources */,
 				BB486FD028A54ED199F51823 /* RemovalMovie.swift in Sources */,
 				9A9B9DC6C2454953859DC4FD /* JointPlayback.swift in Sources */,
 				CD9FAB106C6AE4F584C16118 /* MotorEditor.swift in Sources */,
@@ -2468,6 +2479,7 @@
 				51A74C1700000000000000A2 /* BodyRotationHandleTests.swift in Sources */,
 				51A74C170000000000000042 /* StudioWorkspaceTests.swift in Sources */,
 				51A74C170000000000000032 /* StudioRenderTests.swift in Sources */,
+				C33AF0110000000000000002 /* CinemaTimelineTests.swift in Sources */,
 				DC5140030000000000000032 /* MechanicalIntelligenceTests.swift in Sources */,
 				51A74C1700000000000000C2 /* StudioGroundShadowTests.swift in Sources */,
 				51A74C1700000000000000F2 /* StudioAmbientOcclusionTests.swift in Sources */,

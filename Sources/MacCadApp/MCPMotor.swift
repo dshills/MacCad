@@ -1,10 +1,17 @@
-import Foundation
+import AppKit
 import simd
 import MacCadCore
 import MacCadSketch
 
 extension MacCadMCP {
     static let motorTools: [Tool] = {
+        let key = modelingObject(["fraction": range(0...1), "viewID": string, "curve": choice(CinemaTimeline.Curve.self),
+            "driveFraction": range(0...1), "sectionPercent": range(0...100), "buildPercent": range(0...100),
+            "explodedPercent": range(0...100), "focusOffsetMM": range(SavedCameraView.Studio.focusRange),
+            "aperture": range(SavedCameraView.Studio.apertureRange), "lightRotation": range(-180...180),
+            "exposure": range(-2...2)], requiring: ["fraction"])
+        let timeline = modelingObject(["keys": array(key, min: 2, max: 64), "returnLoop": boolean,
+            "sectionAxis": choice(CinemaTimeline.Axis.self), "keepPositive": boolean, "buildOrder": strings], requiring: ["keys"])
         let track = modelingObject(["keys": array(uniformObject(["fraction", "value"]), min: 2, max: 128), "cycles": integer, "curve": choice(["linear", "smooth"])], requiring: ["keys", "cycles", "curve"])
         let slider = uniformObject(["massKg", "stiffnessNPerMM", "dampingNsPerM", "frictionN", "gravityMPerS2", "lowerMM", "upperMM"])
         let rotor = uniformObject(["inertiaKgM2", "massKg", "offsetMM", "clockingDegrees", "gravityMPerS2", "driveNm",
@@ -27,8 +34,8 @@ extension MacCadMCP {
                   "revision": integer, "drive": drive, "fraction": number, "angleDegrees": number, "samples": integer, "trailBody": string,
                   "ghosts": boolean, "rate": number, "frames": intRange(-100000...100000), "fps": integer,
                   "path": string, "overwrite": boolean, "bodyID": string, "minimumMM": number, "probeBudget": integer], requiring: ["action"]),
-            tool("export_animation", "Write a native 1920×1080 H.264 MP4 of the current model or Studio. Motor uses the saved drive speed unless seconds override it. Cinematic orbits with a moving light and focus pull. storyboard travels 2–20 saved Studio viewIDs in order (default all Studio views), using the first rig and animating lens, light, focus and exploded percentage. showreel travels the same path with the compound drive running (or the saved motor, if present). viewFractions sets times from 0 to 1, holdPercent is 0–80 (default 24). compound uses the current camera. driveTurns is −20 to 20 for either mode with a compound rig, default one, auxiliary inputs neutral. stagedExplosion separates visible groups in layout order then reverses. Optional ghostBodyIDs makes visible bodies glass for the movie only, except in removal. cinematicCutaway combines camera, focus, lighting and section motion. Cutaway sweeps a section through the assembled model and runs the saved motor if present. Turntable, cinematic, undriven cutaway and exploded default to six seconds. Use 0.25–60 seconds. Use mode removal with a removal request as in plan_removal. Rechecks the current assembly including hidden parts, frames an orthographic Studio movie and captions each verified pull. Sequence remove, install or roundTrip. Default two seconds per step, minimum 0.5.",
-                 ["path": string, "mode": choice(MotionMovie.Mode.self), "revision": integer, "viewIDs": strings,
+            tool("export_animation", "Write a native 1920×1080 H.264 MP4 of the current model or Studio. For timeline provide timeline.keys with increasing fractions from 0 to 1. Each viewID recalls a Studio pose (omit for current). Override focus, aperture, light and explosion per key. Curve leaves the key, smooth eases the drive, linear gives steady drive progress, cut holds to the next key. Set driveFraction for slow motion or reversal. Section starts on the negative side of sectionAxis (default y), keepPositive false reverses. Build reveals parts from one to all in buildOrder then assembly order. returnLoop mirrors the path without duplicated endpoints. Supply proofFrame (zero based) with a PNG path for one timeline frame instead of MP4. Motor uses the saved drive speed unless seconds override it. Cinematic orbits with a moving light and focus pull. storyboard travels 2–20 saved Studio viewIDs in order (default all Studio views), using the first rig and animating lens, light, focus and exploded percentage. showreel travels the same path with the compound drive running (or the saved motor, if present). viewFractions sets times from 0 to 1, holdPercent is 0–80 (default 24). compound uses the current camera. driveTurns is −20 to 20 for either mode with a compound rig, default one, auxiliary inputs neutral. stagedExplosion separates visible groups in layout order then reverses. Optional ghostBodyIDs makes visible bodies glass for the movie only, except in removal. cinematicCutaway combines camera, focus, lighting and section motion. Cutaway sweeps a section through the assembled model and runs the saved motor if present. Turntable, cinematic, undriven cutaway and exploded default to six seconds. Use 0.25–60 seconds. Use mode removal with a removal request as in plan_removal. Rechecks the current assembly including hidden parts, frames an orthographic Studio movie and captions each verified pull. Sequence remove, install or roundTrip. Default two seconds per step, minimum 0.5.",
+                 ["path": string, "mode": choice(MotionMovie.Mode.self), "timeline": timeline, "proofFrame": integer, "revision": integer, "viewIDs": strings,
                   "viewFractions": array(range(0...1), min: 2, max: 20), "driveTurns": range(-20...20), "holdPercent": range(0...80), "ghostBodyIDs": strings,
                   "removal": modelingObject(removalProperties, requiring: ["bodyIDs"]), "sequence": choice(RemovalMovie.Sequence.self),
                   "fps": integer, "seconds": number, "overwrite": boolean], requiring: ["revision", "mode", "path"])
@@ -146,7 +153,10 @@ extension MacCadMCP {
 
     func exportAnimation(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
         let doc = window.sceneDocument; try requireRevision(args, in: doc)
-        let url = try args.path(extensions: ["mp4"]), mode: MotionMovie.Mode = try args.required("mode")
+        let mode: MotionMovie.Mode = try args.required("mode")
+        let proof: Int? = try args.optional("proofFrame")
+        guard proof == nil || mode == .timeline else { throw MCPFailure("Choose timeline for a still proof.") }
+        let url = try args.path(extensions: proof == nil ? ["mp4"] : ["png"])
         var removal: RemovalMovie?, report: Object = [:]
         if mode == .removal {
             let source = try await inspectionSource(args, in: doc), plan = try await Self.removalPlan(args.sub("removal"), source: source, geometry: doc.geometry)
@@ -158,11 +168,18 @@ extension MacCadMCP {
         let movie = try MotionMovie(document: doc, mode: mode, seconds: args.optional("seconds"), fps: args.optional("fps") ?? 24,
                                     removal: removal, ghostBodyIDs: args.optional("ghostBodyIDs") ?? [], viewIDs: args.optional("viewIDs"),
                                     viewFractions: args.optional("viewFractions"), holdPercent: args.optional("holdPercent"),
-                                    driveTurns: args.optional("driveTurns"))
+                                    driveTurns: args.optional("driveTurns"), timeline: args.optional("timeline"))
         if let timing = movie.timing { report["viewFractions"] = timing.fractions; report["holdPercent"] = timing.hold * 100 }
         if movie.compound != nil { report["driveTurns"] = movie.driveTurns }
         let overwrite = try args.overwrite()
-        try await withModelExportTicket(in: window) { try await doc.writeMovie(movie, to: url, overwrite: overwrite, ticket: $0) }
+        if let proof {
+            try await writeExport(to: url, overwrite: overwrite, in: window) {
+                try await movie.png(at: proof)
+            }
+            report["proofFrame"] = proof
+        } else {
+            try await withModelExportTicket(in: window) { try await doc.writeMovie(movie, to: url, overwrite: overwrite, ticket: $0) }
+        }
         return report.merging(["path": url.path, "frames": movie.frameCount, "fps": movie.fps, "mode": movie.mode.rawValue]) { _, v in v }
     }
 }

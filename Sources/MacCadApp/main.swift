@@ -1585,6 +1585,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                  ("Export Studio PNG…", .studio)] {
             docCmd(label, to: file, noSheet: true, when: { $0.canExportImage(subject) }) { [weak self] _ in self?.current?.chooseImageExport(subject) }
         }
+        sheetCmd("Cinema Timeline…", to: file, when: \.canExportMovie,
+                 min: NSSize(width: 795, height: 530), pref: NSSize(width: 1000, height: 675)) { doc, close in
+            CinemaEditor(document: doc, close: close)
+        }
         docCmd("Export Animation…", to: file, when: \.canExportMovie) { $0.chooseMovie() }
         docCmd("Shop Drawing…", to: file, when: \.canShowShopDrawing) { [weak self] _ in self?.current?.showShopDrawing() }
         docCmd("Assembly Drawing…", to: file, when: \.canShowAssemblyDrawing) { [weak self] _ in self?.current?.showAssemblyDrawing() }

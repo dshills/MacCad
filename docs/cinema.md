@@ -1,0 +1,51 @@
+# Cinema Timeline
+
+Show the sweep of a watch train, slow down to study the tourbillon and pull back as the plates separate. MacCad renders each pose from the editable solids. The timeline leaves the saved cameras, assembly and motor untouched.
+
+[MacCad](../README.md) · [Motion](assembly-motion.md) · [Photo Studio](inspection-and-exchange.md) · [MCP](mcp.md)
+
+## Film Breguet
+
+1. Open a copy of [Breguet](../Examples/README.md#295-breguet-astronomical-clock). Choose **File → Cinema Timeline**. The first shot uses the first saved Studio view. Without saved views, the editor starts with the current camera and a moving light.
+2. Select the **Chapter** key using the diamond or the **Key** menu. Set **Drive cycle** to 0.20 and **To next** to **Linear**. Select **Tourbillon** and set **Drive cycle** to 0.22. The train now moves only 2% of its cycle on this leg. Use **Time** on an interior key to give the move more screen time.
+3. Scrub halfway from Chapter to Tourbillon. Choose **Add key** to copy the preceding camera and overrides at the playhead. Pick the Tourbillon camera for this key too. Set **Drive cycle** to 0.21. Give the two Tourbillon keys different focus offsets and try ƒ/2. The detail shifts through focus while the camera holds. Positive focus travels toward the lens.
+4. Select **Atelier** and check that **Explode** is 100%. Select **Return loop** to travel back through the sequence without repeating either end frame. The displayed duration includes the return. The diamonds describe the outward journey.
+5. Choose **Save Frame** for an HD PNG. **Timeline → Save JSON** preserves the editable cues separately. **Export Movie** renders a 1920 × 1080 H.264 MP4. Dense sections can preview more slowly than playback speed. The exported file uses the selected frame rate.
+
+## Direct the shot
+
+The first and last keys anchor the take. To delete a middle key, select it and click the trash can. The inspector controls the selected diamond. The scrubber previews any frame. The reset arrow removes an override.
+
+| Control | What changes |
+| --- | --- |
+| Camera | The saved framing, lens, light direction, dome orientation, exposure, focus and explosion travel together. The first shot supplies the overall Studio treatment. Camera moves ease in and out. |
+| To next | **Auto** eases the lighting and effects while the drive advances steadily. **Smooth** eases the drive too. **Linear** keeps drive and effects steady. **Cut** freezes the current pose until the next key. |
+| Drive cycle | 0 through 1 maps to the entire saved motor motion or to **Compound turns** on the first compound input. Set matching values for a pause or decreasing values for reverse. A compound mechanism takes precedence over a motor. |
+| Section | Choose the global axis and retained side. At 0% the section is off. At 50% it crosses the midpoint of the assembled bounding box. Caps follow the current motion and explosion. |
+| Build | Reveal complete visible bodies. At 0% the first body remains as a base. At 100% all bodies are present. Under **Parts**, find a body and click **+** to put it first. Repeat in reveal order. Remaining bodies follow assembly order. The eye toggles glass for the entire movie. |
+| Explode | Use the saved layout. Specify separate percentages on two keys to open or close the assembly. |
+
+## Replay through MCP
+
+The JSON file contains the options for `maccad_export_animation`. Add the document, revision, `mode` set to `timeline` and an absolute output path. Use the same model so the body and camera IDs still resolve. For a still, supply a zero-based `proofFrame` and a PNG path. Omit `proofFrame` for an MP4.
+
+Try this sidecar in **Timeline → Open JSON** with a model in Studio, or pass the fields to MCP. It sweeps the light and exposes the middle of the assembly, then returns to the exterior.
+
+```json
+{
+  "seconds": 6,
+  "fps": 24,
+  "timeline": {
+    "returnLoop": true,
+    "sectionAxis": "y",
+    "keepPositive": true,
+    "keys": [
+      {"fraction": 0, "lightRotation": -40, "sectionPercent": 0},
+      {"fraction": 0.6, "lightRotation": 15, "sectionPercent": 30},
+      {"fraction": 1, "lightRotation": 55, "sectionPercent": 50}
+    ]
+  }
+}
+```
+
+Supply 2–64 keys at increasing fractions from 0 to 1, at least one frame apart. Use 0.25–60 seconds and 12, 24 or 30 fps. Each key can also specify `viewID`, `curve`, `driveFraction`, `buildPercent`, `explodedPercent`, `focusOffsetMM`, `aperture` and `exposure`. Put optional `buildOrder` body IDs in `timeline`. Put `ghostBodyIDs` and `driveTurns` alongside `seconds`. Include `driveTurns` only for compound rigs.
