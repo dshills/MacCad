@@ -128,6 +128,15 @@ struct InlineSolidDimensionDraft {
     let referencedParameters: [String], editableParameters: [DocumentParameter], usage: [String: ParameterUsage]
     let defaultText: String, displayUnit: LengthUnit
     private(set) var target: InlineSolidDimension.Target?, text = "", initialText = ""
+    var ruler: FaceDepthRuler?
+    private(set) var snapped: FaceDepthRuler.Stop?
+
+    mutating func align(to stop: FaceDepthRuler.Stop) {
+        guard target == .featureFormula, ruler != nil else { return }
+        snapped = stop
+        let amount = (stop.depth / displayUnit.multiplier).formatted(.number.grouping(.never).precision(.fractionLength(0...10)))
+        text = "\(amount) \(displayUnit.rawValue)"
+    }
 
     init(dimension: InlineSolidDimension, manifest: PartManifest) throws {
         self.dimension = dimension
@@ -173,11 +182,12 @@ struct InlineSolidDimensionDraft {
     mutating func setTarget(_ target: InlineSolidDimension.Target?) {
         if case .parameter(let name) = target, !editableParameters.contains(where: { $0.name == name }) { return }
         self.target = target
+        snapped = nil
         initialText = target == nil ? "" : parameter?.formula.localized() ?? defaultText
         text = initialText
     }
 
-    mutating func setText(_ text: String) { if target != nil { self.text = text } }
+    mutating func setText(_ text: String) { if target != nil { self.text = text; snapped = nil } }
 
     func package(from source: PartPackage) throws -> PartPackage {
         guard hasChanges, let target else { throw ModelInputError("Enter a changed expression to preview.") }
@@ -237,6 +247,7 @@ struct InlineSolidDimensionDraft {
             throw ModelInputError("The selected dimension did not rebuild.")
         }
         let tolerance = 8 * max(1, abs(dimension.value), abs(value)).ulp
+        if let ruler, let snapped { try ruler.validate(snapped, in: result) }
         guard abs(value - dimension.value) > tolerance else { throw ModelInputError("The expression leaves this dimension unchanged.") }
         // Keep the original proof of the intermediate feature as well as
         // verifying all changed final solids, including dependent outputs.
@@ -335,6 +346,20 @@ struct InlineSolidDimensionEditor: View {
                         Button { update(more) } label: { Image(systemName: "plus").frame(width: 16, height: 18) }
                             .accessibilityLabel("Increase by " + step).help("Increase by " + step)
                     }
+                }
+                if let ruler = draft.ruler, !ruler.stops.isEmpty {
+                    Menu {
+                        ForEach(ruler.stops, id: \.depth) { stop in
+                            Button("\(stop.name)  ·  \(draft.displayUnit.formatEditableLength(stop.depth))") {
+                                document.snapInlineDimension(to: stop)
+                                pendingText = live ? document.inlineSolidDimensionDraft?.text : nil
+                            }
+                        }
+                    } label: {
+                        Label(draft.snapped?.name ?? "Align to parallel face", systemImage: "align.vertical.center")
+                            .lineLimit(1)
+                    }
+                    .help("Set this depth flush with a nearby plane once. Hold Option while dragging for free movement.")
                 }
                 Toggle("Live preview", isOn: $live).toggleStyle(.switch)
                     .onChange(of: live) { _, on in pendingText = on ? draft.text : nil }

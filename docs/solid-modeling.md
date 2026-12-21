@@ -122,6 +122,20 @@ For a local change, choose **Move Face** on a plane or **Resize Face** on a cyli
 
 Drag elsewhere to orbit. If you are looking directly down the drag axis, orbit to an oblique view. When a dimension uses a named parameter, click the value and choose the parameter or feature formula explicitly. A parameter change can affect several parts. For locked or linked sketch circles, unsupported faces and imported geometry, use the source sketch or the appropriate feature command.
 
+### Align a depth to a neighboring face
+
+Make a flush fixture in [06 Modular Pin Fixture](../Examples/06%20Modular%20Pin%20Fixture.maccad). The pins start 12 mm above the plate.
+
+1. Select the plate’s top between the pins. Drag upward until the depth reads **22 mm**. A dashed guide connects the new surface to a pin top. Hold **Option** during the drag to move freely.
+2. For the same result without dragging, choose **Edit Depth → Align to parallel face** and pick the **22 mm** entry. The menu shows the new driving dimension. On a symmetric extrusion that is the full thickness.
+3. Check the overlay. The plate should now meet all twelve pin tops. Choose **Apply**, then press **⌘Z** to restore the original plate.
+
+![The fixture base previewed at 22 mm with a dashed guide to a pin top.](screenshots/depth-alignment.png)
+
+Alignment sets the depth once. It leaves the original feature in control and creates no permanent constraint. The menu groups coplanar targets and offers up to 24 planes from nearby visible solids. Hide distracting parts to narrow the search. A face driven by a formula or shared parameter keeps its expression and does not snap.
+
+Through MCP, use `maccad_edit_face` with the document, revision, `operation: "alignDepth"` and the authored `support` selector from `maccad_get_topology`. Read `targets` for each candidate’s `depthMM` and signed `travelMM`. Repeat the call with its `alignmentFace` and `preview: true`. To apply, send the same request with `preview: false` at the original revision.
+
 ## Engrave a planar face
 
 Put a part number on a plate or sign a dial like [Aurelia](../Examples/README.md#218-aurelia-chronograph). Select one planar face with a persistent reference and choose **Model → Engrave Text…**. Enter a short single-line inscription, choose a typeface and set the cap height and cut depth in millimeters. Adjust the horizontal and vertical offsets from the face centroid along the local sketch axes. A positive angle turns the text counterclockwise in that plane.

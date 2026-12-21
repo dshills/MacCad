@@ -125,13 +125,14 @@ extension SceneDocument {
 extension MacCadMCP {
     private static let boreXYZ: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
     static let localFaceTool = tool("edit_face", """
+        For alignDepth supply a native depth-driving support plane alone to list alignmentFace selectors from other visible solids in assembled position. Supply one returned alignmentFace to preview or apply the matching depth once. Preserves the driver, adds no constraint, and rejects linked formulas.
         For ribs select an inside corner between perpendicular planes. Use support for the base and tangentFace for the wall. Supply ribs with reach along the base, rise along the wall, thickness in mm and count 1–64. The common edge sets the pitch. Revise with featureID and a replacement ribs object.
         For curvatureBlend use two planes sharing one straight edge. Supply setback in mm on support, optional secondSetback on tangentFace (defaults to setback) and endScale (defaults to 1) scaling both at the far end. Direction follows first normal cross second. Edits with featureID and setback preserve optional values unless replaced. Set secondSetback to 0 to link it to setback again.
         For faceBlend select adjacent support and tangentFace on the same solid. Enter a positive radius in mm. To revise the radius, pass featureID and radius alone.
         For fullRound select the rectangular end as support and an adjacent perpendicular plane of the same body as tangentFace. Radius equals half the distance to its opposite wall. Omit distance and radius.
         Edit authored get_topology face selectors on STEP or native solids. Move a plane by signed distance, match a complete cylinder to a coaxial cylinder using replace with distance along the guide normal (positive grows an outer guide or shrinks a bore), replace a plane up to another plane with optional distance (a crossing plane can tilt the target up to 60°), heal a through-hole or remove faces by extending neighbors. With remove, connectedBore true follows a single bore wall to its coaxial steps, countersink and flat or pointed bottom. With boreLayout, pick one cylinder to move or pattern its entire connected bore. Set offsetMM in authored XYZ perpendicular to the axis. For 2–32 copies including the first, use pitchMM for a row or sweepDegrees and pivotMM for a circular array (right hand about the bore axis with dominant coordinate positive, ties X then Y). Full circles omit the duplicate endpoint. A partial sweep includes both ends. Size one complete cylindrical wall with operation diameter and either diameter or radius in mm. Tilt a plane with angleDegrees (±60). Positive angles lower the face along headingDegrees from projected +X (+Y near X normals), right-handed around its outward normal. pivotOffset shifts the hinge from the area centroid along that heading in mm. Supply featureID and changed dimensions to revise an edit. Preview without committing.
         """,
-        ["revision": integer, "support": faceSelector, "operation": choice(["move", "heal", "remove", "replace", "diameter", "tilt", "boreLayout", "fullRound", "faceBlend", "curvatureBlend", "ribs"]),
+        ["revision": integer, "support": faceSelector, "alignmentFace": faceSelector, "operation": choice(["alignDepth", "move", "heal", "remove", "replace", "diameter", "tilt", "boreLayout", "fullRound", "faceBlend", "curvatureBlend", "ribs"]),
          "setback": number, "secondSetback": number, "endScale": number,
          "ribs": modelingObject(["reach": number, "rise": number, "thickness": number, "count": integer], requiring: ["reach", "rise", "thickness", "count"]),
          "distance": number, "diameter": number, "radius": number, "angleDegrees": number, "headingDegrees": number, "pivotOffset": number,
@@ -151,6 +152,8 @@ extension MacCadMCP {
 
     func editFace(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         try requireRevision(args, in: doc)
+        if args.values["operation"] as? String == "alignDepth" { return try await alignDepth(args, in: doc) }
+        guard !args.has("alignmentFace") else { throw MCPFailure("Use alignmentFace only with alignDepth.") }
         let revision = doc.part.package.manifest.revision
         let preview = try args.optional("preview") ?? false
         let distance: Double? = try args.optional("distance")
@@ -580,5 +583,59 @@ struct LocalFaceEditor: View {
                 report = error.localizedDescription
             }
         }
+    }
+}
+
+extension MacCadMCP {
+    private func alignDepth(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        let allowed = ["document", "revision", "operation", "support", "alignmentFace", "preview"]
+        guard args.values.keys.allSatisfy(allowed.contains), doc.supportsInlineOverlay else {
+            throw MCPFailure("Use alignDepth in the main assembly with support, optional alignmentFace and preview.")
+        }
+        let base = doc.part, revision = base.package.manifest.revision
+        let support = try planarFace(args.sub("support"), in: base)
+        let mesh = support.body.scene.mesh
+        let visible = doc.visibleGeometry
+        guard let ordinal = mesh.faceOrdinal(for: support.key),
+              let shown = visible.first(where: { $0.version == support.body.version }),
+              let key = shown.scene.mesh.faceReferences[ordinal] else {
+            throw MCPFailure("Show the support body and choose an active planar face.")
+        }
+        let pick = SceneDocument.Pick(kind: .face, version: shown.version, key: key, meshOrdinal: ordinal)
+        guard let edit = try await DirectFaceEdit.resolve(pick, scope: doc.inlineDimensionScope, in: base, using: doc.geometry),
+              let ruler = FaceDepthRuler(edit: edit, part: base, visible: visible, names: doc.bodyDisplayNames) else {
+            throw MCPFailure("Choose an extrusion cap, pocket floor or hole depth with a literal driving dimension.")
+        }
+        try requireRevision(args, in: doc)
+        func target(_ stop: FaceDepthRuler.Stop) -> Object {
+            let face: Object = ["body": stop.version.bodyId.description, "featureID": stop.version.featureId.description,
+                                "reference": stop.reference]
+            return ["alignmentFace": face, "bodyName": stop.name, "depthMM": stop.depth,
+                    "travelMM": (stop.depth - edit.dimension.value) / edit.scale]
+        }
+        var receipt: Object = ["revision": revision, "driverID": edit.dimension.featureID.description,
+                               "originalDepthMM": edit.dimension.value, "operation": "alignDepth"]
+        guard args.has("alignmentFace") else {
+            receipt["targets"] = ruler.stops.map(target)
+            return receipt
+        }
+        let guide = try planarFace(args.sub("alignmentFace"), in: base)
+        guard let stop = ruler.stops.first(where: { $0.version == guide.body.version && $0.reference == guide.key }) else {
+            throw MCPFailure("Choose an alignmentFace returned by alignDepth on this revision.")
+        }
+        var draft = try InlineSolidDimensionDraft(dimension: edit.dimension, manifest: base.package.manifest)
+        draft.ruler = ruler
+        draft.align(to: stop)
+        let package = try draft.package(from: base.package)
+        let preview = try args.optional("preview") ?? false
+        let result = try await doc.evaluateMCPModel(at: revision, selection: edit.dimension.featureID, preview: preview) { history in
+            let candidate = try await history.prepare(package, editing: edit.dimension.featureID)
+            try draft.validate(candidate, against: base)
+            return candidate
+        }
+        receipt["revision"] = preview ? revision : result.package.manifest.revision
+        receipt["preview"] = preview
+        receipt["target"] = target(stop)
+        return receipt
     }
 }

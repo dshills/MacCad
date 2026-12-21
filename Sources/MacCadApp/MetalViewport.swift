@@ -1009,7 +1009,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             faceDraftID = document.inlineSolidDimensionDraft?.id; didDrag = true
         }
         guard let id = faceDraftID, document.inlineSolidDimensionDraft?.id == id else { return }
-        document.setInlineDimensionText(document.unit.formatEditableLength(max(0.001, (depth * 100).rounded() / 100)))
+        if !event.modifierFlags.contains(.option),
+           let stop = document.inlineSolidDimensionDraft?.ruler?.snap(depth, pixelsPerUnit: drag.pixelsPerUnit) {
+            document.snapInlineDimension(to: stop)
+        } else {
+            document.setInlineDimensionText(document.unit.formatEditableLength(max(0.001, (depth * 100).rounded() / 100)))
+        }
         facePreviewTask?.cancel()
         if finishing {
             if !document.canApplyInlineSolidDimension { document.previewInlineSolidDimension() }

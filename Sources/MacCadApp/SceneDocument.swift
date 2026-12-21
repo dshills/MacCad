@@ -2270,7 +2270,7 @@ final class SceneDocument: ObservableObject {
             && saveOrExportRequest == nil && exportRequest == nil
     }
 
-    private var inlineDimensionScope: InlineSolidDimension.Scope {
+    var inlineDimensionScope: InlineSolidDimension.Scope {
         let manifest = part.package.manifest
         return .init(document: manifest.documentId, revision: manifest.revision, evaluation: part.evaluationID,
                      feature: selectedFeature, body: selectedBody, picks: canvasPartSelectionRevision)
@@ -2344,7 +2344,10 @@ final class SceneDocument: ObservableObject {
     func beginInlineSolidDimension(_ dimension: InlineSolidDimension) -> Bool {
         guard inlineSolidDimensions.contains(dimension) else { return false }
         do {
-            let draft = try InlineSolidDimensionDraft(dimension: dimension, manifest: manifest)
+            var draft = try InlineSolidDimensionDraft(dimension: dimension, manifest: manifest)
+            if let edit = selectedFaceEdit, edit.axis != nil, componentViewport == nil {
+                draft.ruler = FaceDepthRuler(edit: edit, part: part, visible: visibleGeometry, names: bodyDisplayNames)
+            }
             comparesInlineGeometry = true; error = nil; reviewView = .proposed; editingMode = .inlineSolidDimension(draft); viewportGeneration = UUID()
             return true
         } catch { report(error); return false }
@@ -2356,8 +2359,14 @@ final class SceneDocument: ObservableObject {
         if draft.target == target { changeInlineSolidDimension(draft) }
     }
     func setInlineDimensionText(_ text: String) {
-        guard var draft = inlineSolidDimensionDraft, draft.target != nil, draft.text != text else { return }
+        guard var draft = inlineSolidDimensionDraft, draft.target != nil, draft.text != text || draft.snapped != nil else { return }
         draft.setText(text); changeInlineSolidDimension(draft)
+    }
+    func snapInlineDimension(to stop: FaceDepthRuler.Stop) {
+        guard var draft = inlineSolidDimensionDraft, draft.snapped?.depth != stop.depth,
+              let match = draft.ruler?.stops.first(where: { $0.depth == stop.depth && $0.version == stop.version }) else { return }
+        draft.align(to: match)
+        changeInlineSolidDimension(draft)
     }
     private func changeInlineSolidDimension(_ draft: InlineSolidDimensionDraft) {
         if isPreviewing { cancelLoad(keepingPreview: true) }

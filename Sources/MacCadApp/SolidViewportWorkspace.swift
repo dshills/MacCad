@@ -171,6 +171,14 @@ struct SolidViewportWorkspace: View {
                     CameraObserver(camera: viewportCamera) { camera in
                         DirectDimensionLabel(document: document, edit: edit, camera: camera, size: geometry.size, style: style)
                     }
+                } else if let draft = dimensionDraft, let ruler = draft.ruler, draft.hasChanges,
+                          document.inlineSolidDimensionIsCurrent, comparison == nil, activeSection == nil,
+                          let depth = try? Dimensions.length(draft.text, unit: draft.dimension.formula?.lengthUnit ?? draft.displayUnit),
+                          depth > 0, depth.isFinite {
+                    CameraObserver(camera: viewportCamera) { camera in
+                        FaceDepthGuide(ruler: ruler, depth: depth, stop: draft.snapped, camera: camera,
+                                       size: geometry.size, style: style, unit: draft.displayUnit)
+                    }
                 }
                 if showRims, let selected, case .hole(let callout)? = blueprintResults[selected.request]?.anchors {
                     holeSelectionOverlay(callout)

@@ -184,7 +184,10 @@ struct DirectDimensionLabel: View {
                             Image(systemName: edit.dimension.formula == nil ? "pencil" : "function").foregroundStyle(style.linear)
                         }.font(.caption.weight(.medium))
                         Text(value).font(.system(.headline, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
-                        if canDrag { Text("Drag face to resize").font(.caption2).foregroundStyle(.secondary) }
+                        if canDrag {
+                            Text(document.visibleBodyIDs.count > 1 ? "Drag · ⌥ skips snaps" : "Drag face to resize")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                     .frame(width: 142, alignment: .leading).padding(10)
                     .cardBox(radius: 10, fill: .regularMaterial, stroke: style.linear.opacity(0.7))
@@ -267,5 +270,146 @@ struct FaceToolShelf: View {
                 Button(action.title, systemImage: action.icon) { document.runCanvasPartAction(action, on: tools.target) }
             }
         }.fixedSize().accessibilityLabel("More face and part tools")
+    }
+}
+
+/// A ruler travels with the original driver. Targets are sampled once, in assembly
+/// coordinates, so the pointer never has to wait for a new kernel evaluation.
+struct FaceDepthRuler {
+    struct Stop {
+        let version: BodyVersion, reference: String, name: String
+        let point: SIMD3<Double>, depth: Double
+    }
+
+    let edit: DirectFaceEdit
+    let axis: SIMD3<Double>
+    let stops: [Stop]
+
+    init?(edit: DirectFaceEdit, part: PartEvaluation, visible: [EvaluatedBody], names: BodyDisplayNames) {
+        guard let axis = edit.axis else { return nil }
+        if let formula = edit.dimension.formula,
+           !Dimensions.isDimensionLiteral(formula.localized(), kind: .length, unit: formula.lengthUnit) { return nil }
+        self.axis = axis
+        self.edit = edit
+        // Prefer nearby bodies. Keep picking responsive on large assemblies and
+        // dense imported shapes, including those with many coplanar facets.
+        func distance(_ body: EvaluatedBody) -> Double {
+            let box = body.scene.properties
+            return simd_distance_squared(edit.anchor, simd_clamp(edit.anchor, box.minimum, box.maximum))
+        }
+        let others = visible.filter { $0.id != edit.pick.version.bodyId && !$0.scene.mesh.planarFaceKeys.isEmpty }
+            .sorted { distance($0) < distance($1) }
+        var candidates: [Stop] = []
+        var budget = 150_000
+        for body in others.prefix(48) {
+            guard budget > 0, part.active[body.id] == body.version,
+                  let local = part.versions[body.version]?.scene.mesh else { continue }
+            let mesh = body.scene.mesh
+            let name = names.label(for: body.id)
+            var seen = Set<UInt32>()
+            for (triangle, ordinal) in mesh.faceKeys.prefix(min(20_000, budget)).enumerated() {
+                if seen.count == mesh.planarFaceKeys.count { break }
+                budget -= 1
+                guard mesh.planarFaceKeys.contains(ordinal), seen.insert(ordinal).inserted,
+                      let key = local.faceReferences[ordinal], !key.isEmpty,
+                      let p = Self.parallelPoint(mesh, triangle, axis) else { continue }
+                let depth = edit.dimension.value + edit.scale * simd_dot(p - edit.anchor, axis)
+                guard depth.isFinite, depth > 0, abs(depth - edit.dimension.value) > 1e-6 else { continue }
+                candidates.append(Stop(version: body.version, reference: key, name: name, point: p, depth: depth))
+            }
+        }
+        // One magnetic stop per plane. On coincident faces use the nearest
+        // patch for the leader, independent of the order of the body's faces.
+        candidates.sort { simd_distance_squared($0.point, edit.anchor) < simd_distance_squared($1.point, edit.anchor) }
+        var unique: [Stop] = []
+        for item in candidates where !unique.contains(where: { abs($0.depth - item.depth) < 1e-6 }) {
+            unique.append(item)
+            if unique.count == 24 { break }
+        }
+        stops = unique.sorted { $0.depth < $1.depth }
+    }
+
+    // Use only analytic planes, never an apparently flat triangle on a curved wall.
+    private static func parallelPoint(_ mesh: DisplayMesh, _ index: Int, _ axis: SIMD3<Double>) -> SIMD3<Double>? {
+        let i = index * 3
+        let a = mesh.vertices[Int(mesh.indices[i])].position
+        let b = mesh.vertices[Int(mesh.indices[i + 1])].position
+        let c = mesh.vertices[Int(mesh.indices[i + 2])].position
+        let normal = simd_normalize(simd_cross(b - a, c - a))
+        guard simd_length_squared(simd_cross(normal, axis)) < 1e-16 else { return nil }
+        return mesh.worldPoint((a + b + c) / 3)
+    }
+
+    func snap(_ depth: Double, pixelsPerUnit: Double) -> Stop? {
+        guard depth > 0, pixelsPerUnit > 0,
+              let stop = stops.min(by: { abs($0.depth - depth) < abs($1.depth - depth) }),
+              abs(stop.depth - depth) * pixelsPerUnit <= 6 else { return nil }
+        return stop
+    }
+
+    func point(at depth: Double) -> SIMD3<Double> {
+        edit.anchor + axis * ((depth - edit.dimension.value) / edit.scale)
+    }
+
+    func validate(_ stop: Stop, in result: PartEvaluation) throws {
+        // A dependent body can move with the driver. Do not offer Apply if the
+        // reference plane shifted or the new solid never reached the guide.
+        guard let other = result.assembledBody(stop.version)?.scene.mesh,
+              let local = result.versions[stop.version]?.scene.mesh,
+              let ordinal = local.faceOrdinal(for: stop.reference),
+              let i = other.faceKeys.firstIndex(of: ordinal), other.planarFaceKeys.contains(ordinal),
+              let p = Self.parallelPoint(other, i, axis), abs(simd_dot(p - stop.point, axis)) < 1e-6,
+              let mesh = result.assembledBody(edit.pick.version)?.scene.mesh else {
+            throw ModelInputError("The reference moved during the rebuild. Choose a fixed face or enter a depth.")
+        }
+        var checked = Set<UInt32>()
+        for (triangle, key) in mesh.faceKeys.enumerated() where mesh.planarFaceKeys.contains(key) && checked.insert(key).inserted {
+            if let q = Self.parallelPoint(mesh, triangle, axis), abs(simd_dot(q - stop.point, axis)) < 1e-6 { return }
+        }
+        throw ModelInputError("The rebuilt solid did not reach the guide plane. Enter a depth or use Edit Feature.")
+    }
+}
+
+struct FaceDepthGuide: View {
+    let ruler: FaceDepthRuler, depth: Double, stop: FaceDepthRuler.Stop?
+    let camera: Camera, size: CGSize, style: WorkspaceStyle, unit: LengthUnit
+
+    var body: some View {
+        let matrix = camera.matrix(aspect: Float(size.width / max(1, size.height)), relativeTo: camera.center)
+        if size.width >= 380, size.height >= 180,
+           let start = camera.screenPoint(ruler.edit.anchor, matrix: matrix, size: size),
+           let end = camera.screenPoint(ruler.point(at: depth), matrix: matrix, size: size) {
+            let guide = stop.flatMap { camera.screenPoint($0.point, matrix: matrix, size: size) }
+            let leading = end.x < 155 || (end.x < size.width - 160 && (guide?.x ?? end.x) <= end.x)
+            let tag = CGPoint(x: min(size.width - 72, max(72, end.x + (leading ? 92 : -92))),
+                              y: min(size.height - 66, max(72, end.y - 22)))
+            ZStack {
+                Canvas { context, _ in
+                    let leader = Path { $0.addLines([start, end, tag]) }
+                    context.stroke(leader, with: .color(.black.opacity(0.5)), lineWidth: 3.5)
+                    context.stroke(leader, with: .color(style.linear), lineWidth: 1.6)
+                    if let guide {
+                        let line = Path { $0.addLines([end, guide]) }
+                        context.stroke(line, with: .color(.black.opacity(0.5)), lineWidth: 3)
+                        context.stroke(line, with: .color(style.linear), style: StrokeStyle(lineWidth: 2, dash: [6, 3]))
+                    }
+                    for point in [start, end, guide].compactMap({ $0 }) {
+                        let dot = Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
+                        context.fill(dot, with: .color(style.linear))
+                        context.stroke(dot, with: .color(.white), lineWidth: 1.2)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    if let stop {
+                        Label(stop.name, systemImage: "align.vertical.center.fill")
+                            .foregroundStyle(style.linear).font(.caption.weight(.medium))
+                    }
+                    Text(unit.formatEditableLength(depth)).font(.system(.callout, design: .rounded).bold()).monospacedDigit()
+                }
+                .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: 112).padding(7)
+                .cardBox(radius: 9, fill: .regularMaterial, stroke: style.linear.opacity(0.75))
+                .shadow(color: .black.opacity(0.15), radius: 4, y: 2).position(tag)
+            }.frame(width: size.width, height: size.height).allowsHitTesting(false)
+        }
     }
 }

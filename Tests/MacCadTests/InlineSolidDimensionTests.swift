@@ -909,3 +909,54 @@ extension InlineSolidDimensionPartBTests {
         document.cancelEditing()
     }
 }
+
+extension InlineSolidDimensionPartBTests {
+    @MainActor func testDepthAlignmentPreviewsOneNativeDriverAndRespectsScreenTolerance() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let (_, first) = try await makeStock(in: history, thickness: 20, direction: .symmetric)
+        let (_, second) = try await makeStock(in: history, origin: Point2(65, 0), thickness: 16.75)
+        let doc = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { doc.cancelOperations() }
+        let stock = try bodyFor(first.id, in: doc.part), target = try bodyFor(second.id, in: doc.part)
+        let face = try await stock.topFace(at: 10, geometry: service)
+        let edit = try await faceEdit(try XCTUnwrap(stock.scene.mesh.faceOrdinal(for: face.key)), of: stock, in: doc)
+        XCTAssertTrue(doc.beginInlineSolidDimension(edit.dimension))
+        let ruler = try XCTUnwrap(doc.inlineSolidDimensionDraft?.ruler)
+        XCTAssertEqual(ruler.stops.count, 1)
+        let stop = try XCTUnwrap(ruler.snap(33, pixelsPerUnit: 10))
+        XCTAssertNil(ruler.snap(33, pixelsPerUnit: 15))
+        XCTAssertEqual(stop.version, target.version)
+        XCTAssertEqual(stop.depth, 33.5, accuracy: 1e-8)
+        XCTAssertEqual(ruler.point(at: stop.depth).z, 16.75, accuracy: 1e-8)
+        doc.snapInlineDimension(to: stop)
+        await doc.previewInlineSolidDimension()?.value
+        XCTAssertTrue(doc.canApplyInlineSolidDimension, doc.error ?? "Missing alignment preview")
+        XCTAssertEqual(try bodyFor(first.id, in: doc.displayPart).scene.properties.maximum.z, 16.75, accuracy: 1e-6)
+        XCTAssertEqual(try bodyFor(first.id, in: doc.part).scene.properties.maximum.z, 10, accuracy: 1e-6)
+        doc.setInlineDimensionText("34 mm")
+        XCTAssertNil(doc.inlineSolidDimensionDraft?.snapped)
+        XCTAssertFalse(doc.canApplyInlineSolidDimension)
+        doc.cancelEditing()
+
+        let api = MacCadMCP(application: Application())
+        let revision = doc.part.package.manifest.revision
+        var request: MacCadMCP.Object = ["revision": revision, "operation": "alignDepth",
+                                       "support": ["body": stock.id.description, "reference": face.key]]
+        let list = try await api.editFace(.init(values: request), in: doc)
+        let row = try XCTUnwrap((list["targets"] as? [MacCadMCP.Object])?.first)
+        XCTAssertEqual(try XCTUnwrap(row["travelMM"] as? Double), 6.75, accuracy: 1e-8)
+        request["alignmentFace"] = try XCTUnwrap(row["alignmentFace"])
+        request["preview"] = true
+        _ = try await api.editFace(.init(values: request), in: doc)
+        XCTAssertEqual(doc.part.package.manifest.revision, revision)
+        request["preview"] = false
+        _ = try await api.editFace(.init(values: request), in: doc)
+        XCTAssertEqual(try bodyFor(first.id, in: doc.part).scene.properties.minimum.z, -16.75, accuracy: 1e-6)
+        XCTAssertEqual(try bodyFor(second.id, in: doc.part).scene.properties.minimum.z, 0, accuracy: 1e-6)
+        XCTAssertEqual(doc.part.package.manifest.features.count, history.current.package.manifest.features.count)
+        do {
+            _ = try await api.editFace(.init(values: request), in: doc)
+            XCTFail("An old revision must not reuse a snap target")
+        } catch is MCPFailure {}
+    }
+}
