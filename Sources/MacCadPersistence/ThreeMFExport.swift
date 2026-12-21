@@ -6,7 +6,8 @@ extension PrintingSTLExport {
     /// 3MF Core, one independent model object per assembled body. Coordinates already
     /// include committed placements. Display colors do not choose printer materials.
     static func write3MF(_ bodies: [SelectedBody], to staging: URL, geometry: GeometryService,
-                         quality: STLQuality, plate: PrintPlate?) async throws -> Receipt {
+                         quality: STLQuality, plate: PrintPlate?,
+                         prepared: [(VerifiedSTL, PrintStudio.Pose)]? = nil) async throws -> Receipt {
         var xml = ModelXML()
         var colors = [String](), indices = [String: Int](), assignments = [Int]()
         for body in bodies {
@@ -28,14 +29,17 @@ extension PrintingSTLExport {
         var triangles = 0, volume = 0.0
         for (index, body) in bodies.enumerated() {
             try Task.checkCancellation()
-            let mesh = try await verified(body, geometry: geometry, quality: quality)
+            let mesh: VerifiedSTL
+            if let prepared { mesh = prepared[index].0 }
+            else { mesh = try await verified(body, geometry: geometry, quality: quality) }
             let name = attribute(body.name), color = assignments[index]
             try xml.append("""
             <object id="\(index + 2)" type="model" name="\(name)" partnumber="\(body.id)" pid="1" pindex="\(color)">
             """)
             try xml.appendMesh(mesh)
             try xml.append("</object>")
-            let transform = try plate.map { " transform=\"\(try $0.placements[index].transform(for: mesh))\"" } ?? ""
+            let matrix = try prepared?[index].1.transform ?? plate?.placements[index].transform(for: mesh)
+            let transform = matrix.map { " transform=\"\($0)\"" } ?? ""
             items.append("<item objectid=\"\(index + 2)\"\(transform)/>")
             triangles += mesh.triangleCount
             volume += mesh.volume

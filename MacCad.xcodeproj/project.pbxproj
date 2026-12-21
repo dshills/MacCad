@@ -218,6 +218,7 @@
 		57A100010000000000000002 /* ConfigurationSTLArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000001 /* ConfigurationSTLArchive.swift */; };
 		51A74C170000000000000292 /* PrintingSTLExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000291 /* PrintingSTLExport.swift */; };
 		76842664DA67470C95E1025E /* PrintPlate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A5479843F843BC89DE8AE2 /* PrintPlate.swift */; };
+		6FBE3154A2E7495F9FED2724 /* PrintStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47DE777435E7417DB42E272E /* PrintStudio.swift */; };
 		0E45EB20A9254C4E9428A3C5 /* ThreeMFExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F1782BA62DE4630B1C09D76 /* ThreeMFExport.swift */; };
 		57A100010000000000000008 /* ConfigurationFabricationPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A10001000000000000000B /* ConfigurationFabricationPackage.swift */; };
 		57A100010000000000000004 /* StoredZIPWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000003 /* StoredZIPWriter.swift */; };
@@ -382,6 +383,7 @@
 		503BBDE7C7324F0CB5BDBBE1 /* AssemblyGPU.swift in Sources */ = {isa = PBXBuildFile; fileRef = 112B635824414770B5C70DA5 /* AssemblyGPU.swift */; };
 		F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000003 /* HardwareCatalogTests.swift */; };
 		A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000005 /* ManufacturingChecksTests.swift */; };
+		9420A41C75CD4A7DB9311D03 /* PrintStudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AC66A9E6ED1458A98AA6FC8 /* PrintStudioTests.swift */; };
 		F457E5010000000000000006 /* AdvancedThreadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000005 /* AdvancedThreadTests.swift */; };
 		5C4E0D410000000000000004 /* ScrewDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000003 /* ScrewDriveTests.swift */; };
 		C0F160010000000000000008 /* ModelConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000007 /* ModelConfigurationTests.swift */; };
@@ -862,6 +864,7 @@
 		57A100010000000000000001 /* ConfigurationSTLArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationSTLArchive.swift; sourceTree = "<group>"; };
 		51A74C170000000000000291 /* PrintingSTLExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingSTLExport.swift; sourceTree = "<group>"; };
 		84A5479843F843BC89DE8AE2 /* PrintPlate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintPlate.swift; sourceTree = "<group>"; };
+		47DE777435E7417DB42E272E /* PrintStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintStudio.swift; sourceTree = "<group>"; };
 		4F1782BA62DE4630B1C09D76 /* ThreeMFExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreeMFExport.swift; sourceTree = "<group>"; };
 		57A10001000000000000000B /* ConfigurationFabricationPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationFabricationPackage.swift; sourceTree = "<group>"; };
 		57A100010000000000000003 /* StoredZIPWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoredZIPWriter.swift; sourceTree = "<group>"; };
@@ -990,6 +993,7 @@
 		112B635824414770B5C70DA5 /* AssemblyGPU.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyGPU.swift; sourceTree = "<group>"; };
 		F457E5010000000000000003 /* HardwareCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalogTests.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000005 /* ManufacturingChecksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksTests.swift; sourceTree = "<group>"; };
+		9AC66A9E6ED1458A98AA6FC8 /* PrintStudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintStudioTests.swift; sourceTree = "<group>"; };
 		F457E5010000000000000005 /* AdvancedThreadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedThreadTests.swift; sourceTree = "<group>"; };
 		5C4E0D410000000000000003 /* ScrewDriveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDriveTests.swift; sourceTree = "<group>"; };
 		C0F160010000000000000007 /* ModelConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelConfigurationTests.swift; sourceTree = "<group>"; };
@@ -1130,6 +1134,7 @@
 				57A100010000000000000001 /* ConfigurationSTLArchive.swift */,
 				51A74C170000000000000291 /* PrintingSTLExport.swift */,
 				84A5479843F843BC89DE8AE2 /* PrintPlate.swift */,
+				47DE777435E7417DB42E272E /* PrintStudio.swift */,
 				4F1782BA62DE4630B1C09D76 /* ThreeMFExport.swift */,
 				57A10001000000000000000B /* ConfigurationFabricationPackage.swift */,
 				57A100010000000000000003 /* StoredZIPWriter.swift */,
@@ -1192,6 +1197,7 @@
 				112B635824414770B5C70DA5 /* AssemblyGPU.swift */,
 				F457E5010000000000000003 /* HardwareCatalogTests.swift */,
 				A5C108A50000000000000005 /* ManufacturingChecksTests.swift */,
+				9AC66A9E6ED1458A98AA6FC8 /* PrintStudioTests.swift */,
 				F457E5010000000000000005 /* AdvancedThreadTests.swift */,
 				5C4E0D410000000000000003 /* ScrewDriveTests.swift */,
 				C0F160010000000000000007 /* ModelConfigurationTests.swift */,
@@ -2389,6 +2395,7 @@
 				503BBDE7C7324F0CB5BDBBE1 /* AssemblyGPU.swift in Sources */,
 				F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */,
 				A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */,
+				9420A41C75CD4A7DB9311D03 /* PrintStudioTests.swift in Sources */,
 				F457E5010000000000000006 /* AdvancedThreadTests.swift in Sources */,
 				5C4E0D410000000000000004 /* ScrewDriveTests.swift in Sources */,
 				C0F160010000000000000008 /* ModelConfigurationTests.swift in Sources */,
@@ -2531,6 +2538,7 @@
 				57A100010000000000000002 /* ConfigurationSTLArchive.swift in Sources */,
 				51A74C170000000000000292 /* PrintingSTLExport.swift in Sources */,
 				76842664DA67470C95E1025E /* PrintPlate.swift in Sources */,
+				6FBE3154A2E7495F9FED2724 /* PrintStudio.swift in Sources */,
 				0E45EB20A9254C4E9428A3C5 /* ThreeMFExport.swift in Sources */,
 				57A100010000000000000008 /* ConfigurationFabricationPackage.swift in Sources */,
 				57A100010000000000000004 /* StoredZIPWriter.swift in Sources */,
