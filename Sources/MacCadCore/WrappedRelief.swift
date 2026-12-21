@@ -5,6 +5,37 @@ import simd
 /// Coordinates are millimetres at the anchor on the round wall. Text keeps its flattened
 /// glyph outlines so a file can rebuild even on a Mac without the original font.
 public struct WrappedRelief: Codable, Equatable, Sendable {
+    /// Reusable dimensions in developed space. Each motif becomes a real
+    /// Boolean tool on the cylindrical or conical stock, including the ticks.
+    public struct Detail: Codable, Equatable, Sendable {
+        public enum Kind: String, Codable, CaseIterable, Sendable {
+            case scale, diamond, flute, chevron, lozenge
+        }
+        public var kind: Kind = .scale
+        public var width = 0.5, length = 4.0
+        public var majorEvery: Int?
+        public var minorRatio: Double?
+        public init() {}
+        public func outline() throws -> [Point2] {
+            guard (0.01...1000).contains(width), (0.01...1000).contains(length),
+                  (2...120).contains(majorEvery ?? 5), (0.05...0.95).contains(minorRatio ?? 0.55),
+                  kind == .scale || (majorEvery == nil && minorRatio == nil) else {
+                throw SketchError.invalid("Use 0.01–1000 mm for width and length. Only a scale takes a major interval (2–120) and minor ratio (0.05–0.95).")
+            }
+            let x = width/2, y = length/2
+            switch kind {
+            case .scale: return [[-x,-y],[x,-y],[x,y],[-x,y]]
+            case .diamond: return [[-x,0],[0,-y],[x,0],[0,y]]
+            case .chevron: return [[-x,-y],[0,0.2*y],[x,-y],[x,-0.2*y],[0,y],[-x,-0.2*y]]
+            case .flute:
+                let c = min(x,y)*0.6
+                return [[-x+c,-y],[x-c,-y],[x,-y+c],[x,y-c],[x-c,y],[-x+c,y],[-x,y-c],[-x,-y+c]]
+            case .lozenge:
+                return [[-x,0],[-0.35*x,-0.35*y],[0,-y],[0.35*x,-0.35*y],[x,0],[0.35*x,0.35*y],[0,y],[-0.35*x,0.35*y]]
+            }
+        }
+    }
+    public var detail: Detail?
     public struct Layout: Codable, Equatable, Sendable {
         public enum Reference: String, Codable, CaseIterable, Sendable {
             case automatic, x, y, z
@@ -71,6 +102,12 @@ public struct WrappedRelief: Codable, Equatable, Sendable {
 
     public func validate() throws {
         try label?.validate()
+        if let detail {
+            let expected = try detail.outline()
+            guard label == nil, loops == [expected] else {
+                throw SketchError.invalid("Regenerate the detail from its saved dimensions.")
+            }
+        }
         if let layout {
             guard (0.001...1000).contains(layout.scale), (1...120).contains(layout.copies) else {
                 throw SketchError.invalid("Use a scale of 0.001–1,000 and 1–120 copies.")

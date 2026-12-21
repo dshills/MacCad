@@ -3549,7 +3549,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
               owner == version, key.isProvenanceKey else {
             throw GeometryFailure(.invalidInput, "Select a persistent face on the target solid.", fields: .support)
         }
-        if p.operation == .wrap, inputs.count == 3, case .profile = inputs[2], p.relief?.label == nil {
+        if p.operation == .wrap, inputs.count == 3, case .profile = inputs[2], p.relief?.label == nil, p.relief?.detail == nil {
             return (version, key, [], nil)
         }
         if p.operation == .fullRound || p.operation == .faceBlend || p.operation == .curvatureBlend || p.operation == .ribs {

@@ -465,6 +465,8 @@ typedef struct {
     int32_t rows, stagger;
     double rowStep, rowPhase, rowRotation, pitchDegrees;
     uint64_t omitted[2]; // Bit i suppresses cell i+1, in row-major order.
+    int32_t majorEvery; // Zero for an ordinary pattern.
+    double minorRatio;
 } MCGWrapLayout;
 MCGStatus mcg_wrap(const MCGShape *target, const char *key, const MCGPoint2 *points, size_t pointCount,
                    const uint32_t *lengths, size_t loopCount, double angle, double offset, double rotation,

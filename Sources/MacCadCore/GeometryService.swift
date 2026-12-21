@@ -2792,7 +2792,9 @@ public final class GeometryService: Sendable {
                                                 reverseAxis: layout.reverseAxis ? 1 : 0, normalDepth: layout.normalDepth ? 1 : 0,
                                                 copies: Int32(layout.copies), rows: Int32(pattern.rows), stagger: pattern.stagger ? 1 : 0,
                                                 rowStep: pattern.rowStep, rowPhase: pattern.rowPhase, rowRotation: pattern.rowRotation,
-                                                pitchDegrees: layout.pitchDegrees, omitted: (mask[0], mask[1]))
+                                                pitchDegrees: layout.pitchDegrees, omitted: (mask[0], mask[1]),
+                                                majorEvery: relief.detail?.kind == .scale ? Int32(relief.detail?.majorEvery ?? 5) : 0,
+                                                minorRatio: relief.detail?.minorRatio ?? 0.55)
                     return mcg_wrap(solid.pointer, reference, points, points.count, lengths, lengths.count,
                                     relief.angle, relief.offset, relief.rotation, relief.depth, options, seed, $0)
                 }

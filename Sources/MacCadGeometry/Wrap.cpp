@@ -193,10 +193,18 @@ MCGStatus wrapTools(const TopoDS_Face &face, const MCGPoint2 *points, size_t cou
     const double axial = layout.normalDepth ? -depth * rise : 0;
     volume = 0;
     std::vector<Motif> placed;
-    for (int row = 0; row < layout.rows; ++row) {
+    // Group the long and short ticks independently so we only construct two
+    // B-reps per row. Retain the original index even when a tick is omitted.
+    if (layout.majorEvery && !(layout.majorEvery >= 2 && layout.majorEvery <= 120
+        && layout.minorRatio >= 0.05 && layout.minorRatio <= 0.95 && count == 4)) { return invalid; }
+    const int groups = layout.majorEvery ? 2 : 1;
+    for (int batch = 0; batch < layout.rows * groups; ++batch) {
+        const int row = batch / groups;
+        const bool minor = batch % groups;
         std::vector<double> turns;
         const double phase = row * layout.rowPhase + (layout.stagger && row % 2 ? 0.5 * layout.pitchDegrees : 0);
         for (int i = 0; i < layout.copies; ++i) {
+            if (layout.majorEvery && minor != (i % layout.majorEvery != 0)) { continue; }
             if (!omitted(row * layout.copies + i)) { turns.push_back((angle + phase + layout.pitchDegrees * i) * kPi / 180); }
         }
         if (turns.empty()) { continue; }
@@ -225,7 +233,9 @@ MCGStatus wrapTools(const TopoDS_Face &face, const MCGPoint2 *points, size_t cou
                 }
             };
             for (size_t j = 0; j < lengths[i]; ++j) {
-                const auto p = points[cursor++];
+                auto p = points[cursor++];
+                // Shorten in local coordinates before rotation on the wall.
+                if (minor) { p.y = points[0].y + (p.y - points[0].y) * layout.minorRatio; }
                 const double u = (c * p.x - s * p.y) / anchor, v = level / run + s * p.x + c * p.y;
                 if (!(std::abs(p.x) <= kEnvelopeLimit && std::abs(p.y) <= kEnvelopeLimit)) { return invalid; }
                 if (radius + v * rise + std::min(0.0, radial) <= 0.001) {

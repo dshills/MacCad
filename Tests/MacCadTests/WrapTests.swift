@@ -6,6 +6,43 @@ import MacCadSketch
 @testable import MacCadCore
 
 final class WrapTests: XCTestCase {
+    @MainActor func testGraduatedScaleKeepsRegistrationOverOmissionsAndEdits() async throws {
+        let history = makeHistory()
+        let disk = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20))]))
+        try await append([disk,.extrude(disk.id,distance:14)],to:history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        let stock = try doc.firstBody(), mesh = stock.scene.mesh
+        let key = try XCTUnwrap(mesh.cylindricalFaceKeys.first.flatMap { mesh.faceReferences[$0] })
+        var scale = WrapEdit(version:stock.version,key:key,source:.detail,depth:0.5,raised:false)
+        scale.detail.majorEvery = 3
+        scale.detail.minorRatio = 0.5
+        scale.layout.copies = 12
+        scale.pattern.omitted = [4,7]
+        let applied = try await scale.run(in:doc,revision:doc.part.package.manifest.revision,preview:false)
+        // Two remaining full-size 0.5×4 marks and eight half-size marks.
+        XCTAssertEqual(applied.change,-12*0.5*(1-0.25/20),accuracy:1e-5)
+        scale = try XCTUnwrap(WrapEdit.existing(scale.id,in:doc.part))
+        XCTAssertEqual(scale.source,.detail)
+        XCTAssertEqual(scale.detail.majorEvery,3)
+        let revision = doc.part.package.manifest.revision
+        scale.detail.majorEvery = 2
+        let preview = try await scale.run(in:doc, revision:revision, preview:true)
+        XCTAssertEqual(preview.change,-15*0.5*(1-0.25/20),accuracy:1e-5)
+        XCTAssertEqual(doc.part.package.manifest.revision,revision)
+        scale.detail.majorEvery = 0
+        XCTAssertThrowsError(try scale.detail.outline())
+        scale.detail.majorEvery = nil
+        scale.detail.minorRatio = nil
+        scale.layout.copies = 3
+        scale.pattern.omitted = []
+        for kind in WrappedRelief.Detail.Kind.allCases where kind != .scale {
+            scale.detail.kind = kind
+            let result = try await scale.run(in:doc, revision:revision, preview:true)
+            XCTAssertLessThan(result.change,0)
+        }
+    }
+
     @MainActor func testStaggeredDiamondsInterlockAndSeamContactFailsWithoutEditing() async throws {
         let history = makeHistory()
         let disk = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20))]))

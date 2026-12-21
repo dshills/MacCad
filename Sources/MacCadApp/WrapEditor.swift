@@ -3,7 +3,7 @@ import MacCadSketch
 import SwiftUI
 
 struct WrapEdit: Identifiable, Equatable {
-    enum Source: String, CaseIterable { case text = "Text", sketch = "Sketch", loops = "Outline" }
+    enum Source: String, CaseIterable { case text = "Text", sketch = "Sketch", loops = "Outline", detail = "Detail" }
     let version: BodyVersion
     let key: String
     var id = CADID()
@@ -15,6 +15,7 @@ struct WrapEdit: Identifiable, Equatable {
     var angle = -90.0, offset = 0.0, rotation = 0.0, depth = 0.25
     var raised = true
     var layout = WrappedRelief.Layout()
+    var detail = WrappedRelief.Detail()
 
     var pattern: WrappedRelief.Layout.Pattern {
         get { layout.pattern ?? .init() }
@@ -28,7 +29,8 @@ struct WrapEdit: Identifiable, Equatable {
         var item = Self(version: input.target, key: input.key, id: id, editing: true,
                         loops: r.loops, angle: r.angle, offset: r.offset, rotation: r.rotation,
                         depth: abs(r.depth), raised: r.depth > 0, layout: r.layout ?? .init())
-        if let label = r.label { item.label = label }
+        if let detail = r.detail { item.source = .detail; item.detail = detail }
+        else if let label = r.label { item.label = label }
         else if case .profile(let sketch)? = f.inputs.last { item.source = .sketch; item.sketch = sketch }
         else { item.source = .loops }
         return item
@@ -45,6 +47,9 @@ struct WrapEdit: Identifiable, Equatable {
         var relief = WrappedRelief(loops: loops, angle: angle, offset: offset, rotation: rotation, depth: raised ? depth : -depth)
         relief.layout = layout == .init() ? nil : layout
         switch source {
+        case .detail:
+            relief.detail = detail
+            relief.loops = [try detail.outline()]
         case .text:
             relief.label = label
             if !editing || Self.existing(id, in: part).flatMap({ $0.source == .text ? $0.label : nil }) != label || loops.isEmpty {
@@ -85,9 +90,11 @@ extension MacCadMCP {
     static var wrapTool: Tool {
         let point: Object = ["type": "array", "items": number, "minItems": 2, "maxItems": 2]
         let line: Object = ["type": "array", "items": point, "minItems": 3, "maxItems": 1024]
-        return tool("wrap", "Wrap on an uninterrupted outside cylinder, cone or frustum. Create with support and one of text, sketch (linked ID) or loops (closed XY outlines, omit repeating the first point). Positive depth in mm. Angle in degrees around axis, zero at projected +X (+Y for X axis), default -90. Offset in mm from mid-height. Width follows the circumference at the anchor. Height follows the slant. Set normalDepth for wall-normal instead of radial depth. Rotation in degrees after mirroring and alignment. Set scale (0.001 to 1000), copies per row, reverseAxis and zeroReference (projected axis). Origin preserves authored sketch coordinates, other alignments center vertically. Set rows with signed axial rowStep (mm, centered on offset), cumulative rowPhase and outline rowRotation (degrees). Stagger shifts alternate rows half a pitch. Use signed pitchDegrees for partial arcs, fullTurn:true to reset. Omit cells by 1-based row-major index in omitted. Up to 120 cells, 1,024 source vertices or 2,048 after repetition. Inspect with featureID alone. Send changes alongside featureID to edit. Preview without committing.",
+        let detail = modelingObject(["kind":choice(WrappedRelief.Detail.Kind.self),"width":number,"length":number,
+                                     "majorEvery":integer,"minorRatio":number], requiring:["kind","width","length"])
+        return tool("wrap", "Wrap on an uninterrupted outside cylinder, cone or frustum. Create with support and one of text, sketch (linked ID), loops (closed XY outlines, omit repeating the first point), or detail (width and length in mm). For detail kind scale, tick 1 and every majorEvery (default 5) after it are full length, the rest use minorRatio (default 0.55). Use copies for total ticks. Choose diamond and staggered rows for a raised knurl. Positive depth in mm. Angle in degrees around axis, zero at projected +X (+Y for X axis), default -90. Offset in mm from mid-height. Width follows the circumference at the anchor. Height follows the slant. Set normalDepth for wall-normal instead of radial depth. Rotation in degrees after mirroring and alignment. Set scale (0.001 to 1000), copies per row, reverseAxis and zeroReference (projected axis). Origin preserves authored sketch coordinates, other alignments center vertically. Set rows with signed axial rowStep (mm, centered on offset), cumulative rowPhase and outline rowRotation (degrees). Stagger shifts alternate rows half a pitch. Use signed pitchDegrees for partial arcs, fullTurn:true to reset. Omit cells by 1-based row-major index in omitted. Up to 120 cells, 1,024 source vertices or 2,048 after repetition. Inspect with featureID alone. Send changes alongside featureID to edit. Preview without committing.",
                     ["revision": integer, "support": faceSelector, "featureID": string, "mode": choice(["emboss", "deboss"]),
-                     "text": string, "font": string, "height": number, "sketch": string,
+                     "text": string, "font": string, "height": number, "sketch": string, "detail":detail,
                      "loops": ["type": "array", "items": line, "minItems": 1, "maxItems": 128],
                      "zeroReference": choice(["automatic", "x", "y", "z"]), "reverseAxis": boolean, "normalDepth": boolean,
                      "alignment": choice(["origin", "left", "center", "right"]), "scale": number, "mirrored": boolean, "copies": integer,
@@ -109,8 +116,9 @@ extension MacCadMCP {
             let face = try supportFace(Arguments(values: args.object("support")), in: doc.part, shellMethod: .offset)
             item = WrapEdit(version: face.body.version, key: face.key)
         }
-        let supplied = ["text", "sketch", "loops"].filter { args.values[$0] != nil }
-        guard supplied.count == 1 || item.editing && supplied.isEmpty else { throw MCPFailure("Supply exactly one text, sketch or loops source.") }
+        let supplied = ["text", "sketch", "loops", "detail"].filter { args.values[$0] != nil }
+        guard supplied.count == 1 || item.editing && supplied.isEmpty else { throw MCPFailure("Supply exactly one text, sketch, loops or detail source.") }
+        if let detail: WrappedRelief.Detail = try args.optional("detail") { item.detail = detail; item.source = .detail }
         if let text: String = try args.optional("text") { item.label.text = text; item.source = .text }
         if let sketch: CADID = try args.optional("sketch") { item.sketch = sketch; item.source = .sketch }
         if let loops: [[Point2]] = try args.optional("loops") { item.loops = loops; item.source = .loops }
@@ -153,7 +161,7 @@ extension MacCadMCP {
         } else {
             change = try await item.run(in: doc, revision: args.required("revision"), preview: preview).change
         }
-        return ["revision": doc.part.package.manifest.revision, "featureID": item.id.description,
+        var result: Object = ["revision": doc.part.package.manifest.revision, "featureID": item.id.description,
                 "bodyID": item.version.bodyId.description, "mode": item.raised ? "emboss" : "deboss",
                 "scale": item.layout.scale, "alignment": item.layout.alignment.rawValue, "mirrored": item.layout.mirrored,
                 "copies": item.layout.copies, "pitchDegrees": item.layout.pitchDegrees, "fullTurn": pattern.pitchDegrees == nil,
@@ -162,6 +170,8 @@ extension MacCadMCP {
                 "zeroReference": item.layout.zeroReference.rawValue, "reverseAxis": item.layout.reverseAxis,
                 "normalDepth": item.layout.normalDepth, "offset": item.offset, "angle": item.angle, "rotation": item.rotation,
                 "depth": item.depth, "volumeChangeMM3": change, "preview": preview]
+        if item.source == .detail { result["detail"] = try json(item.detail) }
+        return result
     }
 }
 
@@ -202,12 +212,42 @@ struct WrapEditor: View {
             }.pickerStyle(.segmented)
             Picker("Source", selection: $item.source) {
                 Text("Text").tag(WrapEdit.Source.text)
+                Text("Detail").tag(WrapEdit.Source.detail)
                 Text("Sketch").tag(WrapEdit.Source.sketch)
                 if item.editing && WrapEdit.existing(item.id, in: document.part)?.source == .loops {
                     Text("Outline").tag(WrapEdit.Source.loops)
                 }
             }
-            if item.source == .text {
+            if item.source == .detail {
+                CasePicker("Motif", selection:$item.detail.kind) { kind in
+                    switch kind {
+                    case .scale: "Graduated scale"
+                    case .diamond: "Diamond knurl"
+                    case .flute: "Flute"
+                    case .chevron: "Chevron"
+                    case .lozenge: "Star"
+                    }
+                }.onChange(of:item.detail.kind) { _,kind in
+                    if kind != .scale { item.detail.majorEvery=nil; item.detail.minorRatio=nil }
+                }
+                field("Width (mm)", $item.detail.width)
+                field("Length (mm)", $item.detail.length)
+                if item.detail.kind == .scale {
+                    Stepper("Major every \(item.detail.majorEvery ?? 5)", value:.optional($item.detail.majorEvery, default:5),in:2...120)
+                    field("Minor fraction", .optional($item.detail.minorRatio,default:0.55))
+                }
+                Button("Set up pattern") {
+                    item.layout.copies = item.detail.kind == .scale ? 60 : 24
+                    item.pattern = .init()
+                    if item.detail.kind == .diamond {
+                        item.raised = true
+                        item.pattern.rows = 3
+                        item.pattern.rowStep = item.detail.length*0.65
+                        item.pattern.stagger = true
+                    } else { item.raised = false }
+                    patternTab = true
+                }
+            } else if item.source == .text {
                 TextField("Inscription", text: $item.label.text)
                 Picker("Typeface", selection: $item.label.font) {
                     ForEach(Array(Set(["Helvetica-Bold", "AvenirNext-DemiBold", "Menlo-Bold", "TimesNewRomanPSMT", item.label.font])).sorted(), id: \.self) { Text($0).tag($0) }
