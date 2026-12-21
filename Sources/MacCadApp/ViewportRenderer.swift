@@ -378,7 +378,7 @@ final class ViewportRenderer {
     // immutable buffers, which may safely outlive any number of in-flight frames.
     private struct Stationary {
         var started = false
-        var saved: (poses: MTLBuffer, styles: MTLBuffer, base: UInt32)?
+        var saved: (poses: MTLBuffer, styles: MTLBuffer, base: UInt32, finish: StudioSettings.Finish?)?
     }
     private var stationary = Stationary(), navigationStationary = Stationary()
     var allowsStationaryReuse = true
@@ -2108,15 +2108,17 @@ final class ViewportRenderer {
                     let count = mesh.isInstanced ? drawIndices.count : activeBodies.count
                     let poseBytes = count * MemoryLayout<AssemblyTransform>.stride
                     let styleBytes = count * MemoryLayout<SurfaceStyle>.stride
-                    let stable = allowsStationaryReuse && rig == nil && comparisonMeshes.isEmpty && drawIndices.count == activeBodies.count
-                    if stable, let saved = stationary.saved, saved.base == bodiesOriginBase {
+                    // Model lights and camera position are frame uniforms. Only the fallback
+                    // finish changes the style table when switching to or from Classic.
+                    let stable = allowsStationaryReuse && studio == nil && comparisonMeshes.isEmpty && drawIndices.count == activeBodies.count
+                    if stable, let saved = stationary.saved, saved.base == bodiesOriginBase, saved.finish == rig?.finish {
                         packed = (mesh, saved.poses, saved.styles, pipeline)
                         reuse = true
                         reusedFrameCount += 1
                     } else if stable, stationary.started,
                               let poses = device.makeBuffer(length: poseBytes, options: .storageModeShared),
                               let styles = device.makeBuffer(length: styleBytes, options: .storageModeShared) {
-                        stationary.saved = (poses, styles, bodiesOriginBase)
+                        stationary.saved = (poses, styles, bodiesOriginBase, rig?.finish)
                         packed = (mesh, poses, styles, pipeline)
                     } else if let poses = poseRing.next(device: device, length: poseBytes),
                               let styles = styleRing.next(device: device, length: styleBytes) {

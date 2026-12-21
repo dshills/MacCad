@@ -463,9 +463,10 @@ extension AssemblyGPU {
         renderer.setBodyOffsets(offsets)
         var camera = Camera()
         camera.fit(minimum: .zero, maximum: SIMD3(960, 900, 20))
-        func frame() async throws -> Data {
+        func frame(_ lighting: ModelLighting = .classic) async throws -> Data {
             let image = try await renderer.captureViewport(width: 480, height: 360, camera: camera, framing: nil,
-                blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background, contourWidth: 1)
+                blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background, contourWidth: 1,
+                studio: lighting.settings(light: false, edges: false))
             return try XCTUnwrap(image.dataProvider?.data) as Data
         }
         _ = try await frame()
@@ -477,6 +478,14 @@ extension AssemblyGPU {
         renderer.allowsAssemblyBatch = false
         let reference = try await frame()
         XCTAssertTrue(reused == reference)
+        renderer.allowsAssemblyBatch = true
+        _ = try await frame(.midnight)
+        XCTAssertEqual(renderer.reusedFrameCount, 1, "Classic has a different fallback finish.")
+        let daylight = try await frame(.daylight)
+        XCTAssertEqual(renderer.reusedFrameCount, 2, "Relighting should reuse the model style table.")
+        renderer.allowsAssemblyBatch = false
+        let individualDaylight = try await frame(.daylight)
+        XCTAssertTrue(daylight == individualDaylight)
         renderer.allowsAssemblyBatch = true
         renderer.bodyAppearance.presets = [1: .brass, count - 1: .anodizedBlue]
         let painted = try await frame()
