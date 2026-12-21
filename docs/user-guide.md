@@ -1,12 +1,13 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.32.0 · [Printable guide (PDF, 66 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.33.0 · [Printable guide (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-[![Breguet’s open dial under Midnight lighting](../Examples/screenshots/295-midnight.webp)](../Examples/videos/295-breguet.mp4)
+[![Argento with its 42 mm lens and raised script](../Examples/screenshots/296-notte.webp)](../Examples/videos/296-cinema.mp4)
 
-Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, [bring Breguet to life on page 65](../output/pdf/MacCad-Users-Guide.pdf#page=65). To watch an agent move the camera while you work in another app, [set up Preview on page 66](../output/pdf/MacCad-Users-Guide.pdf#page=66).
+Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, open **Help → Example Gallery**, search for **296** and [run the Argento camera](argento.md). The [printable walkthrough starts on page 67](../output/pdf/MacCad-Users-Guide.pdf#page=67).
 
-- **New in 0.32.0** · [Watch an agent work](mcp.md#live-preview) · [Point to a part](mcp.md#mark-the-part-you-mean) · [Choose who can edit](mcp.md#choose-who-can-edit)
+- **New in 0.33.0** · [Light the camera](argento-studio.md) · [Compare finishes](argento-studio.md#explore-alternatives) · [Shape a dial](industrial-design.md) · [Direct a film](cinema.md)
+- **Live Preview** · [Watch an agent work](mcp.md#live-preview) · [Point to a part](mcp.md#mark-the-part-you-mean) · [Choose who can edit](mcp.md#choose-who-can-edit)
 - **Agent workspace** · [Choose a mode](mcp.md#choose-how-maccad-appears) · [Identify a clock part](mcp.md#identify-three-faces-on-breguet) · [Test the movement](mcp.md#photograph-and-test-breguet)
 - **Hands-on modeling** · [Start a design](getting-started.md#start-a-new-design) · [Edit a face](#edit-a-face) · [Preview a change](solid-modeling.md#edit-a-face-on-the-model) · [Jog a machine](assembly-motion.md#drive-a-five-axis-machining-center)
 - **Five-axis workshop** · [Run Galvani](assembly-motion.md#drive-a-five-axis-machining-center) · [Derive a family](solid-modeling.md#derive-a-family-of-assemblies) · [Measure endplay](precision-inspection.md#predict-endplay-from-actual-faces) · [See all six updates](whats-new.md#maccad-0290)

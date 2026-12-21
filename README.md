@@ -14,22 +14,24 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad&nbsp;0.32.0</a></strong> &nbsp; · &nbsp;
+  <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;the&nbsp;public&nbsp;release</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">297&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0320">What’s&nbsp;new</a>
+  <a href="docs/whats-new.md#maccad-0330">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
 
-**[New in 0.32.0](docs/whats-new.md#maccad-0320)** · Watch your AI build in [Live Preview](docs/mcp.md#live-preview). Follow the camera, point to a part and compare the change before you approve it.
+## Inside Argento · [0.33.0](docs/whats-new.md#maccad-0330)
 
-## Inside Breguet
+[![Play the native film of Argento in black leather, ivory script and gold trim](Examples/screenshots/296-notte.webp)](Examples/videos/296-cinema.mp4)
 
-[![A walnut and brass table clock with a planetary display above the dial. Play the 18-second film.](Examples/screenshots/295-breguet.webp)](Examples/videos/295-breguet.mp4)
+**[Watch the 16-second film](Examples/videos/296-cinema.mp4)** · Turn the focus ring, close the twelve blades of the iris and follow the winding lever into the gear train. All **1,210 bodies** in this [mechanical rangefinder](docs/argento.md) are editable, right down to the handwritten name.
 
-**[Watch the tourbillon turn](Examples/videos/295-breguet.mp4)** · Open the [955-body astronomical clock](Examples/README.md#295-breguet-astronomical-clock). Follow the drive through the crystal, [check seven gear pairs](docs/assembly-motion.md#check-the-breguet-gear-train) and [swap walnut and gold for pale oak and chrome](docs/project-engineering.md#compare-design-options). Then [film the movement](docs/inspection-and-exchange.md#film-a-moving-mechanism) from your own saved angles.
+[Compare three finishes](docs/argento-studio.md#explore-alternatives) under the same light. Ask your AI to keep one camera’s brasswork and another’s longer hood. Check the fit, then [direct the next shot](docs/cinema.md) yourself.
+
+[See the 4K titanium portrait](Examples/screenshots/296-argento.png) · [Sculpt a fitted case and engrave a dial](docs/industrial-design.md) · [Look through Breguet’s crystal](Examples/videos/295-breguet.mp4)
 
 ## Five axes. One moving machine.
 
@@ -111,7 +113,7 @@ The same model drives [associative shop drawings](docs/shop-drawings.md), [secti
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>**Model** | [First part](docs/getting-started.md) · [Sketching](docs/sketching.md) · [Solid modeling](docs/solid-modeling.md) · [Direct editing](docs/solid-modeling.md#edit-a-face-on-the-model) · [Guided lofts](docs/solid-modeling.md#loft-between-sketches) · [Threads](docs/solid-modeling.md#model-a-thread) |
 | <a name="model-inspect-and-exchange"></a>**Engineer** | [Structural analysis](docs/inspection-and-exchange.md#solve-a-static-load) · [Mechanical design](docs/mechanical-design.md) · [Gears](docs/solid-modeling.md#build-a-spur-gear) · [Joints and motion](docs/assembly-motion.md) · [Tolerances](docs/mcp.md#size-the-tolerances) · [Inspection and exchange](docs/inspection-and-exchange.md) |
-| **Explore 0.33 locally** | [Argento rangefinder](docs/argento.md) · [Materials and alternatives](docs/argento-studio.md) · [Industrial design](docs/industrial-design.md) · [Cinema Timeline](docs/cinema.md) |
+| **Light and finish** | [Argento rangefinder](docs/argento.md) · [Materials and alternatives](docs/argento-studio.md) · [Industrial design](docs/industrial-design.md) · [Cinema Timeline](docs/cinema.md) |
 | **Fabricate** | [Frame stock](docs/skeleton-frames.md#plan-cuts-from-stock-bars) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) · [Tube wraps](docs/skeleton-frames.md#print-a-full-size-tube-wrap) · [Wall thickness](docs/inspection-and-exchange.md#find-thin-walls-across-a-face) · [First article inspection](docs/shop-drawings.md#check-a-first-article-against-the-hole-table) |
 | **Automate** | [MCP guide](docs/mcp.md) · [Design studies](docs/mcp.md#design-experiments) · [Compare revisions](docs/mcp.md#match-a-revised-step-plate) · [Check a design before applying](docs/mcp.md#require-a-design-check-before-applying-edits) |
 | **Present** | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Blueprint and section](docs/inspection-and-exchange.md#blueprint-and-section) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Shop drawings](docs/shop-drawings.md) · [Movies](docs/assembly-motion.md#export-a-movie) |

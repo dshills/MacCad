@@ -2,7 +2,13 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 295 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 297 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+
+## The camera and the dial · 0.33.0
+
+[![Argento’s raised signature and compass rose](screenshots/296-signature.webp)](#296-argento-rangefinder)
+
+Open [296 Argento](#296-argento-rangefinder) and recall **Calibre**. Scrub the drive to 70° to see the red index pass the fixed scale. In [297 Sestante](#297-sestante-tuning-dial), change the spacing of the large marks and count the cuts. [Watch Argento in motion](videos/296-cinema.mp4)
 
 ## Live Preview · 0.32.0
 
