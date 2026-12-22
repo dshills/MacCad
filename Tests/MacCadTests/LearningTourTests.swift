@@ -57,7 +57,7 @@ final class LearningTourTests: XCTestCase {
         for tour in LearningTour.allCases {
             guard let id = tour.exampleNumber else { continue }
             let item = try XCTUnwrap(gallery.example(id))
-            let data = try Data(contentsOf: gallery.modelURL(item).appendingPathComponent("manifest.json"))
+            let data = try gallery.manifestData(item)
             let model = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
             func includes(_ key: String, _ name: String) -> Bool {
                 (model[key] as? [[String: Any]])?.contains { $0["name"] as? String == name } == true

@@ -4511,7 +4511,7 @@ final class SceneDocument: ObservableObject {
         openCopy(requiringValidFeatures: true) { [geometry] in try await template.makePackage(using: geometry) }
     }
     func openLearningExample(_ example: LearningExample) -> Task<Void, Never> {
-        openCopy(clean: true) { try await NativePackage.load(LearningGallery.shared.modelURL(example)).package }
+        openCopy(clean: true) { try await LearningGallery.shared.load(example) }
     }
 
     /// Open from a read-only project snapshot with no file binding. Saving an individual

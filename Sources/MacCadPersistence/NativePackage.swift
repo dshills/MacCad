@@ -220,10 +220,20 @@ public enum NativePackage {
                                 manifestDigest: hexDigest(SHA256.hash(data: data)),
                                 seconds: manifestInfo.st_mtimespec.tv_sec,
                                 nanoseconds: manifestInfo.st_mtimespec.tv_nsec)
+        return (try package(manifest, directory), before, ManifestSnapshot(manifestInfo))
+    }
+
+    /// The signed example gallery is immutable. Decode directly in memory
+    /// without creating a scratch project or tracking a save generation.
+    public static func bundledExample(at url: URL, manifestData: Data) throws -> PartPackage {
+        let directory = try fileDescriptor(url, flags: O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        defer { close(directory) }
+        return try package(decodeManifest(manifestData), directory)
+    }
+
+    private static func package(_ manifest: PartManifest, _ directory: Int32) throws -> PartPackage {
         let required = manifest.payloads.filter { $0.purpose == .importedBRep }
-        let geometry = try readRequiredGeometry(required, from: directory)
-        // Derived geometry is disposable. This reader always recomputes it from the manifest.
-        return (PartPackage(manifest: manifest, geometry: geometry), before, ManifestSnapshot(manifestInfo))
+        return PartPackage(manifest: manifest, geometry: try readRequiredGeometry(required, from: directory))
     }
 
     private static func encodeManifest(_ snapshot: PartPackage) throws -> (data: Data, payloads: [PayloadRecord]) {
@@ -258,9 +268,13 @@ public enum NativePackage {
 
     private static func readManifestWithMetadata(from directory: Int32) throws -> (manifest: PartManifest, data: Data, info: stat) {
         let (data, info) = try boundedReadWithStat("manifest.json", from: directory, limit: manifestLimit)
+        return (try decodeManifest(data), data, info)
+    }
+
+    private static func decodeManifest(_ data: Data) throws -> PartManifest {
+        guard data.count <= manifestLimit else { throw SketchError.invalid("Manifest exceeds 32 MiB.") }
         try JSONKeyScanner.validate(data)
-        let manifest = try JSONDecoder().decode(PartManifest.self, from: data)
-        return (manifest, data, info)
+        return try JSONDecoder().decode(PartManifest.self, from: data)
     }
 
     private static func readRequiredGeometry(_ required: [PayloadRecord], from directory: Int32,

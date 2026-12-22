@@ -14,7 +14,7 @@ final class LearningGalleryTests: XCTestCase {
         XCTAssertEqual(Set(gallery.search("", tag: "Mechanical Music").map(\.id)), Set(332...337))
         for item in gallery.examples {
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: gallery.thumbnailURL(item).path), item.fileName)
-            XCTAssertTrue(FileManager.default.isReadableFile(atPath: gallery.modelURL(item).appendingPathComponent("manifest.json").path), item.fileName)
+            XCTAssertFalse(try gallery.manifestData(item).isEmpty, item.fileName)
             XCTAssertFalse(item.exercise.isEmpty, item.fileName)
             XCTAssertTrue(LearningGallery.difficulties.contains(item.difficulty), item.fileName)
         }
@@ -46,7 +46,7 @@ final class LearningGalleryTests: XCTestCase {
         let plate = try XCTUnwrap(gallery.example(1)), first = try gallery.makeCopy(plate, in: directory)
         let second = try gallery.makeCopy(plate, in: directory)
         try Data("edited".utf8).write(to: first.appendingPathComponent("manifest.json"))
-        let original = try Data(contentsOf: gallery.modelURL(plate).appendingPathComponent("manifest.json"))
+        let original = try gallery.manifestData(plate)
         XCTAssertEqual(try Data(contentsOf: second.appendingPathComponent("manifest.json")), original)
     }
 }

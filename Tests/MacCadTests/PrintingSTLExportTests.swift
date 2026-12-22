@@ -258,8 +258,7 @@ final class PrintingSTLExportTests: XCTestCase {
 
     @MainActor func testPlateFitsFixtureWithGapsQuarterTurnsAndNoAssemblyEdit() async throws {
         let gallery = LearningGallery.shared, example = try XCTUnwrap(gallery.examples.first { $0.id == 6 })
-        let folder = try temporaryFolder(), copy = folder.appendingPathComponent("Pins.maccad")
-        try FileManager.default.copyItem(at: gallery.modelURL(example), to: copy)
+        let folder = try temporaryFolder(), copy = try gallery.makeCopy(example, in: folder)
         let document = try await openDocument(at: copy)
         defer { document.cancelOperations() }
         document.chooseExport(.stl)

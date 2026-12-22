@@ -70,10 +70,12 @@ final class LearningCenter: NSObject, ObservableObject, NSWindowDelegate {
         panel.canCreateDirectories = true; panel.prompt = "Save Project"
         panel.beginSheetModal(for: window) { [weak self] result in
             guard result == .OK, let folder = panel.url else { return }
-            do {
-                let saved = try LearningGallery.shared.makeCopy(example, in: folder)
-                NSWorkspace.shared.activateFileViewerSelecting([saved])
-            } catch { self?.message = error.localizedDescription }
+            Task {
+                do {
+                    let saved = try await Task.detached { try LearningGallery.shared.makeCopy(example, in: folder) }.value
+                    NSWorkspace.shared.activateFileViewerSelecting([saved])
+                } catch { self?.message = error.localizedDescription }
+            }
         }
     }
 

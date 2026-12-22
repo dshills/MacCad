@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "Examples"
@@ -76,14 +77,12 @@ def lessons():
         yield number, (image, None, "\n\n".join(exercise))
 
 
-def metadata(model, lesson, document_ids, linked_sources):
+def metadata(model, lesson, raw):
     number, title = model.stem.split(" ", 1)
     _, level, exercise = lesson
-    raw = (model / "manifest.json").read_text(encoding="utf8")
     design = json.loads(raw)
     features, bodies = design["features"], design["bodies"]
-    document_ids.setdefault(design["documentId"].lower(), []).append(int(number))
-    linked_sources[int(number)] = {key.lower() for key in re.findall(r'"(?:sourceDocumentID|documentID)"\s*:\s*"([^"]+)"', raw)}
+    sources = {key.lower() for key in re.findall(r'"(?:sourceDocumentID|documentID)"\s*:\s*"([^"]+)"', raw)}
     tags = {tag for key, tag in DOCUMENT.items() if design.get(key)}
     tags.update(FEATURES[f["type"]] for f in features if f["type"] in FEATURES)
     tags.update(tag for tag, term in TOPICS.items() if term in exercise.lower())
@@ -97,7 +96,7 @@ def metadata(model, lesson, document_ids, linked_sources):
         tags.add("Precision Art")
     if 332 <= int(number) <= 337:
         tags.add("Mechanical Music")
-    if linked_sources[int(number)]:
+    if sources:
         tags.add("Linked designs")
     for feature in features:
         if feature["type"] == "sheetMetal" and feature["parameters"].get("flanges"):
@@ -120,8 +119,26 @@ def metadata(model, lesson, document_ids, linked_sources):
             level = "Intermediate"
     if not exercise or not tags:
         raise ValueError(f"Missing gallery content for {model.name}")
-    return dict(id=int(number), title=title, difficulty=level, fileName=model.name, tags=sorted(tags),
+    return design["documentId"].lower(), sorted(sources), dict(id=int(number), title=title, difficulty=level, fileName=model.name, tags=sorted(tags),
                 exercise=exercise, bodyCount=len(bodies), featureCount=len(features), linkedIDs=[])
+
+
+def cached_model(model, lesson, version):
+    # Cache by content, independent of path, branch, timestamps and build folder.
+    data = (model / "manifest.json").read_bytes()
+    key = hashlib.sha256(version + json.dumps([model.name, lesson]).encode() + data).hexdigest()
+    packed, info = CACHE / (key + ".deflate"), CACHE / (key + ".json")
+    if not (packed.exists() and info.exists()):
+        details = metadata(model, lesson, data.decode("utf8"))
+        with tempfile.TemporaryDirectory(dir=CACHE) as scratch:
+            temp = Path(scratch) / "model"
+            # Apple's NSData .zlib expects raw DEFLATE without zlib framing.
+            encoder = zlib.compressobj(level=6, wbits=-15)
+            temp.write_bytes(encoder.compress(data) + encoder.flush())
+            temp.replace(packed)
+            temp.write_text(json.dumps(details))
+            temp.replace(info)
+    return json.loads(info.read_bytes()), packed
 
 
 def thumbnail(image):
@@ -147,7 +164,14 @@ def build(output):
     guide = dict(lessons())
     if set(guide) != {int(model.stem.split()[0]) for model in models} or len(guide) != len(models):
         raise ValueError("Each example needs a unique number and exercise in Examples/README.md")
-    index = [metadata(model, guide[int(model.stem.split()[0])], document_ids, linked_sources) for model in models]
+    version = hashlib.sha256(Path(__file__).read_bytes()).digest()
+    index, manifests = [], []
+    for model in models:
+        (document, links, row), packed = cached_model(model, guide[int(model.stem.split()[0])], version)
+        document_ids.setdefault(document, []).append(row["id"])
+        linked_sources[row["id"]] = links
+        index.append(row)
+        manifests.append(packed)
     for row in index:
         # Some variations share document IDs. Never silently choose the wrong revision.
         for source in linked_sources[row["id"]]:
@@ -158,15 +182,16 @@ def build(output):
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as workers:
         previews = workers.map(thumbnail, [guide[row["id"]][0] for row in index])
-        for model, row, preview in zip(models, index, previews):
+        for model, row, preview, packed in zip(models, index, previews, manifests):
             key = str(row["id"])
             target = output / (key + ".jpg")
             if not target.exists() or target.read_bytes() != preview.read_bytes():
                 shutil.copyfile(preview, target)
             # Include the complete native package, including STEP and linked BRep payloads.
             package = output / key
-            for source in [model / "manifest.json", *(model / "geometry").glob("*.brep")]:
-                destination = package / source.relative_to(model)
+            (package / "manifest.json").unlink(missing_ok=True)  # migrate incremental builds
+            for source in [packed, *(model / "geometry").glob("*.brep")]:
+                destination = package / ("manifest.deflate" if source == packed else source.relative_to(model))
                 if not destination.exists() or destination.read_bytes() != source.read_bytes():
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, destination)

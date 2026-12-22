@@ -1,4 +1,6 @@
 import SwiftUI
+import MacCadCore
+import MacCadPersistence
 
 struct LearningExample: Identifiable, Codable, Hashable, Sendable {
     let id: Int; let title, difficulty, fileName: String; let tags: [String]
@@ -32,7 +34,16 @@ struct LearningGallery: Sendable {
     }
 
     func thumbnailURL(_ example: LearningExample) -> URL { root.appendingPathComponent("\(example.id).jpg") }
-    func modelURL(_ example: LearningExample) -> URL { root.appendingPathComponent(String(example.id), isDirectory: true) }
+    private func modelURL(_ example: LearningExample) -> URL { root.appendingPathComponent(String(example.id), isDirectory: true) }
+
+    func manifestData(_ example: LearningExample) throws -> Data {
+        let data = try NSData(contentsOf: modelURL(example).appendingPathComponent("manifest.deflate"), options: .mappedIfSafe)
+        return try data.decompressed(using: .zlib) as Data
+    }
+
+    @concurrent func load(_ example: LearningExample) async throws -> PartPackage {
+        try NativePackage.bundledExample(at: modelURL(example), manifestData: manifestData(example))
+    }
 
     /// Each session gets its own folder, including the whole chain of upstream models.
     /// Source document IDs are preserved so a linked assembly can refresh from those copies.
@@ -47,7 +58,12 @@ struct LearningGallery: Sendable {
             guard let model = example(id) else { throw CocoaError(.fileNoSuchFile) }
             let target = session.appendingPathComponent(model.fileName, isDirectory: true)
             if copied.insert(id).inserted {
-                try manager.copyItem(at: modelURL(model), to: target)
+                try manager.createDirectory(at: target, withIntermediateDirectories: false)
+                try manifestData(model).write(to: target.appendingPathComponent("manifest.json"))
+                let geometry = modelURL(model).appendingPathComponent("geometry")
+                if manager.fileExists(atPath: geometry.path) {
+                    try manager.copyItem(at: geometry, to: target.appendingPathComponent("geometry"))
+                }
                 for link in model.linkedIDs { _ = try copy(link) }
             }
             return target
