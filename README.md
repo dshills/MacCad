@@ -17,11 +17,19 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;the&nbsp;public&nbsp;release</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">331&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0370">What’s&nbsp;new</a>
+  <a href="Examples/README.md">337&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0380">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
+
+## Hear the machine you designed · [0.38.0 local preview](docs/whats-new.md#maccad-0380)
+
+[![Bellagio, a mechanical orchestra with twenty tuned bars and a golden pinned cylinder](Examples/screenshots/337-bellagio.png)](Examples/videos/337-bellagio.mp4)
+
+[Watch Bellagio play](Examples/videos/337-bellagio.mp4). A hundred and twelve pins release as many marbles. [Move a note](docs/mechanical-score.md) and the cylinder, the falling balls and the soundtrack change together.
+
+[Let a flywheel coast](docs/dynamic-drive.md) · [Tension a belt](docs/flexible-motion.md) · [Tune a steel tine](docs/mechanical-acoustics.md) · [Program a cylinder with AI](docs/mcp.md#program-a-mechanical-instrument)
 
 ## Cut a flower into gold · [0.37.0](docs/whats-new.md#maccad-0370)
 

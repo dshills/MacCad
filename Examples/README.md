@@ -4116,7 +4116,7 @@ Recall **Tensioner**. In **Model → Flexible Motion…**, reduce the stroke amp
 
 [![334 Campanella](screenshots/334-campanella.png)](334%20Campanella.maccad)
 
-Recall **Movement**. Open **Model → Mechanical Score…** and click the leftmost pin in the first column to remove it. Choose **Replace pins**. Play **Compound Motion**. The first hammer now stays raised on the opening beat.
+Recall **Movement**. Open **Model → Mechanical Score…** and click the leftmost pin in the first column to remove it. Choose **Replace pins**. Press **Play** in **Compound Motion**. The first hammer now stays raised on the opening beat.
 
 [Open model](334%20Campanella.maccad) · [Guide](../docs/mechanical-score.md)
 

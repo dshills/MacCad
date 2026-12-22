@@ -148,6 +148,37 @@ In the full catalog, steps support `maccad_set_body`, `maccad_move_body`, `macca
 
 Tools-only clients can check `pendingRequests` after a call. Clients with resource subscriptions can subscribe to `maccad://collaborate/requests` and refresh on `notifications/resources/updated`. The resource reports queue summaries. Read the request for details. A notification does not guarantee that an idle agent will wake up.
 
+## Program a mechanical instrument
+
+> Open a copy of Bellagio. Check the clearance between marbles through a full turn. Take out the opening bass note, keep the treble, slow it to 105 bpm and export a movie with sound. Leave the original untouched.
+
+Use the `motion` and `studio` tool groups. On a copy of [337 Bellagio](../Examples/337%20Bellagio.maccad), call `maccad_mechanical_score` with the current document handle and revision on each request.
+
+1. Send `inspect` to read `program`, `report` and the body IDs in `cartridge`. Expect 112 notes, 20 rows and a 16-second cycle. `report.ballClearance` gives the smallest same-lane surface separation bound in millimeters, with the pitch and both zero-based steps. It is absent when no balls share a lane.
+2. Send `compare` to try 80%, 100% and 120% of the proposed tempo. Each trial reports feasibility and the estimate or the rejection reason. Use `analyze` with a single proposed set of inputs to see strike speed, pitch, pin spacing, lift work and nominal starting time. These calls leave the revision unchanged.
+3. Copy `program.notes` and remove just the entry with step 0 and pitch 60. Send the remaining array as `notes` with `bpm` set to 105. Use `preview` first, then `update` at the unchanged revision. Expect 111 pins and 111 circulating balls. Keep the returned revision. Updating requires an idle model.
+4. Send `trace` with `timeSeconds` set to 0. Read the first event’s `strikeSeconds`, then trace that instant. The center of the falling ball reaches Z = 80 mm. Use `play` to start or seek. Sound is opt-in for live MCP playback. Pause or close with `maccad_compound_motion`.
+5. Send `wav` and `midi` with separate absolute output paths. For a scored MP4 use `maccad_export_animation` with `mode` set to `compound`, `driveTurns` set to 1 and `sound` set to true. Omit `seconds` to use the score’s duration. For a moving camera choose `showreel` with saved view IDs. The supplied movie follows Bellagio, Cylinder, Cascade, Ivories and Bellagio.
+
+To start from a blank document, try this request with the handle and revision from `maccad_new_document`. Use `build` in place of `preview` to commit the solids.
+
+```json
+{
+  "document": "ID", "revision": 0, "action": "preview",
+  "voice": "comb", "steps": 8, "bpm": 100,
+  "notes": [
+    {"step": 0, "pitch": 60, "velocity": 108},
+    {"step": 2, "pitch": 64, "velocity": 76},
+    {"step": 4, "pitch": 67, "velocity": 86},
+    {"step": 6, "pitch": 72, "velocity": 102}
+  ]
+}
+```
+
+Use `marble`, `hammer` or `comb` for the voice. Instead of `notes` and `steps`, send `midiBase64` with a [constant-tempo MIDI file](assets/337-bellagio.mid). See [Mechanical Score](mechanical-score.md) for limits and physical assumptions.
+
+For studies outside the instrument, use [`maccad_dynamic_drive`](dynamic-drive.md#time-a-run-through-mcp) for inertia, loads and coasting, [`maccad_flexible_motion`](flexible-motion.md#drive-it-through-mcp) for flexible drive geometry and [`maccad_acoustics`](mechanical-acoustics.md#reproduce-the-experiment-through-mcp) to measure, tune and audition resonators.
+
 ## Turn a rose engine
 
 > Design six ways to cut a 12-petal pattern on a 38 mm dial. Show me the options before building. Keep the cam under 65 mm. Measure the actual cut and give me a view at half a turn.

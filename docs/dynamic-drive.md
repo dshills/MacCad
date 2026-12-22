@@ -18,6 +18,8 @@ Turn the 54-tooth great wheel. The 18-tooth pinion spins the opposite way, three
 
 ![Eight steel flyweights in Fortuna’s Weights view](screenshots/332-weights.png)
 
+![Fortuna accelerating, followed by the coast after motor cutoff](screenshots/332-drive.png)
+
 ## Read the results
 
 Each rotating shaft uses solid volumes and saved densities, with a configurable default of 7,850 kg/m³ when density is missing. Changing the visual finish alone leaves mass unchanged. MacCad estimates how mass is distributed around the shaft by integrating over each triangulated body. If the mesh volume disagrees with the solid volume by more than 5%, the study stops. This check catches poorly resolved shapes but does not bound the error in inertia. Use **Additional inertia** for a chuck or wheel absent from the model. The **Load override** replaces the resistance on just the selected shaft.

@@ -17,6 +17,8 @@ Use **Flexible Motion** for editing and checking the design. Use **Compound Moti
 
 ## Make a mechanism
 
+![Flexible Motion editor showing the solved idler and belt length](screenshots/333-flex.png)
+
 In a new blank part choose **Model → Flexible Motion…**. Pick a mechanism, set dimensions, scrub the preview, check the solids and choose **Build**. The editor reopens with the installed settings. **Update** regenerates the original profiles and keeps body IDs. Preserve a copy of any manual edits to those profiles.
 
 | Mechanism | Try this | Expected result |

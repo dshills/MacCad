@@ -157,3 +157,15 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-82.** Preserve the six precision finishes in saved models and render them with material-specific surfaces in Studio.
 
 **MOD-83.** Provide MOD-78 through MOD-82 through MCP. Include a visual comparison, trace coordinates and stock measurements, revision checks, nonmutating analysis and undoable edits. Verify using the six editable Precision Art examples.
+
+**MOD-84.** Estimate fixed-axis rotational inertia from the assembled shafts, geometry, volume and densities. Report time-dependent shaft angle, speed, torque and energy under applied torque, load, friction and power cutoff. Support timed playback, seeking and stall at rest.
+
+**MOD-85.** Solve belt length and idler travel, chain pitch, folded springs and bending tines. Preview movement, create editable solids and support regeneration, undo and reopening.
+
+**MOD-86.** Resolve contact between barrel pins and a follower envelope. Model hammer travel, pluck release and the first ballistic flight and rebound of guided marbles. Check cyclic follower reset and bound same-lane ball separation across an entire turn.
+
+**MOD-87.** Read idealized resonator dimensions from modeled geometry, estimate pitch and modes for the selected material, solve for a target pitch, audition and export timed strikes.
+
+**MOD-88.** Convert eighth-note patterns and constant-tempo MIDI to an editable pinned barrel. Persist the program, preserve retained body identities on reprogramming and support checked previews, undo and MIDI export.
+
+**MOD-89.** Expose these workflows through MCP with revision checks. Compare tempos without edits. Support tracing, opt-in live audio and synchronized scored Compound Motion and Showreel movies. Verify the instrument on Bellagio.

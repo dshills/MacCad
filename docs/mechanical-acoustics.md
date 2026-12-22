@@ -17,6 +17,8 @@ Fifteen steel tines span two octaves. Each has its own editable length. The [sam
 
 ## Choose the mounting
 
+![Estimate for a manual 40 mm free span with the target length for A4](screenshots/335-panel.png)
+
 | Mounting | Manual dimensions | Measuring a body |
 | --- | --- | --- |
 | Free bar | Length and bending thickness | Longest and thinnest dimensions of a rectangular blank |
