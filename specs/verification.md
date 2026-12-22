@@ -10,6 +10,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 
 | Workflow | Verification |
 | --- | --- |
+| [Volta](../Tests/Acceptance/RobotCell.md) (MOD-97–102) | Plan and scrub a six-axis transfer, trigger a gate, size a cable, compare clearance margins and replay seven editable models through MCP. |
 | [Torricelli](../Tests/Acceptance/Torricelli.md) (MOD-91–96) | Shift gears, change workholding, take up backlash, operate the physical controls, turn a shaft and check tool clearance in Model and MCP. |
 | [Falco](../Tests/Acceptance/Falco.md) (MOD-90) | Compare the rotor envelope limit with parked solid checks. Edit the linked blade radius and repeat using the motion MCP catalog. |
 | [The Sound of Mechanics](../Tests/Acceptance/Sound-of-Mechanics.md) (MOD-84–89) | Exercise the loaded drive, moving idler, hammer, steel comb and marble instrument on disposable copies. Compare rendered audio against the source and verify the MCP catalog. |

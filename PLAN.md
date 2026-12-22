@@ -14,7 +14,7 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## In flight · 0.42.0
 
-- [ ] **Robotics and automation (MOD-97…102).** Drive Volta through pickup, machining and inspection. Verify independent IK, clearance, routing, signal gates, handoffs and diagnostics through Model and MCP on disposable copies of examples 340–346. Confirm save, reopen, undo and reversible playback.
+- [x] **Robotics and automation (MOD-97…102).** [Volta and six supporting models](Examples/collections/robotics.md) verified locally in build 45. [Acceptance checks](Tests/Acceptance/RobotCell.md) cover IK, planning, moving lines, signal gates, reversible transfers, diagnostics and MCP. Unreleased.
 
 ## Open items
 

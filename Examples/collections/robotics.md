@@ -60,4 +60,6 @@ Play the loading sequence. Pause at insertion to see the gripper guide a shaft i
 
 [Open Volta Industrial Robotics Cell](../346%20Volta%20Industrial%20Robotics%20Cell.maccad) · **Volta**
 
+[Watch the complete cycle at double speed](../videos/346-volta.mp4) · [Compare two clearance margins](../../docs/robot-cell.md#find-the-clearance-limit)
+
 Play the cycle, pause at the machine and scrub back through pickup. The tool hands the billet to the nest without a jump.

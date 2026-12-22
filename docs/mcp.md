@@ -1583,6 +1583,38 @@ Read `fit.faceMarginsMM` for all six faces. `slackMM` is the smallest margin aft
 
 Use `travel` separately to check physical interference. Both types of motion requirement need explicit `start`, `target` and `unit`. Each can include one or two [toleranced inputs](#check-motion-at-manufacturing-limits). They share the limits of four ranges and eight checks including corners.
 
+### Rehearse a robot cell
+
+In a 0.42.0 source build, use the full catalog or the `motion` tool group. In the full catalog, list `maccad_examples` with `action:"list", collection:"robotics"` and open an editable copy with `action:"open", example:346`. For the motion group, open a disposable copy by path. Read the document ID and current revision before calling `maccad_robot_cell`. Every action requires both.
+
+Try this request with [Volta](robot-cell.md).
+
+> Solve for a level gripper over the feed billet at [635, 0, 540] mm. Check how close the links come to the fixed machine boxes over the saved cycle. Compare 5 and 10 mm margins. Export a picture of the transfer at 4.2 seconds and leave the document unchanged.
+
+Use the following arguments with `maccad_robot_cell`, adding `document` and `revision` to each object.
+
+```json
+[
+  {"action":"inspect","detail":true},
+  {"action":"inverse","point":[635,0,540],"orientation":[0,0,0]},
+  {"action":"check","samples":128,"clearanceMM":5},
+  {"action":"check","samples":128,"clearanceMM":10},
+  {"action":"seek","seconds":4.2}
+]
+```
+
+Read `pose.values` from the solve. The second study reports `firstViolationSeconds`. Inspect the corresponding sample for the joint and obstacle. After seeking, call `maccad_export_image` with the document, `subject:"viewport"`, `resolution:"hd"` and an absolute PNG path. Finish with `action:"close"` on the robot tool.
+
+| Task | Actions and inputs |
+| --- | --- |
+| Query | `inspect` with `detail:true` returns the editable setup. `forward` accepts joint `values`. `inverse` accepts a `point`, optional fixed XYZ angles in degrees and starting `seed`. `reach` accepts 1–4096 samples. These solves also work with a supplied `arm`. |
+| Plan | `plan` to a point or joint values with optional `seed`, `obstacles`, `clearanceMM` and 1–256 samples per segment. Reuse `path.waypoints` as sequence targets if desired. `showPlan` previews a path from the current pose using saved boxes. `scrub` accepts `progress` from 0 to 1. `playPath` animates it. |
+| Operate | `jog` joint values or slide distances. `seek` to seconds in the saved cycle, `play` at 0.1–4× speed, `pause` or `close`. `signal` replaces external `signals` with a list of names. Use an empty list to reset. `display` sets `overlays`, `showReach` and `toolLocked`. |
+| Diagnose | `inspect` includes per-link clearances, carriers, workpiece centers, route reports and any waiting signal. `route` checks an independent cable or hose. `check` samples the stored program 2–256 times. Check both `study.waiting` and the first violation before treating a run as complete. The [study limits](robot-cell.md#what-the-study-covers) apply to MCP too. |
+| Author | Close the preview. Edit the returned `setup`, then `save` with `preview:true` to validate. Repeat without preview to replace the setup. `clear` removes it. Both operations are undoable. Save the document separately to persist it. |
+
+Use assembly coordinates at zero travel. Each entry of `links` lists the moving body IDs for that joint. A slide's optional `parent` is a zero-based link index. Carrier indices count links first and slides second. Use −1 for ground. Each route needs a carrier per anchor, including clamps. Each step needs all joint `values` and `slides` in setup order. A step can `waitFor` a signal at its start, `emit` one at its end and transfer a zero-based `load` to a `carrier` at completion.
+
 ### Require a clear motion path
 
 > Keep the pin at least 0.120 mm from the ground stop over a full turn. Would it also clear 0.130 mm? Show me the closest measured gap without moving the wheel.
