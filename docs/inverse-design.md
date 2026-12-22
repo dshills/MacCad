@@ -14,6 +14,8 @@ Galileo draws a looping figure on a midnight-blue dial. Fibonacci follows a gold
 4. Enable **Four-bar** and **Six-bar**, search again and enable **Compare**. The selected trace is mint, the target is amber and the alternative traces match the dots on the candidate buttons. Choose **Peak error** to jump to the nearest frame.
 5. Select **Harmonic** and keep **Mark trace on dial** enabled. **Build mechanism** creates the arm chain, editable pins, dial and sampled marks. The example adds an engraved title and a custom finish.
 
+![Motion Designer comparing four mechanisms for Galileo with target and simulated path](screenshots/galileo-designer.png)
+
 ## 320 · Fibonacci Spiral
 
 [![The spiral instrument with gold marks on a dark green face](../Examples/screenshots/320-fibonacci.png)](../Examples/320%20Fibonacci%20Spiral.maccad)
