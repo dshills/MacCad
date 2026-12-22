@@ -10,6 +10,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 
 | Workflow | Verification |
 | --- | --- |
+| [Falco](../Tests/Acceptance/Falco.md) (MOD-90) | Compare the rotor envelope limit with parked solid checks. Edit the linked blade radius and repeat using the motion MCP catalog. |
 | [The Sound of Mechanics](../Tests/Acceptance/Sound-of-Mechanics.md) (MOD-84–89) | Exercise the loaded drive, moving idler, hammer, steel comb and marble instrument on disposable copies. Compare rendered audio against the source and verify the MCP catalog. |
 | [The Art of Precision](../Tests/Acceptance/Art-of-Precision.md) (MOD-78–83) | Check a loaded gear train, edit ornamental solids, compare and cut rose-engine dials, and exercise the new finishes through MCP. |
 | [Inventor’s Workshop](../Tests/Acceptance/Inventors-Workshop.md) (MOD-72–77) | Fit timed paths, solve roller contact, change writing cams, drive a mechanism by hand, check axle insertion and verify a constrained redesign through MCP. |

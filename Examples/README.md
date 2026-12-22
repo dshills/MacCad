@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 337 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 338 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
 
 ## From the screen to your workbench · 0.34.0
 
@@ -4091,6 +4091,16 @@ In **Model → Parameters…**, change **base_thickness** from 12 to 14 mm. The 
 ![Rosone Clock in MacCad](screenshots/307-rosone.png)
 
 In **Model → Parameters…**, change **index_height** from 6 to 7 mm. All twelve hour batons rise together by 1 mm. Inspect the result in **File → Print Studio**.
+
+## Folding mechanisms
+
+### 338 Falco
+
+[![338 Falco](screenshots/338-falco.png)](338%20Falco.maccad)
+
+Recall **Plan**. Choose **Model → Compound Motion… → Rotor Clearance**. Leave the gap at 2 mm and scan to 90°. Choose **Show** to see where the first spinning pair loses its margin. Choose **Home**, close the panel and try **Pitch** to tilt the camera.
+
+[Open model](338%20Falco.maccad) · [Watch the fold](videos/338-falco.mp4) · [Guide](../docs/assembly-motion.md#rotor-clearance)
 
 ## The Sound of Mechanics
 

@@ -2,6 +2,8 @@
 
 [MacCad README](../README.md) · [Joint setup](solid-modeling.md#connect-bodies-and-check-motion) · [Travel checks](solid-modeling.md#interpret-a-travel-check) · [MCP](mcp.md#check-assembly-travel)
 
+For parallel shafts and folding arms, try [Rotor Clearance on Falco](#rotor-clearance).
+
 To create motion from a path, start with [Motion Designer](motion-designer.md). For timed lifts, [design a cam](cam-designer.md) or [stage a motion sequence in Fantasia](fantasia.md).
 
 To drive gears, pulleys or a feed together, [set up a motor](#run-a-motor-drive). You can also [export an MP4](#export-a-movie) from Model or Studio. These tools require MacCad 0.7.0 or later.
@@ -840,3 +842,43 @@ The idler restores clockwise rotation. The four ratios multiply to +60, so the c
 **Limits.** Automatic detection looks for overlapping faces within two modules of nominal center distance. Select both gears explicitly to investigate a separated pair. The calculation uses the authored dimensions of unshifted straight external spur gears on independent, continuously rotating joints at the saved assembly pose. Unsupported wheels and unpaired wheels are listed separately. Use a separate clearance check for actual solid interference. The dial train illustrates the gearing. The spring, balance and accelerated planetary and lunar displays are choreographed motion without torque or astronomical accuracy claims.
 
 At **Drive** 0°, change **Steer** to 90° to hide the moon. Adjust **Pitch** to advance the orrery while the clock hands remain still. Choose **Done**, then compare **Versailles** with **Observatoire** in Product Configurations. The second design raises all six globes by 22 mm, changes six spoked wheels from five spokes to seven and gives the case a mahogany finish.
+
+## Rotor clearance
+
+[338 Falco](../Examples/338%20Falco.maccad) has four folding carbon arms, counter-rotating propellers and a pitch cradle. Try this in the development build. The released 0.38 app predates Rotor Clearance.
+
+[![Falco in the Glacier configuration](../Examples/screenshots/338-falco.png)](../Examples/videos/338-falco.mp4)
+
+[Watch the rotors park and the arms fold](../Examples/videos/338-falco.mp4)
+
+1. Open a copy from **Help → Example Gallery**. Recall **Plan** and choose **Model → Compound Motion…**. Press **Play** to run the four shafts. Pause, then choose **Reset** so the blades start at the parked angle.
+2. Open **Rotor Clearance**. Each number identifies a shaft. The dashed line connects the closest pair. At home, the closest full-turn envelopes have about 25 mm between them. With a 2 mm target you have about 11.5 mm of radial growth per rotor before reaching the threshold.
+3. Set **Add to radius** to 12 mm. This changes only the calculation. The deployed envelopes now have about 1 mm between them. Return growth to zero.
+4. Leave **Scan to** at 90°. Choose **Show** to visit the first spacing limit at about 23.5°. The scan starts at the current **Steer** angle. Choose **Home** to scan from zero again.
+5. To see the carrier folded, close the popover, choose **Done**, recall **Transit** and reopen **Compound Motion**. Keep **Drive** at zero. In **Rotor Clearance** choose **End** to jump to the 90° scan endpoint. The rotor envelopes overlap. Choose **Check solids**. The parked blades clear. Now close the popover, change **Drive** to 20° and check again. A front blade crosses a rear tip on each side. If the kernel cannot verify every pair, the panel reports an incomplete check even if it finds an overlap.
+
+![Rotor envelopes and steering travel](screenshots/338-rotor-clearance.png)
+
+### Change all eight blades
+
+Close motion. In **Model → Parameters…**, change `blade_radius` from 96 to 108 mm. Each main foil lengthens while its stripe and tip move together. Run the same check at zero steering. The gap is about 1.12 mm. The nominal radius measures along the blade spine. Rotor Clearance also sees the curved tip’s sideways offset. Undo the edit or switch configurations.
+
+| Configuration | Nominal radius | Canopy |
+| --- | ---: | --- |
+| Glacier | 96 mm | Pearl white |
+| Carbon | 100 mm | Carbon twill |
+| Corsa | 90 mm | Metallic red |
+
+### Follow the camera
+
+Recall **Horizon**. In Compound Motion turn **Drive** from 0° to 90°. The orange mark moves 12° with the outer race. The inner race cancels that turn and keeps the cyan mark level. **Pitch** aims the lens independently. This models ideal counter-rotation about one axis. It does not simulate a flight controller.
+
+### Use your own assembly
+
+Assign all solids rotating together to a single continuous rotary joint with a nonzero drive ratio and no child joints. Choose 2–16 parallel shafts in the panel. Each shaft can be fixed in place or carried by one parallel rotary hinge controlled by steering or pitch. Opposite axis directions work. Keep specialized mechanisms and indexed or oscillating joints out of the selected train.
+
+- **Envelopes** use the assembled display mesh, including hidden members. Each cylinder spans the entire axial height and maximum radius about its shaft. Gaps account for axial separation. Negative values indicate overlapping envelopes. Empty spaces between blades and cutouts are filled by the envelope.
+- **Steering travel** holds pitch fixed. MacCad bounds the center paths between poses, subdividing uncertain intervals in travel order. An unresolved interval is a reason to shorten the scan. A limit flags a possible spacing problem at full rotation.
+- **Check solids** uses the modeled solids at a single drive, steering and pitch setting. It checks the selected shafts against each other and the rest of the assembly, including hidden bodies. It skips pairs within the same rigid shaft. Touching is allowed. The result does not certify the entire folding motion, stationary part fits, flexible blades, aerodynamic performance or flightworthiness.
+
+[Run the same checks through MCP](mcp.md#check-a-folding-rotor-assembly)

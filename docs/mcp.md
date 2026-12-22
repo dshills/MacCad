@@ -281,6 +281,29 @@ Follow the [camera exercise](argento.md) or [combine checked design alternatives
 - To coat a face, obtain the current persistent reference with `maccad_get_topology`. Add `faceReference` to the body edit with one opaque finish. To restore the body finish, provide the reference and `clearFaceFinish: true` without a finish. Read `faceFinishes` on the matching manifest body. The current revision is required.
 - Custom finishes accept `opacity` from 0.01 to 1 and `reflectivity` from 0 to 1. The additional texture names are `leather`, `rubber`, `ceramic`, `enamel` and `wood`. Wood accepts `grainAngleDegrees` from −180 to 180 and `grainScale` from 0.25 to 8.
 
+## Check a folding rotor assembly
+
+Open an editable copy of [338 Falco](../Examples/338%20Falco.maccad) with the development build. Use the full catalog or `--mcp-tools motion`. Call `maccad_compound_motion` with the document ID and its current revision.
+
+```json
+{
+  "document": "<document ID>",
+  "revision": 1,
+  "action": "checkRotors",
+  "clearanceMM": 2,
+  "steeringDegrees": 0,
+  "endSteeringDegrees": 90
+}
+```
+
+- `rotorCheck.current` lists disc centers, measured radii, heights, and every pair in order of increasing separation. The gap is signed. Zero means touching, negative means intersecting envelopes. A pass requires **more** than the requested gap. `extraRadiusMM` gives the uniform radial increase to reach the threshold. A negative value means the envelopes need to shrink. A missing value means axial separation alone exceeds the target.
+- Try `growthMM: 12` to extend every radius virtually. Set `blade_radius` to 108 mm with `maccad_set_parameters` to rebuild the real swept blades, then check again with zero growth. The results differ slightly because the tip also sweeps sideways.
+- `rotorCheck.sweep.status` is `clear`, `limit` or `unresolved`. Only `clear` covers the full requested interval. Stop at `clearThroughDegrees` if present. `limitingPose` is the other end of the bracket. Its closest pair may still be clear if the bracket is unresolved.
+- Omit `endSteeringDegrees` and set `checkSolids: true`, `angleDegrees: 0`, `steeringDegrees: 90` and `growthMM: 0` to check parked solids. Examine `parked.complete`, `parked.passed` and `parked.overlaps`. Repeat at 20° of drive. Both fore blades now overlap rear tips. This tests positive volume at one pose. It does not enforce the envelope gap.
+- The check leaves the model and playhead alone. Steering, pitch and parked drive angle default to the current pose or zero. Clearance and growth default to zero. Use `inspect` to list joints and optional `rotorIndices` to select 2–16 zero-based indices. For example, `[4, 8]` selects Falco’s port pair. To move the viewport use `show`, then `close` before editing.
+
+[Geometry assumptions and native controls](assembly-motion.md#rotor-clearance)
+
 ## Photograph and test Breguet
 
 Open a copy of [295 Breguet](../Examples/README.md#295-breguet-astronomical-clock) with the full catalog or `studio`. Pass the open `document` and its current `revision` for edits, reviews and exports. Refresh the revision after applying or undoing an edit.

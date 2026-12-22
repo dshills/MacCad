@@ -98,6 +98,7 @@
 		6237A372B7DF434AC204D482 /* MCPDesignOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BBF0B67BC15809EE5040901 /* MCPDesignOptions.swift */; };
 		EABB44617D00871EC9EE5951 /* ModelLighting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61835C01FFCA054D7F804AE2 /* ModelLighting.swift */; };
 		B1647B33E4A7AC70B6462710 /* CompoundGearCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F94844EC02B4D6968F3678F /* CompoundGearCheck.swift */; };
+		BEECCF09D23108DC2E4D1B75 /* RotorClearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B41760B21DAD1F9EBC9BD81 /* RotorClearance.swift */; };
 		C87EE837552C4DA8B44478FC /* Collaboration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E0EAA3B2987C08C3369F82A /* Collaboration.swift */; };
 		45B28B5BBE840E890D561D43 /* CollaboratePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812C3316326CABB8E63CA7BF /* CollaboratePanel.swift */; };
 		7AAA44B37568394882EC77C6 /* CollaborationFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B0CD1EC38A9DAA72C93F49 /* CollaborationFrame.swift */; };
@@ -711,6 +712,7 @@
 		8BBF0B67BC15809EE5040901 /* MCPDesignOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDesignOptions.swift; sourceTree = "<group>"; };
 		61835C01FFCA054D7F804AE2 /* ModelLighting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelLighting.swift; sourceTree = "<group>"; };
 		9F94844EC02B4D6968F3678F /* CompoundGearCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundGearCheck.swift; sourceTree = "<group>"; };
+		7B41760B21DAD1F9EBC9BD81 /* RotorClearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RotorClearance.swift; sourceTree = "<group>"; };
 		2E0EAA3B2987C08C3369F82A /* Collaboration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Collaboration.swift; sourceTree = "<group>"; };
 		812C3316326CABB8E63CA7BF /* CollaboratePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaboratePanel.swift; sourceTree = "<group>"; };
 		06B0CD1EC38A9DAA72C93F49 /* CollaborationFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaborationFrame.swift; sourceTree = "<group>"; };
@@ -1690,6 +1692,7 @@
 				8BBF0B67BC15809EE5040901 /* MCPDesignOptions.swift */,
 				61835C01FFCA054D7F804AE2 /* ModelLighting.swift */,
 				9F94844EC02B4D6968F3678F /* CompoundGearCheck.swift */,
+				7B41760B21DAD1F9EBC9BD81 /* RotorClearance.swift */,
 				2E0EAA3B2987C08C3369F82A /* Collaboration.swift */,
 				812C3316326CABB8E63CA7BF /* CollaboratePanel.swift */,
 				06B0CD1EC38A9DAA72C93F49 /* CollaborationFrame.swift */,
@@ -2288,6 +2291,7 @@
 				6237A372B7DF434AC204D482 /* MCPDesignOptions.swift in Sources */,
 				EABB44617D00871EC9EE5951 /* ModelLighting.swift in Sources */,
 				B1647B33E4A7AC70B6462710 /* CompoundGearCheck.swift in Sources */,
+				BEECCF09D23108DC2E4D1B75 /* RotorClearance.swift in Sources */,
 				C87EE837552C4DA8B44478FC /* Collaboration.swift in Sources */,
 				45B28B5BBE840E890D561D43 /* CollaboratePanel.swift in Sources */,
 				7AAA44B37568394882EC77C6 /* CollaborationFrame.swift in Sources */,

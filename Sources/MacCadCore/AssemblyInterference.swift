@@ -91,6 +91,35 @@ public enum AssemblyInterference {
             }
             poses = try drive.resolve(in: part).pose(at: motorFraction)
         }
+        return try await surveyPose(in:part, ids:ids, poses:poses, groups:[:], using:geometry)
+    }
+
+    /// MOD-90. Interference between selected rigid joint groups and the rest of
+    /// the assembly at one compound pose. Pairs internal to a group are omitted.
+    public static func jointSurvey(in part: PartEvaluation, joints indices: Set<Int>,
+                                   channels: SIMD3<Double>, using geometry: GeometryService) async throws -> Survey {
+        guard let rig = part.package.manifest.compoundMotion, !indices.isEmpty,
+              indices.allSatisfy({ rig.joints.indices.contains($0) }),
+              rig.machine == nil, rig.roseEngine == nil, rig.mechanicalScore == nil,
+              rig.flexibleMotion == nil, rig.writingBank == nil,
+              abs(channels.x) <= 1e9, abs(channels.y) <= 180, (-65...45).contains(channels.z),
+              part.rebuildIssues.isEmpty, Set(part.assembledBodies.map(\.id)) == Set(part.active.keys) else {
+            throw GeometryFailure(.invalidInput, "Choose active rigid joints and a valid compound pose in a clean assembly.")
+        }
+        let poses = rig.pose(channels)
+        var groups = [CADID:Int]()
+        for i in indices {
+            let members = rig.joints[i].bodies
+            guard !members.isEmpty, members.allSatisfy({ poses[$0] != nil && part.active[$0] != nil }) else {
+                throw GeometryFailure(.invalidInput, "Rebuild all selected joint members first.")
+            }
+            for id in members { groups[id] = i }
+        }
+        return try await surveyPose(in:part, ids:Set(groups.keys), poses:poses, groups:groups, using:geometry)
+    }
+
+    private static func surveyPose(in part: PartEvaluation, ids: Set<CADID>, poses: [CADID:MotorDrive.Motion],
+                                   groups: [CADID:Int], using geometry: GeometryService) async throws -> Survey {
         let assembled = part.assembledBodies
         let requests = assembled.map { body -> (body: EvaluatedBody, motion: MotorDrive.Motion?) in
             if let pose = poses[body.id], pose.transform.rotation != .zero || pose.translation != .zero {
@@ -99,7 +128,7 @@ public enum AssemblyInterference {
             return (body, nil)
         }
         let bodies = try await geometry.interferencePoses(requests)
-        return try await scan(bodies, moving: ids, gapRule: GapRule(minimum: 0, bodyID: nil), verifiedStages: [:],
+        return try await scan(bodies, moving: ids, gapRule: GapRule(minimum: 0, bodyID: nil), verifiedStages: groups,
                               limit: assemblyProbeLimit, using: geometry)
     }
 

@@ -137,3 +137,72 @@ extension CompoundMotionTests {
         }
     }
 }
+
+extension CompoundMotionTests {
+    // MOD-90. Both ends clear, but a folding mount carries a disc through its neighbor.
+    func testRotorBoundCatchesInteriorContactAndVerticalSeparation() throws {
+        let a = RotorClearance.Shaft(index:3,name:"Fixed",center:[0,10,0],radius:2,halfHeight:1,mount:.zero,rate:0)
+        var b = RotorClearance.Shaft(index:8,name:"Hinge",center:[10,0,0],radius:2,halfHeight:1,mount:.zero,rate:.pi/180)
+        func scan(_ start:Double, _ end:Double, gap:Double = 0, growth:Double = 0) throws -> RotorClearance.Report {
+            try RotorClearance(axis:[0,0,1],shafts:[a,b]).check(steer:start,pitch:0,gap:gap,growth:growth,to:end)
+        }
+        for (start,end) in [(0.0,180.0),(180.0,0.0)] {
+            let result = try scan(start,end)
+            XCTAssertTrue(result.current.clear)
+            let sweep = try XCTUnwrap(result.sweep)
+            XCTAssertEqual(sweep.status,"limit")
+            let crossing = 2*asin(0.2)*180/Double.pi
+            let limit = try XCTUnwrap(sweep.limitingPose)
+            XCTAssertEqual(limit.steerDegrees,90+(start == 0 ? -crossing : crossing),accuracy:0.001)
+            XCTAssertLessThanOrEqual(sweep.intervalDegrees,0.001)
+            XCTAssertFalse(limit.clear)
+        }
+        XCTAssertEqual(try scan(0,30).sweep?.status,"clear")
+        XCTAssertEqual(try scan(90,0).sweep?.clearThroughDegrees,nil)
+        XCTAssertEqual(try scan(0,30,gap:2,growth:3).sweep?.status,"limit")
+        XCTAssertThrowsError(try scan(0,181))
+        XCTAssertThrowsError(try scan(0,30,growth:-0.2))
+        b.center.z = 5
+        let stacked = try scan(0,180,gap:2,growth:20)
+        XCTAssertEqual(stacked.sweep?.status,"clear")
+        XCTAssertNil(stacked.current.extraRadiusMM)
+        XCTAssertEqual(stacked.current.closest.gapMM,3,accuracy:1e-8)
+    }
+
+    @MainActor func testFalcoRotorClearance() async throws {
+        let example = try XCTUnwrap(LearningGallery.shared.example(338))
+        let copy = try LearningGallery.shared.makeCopy(example,in:temporaryFolder())
+        let doc = try await openDocument(at:copy)
+        defer { doc.closeCompound(); doc.cancelOperations() }
+        let rig = try XCTUnwrap(doc.part.package.manifest.compoundMotion)
+        let layout = try RotorClearance(part:doc.part)
+        let report = try layout.check(steer:0,pitch:0,gap:2,growth:0,to:90)
+        XCTAssertEqual(report.current.discs.map(\.joint),[4,6,8,10])
+        XCTAssertEqual(report.current.pairs.count,6)
+        let span = try XCTUnwrap(report.current.extraRadiusMM)
+        XCTAssertEqual(span,11.5,accuracy:0.1)
+        let atLimit = try XCTUnwrap(report.sweep?.limitingPose)
+        XCTAssertEqual(atLimit.steerDegrees,23.496,accuracy:0.02)
+        XCTAssertEqual(report.current.closest.gapMM,25,accuracy:1)
+        XCTAssertEqual(report.sweep?.status,"limit")
+        XCTAssertThrowsError(try RotorClearance(part:doc.part,indices:[4,4]))
+        XCTAssertThrowsError(try RotorClearance(part:doc.part,indices:[0,4]))
+        XCTAssertThrowsError(try RotorClearance(part:doc.part,indices:[4,99]))
+        // Same overlapping envelopes, distinct shaft phases. A pair internal to
+        // a single shaft must not be counted as an external collision.
+        let selected = Set(layout.shafts.map(\.index))
+        let parked = try await AssemblyInterference.jointSurvey(in:doc.part,joints:selected,
+            channels:[0,90,0],using:doc.geometry)
+        XCTAssertTrue(parked.report.isComplete)
+        XCTAssertFalse(parked.report.hasViolation)
+        let shifted = try await AssemblyInterference.jointSurvey(in:doc.part,joints:selected,
+            channels:[20,90,0],using:doc.geometry)
+        XCTAssertTrue(shifted.report.isComplete)
+        XCTAssertEqual(shifted.report.overlaps.count,2)
+        if let path = ProcessInfo.processInfo.environment["MACCAD_ROTOR_CAPTURE"] {
+            doc.showCompound(.init())
+            try await captureHiddenPanel(RotorPanel(document:doc,rig:rig).background(Color(nsColor:.windowBackgroundColor)),
+                                         size:CGSize(width:440,height:592),delay:.seconds(1),toPath:path)
+        }
+    }
+}

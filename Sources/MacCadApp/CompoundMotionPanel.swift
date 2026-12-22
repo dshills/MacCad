@@ -90,6 +90,7 @@ struct CompoundMotionPanel: View {
     @ObservedObject var document: SceneDocument
     @State private var divisions = 37
     @State private var showsTravel = false
+    @State private var showsRotors = false
     @State private var showsGears = false
     @State private var gearWheels: [CompoundGearCheck.Wheel] = []
 
@@ -202,6 +203,13 @@ struct CompoundMotionPanel: View {
                         }
                         Text(String(format:"%.1f bpm",score.program.bpm)).monospacedDigit()
                     } else {control("Speed", \.rpm, -30...30, suffix: " rpm")}
+                    if let rig = document.part.package.manifest.compoundMotion, RotorClearance.candidates(rig).count >= 2 {
+                        Button("Rotor Clearance",systemImage:"fanblades") { showsRotors = true }
+                            .disabled(current.playing)
+                            .popover(isPresented:$showsRotors) {
+                                RotorPanel(document:document,rig:rig)
+                            }
+                    }
                     if gearWheels.count > 1 {
                         Button("Check Gears", systemImage:"gearshape.2") { showsGears = true }
                             .popover(isPresented:$showsGears) {

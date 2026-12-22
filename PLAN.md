@@ -12,6 +12,10 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What shipped in each release | [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
+## In development
+
+- **Falco · Rotor Clearance** — measure rotating groups, scan a hinge and check parked solids in [Compound Motion](docs/assembly-motion.md#rotor-clearance) or [MCP](docs/mcp.md#check-a-folding-rotor-assembly). [Example 338](Examples/README.md#338-falco)
+
 ## Open items
 
 - [ ] **Check [Live Preview](docs/mcp.md#live-preview) on a visible desktop.** Try ambiguous parts and broad regions with a live AI client. Check keyboard access, VoiceOver and Reduce Motion. See the [verification catalog](specs/verification.md#modeling-workspace).

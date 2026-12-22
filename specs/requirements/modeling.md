@@ -169,3 +169,5 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-88.** Convert eighth-note patterns and constant-tempo MIDI to an editable pinned barrel. Persist the program, preserve retained body identities on reprogramming and support checked previews, undo and MIDI export.
 
 **MOD-89.** Expose these workflows through MCP with revision checks. Compare tempos without edits. Support tracing, opt-in live audio and synchronized scored Compound Motion and Showreel movies. Verify the instrument on Bellagio.
+
+**MOD-90.** From Compound Motion and MCP, measure the full-turn cylindrical envelopes of selected parallel rigid shafts on fixed mounts or parallel single hinges. Report signed pair separations and a uniform radial margin. Bound steering travel toward the first clearance limit, explicitly identifying unresolved intervals. At one parked pose check selected shaft solids against other groups and the fixed assembly, including hidden bodies. Exclude pairs internal to one shaft. Keep inspection independent of model edits and playback.

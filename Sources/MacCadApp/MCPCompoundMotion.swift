@@ -23,9 +23,18 @@ extension MacCadMCP {
             Index pauses and moves the drive to station × 360 / divisions. Station is zero-based.
             checkGears compares nominal external spur meshes and the three saved joint rates at rest, without moving
             the preview. Omit gearIDs for nearby overlapping pairs or supply [driver, driven] body IDs for a specific pair.
+            checkRotors measures full-turn mesh cylinders for 2–16 parallel, continuously driven leaf shafts.
+            rotorIndices are zero-based joint indices, default all driven leaf shafts. Each can ride a single parallel
+            steering/pitch hinge. Set clearanceMM (default 0) and growthMM (extra radius per shaft, default 0).
+            steeringDegrees and pitchDegrees default to the paused pose or zero. Optional endSteeringDegrees bounds
+            the fold up to first limit or uncertainty. Read-only. Overlap is a warning, not proof of blade contact.
+            With checkSolids=true and zero growth, also check actual parked rotor members against all other groups
+            and fixed bodies at angleDegrees (defaults to current drive or zero). Touching allowed. A single pose only.
             Save and clear accept preview. Show and play set controls. Pause freezes the current preview. Close restores
             assembly. Inspect with detail returns world transforms for the current pose. RPM controls the drive input.
-            """, ["revision": integer, "action": choice(["inspect", "save", "clear", "show", "play", "pause", "close", "index", "checkGears"]),
+            """, ["revision": integer, "action": choice(["inspect", "save", "clear", "show", "play", "pause", "close", "index", "checkGears", "checkRotors"]),
+                  "checkSolids": boolean, "rotorIndices": array(intRange(0...255), min: 2, max: 16, unique: true),
+                  "clearanceMM": range(0...10000), "growthMM": range(0...10000), "endSteeringDegrees":range(-180...180),
                   "gearIDs": array(string, min: 2, max: 2, unique: true),
                   "divisions": integer, "station": integer,
                   "joints": array(joint, min: 1, max: 256), "angleDegrees": number, "steeringDegrees": range(-180...180),
@@ -37,16 +46,53 @@ extension MacCadMCP {
         guard doc.sequenceDraft == nil, doc.driveStudy == nil, doc.connectedStudy == nil else { throw MCPFailure("Close Connected Drive, Drive Playground or Motion Sequence before controlling the rig.") }
         let revision: UInt64 = try args.required("revision"), action: String = try args.required("action")
         guard revision == doc.part.package.manifest.revision, !doc.saving else { throw MCPFailure("Finish saving and read the current revision.") }
+        guard action == "checkRotors" || !args.hasAny(["rotorIndices","checkSolids","clearanceMM","growthMM","endSteeringDegrees"]) else {
+            throw MCPFailure("Use rotor indices, growth, clearance and end steering with checkRotors.")
+        }
         guard action == "checkGears" || !args.has("gearIDs") else { throw MCPFailure("Use gearIDs with checkGears.") }
         guard action == "index" || !args.hasAny(["divisions", "station"]) else {
             throw MCPFailure("Use divisions and station with index.")
         }
         guard !args.has("joints") || action == "save", !args.has("preview") || ["clear", "save"].contains(action),
-              ["play", "show"].contains(action) || !args.hasAny(["angleDegrees", "steeringDegrees", "pitchDegrees", "rpm"]) else {
+              ["play", "show"].contains(action) || !args.has("rpm"),
+              ["play", "show", "checkRotors"].contains(action) || !args.hasAny(["angleDegrees","steeringDegrees", "pitchDegrees"]) else {
             throw MCPFailure("Use joints with save, preview with save or clear, and controls with show or play.")
         }
         var reply: Object = [:]
         switch action {
+        case "checkRotors":
+            let part = doc.part
+            let indices: [Int]? = try args.optional("rotorIndices")
+            let steer: Double = try args.optional("steeringDegrees") ?? doc.compoundState?.steering ?? 0
+            let pitch: Double = try args.optional("pitchDegrees") ?? doc.compoundState?.pitch ?? 0
+            let gap: Double = try args.optional("clearanceMM") ?? 0
+            let growth: Double = try args.optional("growthMM") ?? 0
+            let end: Double? = try args.optional("endSteeringDegrees")
+            let solids: Bool = try args.optional("checkSolids") ?? false
+            let angle: Double = try args.optional("angleDegrees") ?? doc.compoundState?.angle ?? 0
+            guard solids ? growth == 0 : !args.has("angleDegrees") else {
+                throw MCPFailure("Use angleDegrees with checkSolids and set growthMM to zero for actual solids.")
+            }
+            let report = try await Task.detached(priority:.userInitiated) {
+                try RotorClearance(part:part, indices:indices).check(steer:steer,pitch:pitch,gap:gap,growth:growth,to:end)
+            }.value
+            if solids {
+                let survey = try await AssemblyInterference.jointSurvey(in:part,joints:Set(report.current.discs.map(\.joint)),
+                                                                        channels:[angle,steer,pitch],using:doc.geometry)
+                let names = Dictionary(uniqueKeysWithValues:part.package.manifest.bodies.map { ($0.id,$0.name) })
+                let contacts: [Object] = survey.report.overlaps.prefix(100).map { hit in
+                    let ids = [hit.firstBodyID,hit.secondBodyID]
+                    return ["names":ids.map { names[$0] ?? $0.description }, "bodyIDs":ids.map(\.description),"volumeMM3":hit.volume]
+                }
+                reply["parked"] = ["angleDegrees":angle,"complete":survey.report.isComplete,
+                    "passed":survey.report.isComplete && !survey.report.hasViolation,"solidProbes":survey.probes,
+                    "overlapCount":survey.report.overlaps.count,"truncated":survey.report.overlaps.count > contacts.count,
+                    "overlaps":contacts,"issues":survey.report.issues.map(Self.assemblyIssue)] as Object
+            }
+            guard doc.part.evaluationID == part.evaluationID, doc.part.package.manifest.revision == revision else {
+                throw MCPFailure("Model changed during rotor measurement. Inspect again.")
+            }
+            reply["rotorCheck"] = try json(report)
         case "checkGears":
             guard doc.part.package.manifest.compoundMotion != nil else { throw MCPFailure("Save a compound drive first.") }
             reply["gearCheck"] = try json(CompoundGearCheck(CompoundGearCheck.wheels(in: doc.part), pair: args.optional("gearIDs")))
