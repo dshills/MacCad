@@ -20,9 +20,13 @@ Draw the path of a pen, a wingtip or a paw. See how closely a crank can reproduc
 
 Open **Help → Example Gallery → 318**. Run the linkage at 12 rpm. One cycle takes five seconds. Choose **Done**, open **Model → Linkage Study…**, change **rpm** to **24** and choose **Preview**. The same leaf takes 2.5 seconds. **Save and run** keeps the new study. For a manufacturing review, close playback, open [Print Studio](print-studio.md) and check individual parts before export.
 
+## Fit a timed path or a drawing instrument
+
+[Choose Galileo or Fibonacci](inverse-design.md) for a chain of synchronized rotors. Use **Match crank angles** to control when a point is reached, or try **Fabrication** to compare stock length and pin sizes alongside path error.
+
 ## Know what the search measures
 
-- Two points define an out-and-back stroke. Longer paths close on themselves. The search compares shapes by distance along each path. Drawing slowly at the tip of a leaf does not add a dwell.
+- Two points define an out-and-back stroke. Longer paths close on themselves. By default the conventional linkage search compares shapes by distance along each path. Drawing slowly at the tip of a leaf does not add a dwell.
 - **Closest path** favors the fit. Try **Compact**, **Fewer links** or **Transmission angle** for a different priority. Loosen the span limit or reduce the minimum angle if there are no candidates.
 - **RMS** summarizes deviations across the sampled path. **Peak** is the largest sampled deviation. **Span** covers the sampled link centerlines. Allow extra room for the link widths, pin heads and supports.
 - **Leverage** uses the ideal speed ratio at the trace point. It is undefined when the point stops. Increase the sample count to investigate tight corners. A finite search can miss a feasible design. Check collisions, loads and fits separately.

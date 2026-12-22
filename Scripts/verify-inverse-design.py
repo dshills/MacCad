@@ -41,8 +41,11 @@ def compare(s, fit):
     assert fast["complete"] and fast["study"]["rpm"] == 24
     assert fast["previewStep"] == 36
     assert all(dist(p, f["trace"]) < .002 for p, f in zip(trace, fast["frames"], strict=True))
+    reverse = s.edit("linkage", study=dict(first, sweepDegrees=-360), previewStep=36)
+    assert reverse["complete"] and reverse["previewStep"] == 36
+    assert all(dist(p, f["trace"]) < .002 for p, f in zip(reversed(trace), reverse["frames"], strict=True))
     s.edit("linkage", previewStep=-1)
-    print("145 positions matched at 12 and 24 rpm")
+    print("145 positions matched at 12 and 24 rpm and in reverse")
 
 
 def dial(s, index, pin):
@@ -80,6 +83,12 @@ def verify(client, folder, index, out):
         else:
             options = s.edit("motion_designer", **dict(spec, families=["sixBar", "fourBar", "crankSlider", "harmonic"]),
                              objective="fabrication")["candidates"]
+            # A brief demand between output frames must still disqualify the build.
+            pulse = dict(path=[[0,0],[36,0],[290,0],[36,0]], phasesDegrees=[0,90,92,94],
+                         families=["crankSlider","harmonic"], samples=72)
+            peaks = s.edit("motion_designer", **pulse)["candidates"]
+            assert len(peaks) == 2 and all(p["peakErrorDegrees"] == 92 for p in peaks)
+            expect_error(lambda:s.edit("motion_designer", **pulse, buildRank=1, maxErrorMM=200), "exceeds")
             assert len(options) == 4
             assert all(c["stockLengthMM"] > 0 and c["fabricationPenalty"] > 0 for c in options)
             assert [c["score"] for c in options] == sorted(c["score"] for c in options)
