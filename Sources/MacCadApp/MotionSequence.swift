@@ -45,7 +45,7 @@ enum MotionSequence {
     }
 
     static func canTime(_ rig: CompoundMotion, _ index:Int) -> Bool {
-        guard rig.joints.indices.contains(index), rig.machine == nil, rig.writingBank == nil, !rig.hasAlmanac else { return false }
+        guard rig.joints.indices.contains(index), rig.machine == nil, rig.writingBank == nil, rig.roseEngine == nil, !rig.hasAlmanac else { return false }
         let j = rig.joints[index]
         return j.stepDegrees == nil && j.pickup == nil && j.indicator == nil
     }

@@ -4458,3 +4458,22 @@ private extension Data {
         Swift.withUnsafeBytes(of: &word) { append(contentsOf: $0) }
     }
 }
+
+extension DisplayMesh {
+    /// Transient playback stock. Never participates in feature references or selection.
+    init(stock vertices: [Vertex], indices: [UInt32], edges: [Edge], wire: [SIMD3<Double>]) {
+        bufferID = id
+        origin = [0, -56, 100]
+        self.vertices = vertices
+        self.indices = indices
+        faceKeys = Array(repeating: 1, count: indices.count/3)
+        planarFaceKeys = []; cylindricalFaceKeys = []; conicalFaceKeys = []
+        toroidalFaceKeys = []; sphericalFaceKeys = []; freeformFaceKeys = []
+        filletFaceKeys = []; chamferFaceKeys = []; taperWallFaceKeys = []
+        edgePoints = wire; self.edges = edges; edgeDisplayIndices = []
+        circularEdges = []; corners = []; cornerRoles = []
+        faceReferences = [:]; edgeReferences = [:]; vertexReferences = [:]
+        legacyFaceReferences = [:]; legacyEdgeReferences = [:]
+        pickIndexStorage = PickIndexStorage(.empty)
+    }
+}

@@ -114,7 +114,7 @@ enum DrivePlayground {
     /// Read the generated shaft layout. Extra decorative solids can be attached
     /// to the slides. No lift keys, nominal cam law or animation are consulted.
     static func profiles(_ manifest: PartManifest, rig: CompoundMotion) throws -> [Profile] {
-        guard rig.writingBank == nil, rig.machine == nil, !rig.hasAlmanac else { throw MCPFailure("Use this assembly’s dedicated drive controls.") }
+        guard rig.writingBank == nil, rig.roseEngine == nil, rig.machine == nil, !rig.hasAlmanac else { throw MCPFailure("Use this assembly’s dedicated drive controls.") }
         let features = manifest.features
         let mismatch = MCPFailure("Restore the Cam Designer shaft, roller sketches, and radial slides before studying contact.")
         guard let shaft = rig.joints.first, shaft.name == "Camshaft" else { return [] }

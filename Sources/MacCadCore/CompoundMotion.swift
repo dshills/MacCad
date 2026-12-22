@@ -103,6 +103,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
     }
     public var joints: [Joint]
     public var writingBank: WritingBank?
+    public var roseEngine: RoseEngine?
     public var machine: FiveAxisMachine?
     public init(joints: [Joint]) { self.joints = joints }
 
@@ -161,6 +162,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             }
         }
         try writingBank?.validate(self)
+        try roseEngine?.validate(self)
         try machine?.validate(joints)
         guard !assigned.isEmpty else { throw ModelInputError("Attach a body to the motion study.") }
     }
@@ -177,7 +179,8 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         for (index,joint) in joints.enumerated() {
             let phase = simd_dot(joint.ratios, input)
             let value: Double
-            if let contacts, let bank = writingBank, (1...6).contains(index) {
+            if index == 1, let roseEngine { value = roseEngine.travel(input.x) }
+            else if let contacts, let bank = writingBank, (1...6).contains(index) {
                 value = contacts[(index-1)%3] * ((4...5).contains(index) ? bank.gain : 1)
             } else if let contacts, let lever = joint.liftLever {
                 value = contacts.z * lever
