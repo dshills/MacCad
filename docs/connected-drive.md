@@ -23,6 +23,8 @@
 
 ![Torino’s pointer over the engraved scale](screenshots/330-escutcheon.png)
 
+![Connected Drive at a 220° crank position](screenshots/connected.png)
+
 ## Find the lost motion
 
 Restore defaults by choosing **Done** and opening a new study. Leave **Override free play** off. Each tooth is thinned by 0.14 mm at the pitch circle. A pair has 0.28 mm of tangential clearance there. MacCad converts this to angular play at the driven wheel. The teeth start centered in their gaps.

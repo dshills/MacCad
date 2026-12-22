@@ -1,6 +1,19 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.37.0
+
+**The Art of Precision** · Local development preview · Build 40
+
+[![Fiorentina engraving a dial](screenshots/331-180.png)](../Examples/videos/331-fiorentina.mp4)
+
+- Compare six [rose engine designs](rose-engine.md) for one dial. Select by stock size, torque or accuracy, then cut a standalone dial or build a working drive.
+- [Follow the crank](connected-drive.md) across several shafts. Reverse through free play and see where an overloaded train stops.
+- [Generate ornaments](ornamental-geometry.md) on a blank or a planar face. Edit a rosette, engraved bands, relief, lace or a face knurl.
+- Watch the three grooves grow on [Fiorentina](../Examples/README.md#331-fiorentina-rose-engine) and measure the lost volume. Replay the cut in Studio or export a showreel.
+- Add [emerald and midnight glazes, satin steel, hairline silver, piano walnut or engine-turned gold](precision-finishes.md).
+- [Run the experiments through MCP](mcp.md#turn-a-rose-engine), including a visual comparison sheet. In the offline Example Gallery choose **Precision Art** for models 326–331.
 
 ## MacCad 0.36.0
 

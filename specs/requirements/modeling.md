@@ -145,3 +145,15 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-76.** Construction Planner shall compare removable axle layouts at an axis-aligned cylindrical seat, check solid overlap and axial insertion order, and build the checked hardware as one undoable edit. Supply an illustrated order, parts list, STEP, and drawings and meshes for fabricated parts.
 
 **MOD-77.** Expose MOD-72 through MOD-76 through MCP. Allow an agent to compare constraints, preview a choice without committing, reject stale or infeasible edits, apply a revision and inspect the resulting geometry and playback. Support a compact desk with M3 mounting and explicit printer margin.
+
+**MOD-78.** Connected Drive shall resolve supported external spur trains or ordered rotary ratios, trace signed shaft position, speed, torque and power, and stop at overload. Preserve free play through reversals. Keep the study separate from the saved rig.
+
+**MOD-79.** Create editable rosettes, grooved bands, raised relief, pierced lace and face knurls. Check the selected support, preserve identity on regeneration and reject invalid patterns or breakout.
+
+**MOD-80.** Derive six comparable master and tool designs for a target dial. Report gearing, stock diameter, estimated pressure angle and torque, minimum web and sampled error. Rank by objective, preview, build or replace a feasible cartridge, or cut a standalone solid.
+
+**MOD-81.** Drive the headstock, dial and master from the same angle. Reconstruct stock in both directions for the viewport, Studio and motion movie. Check the volume removed by the editable solid against the swept grooves.
+
+**MOD-82.** Preserve the six precision finishes in saved models and render them with material-specific surfaces in Studio.
+
+**MOD-83.** Provide MOD-78 through MOD-82 through MCP. Include a visual comparison, trace coordinates and stock measurements, revision checks, nonmutating analysis and undoable edits. Verify using the six editable Precision Art examples.

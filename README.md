@@ -17,11 +17,19 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;the&nbsp;public&nbsp;release</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">325&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0360">What’s&nbsp;new</a>
+  <a href="Examples/README.md">331&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0370">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
+
+## Cut a flower into gold · [0.37.0 preview](docs/whats-new.md#maccad-0370)
+
+[![Watch Fiorentina, a hand-cranked rose engine, engrave a twelve-petal dial](Examples/screenshots/331-fiorentina.png)](Examples/videos/331-fiorentina.mp4)
+
+[Watch Fiorentina turn](Examples/videos/331-fiorentina.mp4). A four-lobed cam spins three times for every turn of the dial. Three cutting tips follow the rhythm. [Change the petals](docs/rose-engine.md) or [ask your AI to compare six designs](docs/mcp.md#turn-a-rose-engine).
+
+[Trace the torque](docs/connected-drive.md) · [Pierce brass lace](docs/ornamental-geometry.md) · [Polish a pocket watch](docs/precision-finishes.md)
 
 ## A machine that draws butterflies · [0.36.0](docs/whats-new.md#maccad-0360)
 

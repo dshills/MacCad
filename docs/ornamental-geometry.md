@@ -2,6 +2,8 @@
 
 [MacCad](../README.md) · [Example Gallery](../Examples/README.md) · [MCP](mcp.md)
 
+![The native ornament editor with live rosette preview](screenshots/ornament-panel.png)
+
 ## Turn a stack of cams into a flower
 
 [![Mandolina’s stepped cams and gilded central rosette](../Examples/screenshots/326-mandolina.png)](../Examples/326%20Mandolina.maccad)

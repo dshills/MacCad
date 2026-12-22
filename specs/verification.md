@@ -10,6 +10,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 
 | Workflow | Verification |
 | --- | --- |
+| [The Art of Precision](../Tests/Acceptance/Art-of-Precision.md) (MOD-78–83) | Check a loaded gear train, edit ornamental solids, compare and cut rose-engine dials, and exercise the new finishes through MCP. |
 | [Inventor’s Workshop](../Tests/Acceptance/Inventors-Workshop.md) (MOD-72–77) | Fit timed paths, solve roller contact, change writing cams, drive a mechanism by hand, check axle insertion and verify a constrained redesign through MCP. |
 | [Mechanical Toymaker](../Tests/Acceptance/Mechanical-Toymaker.md) (MOD-69–71) | Compare generated paths, measure roller clearances, retime the forest and reopen the gallery exercises through MCP. |
 | [Print Studio and Maker Tools](../Tests/Acceptance/Print-Studio.md) (UI-36, MOD-68, XCHG-11) | Check a rotated plate, a preserved moving group, calibrated fits, blocked writes, connectors and the maker gallery in hosted tests and stdio. Reopen the exported meshes. |

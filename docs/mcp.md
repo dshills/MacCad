@@ -148,6 +148,30 @@ In the full catalog, steps support `maccad_set_body`, `maccad_move_body`, `macca
 
 Tools-only clients can check `pendingRequests` after a call. Clients with resource subscriptions can subscribe to `maccad://collaborate/requests` and refresh on `notifications/resources/updated`. The resource reports queue summaries. Read the request for details. A notification does not guarantee that an idle agent will wake up.
 
+## Turn a rose engine
+
+> Design six ways to cut a 12-petal pattern on a 38 mm dial. Show me the options before building. Keep the cam under 65 mm. Measure the actual cut and give me a view at half a turn.
+
+Use the `motion` and `studio` tool groups. Start with `maccad_new_document` for a seven-body drive, or open a disposable copy of [331 Fiorentina](../Examples/331%20Fiorentina%20Rose%20Engine.maccad) for the complete lathe. Substitute the document handle and current revision on each call. Send this to `maccad_rose_engine`.
+
+```json
+{
+  "document":"ID", "revision":0, "action":"compare",
+  "diameterMM":38, "petals":12, "gearing":0, "lanes":3,
+  "amplitudeMM":3.3, "widthMM":0.35, "depthMM":0.25,
+  "loadN":6, "torqueLimitNm":2, "stockLimitMM":65,
+  "pressureLimit":55, "objective":"balanced"
+}
+```
+
+1. **Choose.** Read the PNG and the six ranked `candidates`. Only Crown fits that stock limit. It uses a 62.6 mm master with four lobes at 3× spindle speed. `analyze` returns numbers without the picture. To favor minimum diameter, torque or sampled tip error, change `objective` to `compact`, `torque` or `accuracy`. Use a 110 mm stock limit to see the other five standard cams pass. Each candidate lists its warnings. Top-level `feasible` refers to the selected rank.
+2. **Check.** Repeat the same design inputs with `action` set to `preview` and `rank` set to 1. The native solid check reports about 18.239 mm³ removed and 3,362.900 mm³ remaining. The revision stays unchanged. Never commit a rejected design.
+3. **Build.** Repeat with `build` for a new machine, `dial` for a standalone dial or `update` on an existing drive. Read the new revision and `result.dialID`. On a saved machine, `inspect` returns the pattern and body IDs. Use `trace` with `degrees` set to 180 for three centerlines in dial-local millimeters and about 9.120 mm³ removed. These two actions take no design inputs.
+4. **Watch.** Recall **Diamond** on Fiorentina via `maccad_saved_view`. Use `maccad_compound_motion` with `action` set to `show` and `angleDegrees` set to 180. Call `maccad_export_image` with `subject` set to `studio` and an absolute PNG path. Close the motion session. For a movie, use `maccad_export_animation` in `showreel` mode with saved camera IDs and one drive turn.
+5. **Change.** Preview and update the machine with `petals` set to 8, `gearing` to 2 and `depthMM` to 0.35. The dial and cam IDs stay the same. A depth-only update preserves the installed style. Supplying petals without gearing lets the solver choose a compatible ratio. Save and reopen the copy before exporting final geometry.
+
+For loads and reversal, use [Connected Drive](connected-drive.md#run-the-study-through-mcp). Use [Ornamental Geometry](ornamental-geometry.md#drive-the-editor-through-mcp) for independent patterned solids and [Precision finishes](precision-finishes.md) to change surfaces. The [Fiorentina verification script](../Scripts/verify-fiorentina.py) exercises the workflow against a running MCP server.
+
 ## Invent a writing machine
 
 Ask your agent to design a hand-cranked butterfly plotter for a 220 mm square bed, with M3 mounting, a 14 N resisting load per output and a 2 N·m torque ceiling. Allow a smaller drawing if the initial 48 mm design fails. Start with a new empty document and the `motion` and `studio` tool groups.

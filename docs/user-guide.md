@@ -1,6 +1,8 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.36.0 · [Printable guide through 0.33 (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.37.0 preview · [Printable guide through 0.33 (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+
+**Engrave a dial.** [Turn Fiorentina’s crank](rose-engine.md), [follow the power through a gear train](connected-drive.md), [design your own ornament](ornamental-geometry.md) and [try an enamel finish](precision-finishes.md). A [worked example for an MCP client](mcp.md#turn-a-rose-engine) covers the same steps.
 
 **Make a machine write.** Start with [Scrivano’s quill](writing-machine.md) or [design a linkage around a timed path](inverse-design.md). [Turn a crank by hand](drive-playground.md), [plan an axle](construction-planner.md) or [have your AI compare cam designs](mcp.md#invent-a-writing-machine).
 
