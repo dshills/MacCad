@@ -717,7 +717,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             }
             result.envelopeMM = (hi - lo).max()
         }
-        Self.resolvedCache.withLock { entries in
+        Self.resolvedCache.withLock { [result] entries in
             if let index = entries.firstIndex(where: { $0.evaluationID == part.evaluationID && $0.drive == self }) {
                 entries.remove(at: index)
             } else if entries.count >= 4 {

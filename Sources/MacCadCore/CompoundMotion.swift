@@ -69,6 +69,8 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         public var stepDegrees: Double? = nil
         public var track: [Key]? = nil
         public var pickup: Pickup? = nil
+        /// Angular travel per mm of the writing machine's lift follower.
+        public var liftLever: Double? = nil
 
         public init(name: String, parent: Int? = nil, axis: SIMD3<Double>, pivot: SIMD3<Double>,
                     ratios: SIMD3<Double>, linear: Bool, bodies: [CADID], swing: Double? = nil,
@@ -115,6 +117,14 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
                   (1e-9...1e9).contains(simd_length(joint.axis)), simd_length(joint.pivot) <= 1e7,
                   simd_length(joint.ratios) <= 1e4 else {
                 throw ModelInputError("Joint \(index) needs a name, a nonzero axis, finite pivot and ratios, and an earlier parent or no parent.")
+            }
+            if let lever = joint.liftLever {
+                guard writingBank != nil, index >= 7, joint.parent == 6, !joint.linear,
+                      (0.001...45).contains(abs(lever)), joint.ratios == .zero,
+                      joint.swing == nil, joint.stepDegrees == nil, joint.track == nil,
+                      joint.pickup == nil, joint.indicator == nil else {
+                    throw ModelInputError("A lift lever needs a rotary joint on the pen slide with no other inputs and up to 45°/mm.")
+                }
             }
             if let pick = joint.pickup {
                 guard let parent = joint.parent, let step = joints[parent].stepDegrees, step >= 0.1,
@@ -169,6 +179,8 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             let value: Double
             if let contacts, let bank = writingBank, (1...6).contains(index) {
                 value = contacts[(index-1)%3] * ((4...5).contains(index) ? bank.gain : 1)
+            } else if let contacts, let lever = joint.liftLever {
+                value = contacts.z * lever
             } else if let channel = machine?.axes.firstIndex(of: index), let position { value = position.values[channel] }
             else if let indicator = joint.indicator, let calendar { value = calendar.angle(indicator) }
             else if let swing = joint.swing { value = swing * sin(phase.remainder(dividingBy: 360) * .pi / 180) }
