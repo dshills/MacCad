@@ -182,6 +182,13 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
     public func pose(_ input: SIMD3<Double>, axes: FiveAxisMachine.Position? = nil) -> [CADID: MotorDrive.Motion] {
         var frames: [(rotation: simd_quatd, translation: SIMD3<Double>)] = []
         var result: [CADID: MotorDrive.Motion] = [:]
+        result.reserveCapacity(joints.reduce(0) { $0 + $1.bodies.count })
+        // A flexible rig owns every joint and supplies the complete set of poses.
+        if let flexibleMotion {
+            flexibleMotion.apply(input.x, to:self, poses:&result)
+            return result
+        }
+        frames.reserveCapacity(joints.count)
         let calendar = hasAlmanac ? Almanac(input) : nil
         let position = axes ?? machine?.programmed(input.x)
         let payload = Set(machine?.payload ?? [])
@@ -232,7 +239,6 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
                 } else { result[id] = motion }
             }
         }
-        flexibleMotion?.apply(input.x, to:self, poses:&result)
         mechanicalScore?.apply(input.x, poses:&result)
         return result
     }

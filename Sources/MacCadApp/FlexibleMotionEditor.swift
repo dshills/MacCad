@@ -78,6 +78,7 @@ extension FlexibleMotion {
             throw MCPFailure("Use a blank part or update the same mechanism and link count.")
         }
         var joints = [CompoundMotion.Joint]()
+        var finishes = [BodyAppearancePreset]()
         for (i,s) in home.stations.enumerated() {
             let piece = section(s,index:i)
             let name = "\(s.shape.rawValue.capitalized) \(i+1)"
@@ -104,6 +105,7 @@ extension FlexibleMotion {
             let sketch = SketchParameters(frame:SketchFrame(.xy),draft:.init(entities:edges),planeOffset:piece.base)
             let solid = ExtrudeParameters(distance:piece.depth,direction:.normal,mode:.newBody)
             if fresh {
+                finishes.append(piece.finish)
                 let f = Feature(.sketch(sketch),inputs:[.datum(.xy)],name:name+" profile")
                 package.manifest.features += [f,Feature(.extrude(solid),inputs:[.profile(f.id)],name:name)]
             } else {
@@ -113,14 +115,13 @@ extension FlexibleMotion {
         }
         if fresh {
             package = try await PartEvaluator(geometry:doc.geometry).evaluate(package).package
+            let bodies = Dictionary(uniqueKeysWithValues:package.manifest.bodies.enumerated().map { ($0.element.id,$0.offset) })
             for i in joints.indices {
-                guard let id = package.manifest.features[2*i+1].outputs.first?.bodyId,
-                      let slot = package.manifest.bodies.firstIndex(where:{$0.id == id}) else {
+                guard let id = package.manifest.features[2*i+1].outputs.first?.bodyId, let slot = bodies[id] else {
                     throw MCPFailure("Cannot generate "+joints[i].name)
                 }
                 joints[i].bodies = [id]
-                let finish = section(home.stations[i],index:i).finish
-                package.manifest.bodies[slot] = BodyRecord(id:id,name:joints[i].name,appearance:finish)
+                package.manifest.bodies[slot] = BodyRecord(id:id,name:joints[i].name,appearance:finishes[i])
             }
         }
         var rig = CompoundMotion(joints:joints)
@@ -188,7 +189,9 @@ extension MacCadMCP {
         p.pitchMM = try args.optional("pitchMM") ?? p.pitchMM
         p.lengthMM = try args.optional("lengthMM") ?? p.lengthMM
         let frame = try p.frame(degrees)
-        guard var metrics = try json(frame) as? Object else { throw MCPFailure("Could not read motion data.") }
+        var metricsFrame = frame
+        if !detail { metricsFrame.stations = [] }
+        guard var metrics = try json(metricsFrame) as? Object else { throw MCPFailure("Could not read motion data.") }
         if !detail { metrics.removeValue(forKey:"stations") }
         var ids = manifest.compoundMotion?.joints.compactMap { $0.bodies.first } ?? []
         if action != "inspect" && action != "analyze" {

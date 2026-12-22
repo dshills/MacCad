@@ -140,10 +140,17 @@ enum MechanicalAcoustics {
                 let gain = strike.strength * [0.5,0.19,0.09,0.05][mode]
                 let stop = min(count, start + frames)
                 var old = 0.0, value = gain * sin(angle)
-                for i in start..<stop {
-                    let attack = min(1.0, Double(i-start)/72)
-                    mix[i] += value * attack
+                // Only the first 72 samples need the attack envelope.
+                var i = start
+                while i < stop && i < start+72 {
+                    mix[i] += value * (Double(i-start)/72)
                     (old,value) = (value,a*value - b*old)
+                    i += 1
+                }
+                while i < stop {
+                    mix[i] += value
+                    (old,value) = (value,a*value - b*old)
+                    i += 1
                 }
             }
         }
@@ -165,14 +172,16 @@ enum MechanicalAcoustics {
         word(UInt16(16))
         data.append(contentsOf:"data".utf8)
         word(byteCount)
-        var output = [Int16]()
-        output.reserveCapacity(count)
-        for (i,sample) in mix.enumerated() {
-            if i % sampleRate == 0 { try Task.checkCancellation() }
-            let fade = min(1,Double(count-1-i)/480)
-            output.append(Int16((tanh(sample) * fade * 32767).rounded()).littleEndian)
+        let offset = data.count
+        data.count += count * 2
+        try data.withUnsafeMutableBytes { bytes in
+            let output = UnsafeMutableBufferPointer(rebasing: bytes.bindMemory(to: Int16.self).dropFirst(offset/2))
+            for i in mix.indices {
+                if i % sampleRate == 0 { try Task.checkCancellation() }
+                let fade = min(1,Double(count-1-i)/480)
+                output[i] = Int16((tanh(mix[i]) * fade * 32767).rounded()).littleEndian
+            }
         }
-        output.withUnsafeBytes { data.append(contentsOf:$0) }
         return data
     }
 }

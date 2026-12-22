@@ -49,6 +49,7 @@ public struct MechanicalScore: Codable, Equatable, Sendable {
             }
         }
         public var hammerSpeed: Double { 7.2 }
+        private var hammerReturn: Double { 0.15 }
         public var hammerAngle: Double { asin(31.0/46) }
         public func x(_ pitch: Int) -> Double { (Double(pitches.firstIndex(of:pitch) ?? 0) - Double(pitches.count-1)/2)*18 }
         public func beat(_ n: Note) -> Double { (Double(n.step)+0.5)*seconds/Double(steps) }
@@ -67,7 +68,7 @@ public struct MechanicalScore: Codable, Equatable, Sendable {
             wrap(((voice == .comb ? halfContact : -halfContact)-pinAngle(n))/omega)
         }
         public func strike(_ n: Note) -> Double { wrap(contact(n)+flight) }
-        public func validate() throws {
+        @discardableResult public func validate() throws -> Clearance? {
             guard (8...96).contains(steps), (36...210).contains(bpm), (2...60).contains(seconds),
                   (3000...20000).contains(gravity), (0.16...0.72).contains(restitution),
                   (55...92).contains(dropMM), (1...20).contains(pitches.count), pitches == pitches.sorted(),
@@ -83,43 +84,54 @@ public struct MechanicalScore: Codable, Equatable, Sendable {
             for (pitch,row) in Dictionary(grouping:notes,by:\.pitch) {
                 let times=row.map(beat).sorted()
                 let gaps=zip(times,times.dropFirst()+[times[0]+seconds])
-                let minimum=max(2*halfContact/omega, flight+rebound+0.035)
+                let minimum=max(2*halfContact/omega, flight + (voice == .hammer ? hammerReturn : rebound+0.035))
                 for (a,b) in gaps where b-a < minimum {
                     throw ModelInputError("Pitch \(pitch) repeats before its follower resets. Leave \(Int(ceil(minimum*Double(steps)/seconds))) steps between pins or slow the cylinder.")
                 }
             }
-            if let risk=clearance(), risk.lowerBoundMM <= 0 {
+            let margin = clearance()
+            if let risk=margin, risk.lowerBoundMM <= 0 {
                 throw ModelInputError("Marbles may collide on pitch \(risk.pitch) at steps \(risk.firstStep+1) and \(risk.secondStep+1). Spread the pins or use a shorter loop.")
             }
+            return margin
         }
 
         /// Ballistic drop, Newtonian rebound, then positive collection into a
         /// pocket on the return conveyor. Each pin has its own circulating ball.
         public func ball(_ note: Note, time: Double) -> SIMD3<Double> {
-            return position(lane:x(note.pitch), elapsed:wrap(time-contact(note)))
+            trajectory.position(lane:x(note.pitch), elapsed:wrap(time-contact(note)))
         }
-        private var rail: [SIMD2<Double>] {
-            let top=axisZ+54
-            let path:[SIMD2<Double>] = [[-90,80],[-100,64],[-100,41],[-86,31],[68,31],[82,45],
-                [82,top-12],[70,top],[-30,top],[-42,top-12],[-42,axisZ]]
-            return path
-        }
-        private func position(lane:Double,elapsed t:Double) -> SIMD3<Double> {
-            if t < flight { return [lane,-42-20*t/flight,axisZ-gravity*t*t/2] }
-            let b=t-flight
-            if b < rebound { return [lane,-62-28*b/rebound,80+impactSpeed*restitution*b-gravity*b*b/2] }
-            let u=(b-rebound)/(seconds-flight-rebound)
-            let path=rail
-            let lengths=zip(path,path.dropFirst()).map { simd_distance($0,$1) }
-            var d=u*lengths.reduce(0,+)
-            for (i,l) in lengths.enumerated() {
-                if d <= l {
-                    let p=path[i]+(path[i+1]-path[i])*(d/l)
-                    return [lane,p.x,p.y]
-                }
-                d-=l
+
+        // Construct once per pose or sweep, shared by all lanes and time samples.
+        fileprivate var trajectory: Trajectory { Trajectory(self) }
+        fileprivate struct Trajectory {
+            let rail: [SIMD2<Double>], lengths: [Double]
+            let z, gravity, flight, rebound, velocity, returnTime, length: Double
+            init(_ p: Program) {
+                z=p.axisZ; gravity=p.gravity; flight=p.flight; rebound=p.rebound
+                velocity=p.impactSpeed*p.restitution
+                returnTime=p.seconds-flight-rebound
+                let top=z+54
+                rail = [[-90,80],[-100,64],[-100,41],[-86,31],[68,31],[82,45],
+                        [82,top-12],[70,top],[-30,top],[-42,top-12],[-42,z]]
+                lengths=zip(rail,rail.dropFirst()).map { simd_distance($0,$1) }
+                length=lengths.reduce(0,+)
             }
-            return [lane,-42,axisZ]
+
+            func position(lane:Double, elapsed t:Double) -> SIMD3<Double> {
+                if t < flight { return [lane,-42-20*t/flight,z-gravity*t*t/2] }
+                let b=t-flight
+                if b < rebound { return [lane,-62-28*b/rebound,80+velocity*b-gravity*b*b/2] }
+                var d=(b-rebound)/returnTime*length
+                for i in lengths.indices {
+                    if d <= lengths[i] {
+                        let p=rail[i]+(rail[i+1]-rail[i])*(d/lengths[i])
+                        return [lane,p.x,p.y]
+                    }
+                    d-=lengths[i]
+                }
+                return [lane,-42,z]
+            }
         }
         /// Lower bound for the worst same-lane surface gap over a full revolution.
         /// All lanes share one path. Only distinct cyclic offsets need a sweep.
@@ -129,35 +141,42 @@ public struct MechanicalScore: Codable, Equatable, Sendable {
         }
         public func clearance() -> Clearance? {
             guard voice == .marble else {return nil}
-            let path=rail
-            let lengths=zip(path,path.dropFirst()).map { simd_distance($0,$1) }
-            let scale=(seconds-flight-rebound)/lengths.reduce(0,+)
+            let path=trajectory
+            let scale=path.returnTime/path.length
             var times=[0.0,flight,flight+rebound]
-            for length in lengths.dropLast() {times.append(times.last!+length*scale)}
+            for length in path.lengths.dropLast() {times.append(times.last!+length*scale)}
             var seen=Set<Int>(), result:Clearance?
             var best=Double.infinity
             func sweep(_ delay: Double) -> Double {
                 // Split at every change of acceleration or guide direction for either ball.
                 let cuts=(times+times.map {wrap($0-delay)}+[seconds]).sorted()
                 func relative(_ t:Double) -> SIMD3<Double> {
-                    position(lane:0,elapsed:wrap(t))-position(lane:0,elapsed:wrap(t+delay))
+                    path.position(lane:0,elapsed:wrap(t))-path.position(lane:0,elapsed:wrap(t+delay))
                 }
-                var minimum=Double.infinity
-                func check(_ a:Double,_ b:Double,_ u:SIMD3<Double>,_ v:SIMD3<Double>,_ depth:Int) {
+                var minimum=best+8
+                func check(_ u:SIMD3<Double>,_ v:SIMD3<Double>,_ sag:Double) {
                     let d=v-u
                     let fraction=min(1,max(0,-simd_dot(d,u)/max(1e-24,simd_length_squared(d))))
                     let chord=simd_length(u+fraction*d)
-                    // Relative displacement is at most quadratic here. Its maximum
-                    // departure from the chord is attained at the midpoint.
-                    let t=(a+b)/2, mid=relative(t)
-                    let error=simd_distance(mid,(u+v)/2)
-                    if chord-error >= minimum {return}
-                    if error > 0.0005 && depth<20 {
-                        check(a,t,u,mid,depth+1)
-                        check(t,b,mid,v,depth+1)
+                    // Constant relative acceleration within each interval. The
+                    // midpoint deviation from the chord quarters on subdivision.
+                    let error=abs(sag)
+                    guard chord-error < minimum else {return}
+                    if error > 0.0005 {
+                        var mid=(u+v)/2
+                        mid.z+=sag
+                        check(u,mid,sag/4)
+                        check(mid,v,sag/4)
                     } else {minimum=chord-error}
                 }
-                for (a,b) in zip(cuts,cuts.dropFirst()) where b>a { check(a,b,relative(a),relative(b),0) }
+                var u=relative(0)
+                let end=flight+rebound
+                for (a,b) in zip(cuts,cuts.dropFirst()) where b>a {
+                    let v=relative(b), t=(a+b)/2
+                    let diff=(t<end ? gravity:0)-(wrap(t+delay)<end ? gravity:0)
+                    check(u,v,diff*(b-a)*(b-a)/8)
+                    u=v
+                }
                 return minimum-8
             }
             for (i,a) in notes.enumerated() {
@@ -177,12 +196,12 @@ public struct MechanicalScore: Codable, Equatable, Sendable {
 
         public func hammer(_ time: Double) -> Double {
             if time <= flight {return time*hammerSpeed}
-            let t=min(1,(time-flight)/0.15)
+            let t=min(1,(time-flight)/hammerReturn)
             return hammerAngle*(1-t*t*(3-2*t))
         }
         public func deflection(_ note: Note, time: Double) -> Double {
-            let nose=pinPoint(note,radius:Self.pinTip,time:time)
-            let gap=simd_distance(nose,[nose.x,-Self.follower,axisZ])
+            let angle=pinAngle(note)+time*omega
+            let gap=hypot(Self.follower-Self.pinTip*cos(angle),Self.pinTip*sin(angle))
             return max(0,3-gap)
         }
     }
@@ -210,11 +229,12 @@ public struct MechanicalScore: Codable, Equatable, Sendable {
             return .init(pivot:.zero,axis:axis,angle:angle,translation:pivot-simd_quatd(angle:angle,axis:axis).act(pivot),carrierPivot:nil)
         }
         var lift=[Double](repeating:0,count:gates.count), ring=lift
+        let path = balls.isEmpty ? nil : p.trajectory
         for (i,n) in p.notes.enumerated() {
             guard let k=p.pitches.firstIndex(of:n.pitch), lift.indices.contains(k) else { continue }
-            let age=p.wrap(time-p.contact(n)), after=p.wrap(time-p.strike(n))
-            if balls.indices.contains(i) {
-                let move=p.ball(n,time:time)-p.ball(n,time:0)
+            let contact=p.contact(n), age=p.wrap(time-contact), after=p.wrap(time-p.beat(n))
+            if let path, balls.indices.contains(i) {
+                let move=path.position(lane:0,elapsed:age)-path.position(lane:0,elapsed:p.wrap(-contact))
                 poses[balls[i]] = .init(pivot:.zero,axis:[1,0,0],angle:0,translation:move,carrierPivot:nil)
             }
             let d=p.voice == .hammer ? p.hammer(age) : p.deflection(n,time:time)*0.45

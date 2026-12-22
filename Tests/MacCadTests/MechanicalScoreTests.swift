@@ -33,9 +33,11 @@ final class MechanicalScoreTests: XCTestCase {
         let back=try BarrelMIDI.read(file,voice:.marble)
         XCTAssertEqual(back.notes,p.notes)
         XCTAssertEqual(back.steps,p.steps)
-        var slow=p
-        slow.bpm=36
-        XCTAssertEqual(try BarrelMIDI.read(BarrelMIDI.write(slow),voice:.marble).bpm,36)
+        for bpm in [36.0,210.0] {
+            var limit=p
+            limit.bpm=bpm
+            XCTAssertEqual(try BarrelMIDI.read(BarrelMIDI.write(limit),voice:.marble).bpm,bpm)
+        }
         XCTAssertThrowsError(try BarrelMIDI.read(file.dropLast(),voice:.comb))
         let bytes:[UInt8]=[77,84,104,100,0,0,0,6,0,0,0,1,0,96,77,84,114,107,0,0,0,11,0,144,60,100,48,64,100,0,255,47,0]
         XCTAssertEqual(try BarrelMIDI.read(Data(bytes),voice:.comb).notes.map(\.pitch),[60,64])
@@ -47,6 +49,15 @@ final class MechanicalScoreTests: XCTestCase {
         p.notes.removeLast()
         p.notes.append(p.notes[0])
         XCTAssertThrowsError(try p.validate())
+    }
+
+    func testHammerMustReturnAcrossLoopBoundary() throws {
+        var p=InstrumentBuilder.study(.hammer)
+        p.notes=[.init(step:0,pitch:60),.init(step:31,pitch:60)]
+        // 250 ms clears the pin, but the hammer takes 253 ms to return.
+        XCTAssertThrowsError(try p.validate())
+        p.bpm=115
+        try p.validate()
     }
 
     // MOD-86. A pin gap can pass the follower test while its balls
@@ -105,5 +116,22 @@ final class MechanicalScoreTests: XCTestCase {
         XCTAssertEqual(b.pins,Array(a.pins.dropLast()))
         XCTAssertEqual(doc.part.visibleBodies.count,16)
         XCTAssertEqual(try JSONDecoder().decode(CompoundMotion.self,from:JSONEncoder().encode(rig)),rig)
+
+        // An extra user feature in the last (soon-to-be removed) pair must survive.
+        var edited=doc.part.package
+        let extra=Feature(edited.manifest.features[0].parameters,inputs:[],name:"Custom path")
+        edited.manifest.features.insert(extra,at:edited.manifest.features.count-2)
+        let custom=try await openDocument(copyOf:edited)
+        defer {custom.cancelOperations()}
+        let revision=custom.part.package.manifest.revision
+        p.notes.removeLast()
+        do {
+            _=try await InstrumentBuilder.install(p,in:custom,revision:revision,preview:false)
+            XCTFail("A modified cartridge was overwritten")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("cartridge"))
+        }
+        XCTAssertEqual(custom.part.package.manifest.revision,revision)
+        XCTAssertTrue(custom.part.package.manifest.features.contains{$0.id==extra.id})
     }
 }

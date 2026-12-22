@@ -121,10 +121,16 @@ public struct FlexibleMotion: Codable, Equatable, Sendable {
         var lo = liftMM-18, hi = liftMM+18
         guard let a = Route(self,x,lo), let b = Route(self,x,hi),
               a.length <= home.length, b.length >= home.length, a.gradient > 0.05 else { throw failure }
-        for _ in 0..<38 {
-            let mid = (lo+hi)/2
-            guard let trial = Route(self,x,mid) else { throw failure }
-            if trial.length > home.length { hi = mid } else { lo = mid }
+        // The same tangent gradient used for tension gives Newton's step.
+        // Retain the bracket for nearly flat or overshooting trials.
+        var y = liftMM
+        for iteration in 0..<46 {
+            guard let trial = Route(self,x,y) else { throw failure }
+            let error = trial.length-home.length
+            if abs(error) < 1e-11 { return trial }
+            if error > 0 { hi = y } else { lo = y }
+            let next = y-error/trial.gradient
+            y = iteration < 8 && next > lo && next < hi ? next : (lo+hi)/2
         }
         guard let result = Route(self,x,(lo+hi)/2) else { throw failure }
         return result
@@ -160,7 +166,6 @@ public struct FlexibleMotion: Codable, Equatable, Sendable {
     }
 
     public func validate(_ rig: CompoundMotion) throws {
-        try validate()
         guard rig.machine == nil, rig.roseEngine == nil, rig.writingBank == nil,
               rig.joints.count == (try frame(0).stations.count),
               rig.joints.allSatisfy({ !$0.bodies.isEmpty && $0.parent == nil && $0.axis == [0,0,1]
@@ -267,6 +272,10 @@ public struct FlexibleMotion: Codable, Equatable, Sendable {
 
     public func frame(_ degrees: Double) throws -> Frame {
         try validate()
+        return try validatedFrame(degrees)
+    }
+
+    private func validatedFrame(_ degrees: Double) throws -> Frame {
         guard abs(degrees) <= 1e9 else { throw ModelInputError("Use a finite angle within ±1 billion degrees.") }
         let angle = degrees*Double.pi/180
         var result = Frame()
@@ -283,7 +292,7 @@ public struct FlexibleMotion: Codable, Equatable, Sendable {
     }
 
     public func apply(_ degrees: Double, to rig: CompoundMotion, poses: inout [CADID:MotorDrive.Motion]) {
-        guard let home = try? frame(0), let sample = try? frame(degrees),
+        guard let home = try? frame(0), let sample = try? validatedFrame(degrees),
               rig.joints.count == home.stations.count else { return }
         for i in rig.joints.indices {
             let a = home.stations[i], b = sample.stations[i]

@@ -71,7 +71,7 @@ enum InstrumentBuilder {
     }
 
     static func report(_ p:Program) throws -> Report {
-        try p.validate()
+        let clearance = try p.validate()
         let lanes=Dictionary(grouping:p.notes,by:\.pitch)
         var gap=Double.pi
         for lane in lanes.values where lane.count>1 {
@@ -87,7 +87,7 @@ enum InstrumentBuilder {
         return Report(notes:p.notes.count,voices:p.pitches.count,seconds:p.seconds,rpm:60/p.seconds,transitSeconds:p.flight,
                       minPinGapMM:2*Program.barrelRadius*sin(gap/2)-2.2,peakImpactMMPerSecond:p.impactSpeed,
                       averageLiftNM:load,spinUpSeconds:p.omega/spin.speedRadS,energyJ:work,
-                      ballClearance:p.clearance(),resonators:p.pitches.map{Resonator($0,p.voice)})
+                      ballClearance:clearance,resonators:p.pitches.map{Resonator($0,p.voice)})
     }
 
     @MainActor static func install(_ p:Program, in doc:SceneDocument, revision:UInt64, preview:Bool) async throws -> MechanicalScore {
@@ -110,20 +110,34 @@ enum InstrumentBuilder {
         let oldCount=old.map {2*(2+$0.keys.count*2+$0.pins.count+$0.balls.count)} ?? 0
         let original=Array(package.manifest.features.prefix(oldCount))
         guard original.count==oldCount else {throw MCPFailure("The cartridge has been shortened. Restore the original instrument features.")}
+        // Check the entire prefix, including pins that are about to disappear.
+        // An inserted or reordered feature must never be silently discarded.
+        var slots=[CADID:Int]()
+        for k in stride(from:1,to:original.count,by:2) {
+            let path=original[k-1], solid=original[k]
+            guard case .spatial(.path)=path.parameters, case .spatial(.loft)=solid.parameters,
+                  solid.enabled, path.enabled, solid.expressions.isEmpty, path.expressions.isEmpty,
+                  solid.inputs == [.featureSource(path.id)], solid.outputs.count==1,
+                  slots.updateValue(k,forKey:solid.outputs[0].bodyId)==nil else {
+                throw MCPFailure("Restore the original cartridge features before replacing pins.")
+            }
+        }
+        if let old {
+            let driven=Set(old.gates+old.keys+old.pins+old.balls)
+            guard let rig=package.manifest.compoundMotion, rig.joints.count>=3,
+                  let drum=original[1].outputs.first, let wheel=original[3].outputs.first,
+                  rig.joints[0].bodies.contains(drum.bodyId), rig.joints[1].bodies.contains(wheel.bodyId),
+                  Set(slots.keys)==driven.union([drum.bodyId,wheel.bodyId]) else {
+                throw MCPFailure("Restore the original cylinder, lift shaft and cartridge before editing.")
+            }
+        }
         let priorRecords=Dictionary(uniqueKeysWithValues:package.manifest.bodies.map{($0.id,$0)})
         func rod(_ title:String,_ a:V,_ b:V,_ shape:SpatialLoft,_ finish:BodyAppearancePreset, retain:CADID? = nil) throws -> CADID {
             let path=SpatialSketch([.init(a),.init(b)],smooth:false)
             let body=retain ?? CADID()
-            var pathID=CADID(), solidID=CADID()
-            if let retain {
-                guard let k=original.firstIndex(where:{$0.outputs.first?.bodyId==retain}), k>0,
-                      case .spatial(.path)=original[k-1].parameters, case .spatial(.loft)=original[k].parameters,
-                      original[k].enabled, original[k-1].enabled, original[k].expressions.isEmpty,
-                      original[k-1].expressions.isEmpty, original[k].inputs == [.featureSource(original[k-1].id)] else {
-                    throw MCPFailure("Restore the original cartridge features before replacing pins.")
-                }
-                pathID=original[k-1].id; solidID=original[k].id
-            }
+            let slot=slots[body]
+            let pathID=slot.map{original[$0-1].id} ?? CADID()
+            let solidID=slot.map{original[$0].id} ?? CADID()
             paths.append(Feature(.spatial(.path(path)),inputs:[],name:title+" axis",id:pathID))
             paths.append(Feature(.spatial(.loft(shape)),inputs:[.featureSource(pathID)],name:title,id:solidID,
                                  outputs:[.init(body,.create,"spatial/\(solidID)")]))
@@ -157,8 +171,10 @@ enum InstrumentBuilder {
             let a=Double(i)*Double.pi/10
             return .init(fraction:(1-cos(a))/2,scale:12*sin(a))
         }
+        var priorNotes=[SIMD2<Int>:Int]()
+        for (i,n) in (old?.program.notes ?? []).enumerated() { priorNotes[SIMD2(n.step,n.pitch)]=i }
         for (i,n) in p.notes.enumerated() {
-            let prev=old?.program.notes.firstIndex { $0.step==n.step && $0.pitch==n.pitch }
+            let prev=priorNotes[SIMD2(n.step,n.pitch)]
             let pin=try rod("Pin \(n.step+1) • \(n.pitch)",p.pinPoint(n,radius:27),p.pinPoint(n,radius:30),
                             .init(width:2.2),.satinSteel,retain:prev.flatMap{old?.pins[$0]})
             pins.append(pin)
@@ -168,7 +184,7 @@ enum InstrumentBuilder {
                                      [.polishedChrome,.garnetMetallic,.polishedGold,.cobaltMetallic][i%4],retain:prev.flatMap{old?.balls[$0]}))
             }
         }
-        let headIDs=Set(original.compactMap{$0.outputs.first?.bodyId})
+        let headIDs=Set(slots.keys)
         package.manifest.features.replaceSubrange(0..<oldCount,with:paths)
         package.manifest.bodies.removeAll{headIDs.contains($0.id)}
         package.manifest.bodies.insert(contentsOf:records,at:0)
