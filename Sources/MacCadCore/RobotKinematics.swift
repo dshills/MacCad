@@ -187,11 +187,9 @@ public struct RobotKinematics: Codable, Equatable, Sendable {
         }
     }
 
-    private func pose(_ values: [Double]) -> Pose {
-        let s = state(values, frames: true)
+    private func rank(_ s: State, oriented: Bool, scale: Double) -> Int {
         var basis = [Twist]()
-        // Position rank on short chains, full spatial twist rank on longer arms.
-        for var col in columns(s, scale: scale, oriented: joints.count > 3) {
+        for var col in columns(s, scale: scale, oriented: oriented) {
             for b in basis {
                 let d = b.dot(col)
                 col.translation -= b.translation * d
@@ -200,11 +198,37 @@ public struct RobotKinematics: Codable, Equatable, Sendable {
             let length = sqrt(col.dot(col))
             if length > 1e-6 {
                 basis.append(Twist(translation: col.translation / length, rotation: col.rotation / length))
+                if basis.count == (oriented ? 6 : 3) { break }
             }
         }
+        return basis.count
+    }
+
+    /// Compare both translational and spatial mobility with attainable ranks.
+    /// A planar arm never spans XYZ, and a wrist can turn without moving the
+    /// tool point. Use deterministic interior poses to distinguish structural
+    /// constraints from a local loss of mobility such as a straight elbow.
+    private func singular(_ s: State) -> Bool {
+        let size = scale
+        let position = rank(s, oriented: false, scale: size)
+        if position == joints.count { return false }
+        let spatial = rank(s, oriented: true, scale: size)
+        let checkPosition = position < min(3, joints.count)
+        let checkSpatial = spatial < min(6, joints.count)
+        guard checkPosition || checkSpatial else { return false }
+        for index in [17, 47, 107] {
+            let reference = state(sample(index))
+            if checkPosition && rank(reference, oriented: false, scale: size) > position { return true }
+            if checkSpatial && rank(reference, oriented: true, scale: size) > spatial { return true }
+        }
+        return false
+    }
+
+    private func pose(_ values: [Double]) -> Pose {
+        let s = state(values, frames: true)
         let limits = joints.indices.filter { min(values[$0] - joints[$0].lower, joints[$0].upper - values[$0]) <= 1e-7 }
         return Pose(values: values, tip: s.tip, orientation: Self.angles(s.rotation), pivots: s.pivots, frames: s.frames,
-                    singular: basis.count < min(6, joints.count), atLimits: limits.map { joints[$0].name })
+                    singular: singular(s), atLimits: limits.map { joints[$0].name })
     }
 
     public func forward(_ values: [Double]) throws -> Pose {
@@ -428,9 +452,9 @@ extension RobotKinematics {
                          onLink: center - normal * radius, onObstacle: center - normal * distance)
     }
 
-    private func nearest(_ s: State, _ obstacles: [Obstacle]) -> Clearance? {
+    private func nearest(_ s: State, _ obstacles: [Obstacle], links: Range<Int>? = nil) -> Clearance? {
         var nearest: Clearance?
-        for i in joints.indices {
+        for i in links ?? joints.indices {
             let a = s.pivots[i], b = i+1 < joints.count ? s.pivots[i+1] : s.tip
             let low = simd_min(a, b), high = simd_max(a, b)
             for box in obstacles {
@@ -450,6 +474,17 @@ extension RobotKinematics {
         try check(values)
         try check(obstacles)
         return nearest(state(values), obstacles)
+    }
+
+    /// Closest obstacle for each link, in joint order. With no obstacles there
+    /// are no witnesses, so the result is empty.
+    public func clearances(_ values: [Double], obstacles: [Obstacle]) throws -> [Clearance] {
+        try validate()
+        try check(values)
+        try check(obstacles)
+        guard !obstacles.isEmpty else { return [] }
+        let s = state(values)
+        return joints.indices.compactMap { nearest(s, obstacles, links: $0..<($0+1)) }
     }
 
     /// Bound the motion of any point on a capsule over one full segment. Every

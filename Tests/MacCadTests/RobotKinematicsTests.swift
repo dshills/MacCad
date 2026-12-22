@@ -47,6 +47,23 @@ final class RobotKinematicsTests: XCTestCase {
         XCTAssertThrowsError(try arm.inverse(point: target, seed: [0, 166]))
     }
 
+    // MOD-97. Distinguish a structural plane or a fixed wrist center from lost mobility.
+    func testSingularityUsesTheArmsAttainableRank() throws {
+        var arm = planar
+        arm.joints.append(.init(name: "Wrist", pivot: x * 200, axis: z, lower: -180, upper: 180))
+        arm.toolTip = x * 240
+        XCTAssertFalse(try arm.forward([0, 90, 30]).singular)
+        // A bent wrist still has XY movement here but loses one independent twist.
+        XCTAssertTrue(try arm.forward([0, 0, 30]).singular)
+        arm.joints.append(.init(name: "Spin", pivot: x * 240, axis: z, lower: -180, upper: 180))
+        XCTAssertFalse(try arm.forward([0, 90, 30, 0]).singular)
+        let wrist = Arm(joints: [z, y, x].enumerated().map { i, axis in
+            .init(name: "Axis \(i)", pivot: .zero, axis: axis, lower: -180, upper: 180)
+        }, toolTip: .zero)
+        XCTAssertFalse(try wrist.forward([0, 0, 0]).singular)
+        XCTAssertTrue(try wrist.forward([0, 90, 0]).singular)
+    }
+
     // MOD-97. Solve a noncommuting wrist rotation and an Euler pole from the zero pose.
     func testSixAxisOrientationAndReach() throws {
         let arm = Arm(joints: [
@@ -90,6 +107,26 @@ final class RobotKinematicsTests: XCTestCase {
         XCTAssertEqual(simd_distance(hit.onLink, hit.onObstacle), hit.distance, accuracy: 1e-9)
         XCTAssertThrowsError(try arm.plan(from: [0], to: [10], obstacles: [box]))
         XCTAssertThrowsError(try arm.clearance([0], obstacles: [.init(name: "Bad", minimum: x, maximum: .zero)]))
+    }
+
+    // MOD-102. A collision on one link must not mask another link's closest obstacle.
+    func testPerLinkClearanceResetsTheBroadPhase() throws {
+        var arm = planar
+        arm.joints[0].radius = 3
+        arm.joints[1].radius = 4
+        let positions = [0.0, 90]
+        let boxes: [Arm.Obstacle] = [
+            .init(name: "Post", minimum: [45,-2,-2], maximum: [55,2,2]),
+            .init(name: "Fence", minimum: [110,45,-2], maximum: [120,55,2])
+        ]
+        let gaps = try arm.clearances(positions, obstacles: boxes)
+        XCTAssertEqual(gaps.map(\.joint), [0, 1])
+        XCTAssertEqual(gaps.map(\.obstacle), ["Post", "Fence"])
+        XCTAssertEqual(gaps.first, try arm.clearance(positions, obstacles: boxes))
+        XCTAssertEqual(try XCTUnwrap(gaps.first).distance, -5, accuracy: 1e-8)
+        XCTAssertEqual(try XCTUnwrap(gaps.last).distance, 6, accuracy: 1e-8)
+        XCTAssertTrue(try arm.clearances(positions, obstacles: []).isEmpty)
+        XCTAssertThrowsError(try arm.clearances([], obstacles: []))
     }
 
     // MOD-98. Even a one-interval display path must detect a narrow interior collision.
