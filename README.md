@@ -23,7 +23,7 @@
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
 
-## Hear the machine you designed · [0.38.0 local preview](docs/whats-new.md#maccad-0380)
+## Hear the machine you designed · [0.38.0](docs/whats-new.md#maccad-0380)
 
 [![Bellagio, a mechanical orchestra with twenty tuned bars and a golden pinned cylinder](Examples/screenshots/337-bellagio.png)](Examples/videos/337-bellagio.mp4)
 

@@ -4,7 +4,7 @@
 
 ## MacCad 0.38.0
 
-**The Sound of Mechanics** · Build 41 · Local preview
+**The Sound of Mechanics** · Build 41 · December 2026
 
 [![Bellagio, a marble instrument playing a brass cylinder](../Examples/screenshots/337-bellagio.png)](../Examples/videos/337-bellagio.mp4)
 

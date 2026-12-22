@@ -1,6 +1,6 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.38.0 local preview · [Printable guide through 0.33 (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.38.0 · [Printable guide through 0.33 (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 **Build a mechanical instrument.** [Play Bellagio and change a chord](mechanical-score.md), [tune a steel tine](mechanical-acoustics.md), [measure a flywheel’s coast](dynamic-drive.md) and [keep a moving belt taut](flexible-motion.md). Try the [six editable studies](../Examples/README.md#the-sound-of-mechanics).
 
