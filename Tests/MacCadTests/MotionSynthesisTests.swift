@@ -9,6 +9,46 @@ import simd
 final class MotionSynthesisTests: XCTestCase {
     typealias Solver = MotionSynthesis
 
+    // MOD-72 · Time is an independent design input. A dwell is a repeated point.
+    func testInversePhasesAndConstructionLimits() throws {
+        var input = Solver.Request(path:[[0,0],[36,0],[36,0]],families:[.crankSlider],
+                                   objective:.fabrication,samples:72,phasesDegrees:[0,90,180])
+        let stroke = try XCTUnwrap(Solver.search(input).first)
+        XCTAssertEqual(stroke.frames[9].target.x,18,accuracy:1e-8)
+        XCTAssertEqual(stroke.frames[27].target.x,36,accuracy:1e-8)
+        XCTAssertEqual(stroke.frames[54].target.x,18,accuracy:1e-8)
+        XCTAssertGreaterThan(stroke.fabricationPenalty,0)
+        XCTAssertGreaterThan(stroke.stockLengthMM,stroke.crankMM)
+        input.minPinMM = 300
+        XCTAssertTrue(try Solver.search(input).isEmpty)
+        input.minPinMM = 0
+        for bad in [[0,90,90],[0,120,30],[0,45,360],[20,40,80],[0,180]] as [[Double]] {
+            input.phasesDegrees = bad
+            XCTAssertThrowsError(try Solver.search(input))
+        }
+    }
+
+    func testCoordinatedRotorChainReplaysTimedTrace() throws {
+        for spiral in [false,true] {
+            let request = Solver.Request.harmonograph(spiral:spiral)
+            let d = try XCTUnwrap(Solver.search(request).first)
+            XCTAssertFalse(d.hasPassiveJoints)
+            XCTAssertEqual(d.linkCount,spiral ? 8 : 4)
+            XCTAssertEqual(d.linkCount,d.hingeRatios.count)
+            XCTAssertLessThan(d.maxErrorMM,spiral ? 0.75 : 1e-7)
+            let assembly = Solver.Assembly(d)
+            let graph = assembly.graph(ids:assembly.parts.map { _ in CADID() })
+            let solved = try graph.run(XCTUnwrap(graph.study))
+            XCTAssertNil(solved.stop)
+            XCTAssertEqual(solved.frames.count,d.frames.count+1)
+            for (i,f) in solved.frames.enumerated() {
+                let tip = try XCTUnwrap(f.trace)
+                let fit = d.frames[i % d.frames.count]
+                XCTAssertLessThan(simd_distance(Solver.P(tip.x,tip.y),fit.point),0.002)
+            }
+        }
+    }
+
     func testSliderRetracesStraightStrokeWithStationaryEndsAndSpeedScaling() throws {
         var request = Solver.Request(path: [[12,18], [12,18], [12,60]], families: [.crankSlider])
         let d = try XCTUnwrap(Solver.search(request).first)
@@ -35,7 +75,7 @@ final class MotionSynthesisTests: XCTestCase {
 
     @MainActor func testEveryFamilyBuildsAsOneEditAndReplaysItsFittedPath() async throws {
         let designs = try await Task.detached { try Solver.search(.init(samples: 36)) }.value
-        XCTAssertEqual(Set(designs.map(\.family)), Set(Solver.Family.allCases))
+        XCTAssertEqual(Set(designs.map(\.family)), Set(Solver.Request().families))
         XCTAssertEqual(designs.map(\.score), designs.map(\.score).sorted())
         for (i,d) in designs.enumerated() {
             let doc = try makeDocument()

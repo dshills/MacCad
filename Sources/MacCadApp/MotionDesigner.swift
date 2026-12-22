@@ -6,14 +6,22 @@ import simd
 extension MacCadMCP {
     static let motionDesignerTool = tool("motion_designer", """
         Fit a closed planar pen path in mm or a line out and back (two points). Points are ordered and
-        resampled by distance, not time. Compare crank-slider, four-bar and six-bar solutions. No rank
+        matched by distance unless phasesDegrees specifies one increasing crank phase per point,
+        starting at 0 and ending below 360. Duplicate positions for a dwell. The harmonic family
+        uses uniformly timed arclength by default. Request it explicitly for coordinated serial arms.
+        markTrace adds sampled gold tip marks to a harmonic dial. Timed peak error also checks
+        each arrival angle between output frames. minPinMM screens journal diameters. fabrication ranks by RMS, stock, moving link count and
+        pin diameter. Stock and span cover centerlines, excluding bases. Harmonic uses ideal driven
+        hinges. Passive angle and leverage are inapplicable there. No rank
         searches only. Repeat the inputs with buildRank (one-based) in an empty part. preview:true
         dry-runs the geometry. Pass maxErrorMM to block a build outside the peak tolerance. detailRank
         includes every sample and rod pose for that candidate. Bounds cover sampled link centerlines,
         advantage is ideal velocity ratio, not a load rating. Use linkage to replay a built design.
         """, ["revision": integer, "path": array(xy, min: 2, max: 512),
               "plane": choice(DatumPlane.self), "objective": choice(MotionSynthesis.Objective.self),
-              "families": array(choice(MotionSynthesis.Family.self), min: 1, max: 3, unique: true),
+              "families": array(choice(MotionSynthesis.Family.self), min: 1, max: 4, unique: true),
+              "phasesDegrees": array(range(0...360), min:2,max:512),
+              "minPinMM": range(0...1000), "harmonicArms":intRange(1...8), "markTrace":boolean,
               "rpm": range(0.1...6000), "samples": integer, "maxSpanMM": range(1...10000),
               "minTransmissionDegrees": range(1...85), "maxErrorMM": range(0...100000),
               "detailRank": integer, "buildRank": integer, "preview": boolean],
@@ -24,6 +32,10 @@ extension MacCadMCP {
         let revision = doc.part.package.manifest.revision
         var input = MotionSynthesis.Request()
         input.path = try args.required("path")
+        input.phasesDegrees = try args.optional("phasesDegrees")
+        input.minPinMM = try args.optional("minPinMM") ?? 0
+        input.harmonicArms = try args.optional("harmonicArms") ?? input.harmonicArms
+        input.markTrace = try args.optional("markTrace") ?? false
         input.plane = try args.optional("plane") ?? input.plane
         input.rpm = try args.optional("rpm") ?? input.rpm
         input.samples = try args.optional("samples") ?? input.samples
@@ -48,6 +60,13 @@ extension MacCadMCP {
         for (i,d) in choices.enumerated() {
             guard var row = try json(d) as? Object else { throw MCPFailure("Cannot encode mechanism.") }
             if i + 1 != detail { row.removeValue(forKey: "frames") }
+            row["hasPassiveJoints"] = d.hasPassiveJoints
+            if !d.hasPassiveJoints {
+                row.removeValue(forKey:"minTransmissionDegrees")
+                if let frames = row["frames"] as? [Object] {
+                    row["frames"] = frames.map { $0.filter { $0.key != "transmissionDegrees" } }
+                }
+            }
             row["rank"] = i+1
             if let tolerance { row["withinTolerance"] = d.maxErrorMM <= tolerance }
             rows.append(row)
@@ -81,6 +100,8 @@ struct MotionDesigner: View {
     @State private var sketch = [P]()
     @State private var screenLimit = false
     @State private var tolerance = 3.0
+    @State private var station = 1
+    @State private var compare = false
     @State private var metric = Metric.error
     @State private var generation = 0
 
@@ -133,20 +154,52 @@ struct MotionDesigner: View {
         }
     }
 
+    private func target(_ path:[P]) {
+        editing = false
+        input.phasesDegrees = nil
+        input.path = path
+        station = 1
+    }
+
+    private var timing: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Toggle("Match crank angles",isOn:Binding(get:{input.phasesDegrees != nil},set:{ enabled in
+                station = 1
+                let count = input.path.count
+                input.phasesDegrees = enabled ? (0..<count).map { 360 * Double($0) / Double(count) } : nil
+            }))
+            if let angles = input.phasesDegrees {
+                let i = min(station,angles.count-1)
+                Stepper("Point \(i+1) of \(angles.count)",value:$station,in:1...(angles.count-1))
+                HStack {
+                    Text("Arrive at")
+                    TextField("Phase", value:Binding(get:{angles[i]},set:{ value in
+                        guard input.phasesDegrees?.indices.contains(i) == true else { return }
+                        input.phasesDegrees?[i] = value
+                    }),format:.number.grouping(.never)).textFieldStyle(.roundedBorder)
+                    Text("°")
+                }
+                Text("First point at 0°. Use increasing angles below 360°.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var settings: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Target path").font(.headline)
             HStack {
                 Button("Draw", systemImage: "pencil.tip") { editing = true; playing = false; sketch = [] }
                 Menu("Presets") {
-                    Button("Leaf") { input.path = Solver.Request().path; editing = false }
-                    Button("Straight stroke") { input.path = [P(-35,0), P(35,0)]; editing = false }
+                    Button("Leaf") { target(Solver.Request().path) }
+                    Button("Straight stroke") { target([P(-35,0), P(35,0)]) }
+                    Button("Galileo harmonograph") { input = .harmonograph(spiral:false); station = 1; editing = false }
+                    Button("Fibonacci spiral") { input = .harmonograph(spiral:true); station = 1; editing = false }
                     Button("Ellipse") {
-                        input.path = (0..<48).map { i in
+                        target((0..<48).map { i in
                             let a = Double(i) * .pi / 24
                             return P(36*cos(a), 18*sin(a))
-                        }
-                        editing = false
+                        })
                     }
                 }
             }
@@ -159,16 +212,22 @@ struct MotionDesigner: View {
                 }
                 Button("Cancel drawing") { editing = false; sketch = [] }
             }
+            timing
             Divider()
             ForEach(Solver.Family.allCases, id:\.self) { family in
                 Toggle(family.title, isOn: Binding(get: { input.families.contains(family) }, set: { enabled in
                     if enabled { input.families.append(family) } else { input.families.removeAll { $0 == family } }
                 })).disabled(input.families == [family])
             }
+            if input.families.contains(.harmonic) {
+                Toggle("Mark trace on dial",isOn:$input.markTrace)
+                Stepper("Up to \(input.harmonicArms) rotors",value:$input.harmonicArms,in:1...8)
+            }
             Picker("Rank by",selection:$input.objective) {
                 ForEach(Solver.Objective.allCases,id:\.self) { Text($0.title).tag($0) }
             }
             Grid(alignment: .leading, verticalSpacing: 9) {
+                field("Min pin (mm)", $input.minPinMM)
                 field("Max span (mm)", $input.maxSpanMM)
                 field("Min angle (°)", $input.minTransmissionDegrees)
                 field("Speed (rpm)", $input.rpm)
@@ -307,12 +366,20 @@ struct MotionDesigner: View {
                             dot(pin,5.5,.white); dot(pin,3,.black)
                         }
                     }
+                    if compare {
+                        for other in options where other.family != d.family {
+                            curve(other.frames.map(\.point) + [other.frames[0].point],.white.opacity(0.5),1.6,[3,4])
+                        }
+                    }
                     let trace = d.frames.map(\.point) + [d.frames[0].point]
                     curve(trace,mint.opacity(0.14),9)
                     curve(trace,mint,2.5)
                     curve([f.point,f.target],.pink,2)
                     dot(f.point,6,mint); dot(f.point,3,.black)
                     dot(f.target,4,gold)
+                }
+                if !editing, input.phasesDegrees != nil, pts.indices.contains(station) {
+                    dot(pts[station],7,.white); dot(pts[station],4,gold)
                 }
                 curve(pts + (editing ? [] : Array(pts.prefix(1))),gold,2,editing ? [] : [5,4])
             }
@@ -334,7 +401,7 @@ struct MotionDesigner: View {
                 }
             }.onEnded { _ in
                 guard editing else { return }
-                if sketch.count >= 2 { input.path = sketch; editing = false }
+                if sketch.count >= 2 { target(sketch) }
                 sketch = []
             })
             .accessibilityLabel("Target in amber, fitted path in mint. Choose a preset or drag to sketch.")
@@ -360,7 +427,10 @@ struct MotionDesigner: View {
             Slider(value:$step,in:0...Double(n-1),step:1) { Text("Input angle") } onEditingChanged: { _ in playing = false }
                 .labelsHidden()
             Text("\(f.degrees,specifier:"%.1f")°").monospacedDigit().frame(width:59)
-            Button("Peak error") { step = Double(d.frames.indices.max { Metric.error.value(d.frames[$0]) < Metric.error.value(d.frames[$1]) } ?? 0); playing = false }
+            Button("Peak error") {
+                step = (d.peakErrorDegrees * Double(n) / 360).rounded().truncatingRemainder(dividingBy:Double(n))
+                playing = false
+            }.help("Show the nearest frame to the worst recorded error.")
         }
         HStack {
             Picker("Plot", selection:$metric) {
@@ -368,17 +438,35 @@ struct MotionDesigner: View {
             }.labelsHidden().frame(width:134)
             SignalChart(values:d.frames.map(metric.value), index:index, color:.teal)
                 .frame(height:43)
-            Text("\(metric.value(f),specifier:"%.2f") \(metric.unit)").monospacedDigit().frame(minWidth:100,alignment:.trailing)
+            if !d.hasPassiveJoints && metric == .angle {
+                Text("Driven hinges").frame(minWidth:100)
+            } else {
+                Text("\(metric.value(f),specifier:"%.2f") \(metric.unit)").monospacedDigit().frame(minWidth:100,alignment:.trailing)
+            }
         }
+        HStack {
+            if options.count > 1 {
+                Toggle("Compare",isOn:$compare).help("Overlay the other candidate paths in dotted white.")
+            }
+            Spacer()
+            Text("Stock \(d.stockLengthMM,specifier:"%.1f") mm · Ø \(d.pinDiameterMM,specifier:"%.2f") mm pins")
+            Text("· Build penalty \(d.fabricationPenalty,specifier:"%.2f")")
+                .help("Lower favors shorter stock, fewer moving links and larger pins. Check fits separately.")
+        }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         HStack {
             Text("Peak \(d.maxErrorMM,specifier:"%.2f") mm")
             Spacer()
             Text("Span \(d.spanMM,specifier:"%.1f") mm")
             Spacer()
-            Text("Min angle \(d.minTransmissionDegrees,specifier:"%.1f")°")
-            Spacer()
-            Text("Leverage " + (f.advantage.map { String(format:"%.2f×",$0) } ?? "—"))
-                .help("Ideal speed ratio at the tracer, undefined at zero speed")
+            if d.hasPassiveJoints {
+                Text("Min angle \(d.minTransmissionDegrees,specifier:"%.1f")°")
+                Spacer()
+                Text("Leverage " + (f.advantage.map { String(format:"%.2f×",$0) } ?? "—"))
+                    .help("Ideal speed ratio at the tracer, undefined at zero speed")
+            } else {
+                Text("Hinges " + d.hingeRatios.map { String(Int($0)) }.joined(separator:" · "))
+                    .help("Ideal driven joints. Signed turns relative to each parent.")
+            }
         }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
     }
 }

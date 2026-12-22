@@ -3,30 +3,32 @@ import MacCadCore
 import MacCadSketch
 import simd
 
-/// MOD-69. Fit a closed *shape*, not a time schedule. Arclength on both
-/// curves keeps the pen's sampling rate independent of the crank's speed.
+/// MOD-69, MOD-72. Match a shape by arclength, or explicitly assign
+/// crank phases to target points for a synchronized inverse problem.
 enum MotionSynthesis {
     typealias P = SIMD2<Double>
 
     enum Family: String, CaseIterable, Codable, Sendable {
-        case fourBar, crankSlider, sixBar
+        case fourBar, crankSlider, sixBar, harmonic
         var title: String {
             switch self {
             case .fourBar: "Four-bar"
             case .crankSlider: "Slider-crank"
             case .sixBar: "Six-bar"
+            case .harmonic: "Harmonic"
             }
         }
     }
 
     enum Objective: String, CaseIterable, Codable, Sendable {
-        case accuracy, compact, simplicity, transmission
+        case accuracy, compact, simplicity, transmission, fabrication
         var title: String {
             switch self {
             case .accuracy: "Closest path"
             case .compact: "Compact"
             case .simplicity: "Fewer links"
             case .transmission: "Transmission angle"
+            case .fabrication: "Fabrication"
             }
         }
     }
@@ -35,12 +37,32 @@ enum MotionSynthesis {
         var path: [P] = [[-36, 0], [-29, 9], [-13, 15], [7, 16], [27, 11], [36, 1],
                          [30, -6], [14, -10], [-9, -13], [-27, -10]]
         var plane = DatumPlane.xy
-        var families = Family.allCases
+        var families: [Family] = [.fourBar, .crankSlider, .sixBar]
         var objective = Objective.accuracy
         var rpm = 12.0
         var samples = 72
         var maxSpanMM = 500.0
         var minTransmissionDegrees = 15.0
+        var phasesDegrees: [Double]?
+        var minPinMM = 0.0
+        var harmonicArms = 4
+        var markTrace = false
+
+        static func harmonograph(spiral: Bool) -> Self {
+            let phases = (0..<144).map { Double($0) * 2.5 }
+            let pts = phases.map { deg -> P in
+                let t = (deg + (spiral ? 55 : 22.5)) * .pi / 180
+                if spiral {
+                    // Ease the reversal at each end of the golden spiral. The two
+                    // correction terms reduce overshoot at the outermost point.
+                    let a = Double.pi * (1 - cos(t)) + 0.45 * sin(t) * sin(t) + 0.3 * sin(2*t) * sin(t)
+                    let radius = 7 * pow((1 + sqrt(5.0)) / 2, 2 * a / .pi)
+                    return radius * P(cos(a),sin(a))
+                }
+                return P(46 * sin(2*t), 34 * sin(3*t + .pi/5))
+            }
+            return Self(path:pts, families:[.harmonic], samples:144, phasesDegrees:phases, harmonicArms:spiral ? 8 : 4, markTrace:true)
+        }
     }
 
     struct Link: Codable, Sendable {
@@ -68,6 +90,13 @@ enum MotionSynthesis {
         let linkCount: Int
         let minimum, maximum: P
         let frames: [Frame]
+        /// Driven open chains have no passive transmission angle.
+        var hasPassiveJoints: Bool { family != .harmonic }
+        var hingeRatios: [Double]
+        var pinDiameterMM: Double
+        var stockLengthMM: Double
+        var fabricationPenalty: Double
+        var markTrace = false
     }
 
     struct Report: Codable, Sendable {
@@ -87,14 +116,14 @@ enum MotionSynthesis {
         let distances: [Double]
         let length: Double
 
-        init(_ points: [P]) {
+        init(_ points: [P], phases: [Double]? = nil) {
             self.points = points
             var d = [0.0]
             for i in points.indices {
                 d.append(d[i] + simd_distance(points[i], points[(i + 1) % points.count]))
             }
-            distances = d
-            length = d[points.count]
+            distances = phases.map { $0 + [360] } ?? d
+            length = distances[points.count]
         }
 
         func station(_ fraction: Double) -> (point: P, index: Double) {
@@ -183,7 +212,8 @@ enum MotionSynthesis {
     private struct Fit {
         let layout: Mechanism
         let rotation, translation: P
-        let direction, phase, score, minAngle: Double
+        let direction, phase, minAngle: Double
+        var score: Double
         let low, high: P
 
         var scale: Double { simd_length(rotation) }
@@ -237,10 +267,20 @@ enum MotionSynthesis {
                 throw MCPFailure("Select distinct mechanisms. Use 24–360 steps, 0.1–6000 rpm, 1–10000 mm span and 1–85° minimum transmission.")
             }
             request = r
-            let loop = Loop(r.path)
-            guard loop.length >= 1 else { throw MCPFailure("Draw a larger path with at least 1 mm of total travel.") }
+            guard (0...1000).contains(r.minPinMM), (1...8).contains(r.harmonicArms) else {
+                throw MCPFailure("Use 1–8 harmonic arms and a minimum pin diameter between 0 and 1000 mm.")
+            }
+            if let phases = r.phasesDegrees {
+                guard phases.count == r.path.count, phases.first == 0, phases.last! < 360,
+                      zip(phases, phases.dropFirst()).allSatisfy({ $0 < $1 }) else {
+                    throw MCPFailure("Supply one increasing crank angle per point, starting at 0° and ending before 360°. Repeat positions for dwells.")
+                }
+            }
+            let loop = Loop(r.path, phases:r.phasesDegrees)
+            guard Loop(r.path).length >= 1 else { throw MCPFailure("Draw a larger path with at least 1 mm of total travel.") }
             target = loop
-            let stations = (0..<32).map { loop.station(Double($0) / 32).point }
+            let count = r.phasesDegrees == nil ? 32 : 60
+            let stations = (0..<count).map { loop.station(Double($0) / Double(count)).point }
             let center = stations.reduce(P.zero, +) / Double(stations.count)
             centroid = center
             let delta = stations.map { $0 - center }
@@ -249,13 +289,19 @@ enum MotionSynthesis {
             guard variance > 0.01 else { throw MCPFailure("The path repeats or collapses at the fitting stations. Draw a single cycle.") }
         }
 
-        func merit(error: Double, span: Double, angle: Double, family: Family) -> Double {
+        func penalty(length: Double, pin: Double, links: Int) -> Double {
+            let radius = sqrt(variance / Double(offsets.count))
+            return 0.015 * length / radius + 0.05 * Double(links) + 0.15 / pin
+        }
+
+        func merit(error: Double, span: Double, angle: Double, family: Family, fabrication: Double, links: Int) -> Double {
             let radius = sqrt(variance / Double(offsets.count))
             let normalized = error / radius
             switch request.objective {
             case .accuracy: return normalized
             case .compact: return normalized + 0.04 * span / radius
-            case .simplicity: return normalized + (family == .sixBar ? 0.24 : 0)
+            case .simplicity: return normalized + 0.12 * Double(max(0, links - 3))
+            case .fabrication: return normalized + fabrication
             case .transmission: return normalized + (90 - angle) / 180
             }
         }
@@ -265,7 +311,13 @@ enum MotionSynthesis {
         /// handedness choices, then recover scale and translation.
         func register(_ loop: Loop) -> (rotation: P, center: P, direction: Double, phase: Double, error: Double)? {
             let count = offsets.count
-            let samples = offsets.indices.map { loop.station(Double($0) / Double(count)) }
+            let samples = offsets.indices.map { i -> (point:P, index:Double) in
+                if request.phasesDegrees != nil {
+                    let index = i * loop.points.count / count
+                    return (loop.points[index], Double(index))
+                }
+                return loop.station(Double(i) / Double(count))
+            }
             let center = samples.reduce(P.zero) { $0 + $1.point } / Double(count)
             let path = samples.map { $0.point - center }
             let energy = path.reduce(0) { $0 + simd_length_squared($1) }
@@ -298,7 +350,7 @@ enum MotionSynthesis {
         mutating func fit(_ m: Mechanism) -> Fit? {
             var angle = m.minimumFirst
             guard angle >= request.minTransmissionDegrees else { closureRejected += 1; return nil }
-            let n = m.family == .sixBar ? 120 : 64
+            let n = m.family == .sixBar ? 120 : (request.phasesDegrees == nil ? 64 : 60)
             var poses = [Pose]()
             poses.reserveCapacity(n)
             for i in 0..<n {
@@ -320,7 +372,7 @@ enum MotionSynthesis {
             }
             guard let reg = register(Loop(poses.map(\.tracer))) else { return nil }
             let scale = simd_length(reg.rotation)
-            guard scale >= 0.15 else { sizeRejected += 1; return nil }
+            guard scale >= 0.15, 0.1 * scale >= request.minPinMM else { sizeRejected += 1; return nil }
             let x = reg.rotation
             let y = reg.direction * perpendicular(x)
             let shift = centroid - reg.center.x * x - reg.center.y * y
@@ -350,9 +402,13 @@ enum MotionSynthesis {
             }
             let span = (hi - lo).max()
             guard span <= request.maxSpanMM else { sizeRejected += 1; return nil }
-            let score = merit(error: reg.error, span: span, angle: angle, family: m.family)
-            return Fit(layout: m, rotation: x, translation: shift, direction: reg.direction, phase: reg.phase,
-                       score: score, minAngle: angle, low: lo, high: hi)
+            var result = Fit(layout: m, rotation: x, translation: shift, direction: reg.direction, phase: reg.phase,
+                             minAngle: angle, score: 0, low: lo, high: hi)
+            let count = m.family == .sixBar ? 5 : 3
+            let stock = result.links(poses[0]).reduce(0) { $0 + simd_distance($1.start,$1.end) }
+            result.score = merit(error: reg.error, span: span, angle: angle, family: m.family,
+                                 fabrication: penalty(length:stock, pin:0.1*scale, links:count), links:count)
+            return result
         }
 
         /// A small deterministic multi-start search in normalized dimensions.
@@ -360,6 +416,7 @@ enum MotionSynthesis {
         mutating func best(_ family: Family) throws -> Design? {
             closureRejected = 0
             sizeRejected = 0
+            if family == .harmonic { return harmonics() }
             var options = [Fit]()
             let starts = family == .crankSlider ? 3 : 6
             for j in 0..<starts {
@@ -406,6 +463,87 @@ enum MotionSynthesis {
             return shortlist.compactMap(design).min { $0.score < $1.score }
         }
 
+        /// A planar chain is a sum of rotating vectors. Complex Fourier
+        /// coefficients give link lengths and their rest angles directly.
+        /// The next hinge turns relative to its parent, never in world space.
+        func harmonics() -> Design? {
+            let n = request.samples
+            let omega = request.rpm * turn / 60
+            let points = (0..<n).map { target.station(Double($0) / Double(n)).point }
+            let center = points.reduce(P.zero,+) / Double(n)
+            func rotate(_ p: P, _ angle: Double) -> P {
+                cos(angle) * p + sin(angle) * perpendicular(p)
+            }
+            struct Term {
+                let k: Double
+                let vector: P
+                var arm: Double { simd_length(vector) }
+            }
+            var terms = [Term]()
+            for k in -4...4 where k != 0 {
+                var sum = P.zero
+                for (i,p) in points.enumerated() {
+                    sum += rotate(p-center,-turn * Double(k*i) / Double(n))
+                }
+                let term = Term(k:Double(k),vector:sum / Double(n))
+                if term.arm >= max(0.5,3*request.minPinMM) { terms.append(term) }
+            }
+            terms.sort { $0.arm > $1.arm }
+            var choices = [Design]()
+            for count in terms.indices.prefix(request.harmonicArms).map({ $0+1 }) {
+                let arms = terms.prefix(count)
+                let pin = min(6,arms.last!.arm / 3)
+                let stock = arms.reduce(0) { $0 + $1.arm }
+                var low = center, high = center
+                var frames = [Frame]()
+                var speed = 0.0, acceleration = 0.0, sum = 0.0, peak = 0.0, at = 0.0
+                for i in points.indices {
+                    let angle = turn * Double(i) / Double(n)
+                    var pen = center, v = P.zero, a = P.zero
+                    var links = [Link]()
+                    for (index,term) in arms.enumerated() {
+                        let arm = rotate(term.vector,term.k * angle)
+                        let rate = term.k * omega
+                        links.append(Link(name:"Rotor \(index+1)",start:pen,end:pen+arm,fixed:false))
+                        pen += arm
+                        v += rate * perpendicular(arm)
+                        a -= rate * rate * arm
+                        low = simd_min(low,pen)
+                        high = simd_max(high,pen)
+                    }
+                    let error = simd_distance(points[i],pen)
+                    let degrees = Double(i) * 360 / Double(n)
+                    if error > peak { peak = error; at = degrees }
+                    sum += error*error
+                    speed = max(speed,simd_length(v))
+                    acceleration = max(acceleration,simd_length(a))
+                    frames.append(Frame(degrees:degrees,target:points[i],point:pen,velocity:v,acceleration:a,
+                                        transmissionDegrees:90,advantage:nil,links:links))
+                }
+                if let phases = request.phasesDegrees {
+                    for (phase, target) in zip(phases,request.path) {
+                        let t = phase * .pi / 180
+                        let world = arms.reduce(center) { $0 + rotate($1.vector,$1.k * t) }
+                        let error = simd_distance(world,target)
+                        if error > peak { peak = error; at = phase }
+                    }
+                }
+                let span = (high-low).max()
+                guard span <= request.maxSpanMM else { continue }
+                let error = sqrt(sum / Double(n))
+                let cost = penalty(length:stock,pin:pin,links:count)
+                let score = merit(error:error,span:span,angle:90,family:.harmonic,fabrication:cost,links:count)
+                let ratios = arms.indices.map { arms[$0].k - ($0 == 0 ? 0 : arms[$0-1].k) }
+                choices.append(Design(family:.harmonic,plane:request.plane,score:score,rmsErrorMM:error,
+                                      maxErrorMM:peak,peakErrorDegrees:at,minTransmissionDegrees:90,
+                                      peakSpeedMMs:speed,peakAccelerationMMs2:acceleration,
+                                      spanMM:span,crankMM:terms[0].arm,rpm:request.rpm,driverRatio:ratios[0],
+                                      linkCount:count,minimum:low,maximum:high,frames:frames,hingeRatios:ratios,
+                                      pinDiameterMM:pin,stockLengthMM:stock,fabricationPenalty:cost,markTrace:request.markTrace))
+            }
+            return choices.min { $0.score < $1.score }
+        }
+
         func design(_ fit: Fit) -> Design? {
             let n = request.samples
             let m = fit.layout
@@ -428,7 +566,8 @@ enum MotionSynthesis {
                 let end = fit.transform(after.tracer)
                 let v = (end - start) * (omega / (2 * delta))
                 let acc = ((start - world) + (end - world)) * pow(omega / delta, 2)
-                let targetPoint = target.station(trace.distances[i] / trace.length).point
+                let fraction = request.phasesDegrees == nil ? trace.distances[i] / trace.length : Double(i) / Double(n)
+                let targetPoint = target.station(fraction).point
                 let error = simd_distance(world, targetPoint)
                 let degrees = 360 * Double(i) / Double(n)
                 errorSum += error * error
@@ -445,15 +584,28 @@ enum MotionSynthesis {
                 frames.append(.init(degrees: degrees, target: targetPoint, point: world, velocity: v, acceleration: acc,
                                     transmissionDegrees: p.transmission, advantage: advantage, links: links))
             }
+            if let phases = request.phasesDegrees {
+                for (phase,target) in zip(phases,request.path) {
+                    guard let p = m.pose(fit.phase + phase * .pi / 180) else { return nil }
+                    let error = simd_distance(fit.transform(p.tracer),target)
+                    if error > worst { worst = error; at = phase }
+                }
+            }
             let span = (hi - lo).max()
             guard span <= request.maxSpanMM else { return nil }
             let error = sqrt(errorSum / Double(n))
-            let score = merit(error: error, span: span, angle: fit.minAngle, family: m.family)
+            let count = m.family == .sixBar ? 5 : 3
+            let stock = frames[0].links.reduce(0) { $0 + simd_distance($1.start,$1.end) }
+            let fabrication = penalty(length:stock,pin:0.1*fit.scale,links:count)
+            let score = merit(error: error, span: span, angle: fit.minAngle, family:m.family,
+                              fabrication:fabrication, links:count)
             return Design(family: m.family, plane: request.plane, score: score, rmsErrorMM: error,
                           maxErrorMM: worst, peakErrorDegrees: at, minTransmissionDegrees: fit.minAngle,
                           peakSpeedMMs: speed, peakAccelerationMMs2: acceleration,
                           spanMM: span, crankMM: fit.scale, rpm: request.rpm, driverRatio: fit.direction,
-                          linkCount: m.family == .sixBar ? 5 : 3, minimum: lo, maximum: hi, frames: frames)
+                          linkCount: count, minimum: lo, maximum: hi, frames: frames,
+                          hingeRatios:[fit.direction],pinDiameterMM:0.1*fit.scale,
+                          stockLengthMM:stock,fabricationPenalty:fabrication)
         }
     }
 
@@ -464,7 +616,9 @@ enum MotionSynthesis {
             if let design = try engine.best(family) {
                 designs.append(design)
             } else {
-                let why = engine.sizeRejected > 0
+                let why = family == .harmonic || request.minPinMM > 0
+                    ? "Increase span or reduce the minimum pin diameter. Check the target scale and number of arms."
+                    : engine.sizeRejected > 0
                     ? "Increase the span or change the target size. At least one geometry exceeded the envelope or needed a crank below 0.15 mm."
                     : "Relax the minimum transmission angle. The sampled link lengths failed closure or angle limits."
                 diagnostics.append("\(family.title) · \(why)")
@@ -505,7 +659,7 @@ extension MotionSynthesis {
             linkage = d.frames[0].links
             six = d.family == .sixBar
             slide = d.family == .crankSlider
-            traceGroup = six ? 5 : 2
+            traceGroup = d.family == .harmonic ? d.linkCount-1 : (six ? 5 : 2)
             let r = d.crankMM
             func capsule(_ a: P, _ b: P, _ radius: Double) -> [Curve] {
                 let u = simd_normalize(b - a)
@@ -513,6 +667,55 @@ extension MotionSynthesis {
                 let angle = atan2(u.y, u.x)
                 return [.line(a - v, b - v), .arc(center: b, radius: radius, startAngle: angle - .pi / 2, sweep: .pi),
                         .line(b + v, a + v), .arc(center: a, radius: radius, startAngle: angle + .pi / 2, sweep: .pi)]
+            }
+            if d.family == .harmonic {
+                let pin = d.pinDiameterMM
+                let colors:[BodyAppearancePreset] = [.turnedBrass,.garnetMetallic,.turnedAluminum,.cobaltMetallic]
+                func disc(_ name:String,_ center:P,_ radius:Double,_ finish:BodyAppearancePreset,
+                          _ z:Double,_ depth:Double,_ member:Int? = nil, bore:Double? = nil) {
+                    var profile: [Curve] = [.circle(center:center,radius:radius)]
+                    if let bore { profile.append(.circle(center:center,radius:bore)) }
+                    parts.append(.init(name:name,finish:finish,contours:profile,bottom:z,depth:depth,group:member))
+                }
+                let origin = linkage[0].start
+                let radius = d.stockLengthMM + 2 * pin
+                disc("Plinth",origin,radius,.anodizedBlack,-2*pin,1.5*pin)
+                disc("Bezel",origin,radius,.turnedBrass,-0.5*pin,0.24*pin,bore:radius-0.65*pin)
+                disc("Dial",origin,radius-0.65*pin,.cobaltMetallic,-0.5*pin,0.1*pin)
+                disc("Inner ring",origin,radius-1.25*pin,.turnedBrass,-0.4*pin,0.05*pin,bore:radius-1.4*pin)
+                for i in 0..<24 {
+                    let t = turn * Double(i) / 24
+                    let mark = origin + (radius - 0.95*pin) * P(cos(t),sin(t))
+                    disc("Index \(i+1)",mark,i % 3 == 0 ? 0.23*pin : 0.11*pin,.pearlWhite,-0.4*pin,0.08*pin)
+                }
+                if d.markTrace {
+                    // One inlay per distinct sampled tip. Space the dots away
+                    // from the axle and each other, including retraced curves.
+                    let dot = min(radius * 0.011,0.6*pin)
+                    var positions = [P]()
+                    let strideBy = (d.frames.count + 179) / 180
+                    for frame in d.frames.enumerated() where frame.offset % strideBy == 0 {
+                        let p = frame.element.point
+                        guard simd_distance(origin,p) > 0.5*pin + dot,
+                              positions.allSatisfy({ simd_distance($0,p) > 2.1*dot }) else { continue }
+                        positions.append(p)
+                        disc("Trace \(frame.offset+1)",p,dot,.polishedGold,-0.4*pin,0.04*pin)
+                    }
+                }
+                for (i,link) in linkage.enumerated() {
+                    let z = Double(i) * pin
+                    let holes: [Curve] = [link.start,link.end].map { .circle(center:$0,radius:0.55*pin) }
+                    parts.append(.init(name:link.name,finish:colors[i%4],
+                                       contours:capsule(link.start,link.end,1.18*pin)+holes,
+                                       bottom:z,depth:0.72*pin,group:i))
+                    let bottom = i == 0 ? -0.4*pin : z-pin
+                    disc("Journal \(i+1)",link.start,0.5*pin,.turnedSteel,bottom,z+0.80*pin-bottom,i)
+                    disc("Hub \(i+1)",link.start,0.85*pin,.turnedBrass,z+0.8*pin,0.11*pin,i)
+                    disc("Screw \(i+1)",link.start,0.43*pin,.anodizedBlack,z+0.91*pin,0.045*pin,i)
+                }
+                disc("Tracer",linkage.last!.end,0.5*pin,.garnetMetallic,-0.32*pin,
+                     (Double(linkage.count)+0.32)*pin,traceGroup)
+                return
             }
             func journal(_ p: P) -> Curve { .circle(center: p, radius: 0.055 * r) }
             func plate(_ i: Int, _ finish: BodyAppearancePreset, _ layer: Double, _ bores: [P], extra: [Curve] = []) {
@@ -561,7 +764,7 @@ extension MotionSynthesis {
         }
 
         func graph(ids: [CADID]) -> AssemblyMechanism {
-            let moving = six ? [1,2,3,5,6] : [1,2,3]
+            let moving = design.family == .harmonic ? Array(linkage.indices) : (six ? [1,2,3,5,6] : [1,2,3])
             let groups = moving.map { index in
                 AssemblyMechanism.Group(name: linkage[index].name,
                                         bodies: parts.indices.filter { parts[$0].group == index }.map { ids[$0] })
@@ -572,6 +775,14 @@ extension MotionSynthesis {
                 return .init(kind: along == nil ? .hinge : .slider,
                              a: .init(body: i.map { groups[$0].bodies[0] }, point: point, axis: axis),
                              b: .init(body: groups[j].bodies[0], point: point, axis: axis))
+            }
+            if design.family == .harmonic {
+                let joints = linkage.indices.map { joint($0 == 0 ? nil : $0-1,$0,linkage[$0].start) }
+                let drivers = design.hingeRatios.enumerated().map { LinkageStudy.Driver(constraint:$0.offset+1,ratio:$0.element) }
+                let tip = frame.world(design.frames[0].point) + frame.normal * parts.last!.bottom
+                let study = LinkageStudy(drivers:drivers,steps:design.frames.count,
+                                         tracer:.init(body:ids.last,point:tip),rpm:design.rpm,inputRadiusMM:design.crankMM)
+                return AssemblyMechanism(groups:groups,constraints:joints,study:study)
             }
             var rules = [joint(nil, 0, linkage[1].start), joint(0, 1, linkage[1].end), joint(1, 2, linkage[2].end)]
             if slide {
