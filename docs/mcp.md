@@ -148,6 +148,34 @@ In the full catalog, steps support `maccad_set_body`, `maccad_move_body`, `macca
 
 Tools-only clients can check `pendingRequests` after a call. Clients with resource subscriptions can subscribe to `maccad://collaborate/requests` and refresh on `notifications/resources/updated`. The resource reports queue summaries. Read the request for details. A notification does not guarantee that an idle agent will wake up.
 
+## Invent a writing machine
+
+Ask your agent to design a hand-cranked butterfly plotter for a 220 mm square bed, with M3 mounting, a 14 N resisting load per output and a 2 N·m torque ceiling. Allow a smaller drawing if the initial 48 mm design fails. Start with a new empty document and the `motion` and `studio` tool groups.
+
+Send `maccad_writing_machine` the handle and revision from `maccad_new_document`. With no drawing input, the tool uses a butterfly.
+
+```json
+{
+  "document":"ID", "revision":0, "action":"analyze",
+  "widthMM":48, "samples":360, "compactM3":true,
+  "bedMM":220, "forceN":14, "torqueLimitNm":2, "pressureLimit":75
+}
+```
+
+1. Read all three `candidates`. At 48 mm even the lowest estimated peak exceeds 2 N·m. Keep all other limits fixed and try `widthMM:40`. With the default pressure ranking the first choice needs about 1.87 N·m and 220 mm of bed. `chordErrorMM` compares each cam edge midpoint with linear travel between endpoints. It does not measure total artwork error.
+2. Repeat the 40 mm request with `action:"preview"` and `rank:1`. Check `feasible` and the unchanged revision. Repeat with `action:"build"`. Only build a candidate without warnings. The compact base adds four Ø3.4 mm clearance holes. The bed check covers individual discs and the base with margins. Verify the actual plate layout separately in [Print Studio](#plan-a-print-in-print-studio).
+3. At the returned revision call the same tool with just the document, revision, `action:"trace"` and `degrees:360`. Inspect `point`, `penDown`, `nibID`, `camIDs` and the eight paths in `ink`. Add `path` set to an absolute writable SVG filename for a vector copy. The output is measured on the rebuilt profiles. Compare at 120° with `maccad_compound_motion` using `action:"show"`, `angleDegrees:120` and `detail:true`. Add the nib translation to [0, −102, 18] mm. Finish with `action:"close"`.
+4. For a new drawing, supply exactly one of `text`, `svg` or `strokes`. Cartesian strokes look like `[[[0,0],[8,12],[16,0]],[[4,6],[12,6]]]`. SVG supports the [plain path subset](writing-machine.md#start-with-a-blank-document). Omit `compactM3` when replacing a cartridge. On a copy of Scrivano try `{"document":"ID","revision":1,"action":"preview","text":"CAD","widthMM":40}` with the current revision, then change the action to `update`. Trace again. The three body IDs stay fixed and the pen writes CAD.
+5. For a native still, recall the **Signature** saved view on Scrivano. Show 360° with `maccad_compound_motion`, export a Studio image with `maccad_export_image`, then close playback. `maccad_export_animation` carries progressive ink through a compound movie or showreel.
+
+The [repeatable stdio exercise](../Scripts/verify-writing-machine.py) uses `--stock` with a fresh directory to run the design search and save three plain instruments. Without that flag it checks disposable gallery copies. The [case generator](../Scripts/scrivano.py) accepts the stock and output directories as positional arguments.
+
+| Related study | Tool | Recipe |
+| --- | --- | --- |
+| Timed paths and geared arms | `maccad_motion_designer` | [Set arrival angles and compare four mechanisms](inverse-design.md#reproduce-a-timed-stroke-over-mcp) |
+| Contact, loads, crank and drive devices | `maccad_drive_playground` | [Inspect a ratchet and the reached pose](drive-playground.md#use-the-same-controls-through-mcp) |
+| Seat selection, axle fit and illustrated kits | `maccad_construction_planner` | [Check an axle](construction-planner.md#mcp) |
+
 ## Design and time a mechanism
 
 Use the full catalog or launch with `--mcp-tools motion,studio,printing` for design, playback, imaging and plate planning. Replace each document handle and revision with the current values. Each example uses a separate document.

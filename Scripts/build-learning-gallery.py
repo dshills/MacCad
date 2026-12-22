@@ -91,6 +91,8 @@ def metadata(model, lesson, document_ids, linked_sources):
         tags.add("3D printing")
     if 308 <= int(number) <= 318:
         tags.add("Toymaker")
+    if 319 <= int(number) <= 325:
+        tags.add("Inventor")
     if linked_sources[int(number)]:
         tags.add("Linked designs")
     for feature in features:

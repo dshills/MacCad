@@ -8,6 +8,8 @@ Piccolo marches in place. Two disk cams lift front and rear pairs of feet in tur
 
 ## Try a quarter turn
 
+![Drive Playground dial, contact readout and torque trace](screenshots/playground.png)
+
 1. Open **Help → Example Gallery**, search for **321** and open a copy. Choose **Model → Drive Playground…** or search for **Drive Playground** with Command-K.
 2. Drag the yellow handle around the dial or focus the slider and use the arrow keys. Cyan marks the shaft. Watch the mint contact mark between the roller and the cam. The mint path in the model tracks the selected roller center on its outboard face. Choose **Follower 1** at 80°. Its lift reads about **7.96 mm**. At 260° follower 2 takes its turn.
 3. Choose **Play** and **Slow motion**. The display slows down without changing the rpm used to calculate forces. Pause to read shaft torque, lift, spring load and contact force. The vertical cursor marks the current position on the torque chart.

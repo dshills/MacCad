@@ -10,6 +10,8 @@ Select **Bodies → Riccio wheel** and choose **Edit Gear**. Change the spoke co
 
 ## Design a different axle
 
+![The selected bearing, direction of assembly and parts list](screenshots/planner.png)
+
 1. Start an empty document and choose **Model → Construction Planner…**. For an existing part, select the body first and choose an axis-aligned bore in **Locate**. The planner joins consecutive cylindrical faces at hub seams. A shoulder with a different diameter starts a new seat.
 2. The manual starting seat is 22.04 mm in diameter and 18 mm wide, centered at the origin. **Plane** describes the seat’s cross section. The shaft points along +Z on XY, −Y on XZ, or +X on YZ. **Reverse shaft** swaps the screw and nut sides.
 3. Select **Bearing pair** and M4. Read across the assembly steps. Click any row to highlight the part with a gold outline. The arrow shows the insertion direction and faded parts come later. The dark blue band represents the seat. It is a reference only and adds no material.

@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 318 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 325 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
 
 ## From the screen to your workbench · 0.34.0
 
@@ -4091,6 +4091,66 @@ In **Model → Parameters…**, change **base_thickness** from 12 to 14 mm. The 
 ![Rosone Clock in MacCad](screenshots/307-rosone.png)
 
 In **Model → Parameters…**, change **index_height** from 6 to 7 mm. All twelve hour batons rise together by 1 mm. Inspect the result in **File → Print Studio**.
+
+## The Inventor’s Workshop
+
+Choose **Inventor** in the Example Gallery. [Watch Scrivano draw](videos/324-scrivano.mp4) or [invent a mechanism through MCP](../docs/mcp.md#invent-a-writing-machine). These digital studies use idealized drives.
+
+### 319 Galileo Harmonograph
+
+[![319 Galileo Harmonograph](screenshots/319-galileo.png)](319%20Galileo%20Harmonograph.maccad)
+
+In Model → Linkage Study, double the speed from 12 to 24 rpm and preview. The tracer visits the same gold marks in 2.5 seconds.
+
+[Open model](319%20Galileo%20Harmonograph.maccad) · [Guide](../docs/inverse-design.md)
+
+### 320 Fibonacci Spiral
+
+[![320 Fibonacci Spiral](screenshots/320-fibonacci.png)](320%20Fibonacci%20Spiral.maccad)
+
+In Linkage Study, set the speed to 24 rpm and reverse the sweep to −360°. Watch the point trace the same spiral backward.
+
+[Open model](320%20Fibonacci%20Spiral.maccad) · [Guide](../docs/inverse-design.md)
+
+### 321 Piccolo Walking Elephant
+
+[![321 Piccolo Walking Elephant](screenshots/321-piccolo.png)](321%20Piccolo%20Walking%20Elephant.maccad)
+
+Open Model → Drive Playground. Turn from 80° to 260°. The diagonal pairs of feet trade places. Choose Done, then change medallion_diameter from 8.2 to 10 mm in Parameters to enlarge the gold disk on the hat.
+
+[Open model](321%20Piccolo%20Walking%20Elephant.maccad) · [Guide](../docs/drive-playground.md)
+
+### 322 Stella Constellation Plotter
+
+[![322 Stella Constellation Plotter](screenshots/322-stella.png)](322%20Stella%20Constellation%20Plotter.maccad)
+
+In Model → Writing Machine, scrub the crank to 360° to connect the stars. Turn off Installed ink, choose Text and enter CAD. Set Longest side to 40 mm and replace the cartridge. The pen now writes three letters.
+
+[Open model](322%20Stella%20Constellation%20Plotter.maccad) · [Guide](../docs/writing-machine.md)
+
+### 323 Calligrafia
+
+[![323 Calligrafia](screenshots/323-calligrafia.png)](323%20Calligrafia.maccad)
+
+Run Compound Motion to write LUNA. In Model → Writing Machine, switch off Installed ink and change Text to CAD at 40 mm. Replace the cartridge and replay to see the shorter word.
+
+[Open model](323%20Calligrafia.maccad) · [Guide](../docs/writing-machine.md)
+
+### 324 Scrivano
+
+[![324 Scrivano](screenshots/324-scrivano.png)](324%20Scrivano.maccad)
+
+Recall Signature and run Compound Motion. One turn draws a butterfly. In Model → Writing Machine, turn off Installed ink and choose Text. Enter CAD at 40 mm, replace the cartridge and replay. Undo to restore the wings.
+
+[Open model](324%20Scrivano.maccad) · [Guide](../docs/writing-machine.md)
+
+### 325 Riccio Axle Cartridge
+
+[![325 Riccio Axle Cartridge](screenshots/325-riccio.png)](325%20Riccio%20Axle%20Cartridge.maccad)
+
+Select Riccio wheel and choose Edit Gear. Change 7 spokes to 9 for narrower windows. Recall Axle stack to reveal both bearings.
+
+[Open model](325%20Riccio%20Axle%20Cartridge.maccad) · [Guide](../docs/construction-planner.md)
 
 ## Mechanical Toymaker
 
