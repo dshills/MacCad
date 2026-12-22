@@ -37,6 +37,26 @@ final class RoseEngineTests: XCTestCase {
         let result=try await RoseWorkshop.install(choice,doc:doc,revision:r,preview:false,dialOnly:false)
         XCTAssertEqual(result.removedMM3,choice.pattern.removedVolume(through:360),accuracy:0.0001)
         let rig=try XCTUnwrap(doc.part.package.manifest.compoundMotion)
+        let engine=try XCTUnwrap(rig.roseEngine)
+        func meshVolume(_ degrees:Double) throws -> Double {
+            let visible = engine.displaying(doc.part.visibleBodies,through:degrees)
+            let mesh=try XCTUnwrap(visible.first(where:{$0.id==engine.dial})).scene.mesh
+            func point(_ i:Int) -> SIMD3<Double> {mesh.vertices[Int(mesh.indices[i])].position}
+            var volume=0.0, normal=SIMD3<Double>.zero
+            for i in stride(from:0,to:mesh.indices.count,by:3) {
+                let a=point(i), b=point(i+1), c=point(i+2)
+                normal += simd_cross(b-a,c-a)
+                volume += simd_dot(a,simd_cross(b,c))/6
+            }
+            XCTAssertLessThan(simd_length(normal),1e-7)
+            return volume
+        }
+        let blank=try meshVolume(0)
+        XCTAssertGreaterThan(blank,3300)
+        for angle in [0.1,15,180.39,-271.25,359.99] {
+            let lost = try blank-meshVolume(angle)
+            XCTAssertEqual(lost,engine.pattern.removedVolume(through:angle),accuracy:1e-6)
+        }
         let t=try XCTUnwrap(rig.pose([15,0,0])[result.dialID])
         let pivot = simd_quatd(angle:t.angle,axis:t.axis).act(SIMD3<Double>(0,0,100))
         XCTAssertEqual(t.translation.x+pivot.x,6.6,accuracy:0.00001)

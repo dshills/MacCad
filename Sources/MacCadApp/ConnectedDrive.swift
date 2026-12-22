@@ -309,9 +309,14 @@ extension SceneDocument {
         return try .init(.read(rig,wheels:wheels,declared:settings.declared),settings)
     }
 
+    var initialDriveSettings: ConnectedDrive.Settings {
+        // The cam is speed increasing. Use a light engraving load at its output.
+        .init(loadNM: part.package.manifest.compoundMotion?.roseEngine == nil ? 1 : 0.05)
+    }
+
     func openConnectedDrive() {
         guard canOpenCompound else { return }
-        do { displayConnected(try connectedSession(.init())) }
+        do { displayConnected(try connectedSession(initialDriveSettings)) }
         catch { report(error) }
     }
 
@@ -351,7 +356,7 @@ extension MacCadMCP {
             Declared mode uses adjacent continuous rotary joints in saved order. Automatic mode falls back to declared
             rates for rose engines or rigs with fewer than two supported gears. First shaft drives. Auxiliary channels zero.
             rpm (30) is input magnitude. handleDegrees are absolute input shaft positions from zero, including reversals.
-            loadNM (1) at each leaf, dragNM (0.02) per shaft, efficiency (0.94) per stage, torqueLimitNM (2) at input.
+            loadNM (1, or 0.05 on a rose engine) at each leaf, dragNM (0.02) per shaft, efficiency (0.94) per stage, torqueLimitNM (2) at input.
             Full backlashDegrees at each driven shaft defaults to tooth thinning at the pitch circle or 0.5° in declared mode.
             overrides reference zero-based compound joint indices. Only drag and load override the input.
             analyze returns a fresh study. show also previews the last pose. advance adds commands to the displayed study.
@@ -404,7 +409,7 @@ extension MacCadMCP {
             } else if action == "pause" { session.playing = false }
         case "show","analyze":
             guard !args.hasAny(["reverse","slow"]) else { throw MCPFailure("Use reverse and slow with play.") }
-            var settings = ConnectedDrive.Settings()
+            var settings = doc.initialDriveSettings
             settings.rpm = try args.optional("rpm") ?? settings.rpm
             settings.efficiency = try args.optional("efficiency") ?? settings.efficiency
             settings.dragNM = try args.optional("dragNM") ?? settings.dragNM

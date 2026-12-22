@@ -20,6 +20,9 @@ def generate(s, folder, out):
     expect_error(lambda:s.edit("rose_engine",action="build",stockLimitMM=20))
     expect_error(lambda:s.edit("rose_engine",action="build",torqueLimitNm=.001))
     expect_error(lambda:s.edit("rose_engine",action="build",petals=7,gearing=2))
+    for rank in range(2,7):
+        volume=s.edit("rose_engine",action="preview",rank=rank)["result"]["removedMM3"]
+        assert 0 < volume < 100
     check=s.edit("rose_engine",action="preview")["result"]
     assert not s.manifest()["features"] and s.revision==rev
     result=s.edit("rose_engine",action="build")["result"]
@@ -46,11 +49,16 @@ def exercise(s, out=None, video=False):
         show=s.edit("compound_motion",action="show",angleDegrees=a,detail=True)
         body=next(b for b in show["transforms"] if b["body"]==current["dialID"])["transform"]
         near(body["translation"][0]+100*sin(radians(a)),trace["travelMM"],1e-5)
+        x,y=trace["pathsMM"][0][-1]
+        near(y*cos(radians(a))-x*sin(radians(a)),0,1e-6)
         if a==15: near(trace["travelMM"],6.6)
         if abs(a)==180: near(trace["removedMM3"],visible["removedMM3"]/2)
         if a==0: near(trace["removedMM3"],0)
         s.edit("compound_motion",action="close")
     print("Seven spindle positions and three stock volumes verified")
+    expect_error(lambda:s.edit("rose_engine",action="trace",degrees=-361))
+    standard=s.edit("connected_drive",action="analyze",handleDegrees=[180])
+    assert standard["spindleDegrees"]>170
     drive=s.edit("connected_drive",action="show",handleDegrees=[90,180],detail=True,backlashDegrees=0,loadNM=0.05,dragNM=0,efficiency=1,torqueLimitNM=10)
     near(drive["spindleDegrees"],180)
     s.edit("connected_drive",action="close")
@@ -71,7 +79,7 @@ def exercise(s, out=None, video=False):
         if video:
             ids={v["name"]:v["id"] for v in views}
             film=s.edit("export_animation",mode="showreel",path=str((out/"331-fiorentina.mp4").resolve()),
-                        viewIDs=[ids[n] for n in ["Fiorentina","Master","Diamond","Diamond","Fiorentina"]],
+                        viewIDs=[ids[n] for n in ["Fiorentina","Wheel","Face","Diamond","Fiorentina"]],
                         driveTurns=1,seconds=18,fps=24,holdPercent=45)
             assert film["frames"]==432
     old=s.revision
@@ -89,6 +97,9 @@ def exercise(s, out=None, video=False):
     updated=s.edit("rose_engine",action="trace")
     assert updated["pattern"]["petals"]==8 and updated["pattern"]["gearing"]==2
     near(updated["removedMM3"],new["removedMM3"],1e-4)
+    s.edit("rose_engine",action="update",depthMM=.26)
+    assert s.edit("rose_engine",action="inspect")["pattern"]==dict(updated["pattern"],depth=.26)
+    s.save()
     print("Eight petals, four lobes, 0.35 mm cut, undo/redo, stable IDs, stale rejection and reopen verified")
 
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import simd
 import MacCadCore
 import MacCadSketch
 
@@ -77,7 +78,13 @@ struct RoseEngineEditor:View {
     private var saved:RoseEngine? { document.part.package.manifest.compoundMotion?.roseEngine }
     private func solve() {
         rank=1
-        do { options=try RoseWorkshop.options(request);message="" }
+        do {
+            options=try RoseWorkshop.options(request)
+            if let saved, let index=options.firstIndex(where: { $0.pattern.camRadius == saved.pattern.camRadius }) {
+                rank=index+1
+            }
+            message=""
+        }
         catch { options=[];message=error.localizedDescription }
     }
     private func field(_ title:String,_ value:Binding<Double>) -> some View {
@@ -154,7 +161,7 @@ struct RoseEngineEditor:View {
         .disabled(busy).interactiveDismissDisabled(busy)
         .onAppear {
             if let p=saved?.pattern {
-                request.petals=p.petals; request.lanes=p.lanes
+                request.petals=p.petals; request.lanes=p.lanes; request.gearing=p.gearing
                 request.amplitudeMM=p.amplitude; request.diameterMM=p.diameter
                 request.widthMM=p.width; request.depthMM=p.depth
             }
@@ -166,7 +173,8 @@ struct RoseEngineEditor:View {
 extension MacCadMCP {
     static let roseEngineTool=tool("rose_engine","""
         Compare six rose-engine mechanisms for a target dial. analyze returns ranked trials, compare adds a PNG of the six projected designs.
-        rank is one-based. Keep inputs fixed when selecting a rank. Cam turns per spindle turn: gearing=0 automatic, or 1–3 dividing petals.
+        rank is one-based. Keep inputs fixed when selecting a rank. Existing drives supply omitted pattern dimensions.
+        Changing petals resets gearing to automatic unless specified. Depth-only preview or update keeps the installed style. Cam turns per spindle turn: gearing=0 automatic, or 1–3 dividing petals.
         Ideal torque uses loadN both at the stylus and at the cutter, excludes friction. Stock limit is the rosette diameter.
         preview checks the selected drive in the solid kernel. build creates a working drive in a blank part, dial creates only the finished
         workpiece, update recuts a saved machine in place. inspect reads the installed pattern. trace accepts degrees and returns the groove
@@ -190,7 +198,9 @@ extension MacCadMCP {
             var out:Object=["revision":m.revision,"pattern":try json(p),"camID":engine.cam.description,"dialID":engine.dial.description]
             if action=="trace" {
                 let angle:Double=try args.optional("degrees") ?? 360
-                let count=Int(abs(angle)*Double(p.steps)/360)
+                guard (-360...360).contains(angle) else { throw MCPFailure("Trace one turn between −360° and 360°.") }
+                let steps=abs(angle)*Double(p.steps)/360
+                let count=Int(steps)
                 var paths=[[[Double]]]()
                 for k in 0..<p.lanes {
                     let points=p.path(k)
@@ -198,6 +208,13 @@ extension MacCadMCP {
                     for i in 0...count {
                         let v=points[(angle<0 ? p.steps-i:i)%p.steps]
                         path.append([v.x,v.y])
+                    }
+                    if steps > Double(count) {
+                        let i=(angle<0 ? p.steps-count:count)%p.steps
+                        let a=points[i], b=points[(i+(angle<0 ? p.steps-1:1))%p.steps]
+                        let t=p.fraction(steps-Double(count),from:simd_length(a),to:simd_length(b))
+                        let tip=a+(b-a)*t
+                        path.append([tip.x,tip.y])
                     }
                     paths.append(path)
                 }
@@ -211,6 +228,13 @@ extension MacCadMCP {
         }
         guard !args.has("degrees") else { throw MCPFailure("Only trace accepts an angle.") }
         var r=RoseWorkshop.Request()
+        let installed = m.compoundMotion?.roseEngine?.pattern
+        if let p=installed {
+            r.petals=p.petals; r.lanes=p.lanes
+            r.diameterMM=p.diameter; r.amplitudeMM=p.amplitude
+            r.widthMM=p.width; r.depthMM=p.depth
+            if !args.has("petals") { r.gearing=p.gearing }
+        }
         r.petals=try args.optional("petals") ?? r.petals
         r.lanes=try args.optional("lanes") ?? r.lanes
         r.gearing=try args.optional("gearing") ?? r.gearing
@@ -226,7 +250,9 @@ extension MacCadMCP {
         let request=r
         let list=try await Self.runDetached { try RoseWorkshop.options(request) }
         try requireRevision(args,in:doc)
-        let rank:Int=try args.optional("rank") ?? 1
+        let savedIndex = list.firstIndex { $0.pattern.camRadius == installed?.camRadius }
+        let keepStyle = (action=="preview" || action=="update") && !args.hasAny(["objective","petals","gearing","lanes","diameterMM","amplitudeMM","widthMM","stockLimitMM","pressureLimit","loadN","torqueLimitNm"])
+        let rank:Int=try args.optional("rank") ?? (keepStyle ? (savedIndex ?? 0)+1 : 1)
         guard (1...list.count).contains(rank) else { throw MCPFailure("Choose a rank from 1 to 6.") }
         var out:Object=["rank":rank,"candidates":try json(list),"feasible":list[rank-1].feasible,"revision":m.revision]
         if action=="analyze" {return (out,[])}

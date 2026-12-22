@@ -68,6 +68,15 @@ public struct RoseEngine: Codable, Equatable, Sendable {
             }
         }
 
+        /// Project a fractional turn onto a straight facet. Adjacent rails can
+        /// have different radii but must stop on the same radial plane.
+        public func fraction(_ t: Double, from a: Double, to b: Double) -> Double {
+            if t <= 0 || t >= 1 { return t }
+            let arc = 2 * Double.pi / Double(steps)
+            let u = a * sin(t * arc)
+            return u / (u + b * sin((1-t) * arc))
+        }
+
         /// Exact polygon area removed by the faceted radial cutter model.
         public func removedVolume(through degrees: Double) -> Double {
             let until = min(360,abs(degrees)) * Double(steps)/360
@@ -79,7 +88,9 @@ public struct RoseEngine: Codable, Equatable, Sendable {
                     for i in 0..<min(steps,n+1) {
                         let j = degrees < 0 ? steps-i : i
                         let p = v[j % steps], q = v[(j + (degrees < 0 ? -1 : 1)) % steps]
-                        total += side * abs(p.x*q.y-p.y*q.x) * min(1,until-Double(i))
+                        let t = min(1,until-Double(i))
+                        let f = t == 1 ? 1 : fraction(t,from:simd_length(p),to:simd_length(q))
+                        total += side * abs(p.x*q.y-p.y*q.x) * f
                     }
                 }
             }
@@ -97,7 +108,9 @@ public struct RoseEngine: Codable, Equatable, Sendable {
     func validate(_ rig: CompoundMotion) throws {
         try pattern.validate()
         let j = rig.joints
-        guard rig.machine == nil, rig.writingBank == nil, j.count >= 4,
+        guard rig.machine == nil, rig.writingBank == nil, j.count >= 4, dial != cam,
+              j[0].parent == nil, !j[0].linear, j[0].axis == [0,1,0], j[0].ratios == [1,0,0],
+              j[1].ratios == .zero,
               j[1].linear, j[1].axis == [1,0,0], j[1].parent == nil,
               j[2].bodies.contains(dial), j[3].bodies.contains(cam),
               j[2].ratios == [1,0,0], j[3].ratios == [Double(pattern.gearing),0,0],
@@ -158,7 +171,11 @@ extension RoseEngine {
             let fraction=min(1,max(0,limit-Double(step)))
             if fraction==0 { quad(lo,a,b,hi); continue }
             let u=degrees<0 ? 1-fraction:0, v=degrees<0 ? 1:fraction
-            func between(_ x:V,_ y:V,_ t:Double) -> V { x+(y-x)*t }
+            func between(_ x:V,_ y:V,_ t:Double) -> V {
+                if t == 0 { return x }
+                if t == 1 { return y }
+                return x+(y-x)*p.fraction(t,from:simd_length(x),to:simd_length(y))
+            }
             var l=between(lo,hi,u), h=between(lo,hi,v)
             let endL=between(a,b,u), endH=between(a,b,v)
             if u>0 { quad(lo,a,endL,l) }
