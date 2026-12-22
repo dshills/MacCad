@@ -1,4 +1,5 @@
 import MacCadCore
+import MacCadSketch
 import XCTest
 import simd
 @testable import MacCad
