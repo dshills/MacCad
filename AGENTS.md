@@ -25,3 +25,12 @@ Include a working example with every major CAD feature. Add an editable `.maccad
 ## Planning documents
 
 Start planning from `PLAN.md`, the short roadmap of what is in flight and next. `SPEC.md` is the index of the product contract and links to one file per requirement area under `specs/requirements/`; read only the areas a task touches. Keep requirement IDs stable and cite them in tests and acceptance records. Put new release proposals in `specs/proposals/` and finished plans in `specs/history/`. When work ships, remove it from `PLAN.md` and follow the upkeep rules at the end of that file.
+
+## Published release verification
+
+For dshills/MacCad, compare the published ZIP to the signed local archive with
+`python3 Scripts/verify-published-zip.py TAG --local PATH_TO_ZIP`.
+When the release check requires downloading MacCad.zip, use the same helper with
+`--download NEW_PATH` in place of `--local PATH_TO_ZIP` and continue the usual
+bundle checks. This records a completed verification download in the shared Git
+directory for daily metrics. Avoid unlogged ZIP downloads during release checks.
