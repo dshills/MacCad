@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 331 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 337 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
 
 ## From the screen to your workbench · 0.34.0
 
@@ -4091,6 +4091,58 @@ In **Model → Parameters…**, change **base_thickness** from 12 to 14 mm. The 
 ![Rosone Clock in MacCad](screenshots/307-rosone.png)
 
 In **Model → Parameters…**, change **index_height** from 6 to 7 mm. All twelve hour batons rise together by 1 mm. Inspect the result in **File → Print Studio**.
+
+## The Sound of Mechanics
+
+Choose **Mechanical Music** in the Example Gallery. [Watch Bellagio play](videos/337-bellagio.mp4) or use the six studies below to change the machine.
+
+### 332 Fortuna Flywheel
+
+[![332 Fortuna Flywheel](screenshots/332-fortuna.png)](332%20Fortuna%20Flywheel.maccad)
+
+Open **Model → Connected Drive… → Dynamics**. Choose **Calculate** and scrub to 2 s. Choose **Done**, then increase `weight_diameter` from 10 to 18 mm in **Model → Parameters…**. Repeat the study. The great wheel slows from about 160 to 150 rpm at cutoff.
+
+[Open model](332%20Fortuna%20Flywheel.maccad) · [Guide](../docs/dynamic-drive.md)
+
+### 333 Ruggiero Belt Drive
+
+[![333 Ruggiero Belt Drive](screenshots/333-ruggiero.png)](333%20Ruggiero%20Belt%20Drive.maccad)
+
+Recall **Tensioner**. In **Model → Flexible Motion…**, reduce the stroke amplitude from 6 to 3 mm and update. Scrub **Model → Compound Motion…** to 90°. The idler center rises from 52.54 to 57.50 mm above the axle line while the belt stays 460.63 mm long.
+
+[Open model](333%20Ruggiero%20Belt%20Drive.maccad) · [Guide](../docs/flexible-motion.md)
+
+### 334 Campanella
+
+[![334 Campanella](screenshots/334-campanella.png)](334%20Campanella.maccad)
+
+Recall **Movement**. Open **Model → Mechanical Score…** and click the leftmost pin in the first column to remove it. Choose **Replace pins**. Play **Compound Motion**. The first hammer now stays raised on the opening beat.
+
+[Open model](334%20Campanella.maccad) · [Guide](../docs/mechanical-score.md)
+
+### 335 Armonia
+
+[![335 Armonia](screenshots/335-armonia.png)](335%20Armonia.maccad)
+
+Choose **Model → Mechanical Acoustics…**, **Clamped tine**, **Steel** and **Tine A4**. Choose **Strike**. Close the panel and shorten `span_a4` to 40.632 mm in **Model → Parameters…**. Measure and strike again. The estimate rises from A4 at 440 Hz to B4 at about 493.88 Hz.
+
+[Open model](335%20Armonia.maccad) · [Listen](../docs/assets/335-armonia.wav) · [Guide](../docs/mechanical-acoustics.md)
+
+### 336 Orfeo II
+
+[![336 Orfeo II](screenshots/336-orfeo-ii.png)](336%20Orfeo%20II.maccad)
+
+Choose **Model → Mechanical Score…**. Change the tempo from 120 to 105 bpm and choose **Replace pins**. The 32-step cylinder takes 9.14 seconds per revolution instead of 8. Export a MIDI file to try the same pattern on a new instrument.
+
+[Open model](336%20Orfeo%20II.maccad) · [Guide](../docs/mechanical-score.md)
+
+### 337 Bellagio
+
+[![337 Bellagio](screenshots/337-bellagio.png)](337%20Bellagio.maccad)
+
+Recall **Ivories**. Choose **Model → Mechanical Score…** and remove the bottom lit pin in the first column. Set **105 bpm** and choose **Replace pins**. The treble still plays on the first beat. The missing bass note removes one pin and one circulating ball. A full revolution now lasts 18.29 seconds.
+
+[Open model](337%20Bellagio.maccad) · [Watch and listen](videos/337-bellagio.mp4) · [MIDI](../docs/assets/337-bellagio.mid) · [Guide](../docs/mechanical-score.md)
 
 ## The Art of Precision
 
