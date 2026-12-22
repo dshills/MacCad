@@ -133,14 +133,16 @@ extension ToolroomTurning {
         guard abs(startTurns) <= 1e9 else { throw ModelInputError("Use a finite initial spindle phase.") }
         let run = cut.threadLengthMM, threaded = run > 0
         let turns = threaded ? run/pitch : 0
-        let offset = threaded ? (startTurns + threadStartTurns).remainder(dividingBy: 1) : 0
+        let offset = (startTurns + (threaded ? threadStartTurns : cut.spindleTurns)).remainder(dividingBy: 1)
         let h = Self.rootWidth/2, f = Self.flankWidth
         let boundaries = [-h-f, -h, h, h+f, 1-h-f]
         // Clip helical bands at the current cut front and free end. Include
         // their intersections in the angular grid so the end triangles meet.
         var angles = (0...96).map { Double($0)/96 }
         if threaded {
-            for boundary in boundaries.dropLast() {
+            // Include the center of the groove as well. At the current front
+            // this gives an exact vertex under the insert at every spindle phase.
+            for boundary in boundaries.dropLast() + [0] {
                 for end in [0, turns] {
                     let a = boundary - end
                     let t = a - floor(a)
