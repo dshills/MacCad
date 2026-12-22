@@ -6,6 +6,14 @@
 
 Open **Help → Example Gallery** and search for **339 Torricelli**. In **Model**, choose **Machine Controls** above the canvas or **Model → Compound Motion…**. **Done** closes the rehearsal and restores the saved assembly. **Reset** stays in the controls and returns every selector, slide and jaw to its starting position.
 
+## Read the headstock
+
+Recall **Gearbox** to see the three levers. The top left changes spindle range, the top right selects feed and the bottom lever selects the thread. Read the plate from top to bottom for each selector. **R** is the spindle ratio, **F** is feed in mm per revolution, **M** is metric pitch in mm and **TPI** is threads per inch. The plate shows the original settings. After changing **Setup**, use the controls for the current values.
+
+![Torricelli gearbox with range and feed levers, thread chart and oil level](screenshots/torricelli-gearbox.png)
+
+Recall **Chuck** for the stepped jaws and hinged hood or **Toolroom** to see the cross slide, quill and tool rack together. The steady rest is stowed between the pedestals. The lamp, brake treadle and hood are modeled details with fixed positions.
+
 ## Follow the power
 
 1. Recall the **Transmission** view before opening the controls. Choose **Cutaway** to uncover the gear train.
@@ -56,4 +64,4 @@ Choose **Done**, then **Setup… → Turning passes**. The lengths run from the 
 
 On the original setup, choose **Check travel**, leave 24 intervals, enter a 2 mm gap and choose **Check travel** in the popover. MacCad adds pass transitions for 34 distinct poses. Change the required gap to 15 mm. The first shortfall is between the tool holder and live center, about 13.54 mm apart. Choose **Show first conflict** to move to that pose.
 
-A shortfall means the requested gap was missed. An overlap means the solids intersect. An incomplete check leaves some pairs unresolved. The check covers the configured tool group against the selected fixture bodies and active workholding. It omits the stock, internal fits and motion between samples. This is a design rehearsal. It produces no controller instructions and cannot establish machine safety.
+A shortfall means the requested gap was missed. An overlap means the solids intersect. An incomplete check leaves some pairs unresolved. The check covers the configured tool group against the selected fixture bodies, including the chuck hood and active workholding. It omits the stock, internal fits and motion between samples. This is a design rehearsal. It produces no controller instructions and cannot establish machine safety.

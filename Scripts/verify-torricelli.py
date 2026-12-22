@@ -118,6 +118,9 @@ def motion(s, run, view, render):
                 offset = 2 if not independent or binding["channel"] == "jaw2" else 0
                 expected = [component * offset for component in joint["axis"]]
                 near(math.dist(transforms[body]["translation"], expected), 0)
+        # Include the stationary chip hood and only the mounted chuck.
+        survey = run("check", samples=24, clearanceMM=2)["clearance"]
+        assert survey["complete"] and survey["passed"] and survey["posesChecked"] == 34, (chuck, survey)
         if independent:
             render("Independent")
             expect_error(lambda: control(openingMM=3))
@@ -129,7 +132,7 @@ def motion(s, run, view, render):
     paused = run("pause")
     assert not paused["playing"] and paused["machine"]["state"]["spindleTurns"] > 0
     assert not run("close")["active"] and s.revision == revision
-    print("Three chuck assemblies, visibility, playback and non-destructive close passed.")
+    print("Three chuck assemblies, clearance, visibility, playback and non-destructive close passed.")
 
     # Change one ratio on the copy. Keep the optional path and physical display.
     payload = {key: initial[key] for key in ("setup", "turning", "readout") if key in initial}

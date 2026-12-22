@@ -4098,7 +4098,7 @@ In **Model → Parameters…**, change **index_height** from 6 to 7 mm. All twel
 
 [![Torricelli precision lathe with two live position displays](screenshots/339-torricelli.png)](339%20Torricelli.maccad)
 
-Choose **Model → Compound Motion…**. In **Drive**, select **Direct** and **Half-nut**. Click **+1 turn**. The carriage travels 1.5 mm and the yellow Z readout changes from 185.00 to 183.50. Switch to **Turning** and scrub to 100% to see a stepped shaft with a 45 mm thread. Choose **Done** to restore the blank.
+Recall **Operator** and open **Model → Compound Motion…** to try the selectors. In **Drive**, select **Direct** and **Half-nut**. Click **+1 turn**. The carriage travels 1.5 mm and the yellow Z readout changes from 185.00 to 183.50. Switch to **Turning** and scrub to 100% to see a stepped shaft with a 45 mm thread. Choose **Done** to restore the blank.
 
 [Open model](339%20Torricelli.maccad) · [Operate the lathe](../docs/toolroom.md)
 
