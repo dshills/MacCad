@@ -105,6 +105,12 @@ struct MotionDesigner: View {
     @State private var metric = Metric.error
     @State private var generation = 0
 
+    init(document:SceneDocument, request:Solver.Request = .init(), compare:Bool = false) {
+        self.document = document
+        _input = State(initialValue:request)
+        _compare = State(initialValue:compare)
+    }
+
     private enum Metric: String, CaseIterable {
         case error = "Path error", speed = "Speed", acceleration = "Acceleration", angle = "Transmission"
         var unit: String { switch self { case .error: "mm"; case .speed: "mm/s"; case .acceleration: "mm/s²"; case .angle: "°" } }
@@ -137,6 +143,7 @@ struct MotionDesigner: View {
                 guard ticket == generation, request == input else { return }
                 report = result
                 rank = 0
+                if result.candidates.first?.hasPassiveJoints == false && metric == .angle { metric = .error }
                 step = 0
             } catch { issue = error.localizedDescription }
         }
@@ -179,7 +186,7 @@ struct MotionDesigner: View {
                     }),format:.number.grouping(.never)).textFieldStyle(.roundedBorder)
                     Text("°")
                 }
-                Text("First point at 0°. Use increasing angles below 360°.")
+                Text("Click a target point to select it. The first point is at 0°. Use increasing angles below 360°.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -270,22 +277,7 @@ struct MotionDesigner: View {
                 Divider()
                 VStack(spacing:11) {
                     if !editing, !options.isEmpty {
-                        HStack {
-                            ForEach(options.indices,id:\.self) { i in
-                                let d = options[i]
-                                Button {
-                                    playing = false
-                                    rank = i
-                                } label: {
-                                    VStack(alignment:.leading,spacing:4) {
-                                        Text(d.family.title).font(.headline)
-                                        Text("\(d.linkCount) links · \(d.rmsErrorMM,specifier:"%.2f") mm RMS").font(.caption)
-                                    }.frame(maxWidth:.infinity,alignment:.leading).padding(9)
-                                        .background(rank == i ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
-                                        .overlay(RoundedRectangle(cornerRadius:8).stroke(rank == i ? Color.accentColor : .clear))
-                                }.buttonStyle(.plain)
-                            }
-                        }
+                        candidates
                     }
                     board
                     if !editing, let d = best {
@@ -322,6 +314,49 @@ struct MotionDesigner: View {
         }
     }
 
+
+    private func tint(_ i:Int) -> Color {
+        i == rank ? mint : [Color.cyan, .orange, .purple, .pink][i % 4]
+    }
+
+    private var candidates: some View {
+        HStack {
+            ForEach(options.indices,id:\.self) { i in
+                let d = options[i]
+                Button {
+                    playing = false
+                    rank = i
+                    if !d.hasPassiveJoints && metric == .angle { metric = .error }
+                } label: {
+                    VStack(alignment:.leading,spacing:4) {
+                        HStack(spacing:6) {
+                            if compare { Circle().fill(tint(i)).frame(width:8,height:8) }
+                            Text(d.family.title).font(.headline)
+                        }
+                        Text("\(d.linkCount) links · \(d.rmsErrorMM,specifier:"%.2f") mm RMS").font(.caption)
+                    }
+                    .frame(maxWidth:.infinity,alignment:.leading).padding(9)
+                    .background(rank == i ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.06),
+                                in:RoundedRectangle(cornerRadius:8))
+                    .overlay(RoundedRectangle(cornerRadius:8).stroke(rank == i ? Color.accentColor : .clear))
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func selectStation(_ location:CGPoint, in size:CGSize, center:P, scale:Double) {
+        guard !editing, let angles = input.phasesDegrees else { return }
+        let p = center + P(location.x - size.width/2, size.height/2 - location.y) / scale
+        let distances = input.path.map { simd_distance(p,$0) }
+        guard let i = distances.indices.dropFirst().min(by:{ distances[$0] < distances[$1] }),
+              distances[i]*scale <= 18 else { return }
+        station = i
+        playing = false
+        if let design = best {
+            let n = Double(design.frames.count)
+            step = (angles[i] * n / 360).rounded().truncatingRemainder(dividingBy:n)
+        }
+    }
 
     private var board: some View {
         GeometryReader { proxy in
@@ -367,8 +402,8 @@ struct MotionDesigner: View {
                         }
                     }
                     if compare {
-                        for other in options where other.family != d.family {
-                            curve(other.frames.map(\.point) + [other.frames[0].point],.white.opacity(0.5),1.6,[3,4])
+                        for (i,other) in options.enumerated() where other.family != d.family {
+                            curve(other.frames.map(\.point) + [other.frames[0].point],tint(i).opacity(0.92),1.7,[3,4])
                         }
                     }
                     let trace = d.frames.map(\.point) + [d.frames[0].point]
@@ -379,6 +414,7 @@ struct MotionDesigner: View {
                     dot(f.target,4,gold)
                 }
                 if !editing, input.phasesDegrees != nil, pts.indices.contains(station) {
+                    if pts.count <= 72 { for p in pts { dot(p,2,gold) } }
                     dot(pts[station],7,.white); dot(pts[station],4,gold)
                 }
                 curve(pts + (editing ? [] : Array(pts.prefix(1))),gold,2,editing ? [] : [5,4])
@@ -392,6 +428,7 @@ struct MotionDesigner: View {
             .background(LinearGradient(colors:[Color(red:0.07,green:0.13,blue:0.21),Color(red:0.028,green:0.052,blue:0.1)],startPoint:.topLeading,endPoint:.bottomTrailing))
             .clipShape(RoundedRectangle(cornerRadius:12))
             .contentShape(Rectangle())
+            .onTapGesture { point in selectStation(point,in:size,center:center,scale:scale) }
             .gesture(DragGesture(minimumDistance:1).onChanged { event in
                 guard editing, size.width > 0 else { return }
                 let p = P(min(size.width,max(0,event.location.x))-size.width/2,
@@ -410,7 +447,8 @@ struct MotionDesigner: View {
 
     private func boardScale(_ rect:CGSize, _ d:Solver.Design?, _ center:P) -> Double {
         var span = P(1,1)
-        for point in input.path + [d?.minimum ?? center,d?.maximum ?? center] {
+        let references: [P] = (compare && d != nil) ? options.flatMap { [$0.minimum, $0.maximum] } : []
+        for point in input.path + [d?.minimum ?? center,d?.maximum ?? center] + references {
             span = simd_max(span,abs(point-center))
         }
         return max(0.00001, min(rect.width/span.x,rect.height/span.y) * 0.407)
@@ -434,15 +472,11 @@ struct MotionDesigner: View {
         }
         HStack {
             Picker("Plot", selection:$metric) {
-                ForEach(Metric.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                ForEach(Metric.allCases.filter { $0 != .angle || d.hasPassiveJoints },id:\.self) { Text($0.rawValue).tag($0) }
             }.labelsHidden().frame(width:134)
             SignalChart(values:d.frames.map(metric.value), index:index, color:.teal)
                 .frame(height:43)
-            if !d.hasPassiveJoints && metric == .angle {
-                Text("Driven hinges").frame(minWidth:100)
-            } else {
-                Text("\(metric.value(f),specifier:"%.2f") \(metric.unit)").monospacedDigit().frame(minWidth:100,alignment:.trailing)
-            }
+            Text("\(metric.value(f),specifier:"%.2f") \(metric.unit)").monospacedDigit().frame(minWidth:100,alignment:.trailing)
         }
         HStack {
             if options.count > 1 {
