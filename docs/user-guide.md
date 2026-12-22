@@ -1,6 +1,6 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.39.0 · [Printable guide through 0.33 (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.39.0 · [Printable guide for 0.39.0 (PDF, 203 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 **Fold a camera drone.** Open [Falco](../Examples/README.md#338-falco), [measure the gap between spinning rotors](assembly-motion.md#rotor-clearance) and compare two blade positions with the arms folded. [Repeat the check with MCP](mcp.md#check-a-folding-rotor-assembly).
 
