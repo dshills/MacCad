@@ -18,10 +18,13 @@ enum WritingMachine {
         var torqueLimit = 2.0
         var pressureLimit = 75.0
         var bed = 220.0
+        var compactM3 = false
     }
     struct Choice: Encodable, Sendable {
         let radiusMM, gain, diameterMM, peakTorqueNm, pressureDegrees, chordErrorMM: Double
         let warnings:[String]
+        let requiredBedMM:Double
+        let compactM3:Bool
     }
     struct Design: Sendable {
         let choice:Choice
@@ -114,8 +117,12 @@ enum WritingMachine {
             if pressure > r.pressureLimit { issues.append("Pressure angle exceeds limit. Reduce size, simplify strokes or increase the cam radius.") }
             if torque.max()! > r.torqueLimit { issues.append("Ideal torque exceeds limit. Reduce output load or shorten the drawing.") }
             if 2*peak+6 > r.bed { issues.append("Cam needs more bed width including 3 mm margins.") }
+            if r.compactM3 && r.bed < 220 {
+                issues.append("The compact base is 176 × 214 mm. Allow 220 mm with margins.")
+            }
             let choice = Choice(radiusMM:radius,gain:gain,diameterMM:2*peak,peakTorqueNm:torque.max()!,
-                                pressureDegrees:pressure,chordErrorMM:error,warnings:issues)
+                                pressureDegrees:pressure,chordErrorMM:error,warnings:issues,
+                                requiredBedMM:max(2*peak+6,r.compactM3 ? 220 : 0),compactM3:r.compactM3)
             designs.append(Design(choice:choice,rims:rims,route:path))
         }
         return designs.sorted { a,b in
@@ -171,6 +178,12 @@ extension WritingMachine {
             let p=a*d.choice.radiusMM, q=a*72
             parts.append(Stock(names[i]+" feeler",loop([p,p+a*7-b*2,q-b*2,q+b*2,p+a*7+b*2]),z+1,3,.polishedSteel,i+1))
         }
+        var base=box(-88,-148,88,d.choice.compactM3 ? 66:80)
+        if d.choice.compactM3 {
+            for x in [-79.0,79] {
+                for y in [-139.0,57] { base += disc(1.7,x,y) }
+            }
+        }
         parts += [
             Stock("Drive arbor",disc(3),15,57,.turnedSteel,0),
             Stock("Crank",box(-6,-4,34,4)+disc(3.05),67,4,.turnedBrass,0),
@@ -180,7 +193,7 @@ extension WritingMachine {
             Stock("Pen",disc(2.4,0,-102),25,32,.anodizedBlack,6),
             Stock("Writing point",disc(0.35,0,-102),18,7,.polishedGold,6),
             Stock("Paper",box(-53,-135,53,-69),15,1,.ceramicIvory),
-            Stock("Writing desk",box(-88,-148,88,80),4,11,.walnut)
+            Stock("Writing desk",base,4,11,.walnut)
         ]
         return parts
     }
@@ -191,6 +204,7 @@ extension WritingMachine {
         var package=doc.part.package
         let new=package.manifest.features.isEmpty, previous=package.manifest.compoundMotion
         guard new ? previous == nil : previous?.writingBank != nil else { throw MCPFailure("Choose a blank document or an existing writing machine.") }
+        guard new || !d.choice.compactM3 else { throw MCPFailure("The compact M3 base needs a new machine.") }
         let parts=components(d)
         for (i,p) in parts.enumerated() where new || i<6 {
             let index=2*i
@@ -254,6 +268,7 @@ extension MacCadMCP {
         text (single-stroke letters, numbers), svg (path data or inline SVG with M,L,H,V,C,Q,Z), or omit for butterfly.
         widthMM limits longest span, height capped at 54. Samples per turn. Ideal tangential load screening uses
         forceN per output, with no friction or inertia. bedMM screens each cam including 3 mm margins.
+        compactM3 on blank parts fits a 176 by 214 mm desk with four 3.4 mm through holes and includes it in the bed check.
         analyze compares candidates, preview dry-runs the selected one-based rank, build needs a blank part,
         update replaces writing cams in place. trace reads the actual rebuilt sketch edges through degrees,
         returning the ink or writing it to an absolute SVG path. Use compound_motion to play the shaft.
@@ -261,7 +276,7 @@ extension MacCadMCP {
              "text":string,"svg":string,"strokes":array(array(xy,min:2,max:8192),min:1,max:36),
              "widthMM":range(5...84),"samples":intRange(96...720),"rank":intRange(1...3),
              "forceN":range(0.01...50),"torqueLimitNm":range(0.001...100),"pressureLimit":range(1...89),
-             "bedMM":range(20...2000),"degrees":range(0...360),"path":string,"overwrite":boolean],
+             "bedMM":range(20...2000),"compactM3":boolean,"degrees":range(0...360),"path":string,"overwrite":boolean],
              requiring:["action","revision"])
 
     func writingMachine(_ args:Arguments,in doc:SceneDocument) async throws -> Object {
@@ -270,7 +285,7 @@ extension MacCadMCP {
         let action:String=try args.required("action")
         if action=="trace" {
             guard let rig=m.compoundMotion, let bank=rig.writingBank,bank.rims.count==3,
-                  !args.hasAny(["text","svg","strokes","widthMM","samples","rank","forceN","torqueLimitNm","pressureLimit","bedMM"])
+                  !args.hasAny(["text","svg","strokes","widthMM","samples","rank","forceN","torqueLimitNm","pressureLimit","bedMM","compactM3"])
             else { throw MCPFailure("Trace a saved writing machine with no target inputs.") }
             let angle:Double=try args.optional("degrees") ?? 360
             guard (0...360).contains(angle), let pen=rig.pose([angle,0,0])[bank.nib] else { throw MCPFailure("Choose a crank angle from 0 to 360.") }
@@ -297,6 +312,8 @@ extension MacCadMCP {
         r.torqueLimit=try args.optional("torqueLimitNm") ?? r.torqueLimit
         r.pressureLimit=try args.optional("pressureLimit") ?? r.pressureLimit
         r.bed=try args.optional("bedMM") ?? r.bed
+        r.compactM3=try args.optional("compactM3") ?? false
+        guard !r.compactM3 || m.features.isEmpty else { throw MCPFailure("Choose compactM3 in a blank document.") }
         let input=r
         let candidates=try await Self.runDetached { try WritingMachine.solve(input) }
         try requireRevision(args,in:doc)

@@ -111,7 +111,10 @@ struct WritingMachineEditor:View {
             field("Torque limit (Nm)",$request.torqueLimit)
             field("Pressure limit (°)",$request.pressureLimit)
             field("Bed width (mm)",$request.bed)
-            Text("Bed fit covers each cam plus margins. Torque assumes an ideal lever and equal loads. Verify friction and inertia separately.").font(.caption).foregroundStyle(.secondary)
+            if bank == nil {
+                Toggle("Compact base · 4 M3 holes",isOn:$request.compactM3)
+            }
+            Text(request.compactM3 ? "Includes the 176 × 214 mm base with 3 mm margins. Torque assumes ideal levers." : "Bed fit covers each cam plus margins. Torque assumes an ideal lever and equal loads. Verify friction and inertia separately.").font(.caption).foregroundStyle(.secondary)
             Spacer()
         }.textFieldStyle(.roundedBorder)
     }

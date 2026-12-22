@@ -16,6 +16,8 @@ final class WritingMachineTests:XCTestCase {
         let options=try WritingMachine.solve(.init(lines:try PenArtwork.lettering("CAD")))
         XCTAssertEqual(options.count,3)
         XCTAssertTrue(options[0].choice.warnings.isEmpty)
+        let tight=try WritingMachine.solve(.init(bed:219,compactM3:true))
+        XCTAssertTrue(tight.allSatisfy { $0.choice.requiredBedMM==220 && !$0.choice.warnings.isEmpty })
         let tiny=try WritingMachine.solve(.init(torqueLimit:0.001,bed:20))
         XCTAssertTrue(tiny.allSatisfy{$0.choice.warnings.count>=2})
         let design=options[0]

@@ -54,7 +54,36 @@ def check(s,folder,n):
     print("Replaced artwork, kept cam IDs, stale rejection, undo, redo and reopen passed")
 
 
+def invent(client, folder):
+    """Hold stock, output load and the torque ceiling fixed. Negotiate the span."""
+    with DocSession.new(client) as s:
+        rev = s.revision
+        limits = dict(compactM3=True, bedMM=220, torqueLimitNm=2, forceN=14)
+        for width in (48, 40, 32, 24):
+            request = dict(limits, widthMM=width)
+            result = s.edit("writing_machine", action="analyze", **request)
+            assert len(result["candidates"]) == 3
+            print("Butterfly", width, "mm", [round(c["peakTorqueNm"],3) for c in result["candidates"]])
+            if result["feasible"]:
+                break
+            expect_error(lambda:s.edit("writing_machine", action="build", **request))
+        assert width < 48 and result["feasible"] and s.revision == rev
+        chosen = result["candidates"][0]
+        assert chosen["peakTorqueNm"] <= 2 and chosen["requiredBedMM"] == 220
+        s.edit("writing_machine",action="preview", **request)
+        assert s.revision == rev and not s.manifest()["features"]
+        s.edit("writing_machine",action="build", **request)
+        assert not s.reopen(folder/"Compact.maccad", compact=True)["rebuildIssues"]
+        stock = s.manifest()["features"][-2]["parameters"]["entities"]
+        assert sum(edge.get("radius")==1.7 for edge in stock)==4
+        assert max(e["start"][1] for e in stock if "start" in e) == 66
+        ink = s.edit("writing_machine", action="trace", path=str(folder/"Compact.svg"))
+        assert len(ink["ink"]) == 8
+        print("Compact M3 desk and eight strokes verified")
+
+
 def build(client, folder, out):
+    invent(client, folder)
     for n,pattern in PATTERNS.items():
         with DocSession.new(client) as s:
             def perform(action, **kw):
