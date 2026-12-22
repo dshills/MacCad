@@ -375,14 +375,14 @@ extension ConstructionPlanner {
         var svg = """
         <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 250' width='640' height='250'>
         <defs>
-        <linearGradient id='bg' x1='0%' y1='0%' x2='100%' y2='80%'>
+        <linearGradient id='bg\(step)' x1='0%' y1='0%' x2='100%' y2='80%'>
           <stop offset='0' stop-color='#0b1727'/><stop offset='1' stop-color='#193346'/>
         </linearGradient>
-        <pattern id='cut' patternUnits='userSpaceOnUse' width='9' height='9'>
+        <pattern id='cut\(step)' patternUnits='userSpaceOnUse' width='9' height='9'>
           <path d='M0 9L9 0' stroke='#29465c' stroke-width='1.4'/>
         </pattern>
         </defs>
-        <rect width='640' height='250' rx='14' fill='url(#bg)'/>
+        <rect width='640' height='250' rx='14' fill='url(#bg\(step))'/>
         """
         var edge = "#0b1625", stroke = 0.8, hatch = false
         func ring(_ z: Double, _ l: Double, _ od: Double, _ id:Double, _ color:String) {
@@ -390,7 +390,7 @@ extension ConstructionPlanner {
             for y in [125-scale*od/2,125+scale*id/2] {
                 let rect = "<rect x='\(left)' y='\(mm(y))' width='\(w)' height='\(h)'"
                 svg += rect + " fill='\(color)' stroke='\(edge)' stroke-width='\(stroke)'/>"
-                if hatch { svg += rect + " fill='url(#cut)' opacity='0.32'/>" }
+                if hatch { svg += rect + " fill='url(#cut\(step))' opacity='0.32'/>" }
             }
         }
         let seat = plan.request.seat
@@ -428,7 +428,7 @@ extension ConstructionPlanner {
         case .bearing: action = "Seat the outer ring flush with the housing face"
         case .spacer: action = "Align the spacer with the inner race"
         case .bushing: action = "Locate and retain the bush in the seat"
-        case .shaft: action = "Center the sleeve with equal end clearance"
+        case .shaft: action = "Center the shaft with equal projection at both ends"
         case .retainer: action = "Place the disc against the hollow shaft"
         case .screw: action = "Pass the bolt through both discs and the shaft"
         case .nut: action = "Start by hand and verify free rotation before tightening"
