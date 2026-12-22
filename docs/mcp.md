@@ -148,6 +148,39 @@ In the full catalog, steps support `maccad_set_body`, `maccad_move_body`, `macca
 
 Tools-only clients can check `pendingRequests` after a call. Clients with resource subscriptions can subscribe to `maccad://collaborate/requests` and refresh on `notifications/resources/updated`. The resource reports queue summaries. Read the request for details. A notification does not guarantee that an idle agent will wake up.
 
+## Operate a toolroom lathe
+
+Open an editable copy of [Torricelli](../Examples/339%20Torricelli.maccad) with the full catalog, `--mcp-tools motion` or `--mcp-tools turning`. [The manual guide](toolroom.md) shows the corresponding controls and saved views. Each line below is one `maccad_toolroom` call. Add the open `document` handle and its current `revision` to each.
+
+```jsonl
+{"action":"inspect","detail":true}
+{"action":"reset"}
+{"action":"control","commands":[{"gear":1,"engagement":"thread","turns":1}]}
+{"action":"control","commands":[{"engagement":"free"},{"wheel":"cross","wheelTurns":0.5},{"zero":"cross"}]}
+{"action":"control","commands":[{"chuck":"independent","jaw":2,"openingMM":2}]}
+{"action":"reset"}
+{"action":"control","commands":[{"gear":1,"feed":1,"thread":0}]}
+{"action":"check","samples":24,"clearanceMM":2}
+{"action":"check","samples":24,"clearanceMM":15}
+{"action":"cut","fraction":0.92}
+{"action":"cut","fraction":1}
+{"action":"manual"}
+{"action":"close"}
+```
+
+The first move changes the two physical `readings` to 44 and 183.5 mm. A half-turn on the cross wheel reduces the first reading to 42 mm. Zeroing changes the relative `machine.axes` reading only. Selector indices begin at zero. Independent jaw numbers begin at one. A failed command rejects the whole batch.
+
+- For a physical control, find a channel in `setup.bindings`, look up its joint by index in `joints` and pass a visible body from that joint as `bodyID` to `operate`. Include `wheelTurns` for a drag. Omit it for a click.
+- Use `control` with `cutaway:true` in **Transmission** to expose the gears. `play` takes input `rpm`. `pause` freezes the pose. `inspect` returns the selected ratios, shaft turns, axes, hidden bodies and any `stopReason`. Request `detail:true` for world transforms and the full saved definition.
+- The two checks return `clearance`. Expect 34 poses with no 2 mm violation, then a shortfall at 15 mm. Inspect `complete`, `issues` and `firstConflict`. Pass its `fraction` to `cut` to inspect that pose. Checks exclude stock, internal fits, inactive chucks and motion between samples.
+- The final `cut` reports 750 spindle revolutions and a 45 mm thread. For playback set `play:true` and `seconds:16` on `cut`. Pause before using `maccad_export_image` with `subject:"viewport"` and an absolute PNG path. `manual` restores your prior hand settings. `close` restores the document view.
+
+### Configure a drive
+
+Author the joint tree first with `maccad_compound_motion`. Close playback before changing the setup. For an existing machine, take `setup`, `turning` and `readout` from a detailed inspection. Send all three back with `action:"save"` and `preview:true` to check a replacement. Omitted optional sections are removed. To try a plain shaft, set `turning.threadLength` to zero and the last step's `radius` to 13 mm. Apply with `preview:false`, read the returned revision and run the cut again. The final diameter is 26 mm. Only `save` and `clear` change history. Save the document to persist them.
+
+A binding maps a joint to turns, travel in mm, or a selector detent. Its optional gain scales that quantity. Set each feed or thread row with either `mmPerTurn` or `tpi`. Turning uses the selected rows in place of the profile’s nominal feed and pitch. Position cylindrical stock along +X, with the tool at center height approaching from −Y. Use distinct body IDs for stock, moving tool group and obstacles. Supply 1–16 steps, each shorter and smaller in radius than its predecessor. Set the optional physical display rows with seven body IDs per digit in a–g order. The [live verification script](../Scripts/verify-torricelli.py) exercises both catalogs and leaves the original example unchanged.
+
 ## Program a mechanical instrument
 
 > Open a copy of Bellagio. Check the clearance between marbles through a full turn. Take out the opening bass note, keep the treble, slow it to 105 bpm and export a movie with sound. Leave the original untouched.

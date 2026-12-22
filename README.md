@@ -16,7 +16,7 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">338 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">339 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0390">What’s new in 0.39.0</a>
 </p>
@@ -52,9 +52,9 @@
   </tr>
   <tr>
     <td valign="top">
-      <a href="Examples/README.md#209-monarch-open-drive"><img src="Examples/screenshots/209-monarch-open-drive.webp" alt="Green Monarch lathe with its headstock change gears exposed"></a>
-      <br><strong>Monarch · Toolroom lathe</strong><br>
-      <a href="Examples/videos/monarch-power-feed.mp4">Run the power feed</a>. Follow three turns of the spindle through the gears and watch the carriage travel 24 mm.
+      <a href="Examples/README.md#339-torricelli"><img src="Examples/screenshots/339-torricelli.png" alt="Torricelli precision lathe with a digital readout, steel billet and geared headstock"></a>
+      <br><strong>Torricelli · Precision lathe</strong><br>
+      <a href="docs/toolroom.md">Take the handwheels</a>. Shift gears, engage the half-nut and watch a 40 mm blank become a stepped, threaded shaft.
     </td>
     <td valign="top">
       <a href="Examples/README.md#294-galvani-five-axis-machining-center"><img src="Examples/screenshots/294-galvani.webp" alt="Galvani machining center with a tool carousel and tilting rotary table"></a>
@@ -64,7 +64,7 @@
   </tr>
 </table>
 
-All six models come with [MacCad 0.39.0](https://github.com/dshills/MacCad/releases/tag/v0.39.0). Choose **Help → Example Gallery** to open an editable copy.
+Torricelli requires the [development build](docs/development.md). The other five come with [MacCad 0.39.0](https://github.com/dshills/MacCad/releases/tag/v0.39.0). Choose **Help → Example Gallery** to open an editable copy.
 
 ## Give your AI a CAD workbench
 
