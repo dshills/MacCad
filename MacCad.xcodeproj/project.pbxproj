@@ -99,6 +99,9 @@
 		EABB44617D00871EC9EE5951 /* ModelLighting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61835C01FFCA054D7F804AE2 /* ModelLighting.swift */; };
 		B1647B33E4A7AC70B6462710 /* CompoundGearCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F94844EC02B4D6968F3678F /* CompoundGearCheck.swift */; };
 		BEECCF09D23108DC2E4D1B75 /* RotorClearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B41760B21DAD1F9EBC9BD81 /* RotorClearance.swift */; };
+		AB14AAAE2CD04C90DB4E4CDC /* ToolroomPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18B14EEDBDC7BBD12D258CA /* ToolroomPanel.swift */; };
+		50C1F76776BCF60EA70AD2C1 /* ToolroomCut.swift in Sources */ = {isa = PBXBuildFile; fileRef = C08E9F6272548F8C93D1F4D7 /* ToolroomCut.swift */; };
+		E99C752FC92C4A14778CD62D /* ToolroomSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A3864DF8AD5529DC7A014B5 /* ToolroomSession.swift */; };
 		C87EE837552C4DA8B44478FC /* Collaboration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E0EAA3B2987C08C3369F82A /* Collaboration.swift */; };
 		45B28B5BBE840E890D561D43 /* CollaboratePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812C3316326CABB8E63CA7BF /* CollaboratePanel.swift */; };
 		7AAA44B37568394882EC77C6 /* CollaborationFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B0CD1EC38A9DAA72C93F49 /* CollaborationFrame.swift */; };
@@ -303,6 +306,7 @@
 		98AC2E30C384B7C27BF09B03 /* MCPCompoundMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */; };
 		7A3412D7BAD74294BEE48834 /* StackAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 550D973A214246E5802AC626 /* StackAnalysis.swift */; };
 		72ADC86AC6E0468ABE1CD2AE /* MCPFiveAxis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22D284651CB64304B289DCBB /* MCPFiveAxis.swift */; };
+		C79D21E3F04532727FD449C1 /* MCPToolroom.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF66D92D26086FD1C4E6BAC5 /* MCPToolroom.swift */; };
 		8D0895E06A969DA72FA645AE /* RightAngleDriveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */; };
 		69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */; };
 		6AE1D7E9F3727167EBC9F20F /* SketchAnnotations.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE0E560956063CCB285C03C /* SketchAnnotations.swift */; };
@@ -381,6 +385,9 @@
 		431F761E145BD5F19BB90E02 /* DriveEngineeringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80EB461802B12F85228BAF7E /* DriveEngineeringTests.swift */; };
 		D1E8758BAE0B04D7A167CD54 /* PrecisionInspectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */; };
 		D0FA31263D5B89AC06EA267D /* CompoundMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6034885E02D8039B91972B7E /* CompoundMotionTests.swift */; };
+		C569EDD35F450BA791A7A381 /* ToolroomSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31982B512AB7F229AF816D93 /* ToolroomSessionTests.swift */; };
+		4E359DAE972F0928F94BA05C /* ToolroomCutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48737345A8F300CECD9BAE77 /* ToolroomCutTests.swift */; };
+		683F2D988879BD38A3ABA725 /* ToolroomDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F19B395ECA8667E58616BCA /* ToolroomDriveTests.swift */; };
 		6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED964 /* TutorialTests.swift */; };
 		036FF309462E4583BC325F34 /* InteractiveMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */; };
 		60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */; };
@@ -715,6 +722,9 @@
 		61835C01FFCA054D7F804AE2 /* ModelLighting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelLighting.swift; sourceTree = "<group>"; };
 		9F94844EC02B4D6968F3678F /* CompoundGearCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundGearCheck.swift; sourceTree = "<group>"; };
 		7B41760B21DAD1F9EBC9BD81 /* RotorClearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RotorClearance.swift; sourceTree = "<group>"; };
+		A18B14EEDBDC7BBD12D258CA /* ToolroomPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomPanel.swift; sourceTree = "<group>"; };
+		C08E9F6272548F8C93D1F4D7 /* ToolroomCut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomCut.swift; sourceTree = "<group>"; };
+		2A3864DF8AD5529DC7A014B5 /* ToolroomSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomSession.swift; sourceTree = "<group>"; };
 		2E0EAA3B2987C08C3369F82A /* Collaboration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Collaboration.swift; sourceTree = "<group>"; };
 		812C3316326CABB8E63CA7BF /* CollaboratePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaboratePanel.swift; sourceTree = "<group>"; };
 		06B0CD1EC38A9DAA72C93F49 /* CollaborationFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaborationFrame.swift; sourceTree = "<group>"; };
@@ -890,6 +900,7 @@
 		36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPCompoundMotion.swift; sourceTree = "<group>"; };
 		550D973A214246E5802AC626 /* StackAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackAnalysis.swift; sourceTree = "<group>"; };
 		22D284651CB64304B289DCBB /* MCPFiveAxis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPFiveAxis.swift; sourceTree = "<group>"; };
+		AF66D92D26086FD1C4E6BAC5 /* MCPToolroom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPToolroom.swift; sourceTree = "<group>"; };
 		1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightAngleDriveView.swift; sourceTree = "<group>"; };
 		176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDocument.swift; sourceTree = "<group>"; };
 		19EEC064F8C7C909971E87EB /* SketchRectangularPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRectangularPattern.swift; sourceTree = "<group>"; };
@@ -1040,6 +1051,9 @@
 		80EB461802B12F85228BAF7E /* DriveEngineeringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveEngineeringTests.swift; sourceTree = "<group>"; };
 		20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionInspectionTests.swift; sourceTree = "<group>"; };
 		6034885E02D8039B91972B7E /* CompoundMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundMotionTests.swift; sourceTree = "<group>"; };
+		31982B512AB7F229AF816D93 /* ToolroomSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomSessionTests.swift; sourceTree = "<group>"; };
+		48737345A8F300CECD9BAE77 /* ToolroomCutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomCutTests.swift; sourceTree = "<group>"; };
+		6F19B395ECA8667E58616BCA /* ToolroomDriveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomDriveTests.swift; sourceTree = "<group>"; };
 		36248757049640418BBED964 /* TutorialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialTests.swift; sourceTree = "<group>"; };
 		79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveMotionTests.swift; sourceTree = "<group>"; };
 		1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignHistoryTests.swift; sourceTree = "<group>"; };
@@ -1258,6 +1272,9 @@
 				80EB461802B12F85228BAF7E /* DriveEngineeringTests.swift */,
 				20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */,
 				6034885E02D8039B91972B7E /* CompoundMotionTests.swift */,
+				31982B512AB7F229AF816D93 /* ToolroomSessionTests.swift */,
+				48737345A8F300CECD9BAE77 /* ToolroomCutTests.swift */,
+				6F19B395ECA8667E58616BCA /* ToolroomDriveTests.swift */,
 				36248757049640418BBED964 /* TutorialTests.swift */,
 				79D69B22E0914202AF2CD0D9 /* InteractiveMotionTests.swift */,
 				1E0A9BA45BB44DD89FA84129 /* DesignHistoryTests.swift */,
@@ -1699,6 +1716,9 @@
 				61835C01FFCA054D7F804AE2 /* ModelLighting.swift */,
 				9F94844EC02B4D6968F3678F /* CompoundGearCheck.swift */,
 				7B41760B21DAD1F9EBC9BD81 /* RotorClearance.swift */,
+				A18B14EEDBDC7BBD12D258CA /* ToolroomPanel.swift */,
+				C08E9F6272548F8C93D1F4D7 /* ToolroomCut.swift */,
+				2A3864DF8AD5529DC7A014B5 /* ToolroomSession.swift */,
 				2E0EAA3B2987C08C3369F82A /* Collaboration.swift */,
 				812C3316326CABB8E63CA7BF /* CollaboratePanel.swift */,
 				06B0CD1EC38A9DAA72C93F49 /* CollaborationFrame.swift */,
@@ -1810,6 +1830,7 @@
 				36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */,
 				550D973A214246E5802AC626 /* StackAnalysis.swift */,
 				22D284651CB64304B289DCBB /* MCPFiveAxis.swift */,
+				AF66D92D26086FD1C4E6BAC5 /* MCPToolroom.swift */,
 				1C93983524B9ADDE217549F3 /* RightAngleDriveView.swift */,
 				176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */,
 				84C1AF1B05C5E2B308542333 /* SectionControls.swift */,
@@ -2298,6 +2319,9 @@
 				EABB44617D00871EC9EE5951 /* ModelLighting.swift in Sources */,
 				B1647B33E4A7AC70B6462710 /* CompoundGearCheck.swift in Sources */,
 				BEECCF09D23108DC2E4D1B75 /* RotorClearance.swift in Sources */,
+				AB14AAAE2CD04C90DB4E4CDC /* ToolroomPanel.swift in Sources */,
+				50C1F76776BCF60EA70AD2C1 /* ToolroomCut.swift in Sources */,
+				E99C752FC92C4A14778CD62D /* ToolroomSession.swift in Sources */,
 				C87EE837552C4DA8B44478FC /* Collaboration.swift in Sources */,
 				45B28B5BBE840E890D561D43 /* CollaboratePanel.swift in Sources */,
 				7AAA44B37568394882EC77C6 /* CollaborationFrame.swift in Sources */,
@@ -2358,6 +2382,7 @@
 				98AC2E30C384B7C27BF09B03 /* MCPCompoundMotion.swift in Sources */,
 				7A3412D7BAD74294BEE48834 /* StackAnalysis.swift in Sources */,
 				72ADC86AC6E0468ABE1CD2AE /* MCPFiveAxis.swift in Sources */,
+				C79D21E3F04532727FD449C1 /* MCPToolroom.swift in Sources */,
 				8D0895E06A969DA72FA645AE /* RightAngleDriveView.swift in Sources */,
 				69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */,
 				ED51A3481F77A6B8080E7576 /* SectionControls.swift in Sources */,
@@ -2540,6 +2565,9 @@
 				431F761E145BD5F19BB90E02 /* DriveEngineeringTests.swift in Sources */,
 				D1E8758BAE0B04D7A167CD54 /* PrecisionInspectionTests.swift in Sources */,
 				D0FA31263D5B89AC06EA267D /* CompoundMotionTests.swift in Sources */,
+				C569EDD35F450BA791A7A381 /* ToolroomSessionTests.swift in Sources */,
+				4E359DAE972F0928F94BA05C /* ToolroomCutTests.swift in Sources */,
+				683F2D988879BD38A3ABA725 /* ToolroomDriveTests.swift in Sources */,
 				6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */,
 				036FF309462E4583BC325F34 /* InteractiveMotionTests.swift in Sources */,
 				60A38D80021C48B398409959 /* DesignHistoryTests.swift in Sources */,

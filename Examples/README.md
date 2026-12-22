@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 338 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 339 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
 
 ## From the screen to your workbench · 0.34.0
 
@@ -4091,6 +4091,16 @@ In **Model → Parameters…**, change **base_thickness** from 12 to 14 mm. The 
 ![Rosone Clock in MacCad](screenshots/307-rosone.png)
 
 In **Model → Parameters…**, change **index_height** from 6 to 7 mm. All twelve hour batons rise together by 1 mm. Inspect the result in **File → Print Studio**.
+
+## Precision turning
+
+### 339 Torricelli
+
+[![Torricelli precision lathe with two live position displays](screenshots/339-torricelli.png)](339%20Torricelli.maccad)
+
+Choose **Model → Compound Motion…**. In **Drive**, select **Direct** and **Half-nut**. Click **+1 turn**. The carriage travels 1.5 mm and the yellow Z readout changes from 185.00 to 183.50. Switch to **Turning** and scrub to 100% to see a stepped shaft with a 45 mm thread. Choose **Done** to restore the blank.
+
+[Open model](339%20Torricelli.maccad) · [Operate the lathe](../docs/toolroom.md)
 
 ## Folding mechanisms
 

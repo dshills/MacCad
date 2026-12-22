@@ -58,6 +58,9 @@ extension MacCadMCP {
               ["play", "show", "checkRotors"].contains(action) || !args.hasAny(["angleDegrees","steeringDegrees", "pitchDegrees"]) else {
             throw MCPFailure("Use joints with save, preview with save or clear, and controls with show or play.")
         }
+        guard doc.toolroomSession == nil || action == "inspect" else {
+            throw MCPFailure("Close Machine Controls with maccad_toolroom before changing the compound preview.")
+        }
         var reply: Object = [:]
         switch action {
         case "checkRotors":
@@ -107,6 +110,9 @@ extension MacCadMCP {
             }
             if action == "save", package.manifest.compoundMotion?.roseEngine != nil {
                 throw MCPFailure("Use Rose Engine to update this drive, or clear the rig before replacing it.")
+            }
+            if action == "save", package.manifest.compoundMotion?.toolroom != nil {
+                throw MCPFailure("Clear the toolroom setup before replacing the joint tree.")
             }
             rig?.machine = package.manifest.compoundMotion?.machine
             try rig?.validate(members: Set(doc.part.assembledBodies.map(\.id)))

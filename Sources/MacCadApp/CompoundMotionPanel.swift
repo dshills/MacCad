@@ -9,6 +9,7 @@ struct CompoundControls {
     var playing = false
     var audible = false
     var axes: FiveAxisMachine.Position?
+    var toolroom: ToolroomSession?
     mutating func index(to station: Int, divisions: Int) throws {
         guard (2...3600).contains(divisions), (0...divisions).contains(station) else {
             throw MCPFailure("Choose 2–3600 divisions and a station from zero through that count.")
@@ -37,6 +38,7 @@ extension SceneDocument {
     }
 
     func showCompound(_ controls: CompoundControls) {
+        guard toolroomSession == nil else { return }
         guard let rig = sequenceDraft ?? part.package.manifest.compoundMotion, compoundState != nil || canOpenCompound else { return }
         var controls=controls
         if let score=rig.mechanicalScore, sequenceDraft==nil {
@@ -185,6 +187,10 @@ struct CompoundMotionPanel: View {
         } else if let current = document.compoundState, let draft = document.sequenceDraft {
             MotionSequenceEditor(document:document,rig:draft,state:current)
             Divider()
+        } else if let rig = document.part.package.manifest.compoundMotion, let drive = rig.toolroom,
+                  let session = document.toolroomSession {
+            ToolroomPanel(document: document, rig: rig, drive: drive, session: session)
+            Divider()
         } else if let current = document.compoundState {
             VStack(spacing: 7) {
                 HStack {
@@ -285,6 +291,20 @@ struct CompoundMotionPanel: View {
                                 a.year, a.month, a.day, a.moonAgeDays, a.equationMinutes)).monospacedDigit()
                 }
             }.font(.callout).padding(.horizontal, 14).padding(.vertical, 8).background(style.ledger).tint(style.controlTint)
+            Divider()
+        } else if document.canOpenCompound && document.part.package.manifest.compoundMotion?.toolroom != nil {
+            HStack(spacing: 14) {
+                Button("Machine Controls", systemImage: "dial.medium.fill") { document.showMachineControls() }
+                    .buttonStyle(.borderedProminent)
+                if document.part.package.manifest.compoundMotion?.turning != nil {
+                    Button("Preview Turning", systemImage: "play.fill") {
+                        document.updateToolroom { state, _ in state.position = 0; state.playing = true }
+                    }
+                }
+                Text("Select a feed or turn a handwheel on the machine.")
+                    .lineLimit(1).foregroundStyle(style.secondary)
+                Spacer()
+            }.font(.callout).padding(.horizontal, 14).padding(.vertical, 6).background(style.ledger).tint(style.controlTint)
             Divider()
         } else if document.canOpenCompound {
             HStack {

@@ -82,6 +82,7 @@ extension MacCadMCP {
         switch name {
         case "maccad_open_document", "maccad_new_document", "maccad_list_documents": return
         case "maccad_compound_motion" where ["inspect","checkGears","checkRotors"].contains(action): return
+        case "maccad_toolroom" where ["inspect","check"].contains(action): return
         case "maccad_saved_view" where action == "list": return
         case "maccad_help" where ["read","search","context"].contains(action): return
         case "maccad_examples" where ["list","preview"].contains(action): return

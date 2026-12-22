@@ -200,6 +200,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var displayedBodyOffsets: [CADID: SIMD3<Double>] = [:], displayedBodyTranslations: [SIMD3<Double>] = []
     private var displayedMotion: [CADID: MotorDrive.Motion] = [:]
     private var displayedCut: Double?
+    private var displayedStock: UUID?
+    private var hiddenMachineBodies = Set<CADID>()
+    private var machineDrag: (id: CADID, x: CGFloat, wheel: Bool, moved: Bool)?
     private var inkPhase: Double?, displayedInk: StudioDecal?
     private var lastDrawnPose: (generation: UUID?, camera: Camera, offsets: [CADID: SIMD3<Double>],
                                 motions: [CADID: MotorDrive.Motion], ink: StudioDecal?)?
@@ -541,7 +544,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let holeSelectionGuide = document.showsHoleSelectionGuide
         let rose=document.part.package.manifest.compoundMotion?.roseEngine
         let cutting = rose == nil ? nil : document.connectedStudy?.spindleDegrees ?? document.compoundState?.angle
-        let rebuild = cutting != displayedCut || displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
+        let stock = document.toolroomSession?.frame?.mesh
+        let hidden = document.toolroomSession?.hidden ?? []
+        let rebuild = stock?.id != displayedStock || hidden != hiddenMachineBodies
+            || cutting != displayedCut || displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
             || displayedHoleSelectionGuide != holeSelectionGuide || displayedTheme != modelTheme
             || lightChanged || measureSubshapes != displayedMeasurementSubshapes || refinementIDs != displayedRefinements || explodedChanged
         let layout = exploded ? nil : document.viewportSketchPatternLayout
@@ -567,9 +573,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 interactionColors = .init(accent: style.linearRGB, alternate: style.countRGB, ink: style.inkRGB)
             }
             displayedCut = cutting
+            displayedStock = stock?.id
+            hiddenMachineBodies = hidden
             let baseParts = document.visibleGeometry
             var parts = refinements.isEmpty ? baseParts : baseParts.map { $0.usingDisplayMesh(in: refinements) }
             if let rose, let cutting { parts = rose.displaying(parts,through:cutting) }
+            if let stock, let id = document.part.package.manifest.compoundMotion?.turning?.stock,
+               let index = parts.firstIndex(where: { $0.id == id }) {
+                let blank = parts[index]
+                parts[index] = EvaluatedBody(version: blank.version, scene: blank.scene.replacingDisplayMesh(with: stock), rgba: blank.rgba)
+            }
             let highlighted = (document.assemblyMotionInterference?.collidingBodyIDs ?? []).union(document.manufacturingHighlightedBodyIDs)
             let colors = baseParts.map { body -> SIMD3<Float>? in
                 if highlighted.contains(body.id) { return SIMD3(0.96, 0.41, 0.14) }
@@ -590,7 +603,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             do {
                 let meshes: [DisplayMesh]
                 do { meshes = try upload(parts) }
-                catch where !refinements.isEmpty { parts = baseParts; meshes = try upload(parts) }
+                catch where !refinements.isEmpty && stock == nil { parts = baseParts; meshes = try upload(parts) }
                 func indices(_ match: (EvaluatedBody) -> Bool) -> IndexSet { IndexSet(parts.indices.filter { match(parts[$0]) }) }
                 let checkingInterference = !exploded && document.measurementMode == .clearance
                 let showingRoles = checkingInterference || (!exploded && document.showsModelInputs
@@ -992,12 +1005,26 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     override func hitTest(_ point: NSPoint) -> NSView? { document?.showsSketchCanvas == true ? nil : super.hitTest(point) }
 
     override func mouseDown(with event: NSEvent) {
+        machineDrag = nil
         if event.clickCount != 2 { firstClickFace = nil }
         cancelViewportPlacementDrag()
         window?.makeFirstResponder(self); document?.stopCameraTurn()
         let point = convert(event.locationInWindow, from: nil), cursor = viewportPoint(point)
         crankDragPoint = nil; faceDrag = nil
         let plainPointer = !ViewportNavigation.spaceHeld && Self.hasNoModifiers(event)
+        if let document, !ViewportNavigation.spaceHeld,
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+           document.assemblyEditingContext?.picking == nil, !renderingFailed,
+           let session = document.toolroomSession, session.position == nil,
+           let rig = document.part.package.manifest.compoundMotion,
+           let face = findSolidPick(at: cursor, kind: .face, split: nil, section: nil, surfaces: [],
+                                    radius: 0, motions: document.compoundPose),
+           let channel = rig.toolroom?.channel(for: face.version.bodyId, joints: rig.joints),
+           ToolroomSession.isWheel(channel) || [.gear, .feed, .thread, .lever, .clutch, .halfNut, .engagement].contains(channel) {
+            machineDrag = (face.version.bodyId, event.locationInWindow.x, ToolroomSession.isWheel(channel), false)
+            clearMouseTracking()
+            return
+        }
         if let document, plainPointer, document.assemblyEditingContext?.picking == nil {
             if !renderingFailed, document.suspensionOpen, !document.suspensionControls.staged,
                let face = faceAtCursor(cursor), let hit = face.location,
@@ -1108,6 +1135,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if var handle = machineDrag {
+            let dx = event.locationInWindow.x - handle.x
+            if handle.wheel && abs(dx) >= (handle.moved ? 0.5 : 3) {
+                handle.moved = true
+                handle.x = event.locationInWindow.x
+                machineDrag = handle
+                document?.updateToolroom { try $0.touch(handle.id, turns: Double(dx) / (event.modifierFlags.contains(.shift) ? 1600 : 160), rig: $1) }
+            } else if !handle.wheel && abs(dx) > 4 { machineDrag?.moved = true }
+            return
+        }
         if wheelDrag != nil { updateWheelDrag(event, finishing: false); return }
         if jointDrag != nil { updateJointDrag(event, finishing: false); return }
         if faceDrag != nil { updateFaceDrag(event, finishing: false); return }
@@ -1122,6 +1159,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if let handle = machineDrag {
+            machineDrag = nil
+            if !handle.moved, document?.toolroomSession != nil {
+                document?.updateToolroom { try $0.touch(handle.id, turns: nil, rig: $1) }
+            }
+            return
+        }
         if wheelDrag != nil { updateWheelDrag(event, finishing: true); return }
         if jointDrag != nil { updateJointDrag(event, finishing: true); return }
         if faceDrag != nil {

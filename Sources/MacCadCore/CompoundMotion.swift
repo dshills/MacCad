@@ -109,6 +109,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
     public var machine: FiveAxisMachine?
     public var toolroom: ToolroomDrive?
     public var turning: ToolroomTurning?
+    public var readout: [ToolroomReadout]?
     public init(joints: [Joint]) { self.joints = joints }
 
     public func validate(members: Set<CADID>) throws {
@@ -175,8 +176,9 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             guard members.isSuperset(of: covers), Set(covers).count == covers.count else {
                 throw ModelInputError("Use each existing cover body only once.")
             }
+            if let readout { try ToolroomReadout.validate(readout, drive: toolroom, members: members) }
             try turning?.validate(members: members)
-        } else if turning != nil {
+        } else if turning != nil || readout != nil {
             throw ModelInputError("Attach the transmission before saving a turning program.")
         }
         try writingBank?.validate(self)

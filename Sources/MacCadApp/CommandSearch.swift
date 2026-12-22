@@ -180,7 +180,7 @@ struct CommandSearch: View {
             case .rightAngleDrive: Spec("Right-Angle Drive", "bevel pair differential worm set spiral", { $0.part.package.manifest.features.isEmpty ? nil : "Open a blank part first" }) { $0.studyAfterCommandSearch = #selector(Application.rightAngleDrive) }
             case .driveEngineering: Spec("Drive Engineering", "torque power backlash bearing shaft preload loss optimization") { $0.studyAfterCommandSearch = #selector(Application.driveEngineering) }
             case .precisionInspection: Spec("Precision Inspection", "GD&T datum position tolerance cutter tool access setup", needActive) { $0.studyAfterCommandSearch = #selector(Application.precisionInspection) }
-            case .compoundMotion: Spec("Compound Motion", "nautilus steer propeller pitch", { $0.canOpenCompound ? nil : "Open a rigged assembly in Model" }) { $0.showCompound(.init()) }
+            case .compoundMotion: Spec("Compound Motion", "nautilus steer propeller pitch lathe toolroom machine controls torricelli handwheel", { $0.canOpenCompound ? nil : "Open a rigged assembly in Model" }) { $0.showMachineControls() }
             case .structural: Spec("Structural Study", "stress strain displacement safety factor yield FEA force", needActive) { $0.openStructuralStudy() }
             case .loadOptimization: Spec("Optimize Under Load", "structural mass weight deflection Pareto design study", { $0.canOptimizeLoads ? nil : "Create a body and a length parameter" }) { $0.openLoadOptimization() }
             case .suspension: Spec("Suspension Study", "steering wishbone toe camber caster bump steer damper rocker") { $0.openSuspension() }

@@ -2725,6 +2725,14 @@ final class SceneDocument: ObservableObject {
                 return displayed.versions[version]
             }
         }
+        if let session = toolroomSession, let rig = displayed.package.manifest.compoundMotion, let drive = rig.toolroom {
+            var switched = drive.chuckBodies(joints: rig.joints)
+            for display in rig.readout ?? [] { switched.formUnion(display.bodies) }
+            return displayed.assembledBodies.filter {
+                (visible.contains($0.id) || switched.contains($0.id)) && !session.hidden.contains($0.id)
+                    && isCanvasBodyVisible($0.id) && isWithinBodyIsolation($0.id)
+            }
+        }
         let bodies = componentViewport == nil && featureInsertion == nil && (assemblyMotionEditorID != nil || command == nil && sketch == nil)
             ? displayed.visibleAssembledBodies : displayed.visibleBodies
         guard showsBodyIsolation || !temporarilyHiddenBodyIDs.isEmpty || !hiddenComponentIDs.isEmpty else { return bodies }
