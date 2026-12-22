@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current local release** · [MacCad 0.34.0](docs/whats-new.md#maccad-0340) · Cascata, build 37, December 2026.
+**Current release** · [MacCad 0.35.0](docs/whats-new.md#maccad-0350) · The Mechanical Toymaker, build 38, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -11,10 +11,6 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
 | What shipped in each release | [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
-
-## Now
-
-[0.35 · The Mechanical Toymaker](specs/proposals/v0.35.0-mechanical-toymaker.md) · Fit mechanisms to paths, design physical cams and time an animated forest. [Local verification](Tests/Acceptance/Mechanical-Toymaker.md) · [Try Fantasia](docs/fantasia.md).
 
 ## Open items
 

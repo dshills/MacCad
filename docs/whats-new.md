@@ -4,7 +4,7 @@
 
 ## MacCad 0.35.0
 
-**Build 38 · Local preview** · [Meet Fantasia](fantasia.md) · [Watch the collection](../Examples/videos/toymaker.mp4) · [MCP](mcp.md#design-and-time-a-mechanism)
+**Build 38** · [Meet Fantasia](fantasia.md) · [Watch the collection](../Examples/videos/toymaker.mp4) · [MCP](mcp.md#design-and-time-a-mechanism)
 
 [![The forest clock, owl and butterflies in Fantasia](screenshots/316-starlight.png)](../Examples/videos/316-fantasia.mp4)
 

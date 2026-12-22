@@ -23,7 +23,7 @@
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
 
-## Make a forest dance · [0.35.0 local preview](docs/whats-new.md#maccad-0350)
+## Make a forest dance · [0.35.0](docs/whats-new.md#maccad-0350)
 
 [![Watch Fantasia, a clockwork forest with a jumping fox, a curious owl and a rabbit in a basket](Examples/screenshots/316-fantasia.png)](Examples/videos/316-fantasia.mp4)
 
