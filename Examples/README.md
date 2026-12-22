@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 325 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 330 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
 
 ## From the screen to your workbench · 0.34.0
 
@@ -4091,6 +4091,50 @@ In **Model → Parameters…**, change **base_thickness** from 12 to 14 mm. The 
 ![Rosone Clock in MacCad](screenshots/307-rosone.png)
 
 In **Model → Parameters…**, change **index_height** from 6 to 7 mm. All twelve hour batons rise together by 1 mm. Inspect the result in **File → Print Studio**.
+
+## The Art of Precision
+
+Choose **Precision Art** in the Example Gallery to explore the workshop.
+
+### 326 Mandolina
+
+[![326 Mandolina](screenshots/326-mandolina.png)](326%20Mandolina.maccad)
+
+Choose **Model → Ornamental Geometry…** and select the third rosette. Change Lobes from 12 to 16, check the solid and update. In **Crown**, the brass cam has four more peaks than the green one.
+
+[Open model](326%20Mandolina.maccad) · [Guide](../docs/ornamental-geometry.md)
+
+### 327 Belladonna
+
+[![327 Belladonna](screenshots/327-belladonna.png)](327%20Belladonna.maccad)
+
+Reduce `ruby_diameter` from 6.5 to 5 mm. More of the dark collar shows around the ruby.
+
+[Open model](327%20Belladonna.maccad) · [Guide](../docs/precision-finishes.md)
+
+### 328 Arabesque
+
+[![328 Arabesque](screenshots/328-arabesque.png)](328%20Arabesque.maccad)
+
+Choose **Model → Ornamental Geometry…** and select Lace. Increase Lobes from 12 to 16 and update. Recall **Chasing** to inspect the 48 openings, up from 36.
+
+[Open model](328%20Arabesque.maccad) · [Guide](../docs/ornamental-geometry.md)
+
+### 329 Venezia
+
+[![329 Venezia](screenshots/329-venezia.png)](329%20Venezia.maccad)
+
+Reduce `sun_diameter` from 12.5 to 10 mm. Look for the wider rim around the sun in Studio.
+
+[Open model](329%20Venezia.maccad) · [Guide](../docs/precision-finishes.md)
+
+### 330 Torino Reduction Bench
+
+[![330 Torino Reduction Bench](screenshots/330-torino.png)](330%20Torino%20Reduction%20Bench.maccad)
+
+Choose **Model → Connected Drive…** and turn the crank through 360° using the guide’s zero free play settings. The needle moves five marks clockwise. Increase `handle_diameter` from 14 to 16 mm and try the wider grip.
+
+[Open model](330%20Torino%20Reduction%20Bench.maccad) · [Guide](../docs/connected-drive.md)
 
 ## The Inventor’s Workshop
 
