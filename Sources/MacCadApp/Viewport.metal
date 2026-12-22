@@ -784,16 +784,29 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
             surface.y += 0.04 * striae + 0.16 * scratch;
             break;
         }
-        case 45u: case 46u: {
-            // Interleaved sinusoidal rings on the dial. The optical surface
-            // of the glaze remains smooth while the backing catches light.
+        case 46u: {
+            // Crosscut foil under glass. Separate its normal from the glaze
+            // reflection, fade the cut spacing at distance, avoid radial rings
+            // on tiny insets and use continuous object coordinates on bezels.
+            const float3 p = grainPoint;
+            const float2 phase = float2(16.0 * p.x + 11.0 * p.y + 8.5 * p.z + 1.6 * sin(2.1 * p.y),
+                                        16.0 * p.y - 11.0 * p.x + 9.5 * p.z + 1.6 * sin(2.1 * p.x));
+            const float2 waves = sin(phase) * (1.0 - smoothstep(0.65, 2.7, fwidth(phase)));
+            const float foil = waves.x + waves.y;
+            normal = relief(v.cameraRelative, normal, 0.003 * foil / frequency);
+            surface.y += 0.015 * foil;
+            color *= 1.0 + 0.025 * foil;
+            break;
+        }
+        case 45u: {
+            // Interleaved sinusoidal rings on a dial.
             const float2 p = dominantPlane(grainPoint);
             const float r = length(p);
             const float pixel = length(fwidth(p));
             const float fade = smoothstep(pixel, 7.0 * pixel + 1e-5, r);
             const float phi = atan2(p.y, p.x + 1e-6);
-            const float wave = sin(12.0 * phi) * min(1.0, 0.067 * r);
-            const float2 phase = r * 10.5 + float2(4.8, -4.8) * wave;
+            const float wave = sin(12.0 * phi) * min(1.0, 0.22 * r);
+            const float2 phase = r * 10.5 + float2(4.2, -4.2) * wave;
             const float2 waves = sin(phase) * (1.0 - smoothstep(0.6, 2.8, fwidth(phase)));
             const float corrugation = fade * (waves.x + waves.y);
             normal = relief(v.cameraRelative, normal, 0.011 * corrugation / frequency);
@@ -806,11 +819,16 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
             float3 p = grainPoint;
             p.xy = float2(dot(p.xy, float2(cos(a), sin(a))), dot(p.xy, float2(-sin(a), cos(a))));
             const float figure = volumeGrain(p * float3(0.023, 0.067, 0.089));
-            const float ring = length(p.yz + float2(19, 35)) * 2.6 + 5.2 * figure;
+            const float curl = volumeGrain(p * float3(0.075, 0.27, 0.33));
+            const float ring = length(p.yz + float2(72, 31)) * 2.5 + 7.1 * figure + 0.55 * curl;
             const float grain = sin(ring) * (1 - smoothstep(0.6, 2.7, fwidth(ring)));
             const float pore = volumeGrain(p * float3(0.25, 4.8, 4.8))
                              * (1 - smoothstep(0.08, 0.28, length(fwidth(p))));
-            color *= 1.0 + float3(0.24, 0.38, 0.5) * figure + 0.16 * grain + 0.17 * pore;
+            const float fiber = volumeGrain(p * float3(0.067, 1.85, 1.8))
+                              * (1 - smoothstep(0.22, 0.66, length(fwidth(p))));
+            color *= 0.96 + float3(0.26, 0.36, 0.41) * figure
+                   + 0.075 * grain + 0.105 * curl + 0.18 * pore + 0.135 * fiber;
+            normal = relief(v.cameraRelative, normal, 0.004 * (fiber + pore) / frequency);
             surface.y += 0.04 * pore;
             break;
         }
