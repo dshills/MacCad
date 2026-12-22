@@ -19,6 +19,7 @@ from torricelli import Torricelli, round_rect, FRONT, LEFT, TITANIUM, CAST, BASE
 MODELS = {
     340: "SCARA Pick and Place", 341: "Cartesian Gantry", 342: "Pneumatic Gripper",
     343: "Cable Drag Chain", 344: "Indexed Conveyor", 345: "Torricelli Lathe Loader",
+    346: "Volta Industrial Robotics Cell",
 }
 NS = UUID("ed72bacc-f9d8-4127-a613-c29b5195cfc0")
 DOWN = (0,0,-1)
@@ -55,7 +56,7 @@ class Volta(Torricelli):
 
     def construct(self):
         {340:self.scara, 341:self.gantry, 342:self.gripper_model, 343:self.chain,
-         344:self.indexer, 345:self.loader}[self.model]()
+         344:self.indexer, 345:self.loader, 346:self.cell}[self.model]()
         model = self.package()
         # The loader borrows Torricelli's castings, not its manual drive.
         del model["compoundMotion"]
@@ -322,7 +323,7 @@ class Volta(Torricelli):
     def conveyor(self,x,alone):
         self.fixed("Conveyor",FRONT,175)
         # Infeed points along -X. The first stop is the transfer position.
-        start, end = x-162, x+644
+        start, end = x-(162 if alone else 310), x+644
         mid = (start+end)/2
         for u in (start+65,end-65):
             for y in (-102,102):
@@ -341,7 +342,7 @@ class Volta(Torricelli):
         for u in (start,end):
             self.discs("Return pulley",(u,0,440),Y,[(-151,-134,15,black),(-134,134,22,steel),(134,150,15,black)])
             self.bolt((u,-151,440),FRONT,6)
-        for i in range(20):
+        for i in range(20 if alone else 23):
             u=start+22+i*40
             self.ring("Drive roller",-91,91,17,chrome,axis=Y,base=(u,0,443))
             self.ring("Roller stud",-136,-132,5,TITANIUM,axis=Y,base=(u,0,443))
@@ -399,6 +400,246 @@ class Volta(Torricelli):
         self.shot("Loader",(-5,-23,205),857,-57,17)
         self.shot("Scroll",(9,-81,0),319,-42,11)
         self.shot("V rest",(198,-253,15),173,-60,14)
+
+    def brand(self,x,y,z,h,color):
+        """Machine badge drawn as editable strokes on a -Y instrument face."""
+        glyphs = ["04 1.50 34","10 20 31 33 24 14 03 01 10","04 00 30",
+                  "04 34 / 1.54 1.50","00 1.54 30 / .82 2.22"]
+        for glyph in glyphs:
+            for part in glyph.split(" / "):
+                points = [(x+float(v[:-1])*h/4,y,z+float(v[-1])*h/4) for v in part.split()]
+                for a,b in zip(points,points[1:]):
+                    self.loft("Volta badge",[a,b],h*.102,color)
+            x+=h*1.03
+
+    def arm(self):
+        self.fixed("Foundation",DOWN,140)
+        self.block("Machined riser",0,0,22,480,480,44,GRAPHITE,55)
+        for x in (-194,194):
+            for y in (-194,194):
+                self.ring("Foundation washer",44,49,25,steel,base=(x,y,0))
+                self.bolt((x,y,49),Z,16)
+        self.discs("Turret",O,Z,[(44,65,220,black),(65,79,220,TITANIUM),(79,91,196,ORANGE),
+                   (91,162,192,PEARL),(162,176,186,GRAPHITE),(176,186,174,chrome)])
+        self.fasteners((0,0,79),207,8,n=16)
+        self.fixed("J1",Z,220)
+        self.discs("Turntable",O,Z,[(186,196,177,black),(196,208,189,ORANGE),(208,238,188,PEARL)])
+        self.column("Shoulder saddle",2,0,238,373,298,108,66,PEARL,.84)
+        self.block("Rear counterweight",-95,0,337,110,255,139,GRAPHITE,26,True)
+        self.block("Counterweight cover",-101,-131,341,121,11,119,PEARL,22,True)
+        for i in range(5):
+            self.block("Intake",-101,-137,320+i*12,80,2,5,NAVY,2,True)
+        # Load cheek sits behind the cantilevered upper arm.
+        self.link((80,99,270),(115,99,440),219,92,X)
+        self.discs("Shoulder bearing",(115,0,440),Y,[(75,136,125,PEARL),(136,144,115,black),
+                                                    (144,159,109,ORANGE),(159,171,81,steel)])
+        self.fasteners((115,171,440),64,6,Y)
+        self.discs("Cabling socket",(-126,-86,269),FRONT,[(0,55,25,black),(55,70,22,steel),(70,77,22,ORANGE)])
+        self.fixed("J2",FRONT,240)
+        self.link((115,0,440),(-130,0,1090),170,230,Y,taper=.85)
+        self.discs("Shoulder casting",(115,0,440),Y,[(-95,75,140,PEARL)])
+        self.round_drive((115,-95,440),FRONT,123,100)
+        self.discs("Elbow casting",(-130,0,1090),Y,[(-84,74,122,PEARL),(74,89,106,steel)])
+        self.round_drive((-130,89,1090),Y,96,94)
+        # Inlaid graphite cheek and the orange witness stripe follow the taper.
+        self.link((71,-85,553),(-91,-73,991),22,98,Y,GRAPHITE,.78)
+        self.loft("Witness line",[(86,-98,576),(-42,-86,926)],10,ORANGE)
+        for i in range(8):
+            self.loft("Load graduation",[(26-i*8,-95+i,631+i*21),(47-i*8,-95+i,638+i*21)],6,WHITE)
+        for x,y,z in [(65,-93,588),(-70,-81,945)]:
+            self.bolt((x,y,z),FRONT,9)
+        # Fixed-to-link air conduit turns back through the shoulder.
+        for dx,color in [(0,rubber),(-18,ORANGE)]:
+            self.loft("Service loop",[(-40+dx,50,447),(-119+dx,40,535),(-161+dx,35,719),
+                      (-245+dx,40,912),(-228+dx,45,1032)],16,color)
+        self.fixed("J3",Y,240)
+        self.round_drive((-130,-84,1090),FRONT,117,84)
+        self.link((-130,0,1090),(61,0,1090),223,207,Z)
+        self.discs("Hollow shaft",(0,0,1090),X,[(55,75,108,PEARL),(75,86,105,black),(86,96,100,silver)])
+        self.discs("Servo",(-130,0,1090),LEFT,[(70,130,97,PEARL),(130,143,95,GRAPHITE),
+                   (143,150,93,ORANGE),(150,178,89,PEARL),(178,183,73,GRAPHITE)])
+        self.fasteners((-313,0,1090),58,6,LEFT)
+        self.discs("Cable gland",(-130,0,1150),Y,[(60,88,21,black),(88,100,18,ORANGE)])
+        self.fixed("J4",X,260)
+        self.discs("Forearm race",(0,0,1090),X,[(96,103,107,black),(103,126,114,ORANGE),
+                   (126,137,110,chrome),(137,163,107,GRAPHITE),(163,178,103,PEARL)])
+        self.link((177,0,1090),(548,0,1090),185,191,Z,taper=.65)
+        self.block("Harness bracket",140,67,1164,32,82,34,GRAPHITE,9)
+        self.ring("Harness eye",-12,12,17,ORANGE,12,X,(140,100,1190))
+        self.discs("Forearm outlet",(465,0,1160),Y,[(39,72,17,black),(72,90,15,TITANIUM)])
+        self.block("Outlet bracket",465,42,1139,33,48,51,GRAPHITE,8)
+        self.block("Machine plaque",304,-89,1090,228,23,74,GRAPHITE,15,True)
+        self.brand(222,-101,1072,36,PEARL)
+        for x in (203,405):
+            self.bolt((x,-100,1090),FRONT,5)
+        for y,c in [(-46,ORANGE),(-18,black)]:
+            self.loft("Dress conduit",[(188,y,1160),(232,y,1210),(335,y,1227),(447,y,1200),(490,y,1139)],17,c)
+            for x,z in [(188,1173),(490,1149)]:
+                self.discs("Gland",(x,y,z),Z,[(-12,3,15,steel),(3,8,15,black)])
+        self.discs("Wrist adapter",(0,0,1090),X,[(534,550,69,black),(550,560,70,ORANGE)])
+        self.link((545,49,1090),(635,49,1090),137,52,Z)
+        self.discs("Pitch fork",(635,0,1090),Y,[(24,77,75,PEARL),(77,85,67,GRAPHITE),
+                                                    (85,94,55,ORANGE),(94,97,45,silver)])
+        self.fixed("J5",FRONT,125)
+        self.round_drive((635,-37,1090),FRONT,68,61)
+        self.ring("Pitch boss",-37,24,72,PEARL,axis=Y,base=(635,0,1090))
+        self.link((635,0,1090),(635,0,983),103,85,X,PEARL,.91)
+        self.discs("Roll cartridge",(635,0,0),Z,[(970,980,51,chrome),(980,997,54,ORANGE),(997,1003,53,black)])
+        self.gripper(635,0,765)
+
+    def panel(self,x,y,z):
+        self.block("Pendant",x,y,z,238,68,401,GRAPHITE,21,True)
+        self.block("Bezel",x,y-35,z+51,209,6,245,black,11,True)
+        self.block("Display",x,y-39,z+51,185,3,217,LENS,6,True)
+        self.block("Header",x,y-41,z+132,169,1,29,BLUE,3,True)
+        self.brand(x-77,y-42,z+123,18,PEARL)
+        for j,v in enumerate([.71,.44,.53,.88,.23,.57]):
+            a=z+96-j*24
+            self.block("Readout",x-57,y-41,a,29,1,6,WHITE)
+            self.block("Readout field",x+20,y-41,a,112,1,8,GRAPHITE)
+            self.block("Signal",x-36+v*56,y-42,a,v*112,1,8,ORANGE if j==3 else TEAL)
+        self.discs("Emergency stop",(x-58,y-34,z-130),FRONT,[(0,7,35,COPPER),(7,21,20,black),
+                                                                  (21,47,26,RED)])
+        for i,c in enumerate([TEAL,LIME]):
+            self.discs("Switch",(x+13+i*55,y-34,z-130),FRONT,[(0,11,22,black),(11,20,17,c)])
+
+    def cnc(self):
+        self.fixed("CNC",Y,260)
+        # Open roof above the working aperture for vertical access.
+        self.feet(340,677,0,1470,630,59)
+        self.block("Pedestal",340,677,205,1470,630,292,GRAPHITE,37)
+        self.block("Pedestal belt",340,677,362,1470,628,22,ORANGE,35)
+        self.block("Machine tray",340,677,397,1470,628,48,PEARL,35)
+        self.block("Way cover",344,670,427,691,502,12,steel,22)
+        self.discs("Work spindle",(350,570,0),Z,[(433,449,172,black),(449,474,155,silver),
+                                          (474,485,136,GRAPHITE)])
+        self.fasteners((350,570,474),145,6,n=12)
+        self.seat(350,570,500,50)
+        for s in (-1,1):
+            x=350+245*s
+            self.frame(x,685,900,52,500,46)
+            self.ring("Ball screw",433,933,11,chrome,axis=Y,base=(x,0,852))
+        self.block("Machine back",340,964,720,1465,52,600,WHITE,15)
+        self.fixed("Cutter",Z,170)
+        self.block("Spindle saddle",350,869,900,456,64,147,GRAPHITE,12)
+        self.discs("Cutter",(350,813,0),Z,[(590,651,9,chrome),(651,731,16,steel),(731,773,29,steel),(773,782,37,black),
+                  (782,794,35,ORANGE),(794,827,46,steel),(827,973,69,PEARL),(973,1000,66,black)])
+        self.fixed("CNC",Y,260)
+        for x,w in [(-162,468),(855,454)]:
+            self.block("Enclosure",x,661,722,w,600,602,PEARL,33)
+            self.block("Access seal",x,361,728,w-81,5,529,NAVY,19,True)
+            self.block("Service panel",x,357,728,w-94,5,516,WHITE,17,True)
+            self.block("Top reveal",x,665,1027,w-41,530,8,GRAPHITE,14)
+            for i in range(7):
+                self.block("Air return",x,649+48*i,1032,w-95,24,4,black,10)
+            for off in (-1,1):
+                for h in (511,959):
+                    self.bolt((x+off*(w/2-83),354,h),FRONT,8)
+        self.panel(-147,320,718)
+        for x in (-162,855):
+            self.block("Upper track",x,349,1037,406,39,28,black,6)
+        self.block("Door track",350,351,420,1357,35,22,black,6)
+        self.block("Threshold",350,361,406,440,7,15,NAVY)
+        self.warning(153,355,396,17)
+        self.fixed("Door",X,555)
+        x=905
+        for u in (x-245,x+245):
+            self.block("Vertical stile",u,309,724,84,61,608,GRAPHITE,9)
+        for z in (483,965):
+            self.block("Door rail",x,309,z,411,61,126,GRAPHITE,10,True)
+        self.block("Glass",x,309,724,406,11,356,"acrylic",5,True)
+        self.block("Pull",x-244,266,718,24,43,247,ORANGE,9)
+        self.block("Door identification",x,277,955,316,3,67,black,6,True)
+        self.warning(x-135,274,933,6,2.2)
+        self.fixed("Signal tower",Z,190)
+        self.discs("Tower",(933,803,1031),Z,[(0,28,51,black),(28,99,16,chrome),(99,126,39,GRAPHITE)])
+        for i,c in enumerate([LIME,COPPER,RED]):
+            p=(933,803,1157+64*i)
+            self.discs("Tower light",p,Z,[(0,54,35,c),(54,64,38,black)])
+
+    def inspection(self):
+        self.fixed("Inspection",FRONT,205)
+        self.feet(350,-570,0,490,399,48)
+        self.block("Gauge pedestal",350,-570,194,490,399,292,PEARL,41)
+        self.block("Gauge trim",350,-570,349,490,399,18,ORANGE,36)
+        self.block("Granite",350,-570,394,505,420,72,NAVY,29)
+        self.discs("Rotary table",(350,-570,0),Z,[(430,440,149,TITANIUM),(440,454,147,black),
+                                                       (454,464,142,ORANGE),(464,485,137,steel)])
+        self.fasteners((350,-570,485),117,7,n=12)
+        self.seat(350,-570,500,50)
+        self.block("Vision trim",350,-770,207,374,6,174,GRAPHITE,20,True)
+        self.block("Inspection status",350,-775,207,324,7,121,LENS,12,True)
+        self.legend("100.00",310,-781,207,45,TEAL)
+        self.sensors(431,-780,207)
+        for s in (-1,1):
+            p=(350+193*s,-570,430)
+            self.discs("Laser mast",p,Z,[(0,13,36,GRAPHITE),(13,23,35,silver),(23,123,22,chrome)])
+            self.block("Triangulation gauge",p[0],p[1],544,65,84,87,GRAPHITE,9)
+            self.block("Gauge jacket",p[0],p[1],569,68,88,23,ORANGE,7)
+            self.discs("Receiver",add(p,Z,104),(-s,0,0),[(32,46,25,silver),(46,55,23,black),
+                                                             (55,57,18,LENS),(57,58,8,TEAL)])
+
+    def stage(self):
+        self.fixed("Stage",DOWN,180)
+        self.feet(300,60,-171,2210,2000,51)
+        self.block("Plinth",300,60,-100,2230,2010,40,black,55)
+        self.block("Rim",300,60,-68,2244,2021,24,TITANIUM,58)
+        self.block("Racing stripe",300,60,-48,2240,2016,16,ORANGE,58)
+        self.block("Welded plate",300,60,-20,2230,2010,40,GRAPHITE,56)
+        for x in (-786,1386):
+            for y in range(-780,1060,170):
+                self.bolt((x,y,0),Z,8)
+        for y in (-915,1035):
+            for x in range(-646,1337,161):
+                self.bolt((x,y,0),Z,8)
+        for x in range(-600,1400,300):
+            self.block("Deck groove",x,60,.1,2,1880,.2,black)
+        for y in range(-750,1050,300):
+            self.block("Deck groove",300,y,.2,2110,2,.2,black)
+        for x in (-652,1252):
+            self.block("Fork pocket",x,-947,-57,211,7,71,black,13,True)
+            self.block("Fork socket",x,-952,-57,190,5,51,NAVY,9,True)
+        self.block("Loading zone",953,-463,1,798,16,2,ORANGE,6)
+        self.block("Loading zone",766,-698,1,18,452,2,ORANGE,6)
+        for x in range(820,1335,70):
+            self.span("Chevron",(x,-817,2),(x+96,-615,2),32,3,ORANGE,up=(.903,-.429,0))
+        self.block("Keep clear",-321,-570,1,684,15,2,ORANGE,7)
+        self.block("Keep clear",-639,-370,1,15,393,2,ORANGE,7)
+        self.fixed("Safety enclosure",Y,240)
+        for x,y in [(-716,-841),(-716,74),(-716,995),(110,995),(1320,995),(1320,390)]:
+            self.frame(x,y,571,41,41,1142)
+            self.block("Post base",x,y,21,77,77,42,black,6)
+            self.block("Post cap",x,y,1147,46,46,10,GRAPHITE,5)
+            self.block("Identification",x,y,1103,44,44,35,ORANGE,4)
+        for z in [88,1120]:
+            self.frame(-716,76,z,35,1804,33)
+            self.frame(302,995,z,2010,35,33)
+            self.frame(1320,692,z,35,562,33)
+        for y in (-382,535):
+            self.block("Guard glazing",-716,y,604,5,872,995,"acrylic")
+        self.block("Guard glazing",1320,692,604,5,562,995,"acrylic")
+        for x,w in [(-303,774),(715,1162)]:
+            self.block("Guard glazing",x,995,604,w,5,995,"acrylic")
+        for x in (-662,1320):
+            self.block("Light curtain",x,-841,365,46,45,730,black,7)
+            self.block("Safety edge",x,-865,365,30,4,713,ORANGE,5,True)
+            for z in range(35,720,52):
+                self.ring("Emitter",0,2,6,TEAL,axis=FRONT,base=(x,-867,z))
+
+    def cell(self):
+        self.stage()
+        self.cnc()
+        self.conveyor(635,False)
+        self.inspection()
+        self.arm()
+        self.shot("Volta",(300,50,499),1360,-111,20)
+        self.shot("Manipulator",(193,0,775),668,-67,16)
+        self.shot("Wrist",(491,-34,930),318,-46,7)
+        self.shot("Pick",(662,0,678),275,-50,14)
+        self.shot("Drive",(10,0,678),356,-54,21)
+        self.shot("Inspection",(350,-551,364),383,-28,31)
+        self.shot("Plan",(268,61,305),1330,-90,85)
+        self.shot("Service",(275,50,485),1630,-57,30,explodedPercent=100)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
