@@ -23,7 +23,7 @@
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
 
-## A machine that draws butterflies · [0.36 preview](docs/whats-new.md#maccad-0360)
+## A machine that draws butterflies · [0.36.0](docs/whats-new.md#maccad-0360)
 
 [![Watch Scrivano’s brass hand draw a butterfly with a green quill](Examples/screenshots/324-scrivano.png)](Examples/videos/324-scrivano.mp4)
 

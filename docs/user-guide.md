@@ -1,6 +1,6 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.36.0 development build · [Printable guide through 0.33 (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.36.0 · [Printable guide through 0.33 (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 **Make a machine write.** Start with [Scrivano’s quill](writing-machine.md) or [design a linkage around a timed path](inverse-design.md). [Turn a crank by hand](drive-playground.md), [plan an axle](construction-planner.md) or [have your AI compare cam designs](mcp.md#invent-a-writing-machine).
 

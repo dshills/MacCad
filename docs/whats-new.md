@@ -4,7 +4,7 @@
 
 ## MacCad 0.36.0
 
-**The Inventor’s Workshop** · Local development build
+**The Inventor’s Workshop** · Build 39 · December 2026
 
 [![A brass hand drawing a butterfly on ivory paper](screenshots/324-signature.png)](../Examples/videos/324-scrivano.mp4)
 
