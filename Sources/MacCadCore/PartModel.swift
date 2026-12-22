@@ -664,6 +664,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     /// Rebuild a single planar face support through the source-to-destination component pose.
     public var usesPlacedFaceSupport: Bool
     public var engraving: EngravingLabel?
+    public var ornament: OrnamentRecipe?
     var hasLinkedCopies: Bool { !rectangularPatterns.isEmpty || !circularPatterns.isEmpty || !mirrorLinks.isEmpty }
     public var draft: SketchDraft {
         SketchDraft(entities: entities, constraints: constraints, outlineOffsets: outlineOffsets,
@@ -687,7 +688,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     private static let allowedKeys: Set<String> = [
         "frame", "entities", "constraints", "outlineOffsets", "rectangularPatterns",
         "circularPatterns", "mirrorLinks", "planeOffset", "planeAngle", "pathAngle", "pathDistance",
-        "worldProjectedEdgeIDs", "usesPlacedFaceSupport", "engraving"
+        "worldProjectedEdgeIDs", "usesPlacedFaceSupport", "engraving", "ornament"
     ]
 
     public init(from decoder: Decoder) throws {
@@ -714,6 +715,11 @@ public struct SketchParameters: Codable, Equatable, Sendable {
                   usesPlacedFaceSupport: try o.get("usesPlacedFaceSupport", default: false))
         engraving = try o.getPresent("engraving")
         try engraving?.validate()
+        ornament = try o.getPresent("ornament")
+        try ornament?.validate()
+        guard ornament == nil || engraving == nil else {
+            throw SketchError.invalid("Keep text and ornament outlines on separate sketches.")
+        }
         try Self.validatePlaneOffset(planeOffset)
         if let planeAngle { try Self.validatePlaneAngle(planeAngle) }
         if let pathAngle { try Self.validatePathAngle(pathAngle) }
@@ -733,6 +739,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         if !worldProjectedEdgeIDs.isEmpty { try o.encode(worldProjectedEdgeIDs.sorted(), forKey: "worldProjectedEdgeIDs") }
         try o.encodeIfTrue(usesPlacedFaceSupport, forKey: "usesPlacedFaceSupport")
         try o.encodeIfPresent(engraving, forKey: "engraving")
+        try o.encodeIfPresent(ornament, forKey: "ornament")
     }
 
     static func validatePlaneOffset(_ distance: Double) throws {
