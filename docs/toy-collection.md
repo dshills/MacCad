@@ -1,6 +1,6 @@
 # The Mechanical Toymaker
 
-[MacCad](../README.md) · [Example gallery](../Examples/README.md) · [Make a carousel for Luna](toy-workshop.md) · [Fantasia](fantasia.md)
+[MacCad](../README.md) · [Watch all eight toys move (16 s)](../Examples/videos/toymaker.mp4) · [Example gallery](../Examples/README.md) · [Make a carousel for Luna](toy-workshop.md) · [Fantasia](fantasia.md)
 
 A quarter turn makes Freddie hop. Another brings him back to the pond. Eight editable studies show how a pair of links, a cam or a gear train can give a character its own way of moving.
 
@@ -70,4 +70,14 @@ Match the six **Pony** body IDs to their transforms. The Z translations alternat
 
 ```sh
 python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-toymaker.py
+```
+
+## Record your own show
+
+[The Toymaker film](../Examples/videos/toymaker.mp4) gives each study two seconds in its saved Studio view. Watch for the horse poles at the end. A half-turn of the platform completes one full bounce.
+
+Use [the film script](../Scripts/toymaker-film.py) with FFmpeg and ffprobe installed to record the set again. MacCad renders the eight 1080p shots. FFmpeg joins the H.264 streams without re-encoding. Choose a fresh output path.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 Scripts/toymaker-film.py .build/my-toys.mp4
 ```
