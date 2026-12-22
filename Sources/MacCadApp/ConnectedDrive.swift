@@ -157,6 +157,9 @@ enum ConnectedDrive {
         private let gains: [Double]
         let overload: String?
         var frame: Frame
+        var playing = false
+        var reverse = false
+        var slow = false
 
         init(_ network: Network, _ settings: Settings) throws {
             guard (0.1...3600).contains(settings.rpm), (0.25...1).contains(settings.efficiency),
@@ -222,6 +225,7 @@ enum ConnectedDrive {
         /// play plus the distance from this shaft to its next flank, referred
         /// to the input. Test demand only at those exact transitions.
         mutating func move(_ commanded: Double) {
+            playing = false
             let start = frame.reachedDegrees
             let delta = commanded - start, amount = abs(delta)
             guard amount > 1e-12 else {
@@ -265,6 +269,13 @@ enum ConnectedDrive {
                           outputW:output,lossW:max(0,input-output),stop:stop,shafts:rows)
         }
 
+        mutating func tick(seconds: Double) {
+            let delta = seconds*settings.rpm*6/(slow ? 8:1)
+            let target = frame.reachedDegrees + (reverse ? -delta : delta)
+            move(max(-36000,min(36000,target)))
+            playing = frame.stop == nil && abs(target) < 36000
+        }
+
         var spindleDegrees: Double? {
             network.rose ? frame.shafts.first(where: { $0.joint == 2 })?.degrees : nil
         }
@@ -279,7 +290,11 @@ enum ConnectedDrive {
             }
             if let rose = rig.roseEngine {
                 model.roseEngine = nil
-                model.joints[1].ratios.x = rose.travel(phase)
+                let travel = rose.travel(output.degrees)
+                model.joints[1].ratios.x = travel
+                if rig.joints.count > 4, rig.joints[4].pivot == [0,0,34], rig.joints[4].ratios == .zero {
+                    model.joints[4].ratios.x = atan2(travel,66)*180/Double.pi
+                }
             }
             for row in rows { model.joints[row.joint].ratios.x = row.degrees }
             return model.pose([1,0,0])
@@ -303,9 +318,25 @@ extension SceneDocument {
     func displayConnected(_ session: ConnectedDrive.Session) {
         guard connectedStudy != nil || canOpenCompound,
               let rig = part.package.manifest.compoundMotion else { return }
-        showCompound(.init(angle:session.frame.reachedDegrees))
         compoundPose = session.pose(rig)
+        compoundState = .init(angle:session.frame.reachedDegrees)
         connectedStudy = session
+        if !session.playing {
+            compoundTask?.cancel()
+            compoundTask = nil
+        } else if compoundTask == nil {
+            compoundTask = Task { @MainActor [weak self] in
+                var last = ProcessInfo.processInfo.systemUptime
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for:.milliseconds(33)) } catch { return }
+                    guard let self, var state = self.connectedStudy, state.playing else { return }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    state.tick(seconds:now-last)
+                    last = now
+                    self.displayConnected(state)
+                }
+            }
+        }
     }
 }
 
@@ -324,10 +355,11 @@ extension MacCadMCP {
             Full backlashDegrees at each driven shaft defaults to tooth thinning at the pitch circle or 0.5° in declared mode.
             overrides reference zero-based compound joint indices. Only drag and load override the input.
             analyze returns a fresh study. show also previews the last pose. advance adds commands to the displayed study.
+            play resumes a shown study, optionally setting reverse or slow (one eighth speed). pause freezes playback.
             inspect reads and close discards the preview. detail adds world transforms and requested frames.
             Shaft parent is the zero-based upstream row. demandNM is fully engaged demand. torqueNM is current demand
             including attempted torque at a stop. All results are quasi-static estimates, without collision or strength validation.
-            """, ["revision":integer,"action":choice(["analyze","show","advance","inspect","close"]),
+            """, ["revision":integer,"action":choice(["analyze","show","advance","play","pause","inspect","close"]), "reverse":boolean, "slow":boolean,
                   "handleDegrees":array(range(-36000...36000),min:1,max:720),
                   "rpm":range(0.1...3600),"efficiency":range(0.25...1),
                   "loadNM":range(0...10000),"dragNM":range(0...10000),"torqueLimitNM":range(0...10000),
@@ -351,8 +383,9 @@ extension MacCadMCP {
             }
         }
         switch action {
-        case "close","inspect","advance":
+        case "close","inspect","advance","play","pause":
             var keys: Set<String> = ["document","action","revision","detail"]
+            if action == "play" { keys.formUnion(["reverse","slow"]) }
             if action == "advance" {
                 keys.insert("handleDegrees")
                 guard !commands.isEmpty else { throw MCPFailure("Supply handleDegrees to advance the drive.") }
@@ -364,7 +397,13 @@ extension MacCadMCP {
             }
             guard let study = doc.connectedStudy else { throw MCPFailure("Show a connected drive first.") }
             session = study
+            if action == "play" {
+                session.reverse = try args.optional("reverse") ?? session.reverse
+                session.slow = try args.optional("slow") ?? session.slow
+                session.playing = true
+            } else if action == "pause" { session.playing = false }
         case "show","analyze":
+            guard !args.hasAny(["reverse","slow"]) else { throw MCPFailure("Use reverse and slow with play.") }
             var settings = ConnectedDrive.Settings()
             settings.rpm = try args.optional("rpm") ?? settings.rpm
             settings.efficiency = try args.optional("efficiency") ?? settings.efficiency
@@ -375,18 +414,19 @@ extension MacCadMCP {
             settings.declared = try args.optional("declared") ?? false
             settings.overrides = try args.optional("overrides") ?? []
             session = try doc.connectedSession(settings)
-        default: throw MCPFailure("Choose analyze, show, advance, inspect or close.")
+        default: throw MCPFailure("Choose analyze, show, advance, play, pause, inspect or close.")
         }
         var frames = [ConnectedDrive.Frame]()
         for h in commands {
             session.move(h)
             if detail { frames.append(session.frame) }
         }
-        if action == "show" || action == "advance" {
+        if ["show","advance","play","pause"].contains(action) {
             guard doc.connectedStudy != nil || doc.canOpenCompound else { throw MCPFailure("Close other playback and edits first.") }
             doc.displayConnected(session)
         }
         var result: Object = ["revision":revision, "active":doc.connectedStudy != nil,
+                              "playing":session.playing,"reverse":session.reverse,"slow":session.slow,
                               "settings":try json(session.settings),"shafts":try json(session.network.shafts),
                               "source":session.network.geometry ? "spur":"declared","pose":try json(session.frame)]
         if let spindle = session.spindleDegrees { result["spindleDegrees"] = spindle }
@@ -405,15 +445,18 @@ struct ConnectedDrivePanel: View {
     let study: ConnectedDrive.Session
     @CurrentWorkspaceStyle private var style
     @State private var tuning = false
-    @State private var playing = false
-    @State private var reverse = false
-    @State private var slow = false
+    private func control(_ key:WritableKeyPath<ConnectedDrive.Session,Bool>) -> Binding<Bool> {
+        Binding(get:{ study[keyPath:key] },set:{ value in
+            guard var session = document.connectedStudy else { return }
+            session[keyPath:key] = value
+            document.displayConnected(session)
+        })
+    }
 
     private func move(_ commanded: Double) {
         guard var state = document.connectedStudy else { return }
         state.move(commanded)
         document.displayConnected(state)
-        if state.frame.stop != nil || abs(commanded) >= 36000 { playing = false }
     }
 
     private func action(_ title: String, _ icon: String, _ handler: @escaping () -> Void) -> some View {
@@ -423,22 +466,23 @@ struct ConnectedDrivePanel: View {
 
     private var header: some View {
         HStack {
-            action(playing ? "Pause":"Play",playing ? "pause.fill":"play.fill") { playing.toggle() }
-            action("Reverse","arrow.left.arrow.right") { reverse.toggle() }
-            Text(reverse ? "Reverse":"Forward")
-            Toggle("Slow",isOn:$slow)
+            action(study.playing ? "Pause":"Play",study.playing ? "pause.fill":"play.fill") {
+                control(\.playing).wrappedValue.toggle()
+            }
+            action("Reverse","arrow.left.arrow.right") { control(\.reverse).wrappedValue.toggle() }
+            Text(study.reverse ? "Reverse":"Forward")
+            Toggle("Slow",isOn:control(\.slow))
             Divider().frame(height:14)
             Text(study.network.geometry ? "Spur mesh":"Declared ratios").foregroundStyle(.secondary)
             Spacer()
-            Button("Setup",systemImage:"slider.horizontal.3") { playing = false; tuning = true }
+            Button("Setup",systemImage:"slider.horizontal.3") { control(\.playing).wrappedValue = false; tuning = true }
                 .popover(isPresented:$tuning) {
                     ConnectedSettings(document:document, study:study, settings:study.settings, shown:$tuning)
                 }
             action("Rewind","backward.end.fill") {
-                playing = false
                 if let fresh = try? ConnectedDrive.Session(study.network,study.settings) { document.displayConnected(fresh) }
             }
-            Button("Done") { playing = false; document.closeCompound() }
+            Button("Done") { document.closeCompound() }
         }
     }
 
@@ -501,22 +545,9 @@ struct ConnectedDrivePanel: View {
                 }
             }
             power
-            Slider(value:Binding(get:{ study.frame.reachedDegrees },set:{playing = false; move($0)}),in:range)
+            Slider(value:Binding(get:{ study.frame.reachedDegrees },set:{ move($0) }),in:range)
                 .accessibilityLabel("Input shaft degrees")
         }.padding(12).background(style.ledger).tint(style.controlTint).font(.callout)
-            .task(id:playing) {
-                guard playing else { return }
-                var last = ProcessInfo.processInfo.systemUptime
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for:.milliseconds(33)) } catch { return }
-                    guard let current = document.connectedStudy else { return }
-                    let now = ProcessInfo.processInfo.systemUptime
-                    let delta = (now-last)*current.settings.rpm*6/(slow ? 8:1)
-                    let target = current.frame.reachedDegrees + (reverse ? -delta : delta)
-                    move(max(-36000,min(36000,target)))
-                    last = now
-                }
-            }
     }
 }
 

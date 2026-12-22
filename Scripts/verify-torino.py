@@ -2,6 +2,7 @@
 """MOD-78. Construct Torino and exercise a 12:1, three-mesh drive via stdio."""
 import argparse
 import json
+import time
 from math import cos, sin, pi, radians
 from pathlib import Path
 from toymaker import Toy, enamel, angles, Z, uid
@@ -178,15 +179,28 @@ def verify(s, out):
     near(pose["inputW"],pi)
     near(pose["lossW"],0)
     bodies=s.manifest()["compoundMotion"]["joints"][-1]["bodies"]
-    for row in drive_report["transforms"]:
-        if row["body"] in bodies:
-            near(row["transform"]["rotation"][2],-pi/6)
+    transforms={row["body"]:row["transform"] for row in drive_report["transforms"]}
+    assert bodies and set(bodies).issubset(transforms)
+    for id in bodies:
+        near(transforms[id]["rotation"][2],-pi/6)
     back=drive("advance",handleDegrees=[359],detail=True)
     near(back["pose"]["shafts"][-1]["rpm"],10)
     assert drive("inspect")["pose"]==back["pose"]
     expect_error(lambda:s.call("connected_drive",revision=revision+1,action="advance",handleDegrees=[10]))
     expect_error(lambda:drive("advance",rpm=10,handleDegrees=[360]))
     expect_error(lambda:s.edit("compound_motion",action="show",angleDegrees=120))
+    moving = drive("play",reverse=True,slow=True)
+    assert moving["playing"] and moving["slow"] and moving["reverse"]
+    until = time.monotonic()+5
+    while time.monotonic() < until:
+        time.sleep(.05)
+        if drive("inspect")["pose"]["reachedDegrees"] < 359:
+            break
+    paused = drive("pause")
+    assert not paused["playing"] and paused["pose"]["reachedDegrees"] < 359
+    time.sleep(.1)
+    assert drive("inspect")["pose"] == paused["pose"]
+    print("Live playback, slow reverse and pause verified")
     assert not drive("close")["active"]
     near(drive(handleDegrees=[360],declared=True,**settings)["pose"]["shafts"][-1]["degrees"],-30)
     play=drive(handleDegrees=[360,357,353,351],detail=True)

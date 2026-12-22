@@ -32,8 +32,16 @@ final class ConnectedDriveTests: XCTestCase {
         XCTAssertEqual(drive.frame.shafts.map(\.degrees),[92,-47,24])
         XCTAssertEqual(drive.frame.shafts.map(\.rpm),[-60,30,-15])
 
+        drive.slow = true
+        drive.reverse = true
+        drive.tick(seconds:0.2)
+        XCTAssertEqual(drive.frame.reachedDegrees,83)
+        XCTAssertEqual(drive.frame.shafts[0].rpm,-60)
+        XCTAssertTrue(drive.playing)
+
         var jammed = try Drive.Session(shafts,.init(efficiency:1,dragNM:0,loadNM:4,torqueLimitNM:0.99))
-        jammed.move(720)
+        jammed.tick(seconds:4)
+        XCTAssertFalse(jammed.playing)
         XCTAssertEqual(jammed.frame.shafts.map(\.degrees),[4,-1,0])
         XCTAssertEqual(jammed.frame.inputW,0)
         XCTAssertEqual(jammed.frame.stop,"Input")
@@ -64,13 +72,15 @@ final class ConnectedDriveTests: XCTestCase {
     }
 
     func testRoseRetainsSpindleRegistrationDuringLostMotion() throws {
-        let ids = (0..<4).map { _ in CADID() }
+        let ids = (0..<5).map { _ in CADID() }
         let pattern = RoseEngine.Pattern(petals:12,gearing:2,lanes:1,diameter:38,amplitude:1,
                                          width:0.2,depth:0.1,spacing:1,meanRadius:12,camRadius:30,harmonic:0)
         var rig = CompoundMotion(joints:(0..<4).map { i in
             .init(name:"Shaft \(i)",parent:i>1 ? 1:nil,axis:i==1 ? [1,0,0]:[0,1,0],
                   pivot:[0,0,100],ratios:[i==3 ? 2:1,0,0],linear:i==1,bodies:[ids[i]])
         })
+        rig.joints.append(.init(name:"Rocker",axis:[0,1,0],pivot:[0,0,34],ratios:.zero,
+                                linear:false,bodies:[ids[4]]))
         rig.roseEngine = .init(pattern:pattern,dial:ids[2],cam:ids[3])
         let network = try Drive.Network.read(rig,wheels:[],declared:false)
         var d = try Drive.Session(network,.init(loadNM:0.1,backlashDegrees:2))
@@ -80,5 +90,7 @@ final class ConnectedDriveTests: XCTestCase {
         XCTAssertEqual(d.frame.shafts.last?.degrees,30)
         let slide = try XCTUnwrap(d.pose(rig)[ids[1]])
         XCTAssertEqual(slide.translation.x,pattern.travel(15),accuracy:1e-10)
+        let rocker = try XCTUnwrap(d.pose(rig)[ids[4]])
+        XCTAssertEqual(rocker.angle * rocker.axis.y,atan2(slide.translation.x,66),accuracy:1e-10)
     }
 }
