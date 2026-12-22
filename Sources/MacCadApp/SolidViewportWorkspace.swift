@@ -297,7 +297,9 @@ struct SolidViewportWorkspace: View {
                 }
             }
             .overlay {
-                if document.suspensionOpen && document.suspensionShowsTrails {
+                if let trace = document.sequenceStudy, let angle = document.compoundState?.angle {
+                    SequenceTrailOverlay(camera:viewportCamera,study:trace,angle:angle,box:document.sequenceBox)
+                } else if document.suspensionOpen && document.suspensionShowsTrails {
                     SuspensionTrailOverlay(document: document, camera: viewportCamera)
                 } else if let drive = document.simulationDrive, let id = document.simulationTrail {
                     MotionTrailOverlay(document: document, camera: viewportCamera, drive: drive, bodyID: id)

@@ -34,6 +34,7 @@ extension MacCadMCP {
     }()
 
     func compoundMotion(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        guard doc.sequenceDraft == nil else { throw MCPFailure("Save or discard the open Motion Sequence before controlling the rig.") }
         let revision: UInt64 = try args.required("revision"), action: String = try args.required("action")
         guard revision == doc.part.package.manifest.revision, !doc.saving else { throw MCPFailure("Finish saving and read the current revision.") }
         guard action == "checkGears" || !args.has("gearIDs") else { throw MCPFailure("Use gearIDs with checkGears.") }

@@ -35,7 +35,7 @@ extension SceneDocument {
     }
 
     func showCompound(_ controls: CompoundControls) {
-        guard let rig = part.package.manifest.compoundMotion, compoundState != nil || canOpenCompound else { return }
+        guard let rig = sequenceDraft ?? part.package.manifest.compoundMotion, compoundState != nil || canOpenCompound else { return }
         compoundPose = rig.pose(controls.channels, axes: controls.axes)
         compoundState = controls
         if !controls.playing {
@@ -49,6 +49,10 @@ extension SceneDocument {
                     guard let self, var state = self.compoundState, state.playing else { return }
                     let now = ProcessInfo.processInfo.systemUptime
                     state.angle += (now - last) * state.rpm * 6
+                    if self.sequenceDraft != nil && state.angle >= 360 {
+                        state.angle = 360
+                        state.playing = false
+                    }
                     last = now
                     self.showCompound(state)
                 }
@@ -56,7 +60,7 @@ extension SceneDocument {
         }
     }
 
-    func closeCompound() { compoundTask?.cancel(); compoundTask = nil; compoundPose = [:]; compoundState = nil }
+    func closeCompound() { compoundTask?.cancel(); compoundTask = nil; compoundPose = [:]; compoundState = nil; sequenceDraft = nil; sequenceStudy = nil; sequenceBox = true }
 }
 
 struct CompoundMotionPanel: View {
@@ -146,7 +150,10 @@ struct CompoundMotionPanel: View {
     var body: some View {
         let isClock = document.part.package.manifest.compoundMotion?.hasAlmanac == true
         let machine = document.part.package.manifest.compoundMotion?.machine
-        if let current = document.compoundState {
+        if let current = document.compoundState, let draft = document.sequenceDraft {
+            MotionSequenceEditor(document:document,rig:draft,state:current)
+            Divider()
+        } else if let current = document.compoundState {
             VStack(spacing: 7) {
                 HStack {
                     Button {
@@ -236,6 +243,10 @@ struct CompoundMotionPanel: View {
                 Button { document.showCompound(.init(playing: true)) } label: {
                     Label("Run Compound Motion", systemImage: "play.circle.fill")
                 }.buttonStyle(.borderedProminent)
+                if machine == nil && !isClock {
+                    Button("Sequence",systemImage:"timeline.selection") { document.openMotionSequence() }
+                        .help("Time the joints, trace a point and inspect sampled swept bounds.")
+                }
                 if machine != nil {
                     Button("Jog Axes", systemImage: "slider.horizontal.3") { document.showCompound(.init()) }
                         .help("Open the axis controls with playback stopped.")

@@ -249,6 +249,7 @@ struct MotionDesigner: View {
         }
         .frame(minWidth:860,idealWidth:950,minHeight:590,idealHeight:680)
         .onAppear { if report == nil { search() } }
+        .interactiveDismissDisabled(busy)
         .onChange(of: input) { _,_ in generation += 1; report = nil; playing = false; issue = "" }
         .task(id:playing) {
             guard playing, let d = best else { return }
@@ -257,7 +258,7 @@ struct MotionDesigner: View {
                 try? await Task.sleep(for:.milliseconds(32))
                 guard !Task.isCancelled else { return }
                 let n = Double(d.frames.count)
-                step = (origin + n * Date().timeIntervalSince(start) * d.rpm / 60).truncatingRemainder(dividingBy:n)
+                step = (origin + n * max(0,Date().timeIntervalSince(start)) * d.rpm / 60).truncatingRemainder(dividingBy:n)
             }
         }
     }
@@ -291,7 +292,7 @@ struct MotionDesigner: View {
                     ctx.fill(.circle(center:screen(p),radius:size),with:.color(color))
                 }
                 if let d = design {
-                    let f = d.frames[min(d.frames.count-1,Int(step))]
+                    let f = d.frames[max(0,min(d.frames.count-1,Int(step)))]
                     let box = CGRect(origin:screen(P(d.minimum.x,d.maximum.y)),
                                      size:CGSize(width:(d.maximum.x-d.minimum.x)*scale,height:(d.maximum.y-d.minimum.y)*scale))
                     ctx.stroke(Path(box),with:.color(.white.opacity(0.22)),style:.init(lineWidth:1,dash:[3,4]))

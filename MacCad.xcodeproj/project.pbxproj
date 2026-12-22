@@ -156,6 +156,7 @@
 		E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */; };
 		172685C3427D41638359558B /* PlateLayoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F4005EF737477284557EE9 /* PlateLayoutView.swift */; };
 		A5C108A50000000000000008 /* ManufacturingChecksEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */; };
+		CA5B857D91004F05AD0B4704 /* MotionSequence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CFFA778A0584B84895526EE /* MotionSequence.swift */; };
 		4CAFB52DB04348829FD03284 /* CamDesigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71E1E9F3A3C54E6CBC810319 /* CamDesigner.swift */; };
 		C2327DA5AB64482FB1B3A879 /* MotionDesigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB5E22639B2841008A89456F /* MotionDesigner.swift */; };
 		6AD3DDECB6014D758900957F /* MotionSynthesis.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1F1F7A89F954355856B610E /* MotionSynthesis.swift */; };
@@ -393,6 +394,7 @@
 		503BBDE7C7324F0CB5BDBBE1 /* AssemblyGPU.swift in Sources */ = {isa = PBXBuildFile; fileRef = 112B635824414770B5C70DA5 /* AssemblyGPU.swift */; };
 		F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000003 /* HardwareCatalogTests.swift */; };
 		A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000005 /* ManufacturingChecksTests.swift */; };
+		9C6F665F27BD49CD8B7C049E /* MotionSequenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 904E458471F64709B413DA40 /* MotionSequenceTests.swift */; };
 		12D0758BBF294A0EAD4FB9A7 /* CamDesignerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D12883D3B3294225B2A6A2BD /* CamDesignerTests.swift */; };
 		2AF0A014454E44039C81820A /* MotionSynthesisTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C1A4C7D1B1C45288CF10D1B /* MotionSynthesisTests.swift */; };
 		9420A41C75CD4A7DB9311D03 /* PrintStudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AC66A9E6ED1458A98AA6FC8 /* PrintStudioTests.swift */; };
@@ -736,6 +738,7 @@
 		C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurningRecoverySheet.swift; sourceTree = "<group>"; };
 		C8F4005EF737477284557EE9 /* PlateLayoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlateLayoutView.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksEditor.swift; sourceTree = "<group>"; };
+		5CFFA778A0584B84895526EE /* MotionSequence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionSequence.swift; sourceTree = "<group>"; };
 		71E1E9F3A3C54E6CBC810319 /* CamDesigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CamDesigner.swift; sourceTree = "<group>"; };
 		BB5E22639B2841008A89456F /* MotionDesigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionDesigner.swift; sourceTree = "<group>"; };
 		B1F1F7A89F954355856B610E /* MotionSynthesis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionSynthesis.swift; sourceTree = "<group>"; };
@@ -1016,6 +1019,7 @@
 		112B635824414770B5C70DA5 /* AssemblyGPU.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyGPU.swift; sourceTree = "<group>"; };
 		F457E5010000000000000003 /* HardwareCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalogTests.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000005 /* ManufacturingChecksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksTests.swift; sourceTree = "<group>"; };
+		904E458471F64709B413DA40 /* MotionSequenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionSequenceTests.swift; sourceTree = "<group>"; };
 		D12883D3B3294225B2A6A2BD /* CamDesignerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CamDesignerTests.swift; sourceTree = "<group>"; };
 		1C1A4C7D1B1C45288CF10D1B /* MotionSynthesisTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionSynthesisTests.swift; sourceTree = "<group>"; };
 		9AC66A9E6ED1458A98AA6FC8 /* PrintStudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintStudioTests.swift; sourceTree = "<group>"; };
@@ -1223,6 +1227,7 @@
 				112B635824414770B5C70DA5 /* AssemblyGPU.swift */,
 				F457E5010000000000000003 /* HardwareCatalogTests.swift */,
 				A5C108A50000000000000005 /* ManufacturingChecksTests.swift */,
+				904E458471F64709B413DA40 /* MotionSequenceTests.swift */,
 				D12883D3B3294225B2A6A2BD /* CamDesignerTests.swift */,
 				1C1A4C7D1B1C45288CF10D1B /* MotionSynthesisTests.swift */,
 				9AC66A9E6ED1458A98AA6FC8 /* PrintStudioTests.swift */,
@@ -1510,6 +1515,7 @@
 				C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */,
 				C8F4005EF737477284557EE9 /* PlateLayoutView.swift */,
 				A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */,
+				5CFFA778A0584B84895526EE /* MotionSequence.swift */,
 				71E1E9F3A3C54E6CBC810319 /* CamDesigner.swift */,
 				BB5E22639B2841008A89456F /* MotionDesigner.swift */,
 				B1F1F7A89F954355856B610E /* MotionSynthesis.swift */,
@@ -2091,6 +2097,7 @@
 				E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */,
 				172685C3427D41638359558B /* PlateLayoutView.swift in Sources */,
 				A5C108A50000000000000008 /* ManufacturingChecksEditor.swift in Sources */,
+				CA5B857D91004F05AD0B4704 /* MotionSequence.swift in Sources */,
 				4CAFB52DB04348829FD03284 /* CamDesigner.swift in Sources */,
 				C2327DA5AB64482FB1B3A879 /* MotionDesigner.swift in Sources */,
 				6AD3DDECB6014D758900957F /* MotionSynthesis.swift in Sources */,
@@ -2444,6 +2451,7 @@
 				503BBDE7C7324F0CB5BDBBE1 /* AssemblyGPU.swift in Sources */,
 				F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */,
 				A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */,
+				9C6F665F27BD49CD8B7C049E /* MotionSequenceTests.swift in Sources */,
 				12D0758BBF294A0EAD4FB9A7 /* CamDesignerTests.swift in Sources */,
 				2AF0A014454E44039C81820A /* MotionSynthesisTests.swift in Sources */,
 				9420A41C75CD4A7DB9311D03 /* PrintStudioTests.swift in Sources */,

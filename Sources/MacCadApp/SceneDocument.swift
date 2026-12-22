@@ -495,6 +495,9 @@ final class SceneDocument: ObservableObject {
     @Published var linkageTask: Task<Void, Never>?
     @Published var mechanismOpen = false
     @Published var flexibleOpen = false
+    @Published var sequenceDraft: CompoundMotion?
+    @Published var sequenceStudy: MotionSequence.Study?
+    @Published var sequenceBox = true
     @Published var compoundState: CompoundControls?
     var compoundTask: Task<Void, Never>?
     var compoundPose: [CADID: MotorDrive.Motion] = [:]

@@ -199,3 +199,44 @@ struct SuspensionTrailOverlay: View {
         }
     }
 }
+
+struct SequenceTrailOverlay: View {
+    @ObservedObject var camera:ViewportCamera
+    let study:MotionSequence.Study
+    let angle:Double
+    let box:Bool
+
+    var body:some View {
+        let lens = camera.value
+        Canvas { ctx, size in
+            guard size.height > 1, size.width > 1 else { return }
+            let matrix = lens.matrix(aspect:Float(size.width/size.height), relativeTo:lens.center)
+            func project(_ point:SIMD3<Double>) -> CGPoint? { lens.screenPoint(point,matrix:matrix,size:size) }
+            let tint = Color(red:0.32,green:0.97,blue:0.8)
+            let lo = study.minimum, hi = study.maximum
+            if box {
+                let corners = (0..<8).map { i in
+                    SIMD3<Double>(i&1 == 0 ? lo.x:hi.x,i&2 == 0 ? lo.y:hi.y,i&4 == 0 ? lo.z:hi.z)
+                }
+                for i in 0..<8 {
+                    for j in [1,2,4] where i&j == 0 {
+                        if let a = project(corners[i]), let b = project(corners[i+j]) {
+                            var p = Path()
+                            p.move(to:a)
+                            p.addLine(to:b)
+                            ctx.stroke(p,with:.color(.orange.opacity(0.8)),style:StrokeStyle(lineWidth:1.5,dash:[5,4]))
+                        }
+                    }
+                }
+            }
+            var trace = Path()
+            projectedPath(study.samples.lazy.map(\.point),into:&trace,project:project)
+            strokeHighlighted(trace,in:ctx,color:tint,haloOpacity:0.72,haloWidth:5,lineWidth:2)
+            let t = angle == 360 ? 360 : angle.truncatingRemainder(dividingBy:360)
+            let index = Int(((t < 0 ? t+360:t)/360 * Double(study.samples.count-1)).rounded())
+            if let pos = project(study.samples[index].point) {
+                drawTrailDot(in:ctx,at:pos,radius:5,fill:tint,stroke:trailInk)
+            }
+        }.allowsHitTesting(false)
+    }
+}
