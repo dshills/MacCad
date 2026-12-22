@@ -6,6 +6,7 @@ import Foundation
 import MacCadCore
 import MacCadSketch
 import MetalKit
+import os
 import simd
 
 extension MTLRenderCommandEncoder {
@@ -569,7 +570,12 @@ final class ViewportRenderer {
     private let faceDepth, edgeDepth, diagnosticDepth: MTLDepthStencilState
     private let axes: MTLBuffer
 
-    private final class Upload { let mesh: CachedMesh; init(_ mesh: CachedMesh) { self.mesh = mesh } }
+    // Metal buffers are completely populated before publication and never
+    // written again. Per-instance placement only mutates a copy of the metadata.
+    private final class Upload: @unchecked Sendable {
+        let mesh: CachedMesh
+        init(_ mesh: CachedMesh) { self.mesh = mesh }
+    }
     private struct SharedUpload { weak var upload: Upload? }
     private static var liveUploads: [UUID: SharedUpload] = [:]
     private static var nextSweep = 1024
@@ -679,13 +685,27 @@ final class ViewportRenderer {
     private var sectionRanges: [BodyVersion: (fill: Range<Int>, outline: Range<Int>)] = [:]
     var focusedSectionBody: BodyVersion?
     private var comparisonIDs: [UUID] = []
+    private var comparisonBuffers: Set<UUID> = []
     private var comparisonMeshes: [CachedMesh] = []
     private var contextCount = 0
 
     func setDirectComparison(_ meshes: [DisplayMesh], context: [DisplayMesh] = []) {
-        let ids = (context + meshes).map(\.id)
+        if meshes.isEmpty && context.isEmpty && comparisonIDs.isEmpty { return }
+        let all = context + meshes
+        let ids = all.map(\.id)
         guard ids != comparisonIDs || contextCount != context.count else { return }
         comparisonIDs = ids
+        // The parent assembly can disappear without changing any active body.
+        // Release its cached uploads while preserving shared instances and
+        // unrelated isolated-body buffers.
+        let next = Set(all.map(\.bufferID))
+        if !comparisonBuffers.isEmpty {
+            comparisonBuffers.subtract(next)
+            comparisonBuffers.subtract(activeBodies.lazy.map(\.bufferID))
+            for id in comparisonBuffers { meshCache[id] = nil }
+        }
+        comparisonBuffers = next
+        try? prepareUploads(all)
         comparisonMeshes = context.compactMap { try? cachedMesh(for: $0) }
         contextCount = comparisonMeshes.count
         comparisonMeshes += meshes.compactMap { try? cachedMesh(for: $0) }
@@ -749,6 +769,8 @@ final class ViewportRenderer {
             throw Failure.presentation
         }
         let bounds = view.fittedBounds, transform = view.transform(in: bounds)
+        try Task.checkCancellation()
+        try prepareUploads(bodies.lazy.map(\.mesh))
         var originValues: [SIMD4<Float>] = [], originStarts: [BodyOriginKey: UInt32] = [:]
         let surfaces = try bodies.map { body in
             try Task.checkCancellation()
@@ -1128,6 +1150,7 @@ final class ViewportRenderer {
     }
 
     func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], light: Bool = false, isolationBudget: Int = 0) throws {
+        try prepareUploads(meshes)
         assemblyBatch = nil; triedBatch = false; clearNavigationMeshes()
         usesVertexColor = false; selectedFaces = [:]; bodyRotations = [:]
         guard !meshes.isEmpty else { activeBodies = []; meshCache = [:]; writeBodyOrigins(using: []); return }
@@ -1270,6 +1293,40 @@ final class ViewportRenderer {
         origins[OriginBatch.bodies.rawValue] = bodyOrigins
     }
 
+    // Build only cold buffers in parallel. Instances with different origins share
+    // their local vertices. Cache ownership, placement and draw order stay serial.
+    private func prepareUploads(_ meshes: some Collection<DisplayMesh>) throws {
+        guard meshes.count >= 32 else { return }
+        var seen = Set<UUID>()
+        let cold = meshes.filter { mesh in
+            let id = mesh.bufferID
+            return meshCache[id] == nil && seen.insert(id).inserted && Self.liveUploads[id]?.upload == nil
+        }
+        guard cold.count >= 16 else { return }
+        let device = self.device
+        let results = OSAllocatedUnfairLock(initialState: [UUID: Result<Upload, Error>](minimumCapacity: cold.count))
+        DispatchQueue.concurrentPerform(iterations: cold.count) { i in
+            let mesh = cold[i]
+            let built = Result { try Upload(Self.buildMesh(mesh, device: device)) }
+            results.withLock { $0[mesh.bufferID] = built }
+        }
+        let built = results.withLock { $0 }
+        for mesh in cold {
+            guard let result = built[mesh.bufferID] else { throw Failure.allocation }
+            meshCache[mesh.bufferID] = remember(try result.get(), id: mesh.bufferID)
+        }
+    }
+
+    private func remember(_ upload: Upload, id: UUID) -> Upload {
+        if Self.liveUploads.count >= Self.nextSweep {
+            Self.liveUploads = Self.liveUploads.filter { $0.value.upload != nil }
+            Self.nextSweep = max(1024, Self.liveUploads.count * 2)
+        }
+        Self.liveUploads[id] = SharedUpload(upload: upload)
+        meshBuildCount += 1
+        return upload
+    }
+
     private func cachedMesh(for mesh: DisplayMesh) throws -> CachedMesh {
         let id = mesh.bufferID
         if let local = meshCache[id] { return local.mesh.placed(at: mesh.origin) }
@@ -1277,13 +1334,7 @@ final class ViewportRenderer {
         if let live = Self.liveUploads[id]?.upload, live.mesh.vertices.device === device {
             upload = live
         } else {
-            upload = try Upload(Self.buildMesh(mesh, device: device))
-            if Self.liveUploads.count >= Self.nextSweep {
-                Self.liveUploads = Self.liveUploads.filter { $0.value.upload != nil }
-                Self.nextSweep = max(1024, Self.liveUploads.count * 2)
-            }
-            Self.liveUploads[id] = SharedUpload(upload: upload)
-            meshBuildCount += 1
+            upload = try remember(Upload(Self.buildMesh(mesh, device: device)), id: id)
         }
         meshCache[id] = upload
         return upload.mesh.placed(at: mesh.origin)

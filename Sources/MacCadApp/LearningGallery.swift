@@ -4,6 +4,7 @@ import MacCadPersistence
 
 struct LearningExample: Identifiable, Codable, Hashable, Sendable {
     let id: Int; let title, difficulty, fileName, collection: String; let tags: [String]
+    let keywords: [String]?
     let exercise: String; let bodyCount, featureCount: Int; let linkedIDs: [Int]
 }
 
@@ -24,6 +25,12 @@ struct LearningGallery: Sendable {
 
     private let root: URL; let examples: [LearningExample]; let tags: [String]
 
+    private let searchText: [Data]
+
+    private static func normalized(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+    }
+
     private init() {
         root = (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent("LearningGallery")
         examples = (try? JSONDecoder().decode([LearningExample].self, from: Data(contentsOf: root.appendingPathComponent("index.json")))) ?? []
@@ -31,20 +38,30 @@ struct LearningGallery: Sendable {
         featured = navigation?.featured ?? []
         collections = navigation?.collections ?? []
         tags = Set(examples.flatMap(\.tags)).sorted()
+        let titles = Dictionary(uniqueKeysWithValues: collections.map { ($0.id, $0.title) })
+        searchText = examples.map { item in
+            let words = [item.fileName, titles[item.collection] ?? ""] + item.tags + (item.keywords ?? [])
+            return Data(Self.normalized(words.joined(separator: " ")).utf8)
+        }
     }
 
     func example(_ id: Int) -> LearningExample? { examples.first { $0.id == id } }
 
     func search(_ query: String, difficulty: String? = nil, tag: String? = nil, collection: String? = nil) -> [LearningExample] {
-        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        return examples.filter { item in
-            if let collection, item.collection != collection { return false }
-            if let difficulty, item.difficulty.caseInsensitiveCompare(difficulty) != .orderedSame { return false }
-            if let tag, !item.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { return false }
-            if terms.isEmpty { return true }
-            let keywords = item.fileName + " " + item.tags.joined(separator: " ")
-            return terms.allSatisfy { keywords.localizedStandardContains($0) }
+        let terms = Self.normalized(query).split(whereSeparator: \.isWhitespace).map(String.init)
+        // Match the number printed on a card, including the website's padded form.
+        let number = terms.count == 1 ? Int(terms[0].dropFirst(terms[0].hasPrefix("#") ? 1 : 0)) : nil
+        if terms.isEmpty, collection == nil, difficulty == nil, tag == nil { return examples }
+        let needles = terms.map { Data($0.utf8) }
+        var matches: [LearningExample] = []
+        for (index, item) in examples.enumerated() {
+            if let number, number != item.id { continue }
+            if let collection, item.collection != collection { continue }
+            if let difficulty, item.difficulty.caseInsensitiveCompare(difficulty) != .orderedSame { continue }
+            if let tag, !item.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { continue }
+            if number != nil || needles.allSatisfy({ searchText[index].range(of: $0) != nil }) { matches.append(item) }
         }
+        return matches
     }
 
     func thumbnailURL(_ example: LearningExample) -> URL { root.appendingPathComponent("\(example.id).jpg") }
@@ -194,10 +211,25 @@ struct LearningGalleryView: View {
         }.padding(.horizontal, 22).padding(.vertical, 16)
     }
 
+    // Avoid reopening and decoding the same JPEG on each filter or scroll update.
+    private static let previews: NSCache<NSNumber, NSImage> = {
+        let cache = NSCache<NSNumber, NSImage>()
+        cache.countLimit = 32
+        return cache
+    }()
+
+    private func thumbnail(_ item: LearningExample) -> NSImage? {
+        let key = NSNumber(value: item.id)
+        if let image = Self.previews.object(forKey: key) { return image }
+        guard let image = NSImage(contentsOf: gallery.thumbnailURL(item)) else { return nil }
+        Self.previews.setObject(image, forKey: key)
+        return image
+    }
+
     private func preview(_ item: LearningExample) -> some View {
         ZStack {
             Color(red: 0.06, green: 0.08, blue: 0.10)
-            if let image = NSImage(contentsOf: gallery.thumbnailURL(item)) {
+            if let image = thumbnail(item) {
                 Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true)
             } else {
                 Image(systemName: "cube").font(.largeTitle).foregroundStyle(.white)

@@ -423,7 +423,7 @@ private extension PartTemplate {
             }
         }
         if let offset { expressions.append(try binding(.planeOffset, offset)) }
-        let section = try SketchParameters(frame: SketchFrame(plane), draft: draft,
+        let section = SketchParameters(frame: SketchFrame(plane), draft: draft,
                                            planeOffset: try offset.map { try eval($0, values: values) } ?? 0)
         return Feature(.sketch(section), inputs: [.datum(plane)], name: name, expressions: expressions)
     }

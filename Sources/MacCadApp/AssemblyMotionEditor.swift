@@ -391,7 +391,7 @@ struct AssemblyMotionEditor: View {
     }
 
     private func travelSlider(_ value: Double, in range: ClosedRange<Double>, label: String,
-                              accessibilityValue: String, onChange: @escaping (Double) -> Void) -> some View {
+                              accessibilityValue: String, onChange: @escaping @MainActor @Sendable (Double) -> Void) -> some View {
         let clamped = min(range.upperBound, max(range.lowerBound, value))
         return Slider(value: Binding(get: { clamped }, set: onChange), in: range)
             .accessibilityLabel(label).accessibilityValue(accessibilityValue)

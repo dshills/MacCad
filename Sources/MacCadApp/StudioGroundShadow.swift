@@ -124,7 +124,10 @@ final class StudioGroundShadow {
               encodeBlur(mask, writingTo: blur, direction: SIMD2(1, 0), on: command),
               encodeBlur(blur, writingTo: mask, direction: SIMD2(0, 1), on: command) else { return nil }
         let completed = OSAllocatedUnfairLock(initialState: false)
-        command.addCompletedHandler { cmd in completed.withLock { $0 = cmd.status == .completed } }
+        command.addCompletedHandler { cmd in
+            let succeeded = cmd.status == .completed
+            completed.withLock { $0 = succeeded }
+        }
         cached = Cached(key: key, receiver: receiver, completed: completed)
         maskPassCount += 1
         return receiver

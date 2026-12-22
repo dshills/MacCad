@@ -656,7 +656,7 @@ struct SpatialEditor: View {
     private var construction: some View {
         let link = draft.stations[index].link
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Position", selection: Binding(get: { draft.stations[index].link?.kind }, set: place)) {
+            Picker("Position", selection: Binding(get: { draft.stations.indices.contains(index) ? draft.stations[index].link?.kind : nil }, set: { place($0) })) {
                 Text("Coordinates").tag(SpatialSketch.Link.Kind?.none)
                 ForEach(SpatialSketch.Link.Kind.allCases, id: \.self) { kind in
                     if index > 1 || kind != .between { Text(kind.rawValue.capitalized).tag(Optional(kind)) }
@@ -691,7 +691,7 @@ struct SpatialEditor: View {
         .map($draft.stations[index].link, get: { $0?[keyPath: key] ?? fallback }, set: { $0?[keyPath: key] = $1 })
     }
     private func place(_ kind: SpatialSketch.Link.Kind?) {
-        guard index > 0 else { return }
+        guard index > 0, draft.stations.indices.contains(index) else { return }
         var s = draft.stations[index]
         let points = (try? resolved().solved()) ?? draft.stations.map(\.point)
         s.point = kind == .none ? points[index] : (kind == .offset ? points[index] - points[index - 1] : .zero)

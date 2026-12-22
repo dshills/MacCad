@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.40.0](docs/whats-new.md#maccad-0400) · Torricelli and Machine Controls, build 43, December 2026.
+**Current release** · [MacCad 0.41.0](docs/whats-new.md#maccad-0410) · Example Gallery and faster assembly previews, build 44, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 

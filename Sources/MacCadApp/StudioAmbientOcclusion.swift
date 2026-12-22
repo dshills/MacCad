@@ -72,7 +72,10 @@ final class StudioAmbientOcclusion {
         guard encodeNormals(targets, on: command, drawing: drawNormals),
               command.drawScreen(samplePipeline, into: targets.occlusion, bind: { bind(targets, frame, to: $0) }) else { return nil }
         let completed = OSAllocatedUnfairLock(initialState: false)
-        command.addCompletedHandler { cmd in completed.withLock { $0 = cmd.status == .completed } }
+        command.addCompletedHandler { cmd in
+            let succeeded = cmd.status == .completed
+            completed.withLock { $0 = succeeded }
+        }
         cached = Cached(key: key, frame: frame, completed: completed)
         samplePassCount += 1
         return frame

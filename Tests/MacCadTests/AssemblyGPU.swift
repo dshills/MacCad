@@ -301,6 +301,38 @@ final class AssemblyGPU: XCTestCase {
         }
     }
 
+    @MainActor func testColdAssemblyUploadsReuseInstancesAndOtherWindows() async throws {
+        let service = geometry
+        var meshes: [DisplayMesh] = []
+        for width in 1...20 {
+            let scene = try await service.scene(for: service.box(width: Double(width), depth: 2, height: 1))
+            meshes.append(scene.mesh)
+        }
+        let first = try ViewportRenderer(), second = try ViewportRenderer()
+        try first.setMeshes(meshes + meshes)
+        XCTAssertEqual(first.meshBuildCount, 20)
+        try second.setMeshes(meshes + meshes)
+        XCTAssertEqual(second.meshBuildCount, 0)
+        try first.setMeshes([])
+        try first.setMeshes(meshes)
+        XCTAssertEqual(first.meshBuildCount, 20)
+    }
+
+    @MainActor func testDismissingContextReleasesOnlyComparisonUploads() async throws {
+        let service = geometry
+        let active = try await service.scene(for: service.box(width: 6, depth: 4, height: 5)).mesh
+        let neighbor = try await service.scene(for: service.box(width: 1, depth: 2, height: 3)).mesh
+        let renderer = try ViewportRenderer()
+        try renderer.setMesh(active)
+        renderer.setDirectComparison([active], context: [neighbor])
+        XCTAssertEqual(renderer.meshBuildCount, 2)
+        renderer.setDirectComparison([])
+        renderer.setDirectComparison([active])
+        XCTAssertEqual(renderer.meshBuildCount, 2)
+        renderer.setDirectComparison([], context: [neighbor])
+        XCTAssertEqual(renderer.meshBuildCount, 3)
+    }
+
     @MainActor func testVisibleLeadersAgreeWithReferenceScan() async throws {
         let service = geometry, mesh = try await service.scene(for: service.box(width: 1, depth: 1, height: 1)).mesh
         let renderer = try ViewportRenderer()

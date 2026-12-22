@@ -269,7 +269,7 @@ struct ModalActionFooter: View {
     }
 }
 
-extension Binding where Value == Bool {
+@MainActor extension Binding where Value == Bool {
     static func isPresent<T>(_ optional: Binding<T?>) -> Binding<Bool> {
         Binding(get: { optional.wrappedValue != nil }, set: { if !$0 { optional.wrappedValue = nil } })
     }
@@ -285,7 +285,7 @@ extension Binding where Value == Bool {
     }
 }
 
-extension Binding {
+@MainActor extension Binding {
     static func optional(_ source: Binding<Value?>, default fallback: @escaping @autoclosure () -> Value) -> Binding<Value> {
         Binding(get: { source.wrappedValue ?? fallback() }, set: { source.wrappedValue = $0 })
     }

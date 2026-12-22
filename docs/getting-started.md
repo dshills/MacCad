@@ -58,7 +58,7 @@ MacCad remembers your step between launches. Save the design with **⌘S** to ke
 
 Press **F1** (or **fn F1** on a keyboard that controls brightness) for the current tool. The **?** buttons in inspectors also open illustrated instructions. Try [**Help → MacCad Help Center**](screenshots/learning-help.png) and search for *hollow out a solid* to find Shell, or *shortcuts* to see keyboard controls. The articles and images work offline.
 
-Open [**Help → Example Gallery**](screenshots/example-collections.png). Choose a [collection](../Examples/README.md#browse-by-collection), level or feature, then choose a thumbnail. Try **Machine tools** and search for **Torricelli** to find the lathe. **Reset** clears the filters and keeps your search. **Teach Me** opens a tour where available or a short exercise beside the model. **Open a Copy** opens an untitled editable document. **Save Project…** creates a new folder with the model and its linked sources. Use this for assemblies such as Regent when you want to edit a source and refresh its parent.
+Open [**Help → Example Gallery**](screenshots/example-collections.png). Choose a [collection](../Examples/README.md#browse-by-collection), level or feature, then choose a thumbnail. Try **Machine tools** and search for **metal lathe** to find Torricelli. Enter **#339** to go straight to its card. **Reset** clears the filters and keeps your search. **Teach Me** opens a tour where available or a short exercise beside the model. **Open a Copy** opens an untitled editable document. **Save Project…** creates a new folder with the model and its linked sources. Use this for assemblies such as Regent when you want to edit a source and refresh its parent.
 
 ## Open an example
 

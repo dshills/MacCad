@@ -76,7 +76,7 @@ struct MacCadMCP {
         keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
 
     static let jsonEncoder = JSONEncoder()
-    static let jsonDecoder = JSONDecoder()
+    nonisolated static let jsonDecoder = JSONDecoder()
     static let posixLocale = Locale(identifier: "en_US_POSIX")
     static let string: Object = ["type": "string"]
     static let number: Object = ["type": "number"]
@@ -820,7 +820,7 @@ struct MacCadMCP {
                 case "maccad_export_bend_csv":
                     guard sheet.bendCount > 0 else { throw MCPFailure("Add a bend before exporting a bend table.") }
                     return (try args.path(extensions: ["csv"]), sheet.bendCSV())
-                case "maccad_export_flat_svg": return (try args.path(extensions: ["svg"]), try sheet.flatSVG(includeBends: bends))
+                case "maccad_export_flat_svg": return (try args.path(extensions: ["svg"]), sheet.flatSVG(includeBends: bends))
                 default: return (try args.path(extensions: ["dxf"]), try sheet.flatDXF(includeBends: bends))
                 }
             }()

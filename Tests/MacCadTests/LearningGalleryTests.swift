@@ -14,6 +14,9 @@ final class LearningGalleryTests: XCTestCase {
         XCTAssertTrue(rows.allSatisfy { $0["collection"] as? String == "machine-tools" })
         XCTAssertEqual(result.value["total"] as? Int, LearningGallery.shared.search("", collection: "machine-tools").count)
         XCTAssertTrue(try XCTUnwrap(result.value["featured"] as? [Int]).contains(339))
+        let drone = try await api.call("maccad_examples", ["action": "list", "query": "folding drone", "collection": "transport"])
+        XCTAssertEqual(drone.value["total"] as? Int, 1)
+        XCTAssertEqual(drone.value["featured"] as? [Int], [338])
     }
 
     func testOfflineGalleryResourcesAndCombinedSearch() throws {
@@ -29,6 +32,10 @@ final class LearningGalleryTests: XCTestCase {
         XCTAssertEqual(gallery.featured.compactMap(gallery.example).map(\.id), gallery.featured)
         XCTAssertEqual(gallery.search("Torricelli", difficulty: "advanced", collection: "machine-tools").map(\.id), [339])
         XCTAssertTrue(gallery.search("Torricelli", collection: "transport").isEmpty)
+        XCTAssertEqual(gallery.search("#339").map(\.id), [339])
+        XCTAssertEqual(gallery.search("001").map(\.id), [1])
+        XCTAssertEqual(gallery.search("metal lathe", collection: "machine-tools").map(\.id), [339])
+        XCTAssertEqual(gallery.search("CÁMERA Argento").map(\.id), [296])
         for item in gallery.examples {
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: gallery.thumbnailURL(item).path), item.fileName)
             XCTAssertFalse(try gallery.manifestData(item).isEmpty, item.fileName)

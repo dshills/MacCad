@@ -77,8 +77,8 @@ func enumPicker<V: Hashable & CaseIterable & RawRepresentable>(_ title: String, 
     Picker(title, selection: selection) { ForEach(V.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
 }
 
-private func bound<V>(_ value: V, _ set: @escaping @MainActor (V) -> Void) -> Binding<V> {
-    Binding(get: { value }, set: { set($0) })
+@MainActor private func bound<V: Sendable>(_ value: V, _ set: @escaping @MainActor @Sendable (V) -> Void) -> Binding<V> {
+    Binding(get: { value }, set: set)
 }
 
 struct ErrorBanner: View {
@@ -1785,7 +1785,7 @@ struct WorkspaceView: View {
     }
 
     private func planeAngleField(label: String, field: ModelInputError.Field, angle: SketchDimensionInput, text: String, issue: String?,
-                                 bounds: ClosedRange<Double>, set: @escaping (String) -> Void, submit: @escaping () -> Void) -> some View {
+                                 bounds: ClosedRange<Double>, set: @escaping @MainActor @Sendable (String) -> Void, submit: @escaping () -> Void) -> some View {
         supportDimensionField(title: "Angle (°)", label: label, field: field, input: angle, text: text,
                               settled: angle.formula?.localized() ?? Dimensions.formatAngle(angle.value),
                               issue: issue, step: .pi / 180, bounds: bounds, color: style.count, set: set, submit: submit)
@@ -1793,7 +1793,7 @@ struct WorkspaceView: View {
 
     private func supportDimensionField(title: String, label: String, field: ModelInputError.Field, input: SketchDimensionInput?,
                                        text: String, settled: String, issue: String?, step: Double, bounds: ClosedRange<Double>?,
-                                       color: Color, set: @escaping (String) -> Void, submit: @escaping () -> Void) -> some View {
+                                       color: Color, set: @escaping @MainActor @Sendable (String) -> Void, submit: @escaping () -> Void) -> some View {
         let scrub: ModelDimensionField.Scrub? = if let input, let bounds, issue == nil, !document.isWorking {
             .init(value: input.value, step: step, bounds: bounds) { document.scrubSketchSupport(field, to: $0, gesture: $1) }
         } else { nil }
@@ -4484,12 +4484,12 @@ private struct ModelingInspectorView: View {
     private func bodyListRow<Extra: View>(_ title: String, accessibility: String? = nil, version: BodyVersion,
                                           choices: [EvaluatedBody], removeTitle: String, removeHelp: String,
                                           issueField: ModelInputError.Field = .target,
-                                          select: @escaping (BodyVersion) -> Void, remove: @escaping () -> Void,
+                                          select: @escaping @MainActor @Sendable (BodyVersion) -> Void, remove: @escaping () -> Void,
                                           @ViewBuilder extra: () -> Extra = { EmptyView() }) -> some View {
         let names = document.bodyDisplayNames
         let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
         return HStack(spacing: 7) {
-            Picker(title, selection: Binding(get: { version }, set: select)) {
+            Picker(title, selection: bound(version, select)) {
                 if !choices.contains(where: { $0.version == version }) {
                     Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
                 }

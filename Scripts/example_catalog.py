@@ -26,6 +26,10 @@ def read_catalog():
         raise ValueError("Each package must have a matching Examples/catalog.json entry")
     for row in rows:
         n = row["id"]
+        for key in ("tags", "keywords"):
+            words = row.get(key, [])
+            if not isinstance(words, list) or not all(isinstance(word, str) and word.strip() for word in words):
+                raise ValueError(f"Invalid {key} for example {n}: expected an array of nonempty strings")
         if (row["fileName"] != f"{n:02d} {row['title']}.maccad" or not row["exercise"].strip()
                 or not row["tags"] or row["difficulty"] not in ("Beginner", "Intermediate", "Advanced")
                 or row["thumbnail"] != f"thumbnails/{n}.jpg"

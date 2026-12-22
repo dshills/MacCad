@@ -7381,6 +7381,11 @@
         "screenshots/273-rettifilo.webp",
         "screenshots/273-monza.webp",
         "screenshots/273-officina.webp"
+      ],
+      "keywords": [
+        "F1",
+        "Formula 1",
+        "race car"
       ]
     },
     {
@@ -7517,6 +7522,11 @@
       "guide": "collections/transport.md#278-portofino-runabout",
       "media": [
         "screenshots/278-portofino.png"
+      ],
+      "keywords": [
+        "boat",
+        "speedboat",
+        "yacht"
       ]
     },
     {
@@ -7971,6 +7981,11 @@
         "drawings/294-exploded.pdf",
         "screenshots/294-work.webp",
         "screenshots/294-travel.png"
+      ],
+      "keywords": [
+        "CNC",
+        "5-axis mill",
+        "milling"
       ]
     },
     {
@@ -8029,6 +8044,11 @@
       "guide": "collections/products.md#296-argento-rangefinder",
       "media": [
         "screenshots/296-argento.png"
+      ],
+      "keywords": [
+        "camera",
+        "lens",
+        "photography"
       ]
     },
     {
@@ -9108,6 +9128,11 @@
       "media": [
         "screenshots/338-falco.png",
         "videos/338-falco.mp4"
+      ],
+      "keywords": [
+        "folding drone",
+        "quadcopter",
+        "UAV"
       ]
     },
     {
@@ -9135,6 +9160,11 @@
       "guide": "collections/machine-tools.md#339-torricelli",
       "media": [
         "screenshots/339-torricelli.png"
+      ],
+      "keywords": [
+        "metal lathe",
+        "turning",
+        "toolroom"
       ]
     }
   ]

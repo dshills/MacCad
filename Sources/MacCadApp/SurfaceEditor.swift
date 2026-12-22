@@ -514,7 +514,7 @@ struct SurfaceEditor: View {
                         }
                         VStack(alignment: .leading) {
                             Text("Weight").font(.caption)
-                            field("Weight", Binding(get: { c.poles.indices.contains(ui.pole) ? c.weights?[ui.pole] ?? 1 : 1 }, set: setWeight))
+                            field("Weight", Binding(get: { c.poles.indices.contains(ui.pole) ? c.weights?[ui.pole] ?? 1 : 1 }, set: { setWeight($0) }))
                         }
                     }
                     Divider()
@@ -1125,7 +1125,7 @@ private struct SurfaceNet: View {
             ctx.stroke(border, with: .color(white), lineWidth: 0.55)
         }
     }
-    private func project(_ point: SIMD3<Double>) -> SIMD2<Double> {
+    private nonisolated func project(_ point: SIMD3<Double>) -> SIMD2<Double> {
         plan ? [point.x, point.y] : [point.x + 0.52 * point.y, point.z + 0.40 * point.y - 0.19 * point.x]
     }
     private func net(size: CGSize) -> some View {

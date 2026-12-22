@@ -19,7 +19,7 @@ final class MCPServer {
         init<T: Encodable>(_ value: T) throws { bytes = try MCPServer.encoder.encode(value) }
     }
 
-    private static let encoder = JSONEncoder()
+    nonisolated private static let encoder = JSONEncoder()
 
     struct ToolResult {
         let value: Object

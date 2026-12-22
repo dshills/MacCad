@@ -3444,7 +3444,6 @@ final class PhaseThreePartBTests: XCTestCase {
             let state = await document.waitForMeasurement()
             if case .reading(let result) = state { return result }
             return try XCTUnwrap(nil, "Expected center distance, received \(state).")
-            return try XCTUnwrap(nil, "Center distance did not publish.")
         }
         let reading = try await currentReading(), span = try XCTUnwrap(reading.span)
         XCTAssertEqual(reading.mode, .distance); XCTAssertEqual(reading.magnitude, 22, accuracy: 1e-8)

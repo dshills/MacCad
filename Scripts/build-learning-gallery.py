@@ -66,7 +66,11 @@ def build(output):
                 previous.unlink()
     fields = ("id", "title", "fileName", "difficulty", "tags", "exercise", "bodyCount",
               "featureCount", "linkedIDs", "collection")
-    write_json(output / "index.json", [{k: row[k] for k in fields} for row in rows])
+    index = [{k: row[k] for k in fields} for row in rows]
+    for item, row in zip(index, rows):
+        if row.get("keywords"):
+            item["keywords"] = row["keywords"]
+    write_json(output / "index.json", index)
     write_json(output / "collections.json", catalog)
     print(f"Bundled {len(rows)} examples in {output}")
 
