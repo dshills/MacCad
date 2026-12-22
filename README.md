@@ -17,11 +17,19 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;the&nbsp;public&nbsp;release</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">318&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0350">What’s&nbsp;new</a>
+  <a href="Examples/README.md">325&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0360">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
+
+## A machine that draws butterflies · [0.36 preview](docs/whats-new.md#maccad-0360)
+
+[![Watch Scrivano’s brass hand draw a butterfly with a green quill](Examples/screenshots/324-scrivano.png)](Examples/videos/324-scrivano.mp4)
+
+[Watch Scrivano write](Examples/videos/324-scrivano.mp4). Three cam profiles guide the pen. [Give it your own handwriting](docs/writing-machine.md) or [ask your AI to redesign the drive](docs/mcp.md#invent-a-writing-machine).
+
+[Design around a path](docs/inverse-design.md) · [Turn a crank by hand](docs/drive-playground.md) · [Build a removable axle](docs/construction-planner.md)
 
 ## Make a forest dance · [0.35.0](docs/whats-new.md#maccad-0350)
 

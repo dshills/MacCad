@@ -133,3 +133,15 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-70.** Cam Designer shall derive disk and face-groove geometry from roller dimensions and timed travel. Report pressure, profile and curvature limits. Preserve body identity when updating a recognized set. A follower timing change shall update both the generated profile and its motion.
 
 **MOD-71.** Motion Sequence shall stage several eligible compound joint edits over one primary turn, trace a body point including parent motion, and report sampled bounds and rates. Commit staged edits together. Expose MOD-69 through MOD-71 via MCP, with revision checks, nonmutating previews and undoable edits.
+
+**MOD-72.** Extend Motion Designer with phase targets, a coordinated rotary chain and fabrication ranking. Compare the target with achieved traces and include explicit arrival angles in the peak error gate. Build an editable linkage with reproducible playback.
+
+**MOD-73.** For supported roller cam sets, derive contact from the rebuilt walls. Evaluate slide loading at constant shaft speed, including mass, gravity, spring return and dry friction. Report separation and torque estimates with explicit limits.
+
+**MOD-74.** Generate replaceable X, Y and lift cams from strokes, lettering or plain SVG path data. Derive nib position and ink from the rebuilt profile edges without pen keyframes. Support SVG export, Studio stills and movies.
+
+**MOD-75.** Drive Playground shall let the user scrub the handle, select a roller, inspect a trail, play slowly and locate torque and travel stops. Provide ideal crank, spring, clutch, ratchet and escapement inputs without altering the saved rig.
+
+**MOD-76.** Construction Planner shall compare removable axle layouts at an axis-aligned cylindrical seat, check solid overlap and axial insertion order, and build the checked hardware as one undoable edit. Supply an illustrated order, parts list, STEP, and drawings and meshes for fabricated parts.
+
+**MOD-77.** Expose MOD-72 through MOD-76 through MCP. Allow an agent to compare constraints, preview a choice without committing, reject stale or infeasible edits, apply a revision and inspect the resulting geometry and playback. Support a compact desk with M3 mounting and explicit printer margin.

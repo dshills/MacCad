@@ -1,6 +1,21 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.36.0
+
+**The Inventor’s Workshop** · Local development build
+
+[![A brass hand drawing a butterfly on ivory paper](screenshots/324-signature.png)](../Examples/videos/324-scrivano.mp4)
+
+- **Start with a path.** [Motion Designer](inverse-design.md) compares four mechanism families. Set arrival angles, rank for fabrication and inspect the largest miss. Try Galileo and Fibonacci.
+- **Study the load.** Follow [Piccolo’s rollers](drive-playground.md) as they separate from the cams. Adjust speed, gravity, spring return, mass and friction.
+- **Make a machine write.** [Scrivano](writing-machine.md) traces a butterfly. Stella connects stars and Calligrafia writes a name. Change the artwork to recut all three cams and export the resulting ink.
+- **Turn the handle.** [Drive Playground](drive-playground.md#change-the-input) lets you try a spring, ratchet, clutch or escapement, see torque limits and stop at a travel limit.
+- **Plan the assembly.** [Construction Planner](construction-planner.md) checks bearing seats and insertion order. Export illustrations, parts, STEP, SVG and STL from a checked axle plan.
+- **Set a design challenge.** [Use MCP](mcp.md#invent-a-writing-machine) to compare three solutions under a torque and printer constraint, try a smaller drawing, rebuild and measure the result.
+
+Find all seven models under **Help → Example Gallery → Inventor**. They are editable digital studies. The load estimates and geometric checks have not been validated on physical machines.
 
 ## MacCad 0.35.0
 
