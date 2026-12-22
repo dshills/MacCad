@@ -8035,6 +8035,7 @@ private struct ModelingSheets: ViewModifier {
             .sheet(isPresented: $document.shapeStudyOpen) { ShapeStudyPanel(document: document) }
             .sheet(item: $document.sculptEditor) { SculptEditor(document: document, item: $0) }
             .sheet(item: $document.surfaceEditor) { SurfaceEditor(document: document, item: $0) }
+            .sheet(isPresented: $document.robotSetupOpen) { RobotSetupEditor(document: document) }
             .sheet(isPresented: $document.flexibleOpen) { FlexibleEditor(document: document) }
             .sheet(isPresented: $document.linkageOpen) { LinkageEditor(document: document) }
             .sheet(isPresented: $document.motionDesignerOpen) { MotionDesigner(document: document) }

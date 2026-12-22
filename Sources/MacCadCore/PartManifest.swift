@@ -1151,6 +1151,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var mechanism: AssemblyMechanism?
     public var suspension: SuspensionStudy?
     public var compoundMotion: CompoundMotion?
+    public var robotCell: RobotCell?
     public var flexibleComponents: [FlexibleComponent]?
     private var savedAssemblyJoints: [AssemblyJoint]?
     public var assemblyJoints: [AssemblyJoint] { savedAssemblyJoints ?? [] }
@@ -1172,7 +1173,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case motorDrive, designRequirements
         case savedDimensionLinks = "dimensionLinks"
         case explodedLayout = "explodedView"
-        case mechanism, suspension, compoundMotion, flexibleComponents
+        case mechanism, suspension, compoundMotion, robotCell, flexibleComponents
         case savedAssemblyJoints = "assemblyJoints"
         case savedScrewDrives = "screwDrives"
         case savedParameterIdentities = "parameterIdentities"
@@ -1305,7 +1306,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         "schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
         "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
         "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "dimensionLinks", "manufacturingDefinitions",
-        "explodedView", "mechanism", "suspension", "compoundMotion", "flexibleComponents",
+        "explodedView", "mechanism", "suspension", "compoundMotion", "robotCell", "flexibleComponents",
         "assemblyJoints", "screwDrives", "parameterIdentities", "lockedParameterIds",
         "configurations", "configurationRules", "savedCameraViews", "components"
     ]
@@ -1336,6 +1337,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         savedDimensionLinks = try o.getPresent("dimensionLinks")
         explodedView = try o.getPresent("explodedView")
         mechanism = try o.getPresent("mechanism"); suspension = try o.getPresent("suspension")
+        robotCell = try o.getPresent("robotCell")
         compoundMotion = try o.getPresent("compoundMotion"); flexibleComponents = try o.getPresent("flexibleComponents")
         savedAssemblyJoints = nil; savedScrewDrives = nil
         try setAssemblyConfiguration(.init(joints: try o.get("assemblyJoints", default: []), drives: try o.get("screwDrives", default: [])))
@@ -2057,6 +2059,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
                                + screwDrives.flatMap { [$0.shaft.bodyID, $0.nut.bodyID] })
         try suspension?.validate()
         try compoundMotion?.validate(members: bodyIds)
+        try robotCell?.validate(members: bodyIds)
         if let flexibleComponents { try FlexibleComponent.validate(flexibleComponents, bodies: bodyIds) }
         if let mechanism {
             try mechanism.validate()

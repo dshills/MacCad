@@ -1666,6 +1666,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Right-Angle Drive…", #selector(rightAngleDrive), to: modeling)
         add("Drive Engineering…", #selector(driveEngineering), to: modeling)
         add("Precision Inspection…", #selector(precisionInspection), to: modeling)
+        docCmd("Robot Cell…", to: modeling, when: \.canOpenRobot) { $0.openRobot() }
         docCmd("Compound Motion…", to: modeling, when: \.canOpenCompound) { $0.showMachineControls() }
         docCmd("Structural Study…", to: modeling, when: { $0.canStartFeature && !$0.part.active.isEmpty }) { $0.openStructuralStudy() }
         docCmd("Optimize Under Load…", to: modeling, when: \.canOptimizeLoads) { $0.openLoadOptimization() }
