@@ -73,9 +73,14 @@ public struct ToolroomTurning: Codable, Equatable, Sendable {
     public func reading(at fraction: Double) throws -> Reading {
         try validatePath()
         guard (0...1).contains(fraction) else { throw ModelInputError("Choose a cut position from zero to one.") }
-        let time = fraction * Double(passCount)
+        // Fractions at authored stations round-trip through division by
+        // passCount. Snap back before clipping to avoid a sub-ulp cut strip
+        // at the first frame of a pass, or a stale pass at a handover.
+        let raw = fraction * Double(passCount)
+        let time = abs(raw - raw.rounded()) < 1e-12 ? raw.rounded() : raw
         let pass = min(Int(time), passCount - 1)
-        let local = time - Double(pass)
+        let progress = time - Double(pass)
+        let local = [0.1, 0.2, 0.9].first { abs(progress - $0) < 1e-12 } ?? progress
         let threaded = pass == steps.count
         var lands = Array(steps.prefix(pass))
         let prior = lands.last?.radius ?? radius
