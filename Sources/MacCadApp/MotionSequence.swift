@@ -45,7 +45,7 @@ enum MotionSequence {
     }
 
     static func canTime(_ rig: CompoundMotion, _ index:Int) -> Bool {
-        guard rig.joints.indices.contains(index), rig.machine == nil, !rig.hasAlmanac else { return false }
+        guard rig.joints.indices.contains(index), rig.machine == nil, rig.writingBank == nil, !rig.hasAlmanac else { return false }
         let j = rig.joints[index]
         return j.stepDegrees == nil && j.pickup == nil && j.indicator == nil
     }
@@ -311,7 +311,7 @@ struct MotionSequenceEditor: View {
             Button { update { if $0.angle >= 360 { $0.angle = 0 }; $0.playing.toggle() } } label: {
                 Image(systemName:state.playing ? "pause.fill":"play.fill")
             }.accessibilityLabel(state.playing ? "Pause":"Play")
-            Picker("Joint",selection:Binding(get:{index},set:select)) {
+            Picker("Joint",selection:Binding(get:{index},set:{ select($0) })) {
                 ForEach(rig.joints.indices,id:\.self) { i in
                     Text("\(i+1) · \(rig.joints[i].name)").tag(i)
                 }

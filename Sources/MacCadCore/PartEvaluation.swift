@@ -1419,6 +1419,10 @@ public struct PartEvaluator: Sendable {
                   includingAssembly: Bool = true) async throws -> PartEvaluation {
         var package = package
         let parameterBlocks = try resolvedParameterBlocks ?? package.manifest.resolveParameters()
+        if var bank = package.manifest.compoundMotion?.writingBank {
+            try bank.read(package.manifest.features)
+            package.manifest.compoundMotion?.writingBank = bank
+        }
         if !package.manifest.components.isEmpty || package.manifest.features.contains(where: { $0.componentID != nil }) {
             let componentIDs = Set(package.manifest.components.map(\.id))
             let ownership = package.manifest.componentOwnership

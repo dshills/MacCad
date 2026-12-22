@@ -100,6 +100,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         }
     }
     public var joints: [Joint]
+    public var writingBank: WritingBank?
     public var machine: FiveAxisMachine?
     public init(joints: [Joint]) { self.joints = joints }
 
@@ -149,6 +150,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
                 }
             }
         }
+        try writingBank?.validate(self)
         try machine?.validate(joints)
         guard !assigned.isEmpty else { throw ModelInputError("Attach a body to the motion study.") }
     }
@@ -161,10 +163,13 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         let calendar = hasAlmanac ? Almanac(input) : nil
         let position = axes ?? machine?.programmed(input.x)
         let payload = Set(machine?.payload ?? [])
+        let contacts = writingBank?.travel(input.x)
         for (index,joint) in joints.enumerated() {
             let phase = simd_dot(joint.ratios, input)
             let value: Double
-            if let channel = machine?.axes.firstIndex(of: index), let position { value = position.values[channel] }
+            if let contacts, let bank = writingBank, (1...6).contains(index) {
+                value = contacts[(index-1)%3] * ((4...5).contains(index) ? bank.gain : 1)
+            } else if let channel = machine?.axes.firstIndex(of: index), let position { value = position.values[channel] }
             else if let indicator = joint.indicator, let calendar { value = calendar.angle(indicator) }
             else if let swing = joint.swing { value = swing * sin(phase.remainder(dividingBy: 360) * .pi / 180) }
             else if let step = joint.stepDegrees { value = (phase / step).rounded() * step }

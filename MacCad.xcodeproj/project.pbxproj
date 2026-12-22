@@ -188,6 +188,7 @@
 		1F48FA18F63411D6741174AE /* LinkedAssembly.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EA91691C628D3FB70B80AE1 /* LinkedAssembly.swift */; };
 		F457E5010000000000000002 /* HardwareCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000001 /* HardwareCatalog.swift */; };
 		A5C108A50000000000000002 /* ManufacturingChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000001 /* ManufacturingChecks.swift */; };
+		E9BB1895756549C99B04153B /* WritingBank.swift in Sources */ = {isa = PBXBuildFile; fileRef = 396369579A004A8A80BCFAD3 /* WritingBank.swift */; };
 		B633F21E10DA4C5BA08D6580 /* ThreadCoupon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3076A1CC3F02469EB59F82F9 /* ThreadCoupon.swift */; };
 		A5C108A50000000000000004 /* ManufacturingCorrectionPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000003 /* ManufacturingCorrectionPreview.swift */; };
 		F110A7101C23400000000002 /* FittedPartGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000001 /* FittedPartGeometry.swift */; };
@@ -770,6 +771,7 @@
 		4EA91691C628D3FB70B80AE1 /* LinkedAssembly.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedAssembly.swift; sourceTree = "<group>"; };
 		F457E5010000000000000001 /* HardwareCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalog.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000001 /* ManufacturingChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecks.swift; sourceTree = "<group>"; };
+		396369579A004A8A80BCFAD3 /* WritingBank.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WritingBank.swift; sourceTree = "<group>"; };
 		3076A1CC3F02469EB59F82F9 /* ThreadCoupon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadCoupon.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000003 /* ManufacturingCorrectionPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingCorrectionPreview.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000001 /* FittedPartGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartGeometry.swift; sourceTree = "<group>"; };
@@ -1410,6 +1412,7 @@
 				4EA91691C628D3FB70B80AE1 /* LinkedAssembly.swift */,
 				F457E5010000000000000001 /* HardwareCatalog.swift */,
 				A5C108A50000000000000001 /* ManufacturingChecks.swift */,
+				396369579A004A8A80BCFAD3 /* WritingBank.swift */,
 				3076A1CC3F02469EB59F82F9 /* ThreadCoupon.swift */,
 				5D505C170000000000000011 /* PartsList.swift */,
 				19E46A170000000000000011 /* SavedCameraView.swift */,
@@ -2364,6 +2367,7 @@
 				1F48FA18F63411D6741174AE /* LinkedAssembly.swift in Sources */,
 				F457E5010000000000000002 /* HardwareCatalog.swift in Sources */,
 				A5C108A50000000000000002 /* ManufacturingChecks.swift in Sources */,
+				E9BB1895756549C99B04153B /* WritingBank.swift in Sources */,
 				B633F21E10DA4C5BA08D6580 /* ThreadCoupon.swift in Sources */,
 				5D505C170000000000000012 /* PartsList.swift in Sources */,
 				19E46A170000000000000012 /* SavedCameraView.swift in Sources */,
