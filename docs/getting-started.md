@@ -58,7 +58,7 @@ MacCad remembers your step between launches. Save the design with **⌘S** to ke
 
 Press **F1** (or **fn F1** on a keyboard that controls brightness) for the current tool. The **?** buttons in inspectors also open illustrated instructions. Try [**Help → MacCad Help Center**](screenshots/learning-help.png) and search for *hollow out a solid* to find Shell, or *shortcuts* to see keyboard controls. The articles and images work offline.
 
-Open [**Help → Example Gallery**](screenshots/learning-gallery.png). Filter by skill level or topic, then choose a thumbnail. **Teach Me** opens a tour where available or a short exercise beside the model. **Open a Copy** opens an untitled editable document. **Save Project…** creates a new folder with the model and its linked sources. Use this for assemblies such as Regent when you want to edit a source and refresh its parent.
+Open [**Help → Example Gallery**](screenshots/example-collections.png). Choose a [collection](../Examples/README.md#browse-by-collection), level or feature, then choose a thumbnail. Try **Machine tools** and search for **Torricelli** to find the lathe. **Reset** clears the filters and keeps your search. **Teach Me** opens a tour where available or a short exercise beside the model. **Open a Copy** opens an untitled editable document. **Save Project…** creates a new folder with the model and its linked sources. Use this for assemblies such as Regent when you want to edit a source and refresh its parent.
 
 ## Open an example
 
@@ -77,7 +77,7 @@ Search for **Almach** in **Help → Example Gallery**. Earlier builds use the **
 
 **Run a machine.** Open a copy of **247 Regent Automatic.maccad**, recall **Regent** in **Saved Views** and choose **Motion → Play Drive**. Watch the turret turn one station and the counter advance. [Try a smaller motor](assembly-motion.md#run-regent) and see why the machine stalls.
 
-**Check an assembly.** Open a duplicate of [230 Janus](../Examples/README.md#230-janus-captive-slide) and choose [Model → Design Checks…](assembly-motion.md#review-design-checks). Select **Withdraw slide** to see how the key, pin and slide come out. To start with a supplier’s file, open [Proxima STEP](../Examples/exchange/231-proxima.step) using **File → Open STEP…** and follow [Recover Turning](solid-modeling.md#recover-a-turned-part-from-step).
+**Check an assembly.** Open a duplicate of [230 Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide) and choose [Model → Design Checks…](assembly-motion.md#review-design-checks). Select **Withdraw slide** to see how the key, pin and slide come out. To start with a supplier’s file, open [Proxima STEP](../Examples/exchange/231-proxima.step) using **File → Open STEP…** and follow [Recover Turning](solid-modeling.md#recover-a-turned-part-from-step).
 
 If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
 
@@ -89,7 +89,7 @@ Use **Saved Views** to keep the composition. Choose **File → Export Viewport P
 
 ## Navigate the adaptive workspace
 
-Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). Use the navigator on the left to find the chuck, then follow the carriage through a complete stroke.
+Open a copy of [Monarch Open Drive](../Examples/collections/lathe.md#209-monarch-open-drive). Use the navigator on the left to find the chuck, then follow the carriage through a complete stroke.
 
 ![Monarch with the three jaw chuck selected in the navigator and Isolate, Zoom To and Measure beside the chuck](screenshots/workspace-monarch.png)
 
@@ -110,7 +110,7 @@ The title bar keeps the four main destinations together. In 0.7.0, use the **Vie
 
 ### Find a part in a compact window
 
-Open [Saros Crank](../Examples/README.md#215-saros-crank) and narrow the window. Recall **Swing plane** to look straight down the crankshaft.
+Open [Saros Crank](../Examples/collections/clocks.md#215-saros-crank) and narrow the window. Recall **Swing plane** to look straight down the crankshaft.
 
 ![Saros Crank in a 790-point window with Handle foot outlined and the current selection unchanged](screenshots/workspace-compact-search.png)
 
@@ -158,7 +158,7 @@ The **Blueprint** palette changes workspace colors. To inspect a model in the ac
 
 ## Compare and restore designs
 
-**Try two keys in one slide.** Save the original [Janus](../Examples/README.md#230-janus-captive-slide) as a snapshot, change `key_width` to 14.4 mm, select the original, enable **Branch from selection** and save the wider key with a reason. Undo the edit. Select the wider key to see the changed solid and the withdrawal warning.
+**Try two keys in one slide.** Save the original [Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide) as a snapshot, change `key_width` to 14.4 mm, select the original, enable **Branch from selection** and save the wider key with a reason. Undo the edit. Select the wider key to see the changed solid and the withdrawal warning.
 
 ![Janus geometry and withdrawal check](../Examples/screenshots/230-janus-branches.webp)
 
@@ -166,7 +166,7 @@ Choose **Preview Branch Merge** to combine independent edits since the parent. T
 
 To record an alternative, select the baseline in **Design History**, enter a name and design decision, then enable **Branch from selection**. **Save Branch** captures your current design and records the selected snapshot as its parent. To reuse just a few dimensions, choose the source snapshot, open **Recover dimensions**, select up to 16 changed formulas and choose **Preview Merge**. Review the result before applying. Locked, linked and incompatible parameters stay out of this menu. Use **Restore as Copy** to work on the entire alternative independently.
 
-Use **File → Design History…** to keep a version you can return to after saving, closing or changing the model. Try a shorter throw on [Mirzam Slotted Crank](../Examples/README.md#224-mirzam-slotted-crank) and keep both designs.
+Use **File → Design History…** to keep a version you can return to after saving, closing or changing the model. Try a shorter throw on [Mirzam Slotted Crank](../Examples/collections/mechanisms.md#224-mirzam-slotted-crank) and keep both designs.
 
 1. Open a disposable copy of Mirzam. Finish any active edit. Choose **File → Design History…**, enter **Long throw** and click **Save Snapshot**, then **Done**.
 2. Choose **Model → Move Joint → Crank throw**. Set **U** to **−14 mm** and choose **Apply**. Save the working copy and reopen it.
@@ -222,9 +222,9 @@ Choose **Help → Start MacCad Tutorial**. MacCad opens a new practice document 
 
 ## Try a finished design
 
-Choose a project from the [example gallery by task](../Examples/README.md#find-an-example-by-task) and [open a copy](#open-an-example). Each exercise includes a result you can check.
+Choose a project from the [example gallery by task](../Examples/by-task.md#find-an-example-by-task) and [open a copy](#open-an-example). Each exercise includes a result you can check.
 
-- **Make a change you can measure.** Open [Polaris](../Examples/README.md#124-polaris-sensor-dome). In **Model → Parameters…**, change `skin` from **2 to 5 mm**, then **Preview → Apply**. Open **Views → Section** at **Y = 0 mm**. The inside diameter falls from 68 to 62 mm while the outside stays at 72 mm.
-- **Explore without editing.** Open [Alcyone](../Examples/README.md#aim-the-camera-on-alcyone) and recall **Low three-quarter** and **Underside** from **Saved Views**. Both show the same twelve ducts from different angles.
+- **Make a change you can measure.** Open [Polaris](../Examples/collections/products.md#124-polaris-sensor-dome). In **Model → Parameters…**, change `skin` from **2 to 5 mm**, then **Preview → Apply**. Open **Views → Section** at **Y = 0 mm**. The inside diameter falls from 68 to 62 mm while the outside stays at 72 mm.
+- **Explore without editing.** Open [Alcyone](../Examples/collections/flow.md#aim-the-camera-on-alcyone) and recall **Low three-quarter** and **Underside** from **Saved Views**. Both show the same twelve ducts from different angles.
 
 Continue with the [visual tour](whats-new.md), [sketching](sketching.md), [solid modeling](solid-modeling.md), or [inspection and file exchange](inspection-and-exchange.md).

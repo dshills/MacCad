@@ -3,13 +3,23 @@ import MacCadCore
 import MacCadPersistence
 
 struct LearningExample: Identifiable, Codable, Hashable, Sendable {
-    let id: Int; let title, difficulty, fileName: String; let tags: [String]
+    let id: Int; let title, difficulty, fileName, collection: String; let tags: [String]
     let exercise: String; let bodyCount, featureCount: Int; let linkedIDs: [Int]
 }
 
 struct LearningGallery: Sendable {
     static let shared = LearningGallery()
-    static let featured = [278, 276, 275, 273]
+    struct CollectionInfo: Identifiable, Codable, Sendable {
+        let id, title, description: String
+    }
+
+    private struct Navigation: Decodable {
+        let featured: [Int]
+        let collections: [CollectionInfo]
+    }
+
+    let featured: [Int]
+    let collections: [CollectionInfo]
     static let difficulties = ["Beginner", "Intermediate", "Advanced"]
 
     private let root: URL; let examples: [LearningExample]; let tags: [String]
@@ -17,14 +27,18 @@ struct LearningGallery: Sendable {
     private init() {
         root = (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent("LearningGallery")
         examples = (try? JSONDecoder().decode([LearningExample].self, from: Data(contentsOf: root.appendingPathComponent("index.json")))) ?? []
+        let navigation = try? JSONDecoder().decode(Navigation.self, from: Data(contentsOf: root.appendingPathComponent("collections.json")))
+        featured = navigation?.featured ?? []
+        collections = navigation?.collections ?? []
         tags = Set(examples.flatMap(\.tags)).sorted()
     }
 
     func example(_ id: Int) -> LearningExample? { examples.first { $0.id == id } }
 
-    func search(_ query: String, difficulty: String? = nil, tag: String? = nil) -> [LearningExample] {
+    func search(_ query: String, difficulty: String? = nil, tag: String? = nil, collection: String? = nil) -> [LearningExample] {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         return examples.filter { item in
+            if let collection, item.collection != collection { return false }
             if let difficulty, item.difficulty.caseInsensitiveCompare(difficulty) != .orderedSame { return false }
             if let tag, !item.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { return false }
             if terms.isEmpty { return true }
@@ -83,6 +97,7 @@ struct LearningGalleryView: View {
     @State private var query = ""
     @State private var difficulty = ""
     @State private var tag = ""
+    @State private var collection = ""
     @State private var visibleID: Int?
 
     private let gallery = LearningGallery.shared
@@ -101,20 +116,21 @@ struct LearningGalleryView: View {
         } else if let selection, let item = gallery.example(selection) {
             detail(item)
         } else {
-            let matches = gallery.search(query, difficulty: difficulty.isEmpty ? nil : difficulty, tag: tag.isEmpty ? nil : tag)
+            let matches = gallery.search(query, difficulty: difficulty.isEmpty ? nil : difficulty, tag: tag.isEmpty ? nil : tag,
+                                         collection: collection.isEmpty ? nil : collection)
             VStack(spacing: 0) {
                 filters(matches.count)
                 if matches.isEmpty {
                     ContentUnavailableView {
                         Label("No matching examples", systemImage: "magnifyingglass")
                     } actions: {
-                        Button("Clear Filters") { query = ""; difficulty = ""; tag = "" }
+                        Button("Clear Filters") { query = ""; difficulty = ""; tag = ""; collection = "" }
                     }
                 } else {
                     ScrollView {
                         if matches.count == gallery.examples.count {
-                            HStack(spacing: 14) {
-                                ForEach(LearningGallery.featured.compactMap(gallery.example)) { item in
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
+                                ForEach(gallery.featured.compactMap(gallery.example)) { item in
                                     Button { selection = item.id } label: {
                                         VStack(alignment: .leading, spacing: 8) {
                                             preview(item).frame(height: 135)
@@ -143,26 +159,38 @@ struct LearningGalleryView: View {
     }
 
     private func filters(_ count: Int) -> some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").foregroundStyle(style.secondary)
-                TextField("Search by name, number or feature", text: $query)
-                    .textFieldStyle(.plain)
-                if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).accessibilityLabel("Clear search")
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(style.secondary)
+                    TextField("Search by name, number or feature", text: $query)
+                        .textFieldStyle(.plain)
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("Clear search")
+                    }
+                }.padding(8).background(style.paper, in: RoundedRectangle(cornerRadius: 8))
+                Text(count == 1 ? "1 model" : "\(count) models")
+                    .monospacedDigit().foregroundStyle(style.secondary).frame(width: 80, alignment: .trailing)
+            }
+            HStack(spacing: 10) {
+                Picker("Collection", selection: $collection) {
+                    Text("All collections").tag("")
+                    ForEach(gallery.collections) { Text($0.title).tag($0.id) }
+                }.labelsHidden().frame(width: 254)
+                Picker("Difficulty", selection: $difficulty) {
+                    Text("All levels").tag("")
+                    ForEach(LearningGallery.difficulties, id: \.self) { Text($0).tag($0) }
+                }.labelsHidden().frame(width: 135)
+                Picker("Feature", selection: $tag) {
+                    Text("All features").tag("")
+                    ForEach(gallery.tags, id: \.self) { Text($0).tag($0) }
+                }.labelsHidden().frame(width: 170)
+                Spacer(minLength: 0)
+                if !collection.isEmpty || !difficulty.isEmpty || !tag.isEmpty {
+                    Button("Reset") { collection = ""; difficulty = ""; tag = "" }.buttonStyle(.link)
                 }
-            }.padding(8).background(style.paper, in: RoundedRectangle(cornerRadius: 8))
-            Picker("Difficulty", selection: $difficulty) {
-                Text("All levels").tag("")
-                ForEach(LearningGallery.difficulties, id: \.self) { Text($0).tag($0) }
-            }.labelsHidden().frame(width: 135)
-            Picker("Feature", selection: $tag) {
-                Text("All features").tag("")
-                ForEach(gallery.tags, id: \.self) { Text($0).tag($0) }
-            }.labelsHidden().frame(width: 170)
-            Text(count == 1 ? "1 model" : "\(count) models")
-                .monospacedDigit().foregroundStyle(style.secondary).frame(width: 80, alignment: .trailing)
+            }
         }.padding(.horizontal, 22).padding(.vertical, 16)
     }
 

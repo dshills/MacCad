@@ -16,7 +16,7 @@ Select **key 3** and set **Explode** from 48% to 65%. Scrub to 1.84 seconds and 
 
 ## Film Breguet
 
-1. Open a copy of [Breguet](../Examples/README.md#295-breguet-astronomical-clock). Choose **File → Cinema Timeline**. The first shot uses the first saved Studio view. Without saved views, the editor starts with the current camera and a moving light.
+1. Open a copy of [Breguet](../Examples/collections/clocks.md#295-breguet-astronomical-clock). Choose **File → Cinema Timeline**. The first shot uses the first saved Studio view. Without saved views, the editor starts with the current camera and a moving light.
 2. Select the **Chapter** key using the diamond or the **Key** menu. Set **Drive cycle** to 0.20 and **To next** to **Linear**. Select **Tourbillon** and set **Drive cycle** to 0.22. The train now moves only 2% of its cycle on this leg. Use **Time** on an interior key to give the move more screen time.
 3. Scrub halfway from Chapter to Tourbillon. Choose **Add key** to copy the preceding camera and overrides at the playhead. Pick the Tourbillon camera for this key too. Set **Drive cycle** to 0.21. Give the two Tourbillon keys different focus offsets and try ƒ/2. The detail shifts through focus while the camera holds. Positive focus travels toward the lens.
 4. Select **Atelier** and check that **Explode** is 100%. Select **Return loop** to travel back through the sequence without repeating either end frame. The displayed duration includes the return. The diamonds describe the outward journey.

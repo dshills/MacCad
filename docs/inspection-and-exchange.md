@@ -6,7 +6,7 @@
 
 ## Inspect the same part three ways
 
-Open a [copy of Solstice R9](../Examples/README.md#20-solstice-r9). Use **Saved Views** for the camera. In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), use **Inspect** for Blueprint, Section and Measure. The **Views** menu in the Solid toolbar also works in 0.7.0.
+Open a [copy of Solstice R9](../Examples/collections/mechanisms.md#20-solstice-r9). Use **Saved Views** for the camera. In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), use **Inspect** for Blueprint, Section and Measure. The **Views** menu in the Solid toolbar also works in 0.7.0.
 
 1. Recall **10 · Brass and cobalt** to see the assembled engine in [Photo Studio](#photo-studio). Recall **07 · Radial spread** and choose **View → Show Exploded View** to separate the cylinders from the pistons.
 2. Choose **Return to Assembled**, switch to **Model** and recall **11 · Cross section**. Open **Views → Section**, set **XY** at **Z = 0 mm** and keep the negative Z side. Turn on **Views → Blueprint** and drag the divider to the middle.
@@ -18,7 +18,7 @@ Open a [copy of Solstice R9](../Examples/README.md#20-solstice-r9). Use **Saved 
 
 In Solid, drag with or without Space held, or swipe with two fingers to orbit. Shift-drag or right-drag pans in either workspace. A middle-button drag also pans in Solid. In Sketch, Space-drag and two-finger scrolling also pan. Pinch or use the mouse wheel to zoom around the pointer. Pick a face of the orientation cube for a standard view. Use **Projection** to transition between orthographic and perspective around the current view center. **Command-0** fits the visible workspace. **View → Fit Selection** (**Shift-Command-0**) frames selected curves and points in Sketch, or the selected sketch, body, or subshape in Solid. A single sketch point is centered at the current zoom. In a single-pane Section, Fit Selection frames the portion kept by the cut.
 
-**Views → Adaptive Detail** is on by default in each window. Open [Saros Orrery](../Examples/README.md#214-saros-orrery) in Model, fit the assembly and drag to orbit. MacCad can draw lighter meshes for dense curved parts during a camera move. Stop dragging to restore detail. On a small model, zoom in on a fillet and pause to let MacCad refine the curve. Turn the option off to keep the standard Model mesh at every zoom level.
+**Views → Adaptive Detail** is on by default in each window. Open [Saros Orrery](../Examples/collections/clocks.md#214-saros-orrery) in Model, fit the assembly and drag to orbit. MacCad can draw lighter meshes for dense curved parts during a camera move. Stop dragging to restore detail. On a small model, zoom in on a fillet and pause to let MacCad refine the curve. Turn the option off to keep the standard Model mesh at every zoom level.
 
 Temporary motion meshes never replace the geometry used for picking, measuring or exporting. Section, Blueprint and Photo Studio keep their own rendering settings. The toggle lasts for the window and leaves the saved document unchanged.
 
@@ -59,10 +59,10 @@ Open **Inspect** in the title bar. Turn on **Section**, position the cut, then t
 - Callouts stay clear of each other, the feature trail, viewport controls, and overall dimension captions. Pinned leaders route around the active callout’s leader. If a rim has no clear leader placement, pan it into view or collapse the feature trail to make room.
 - Choose **Dimensions** in Blueprint to read the world-axis bounds of a selected visible body or of all visible bodies. Use **Fit Dimensions in Blueprint** to see extension lines in a standard view such as Top or Front. Clipped views show the exact values in a compact readout, and Isometric shows all three axes. Dimensions resume when Section closes.
 - Choose **Views → Section** to look inside a solid. When browsing, the section controls appear in the inspector. In a narrow window, choose **Inspector** above the navigator. **Done** closes the section. During a modeling edit the controls move back into the viewport so you can continue editing. Select the XY, XZ, or YZ plane and drag its position slider or enter an exact offset. For a rotated part, select a planar face, open **Section**, and choose **Align to Selected Face**. Enter a positive **Depth from face** to move the cut inward. The plane stays at its chosen position if you change the selection. When the field rounds the value, Section shows the difference. Choose **Use Shown** to move the plane to the displayed value. Flip the kept side or use **Look at Section** for a straight-on view. Expand **Body areas** to compare each body’s area and perimeter, highlight a cut, or frame it with **Look at Cut**. With the divider enabled, the uncut part stays visible on the left.
-- **Perimeter** measures the section boundary, including internal openings and separate pieces. MacCad adds the bodies individually, so touching or overlapping parts can each contribute length. If an edge cannot be measured, the section and area remain available and the affected perimeter is marked **Unavailable**. Try the [countersunk flange](../Examples/README.md#measure-the-countersinks-on-example-03).
-- Expand **Area centroid** to find the world X, Y and Z coordinates of the center of the cut material. Openings subtract area, so the center can lie in a hole or between pieces. Each body contributes in proportion to its cut area, including any overlap. Select a row under **Body areas** for that body’s centroid. Click the row again for the entire section. Try [moving a bore across First Plate](../Examples/README.md#find-the-section-centroid-on-example-01).
-- Expand **Second moments of area** for the minimum and maximum moments about perpendicular axes through the cut centroid. **Polar** is their sum about the plane normal. The numbers describe how far the material lies from each axis. They use length to the fourth power, such as mm⁴ or in⁴. For a group, each body contributes its own moments plus the effect of its distance from the common centroid. Overlapping material counts once per body. Select a row under **Body areas** to isolate one cut. Try [comparing the two Antares layouts](../Examples/README.md#compare-the-two-layouts-at-mid-height).
-- Under **Second moments of area**, enable **Show principal axes** to overlay the minimum (solid cyan) and maximum (dashed gold) directions in the viewport and PNG. The lines intersect at the area centroid and show orientation only. View the cut head-on to see the right angle. A circular cut or another cut with equal moments has no unique pair of axes. Try the [Antares comparison](../Examples/README.md#watch-the-principal-axes-turn).
+- **Perimeter** measures the section boundary, including internal openings and separate pieces. MacCad adds the bodies individually, so touching or overlapping parts can each contribute length. If an edge cannot be measured, the section and area remain available and the affected perimeter is marked **Unavailable**. Try the [countersunk flange](../Examples/collections/start.md#measure-the-countersinks-on-example-03).
+- Expand **Area centroid** to find the world X, Y and Z coordinates of the center of the cut material. Openings subtract area, so the center can lie in a hole or between pieces. Each body contributes in proportion to its cut area, including any overlap. Select a row under **Body areas** for that body’s centroid. Click the row again for the entire section. Try [moving a bore across First Plate](../Examples/collections/start.md#find-the-section-centroid-on-example-01).
+- Expand **Second moments of area** for the minimum and maximum moments about perpendicular axes through the cut centroid. **Polar** is their sum about the plane normal. The numbers describe how far the material lies from each axis. They use length to the fourth power, such as mm⁴ or in⁴. For a group, each body contributes its own moments plus the effect of its distance from the common centroid. Overlapping material counts once per body. Select a row under **Body areas** to isolate one cut. Try [comparing the two Antares layouts](../Examples/collections/flow.md#compare-the-two-layouts-at-mid-height).
+- Under **Second moments of area**, enable **Show principal axes** to overlay the minimum (solid cyan) and maximum (dashed gold) directions in the viewport and PNG. The lines intersect at the area centroid and show orientation only. View the cut head-on to see the right angle. A circular cut or another cut with equal moments has no unique pair of axes. Try the [Antares comparison](../Examples/collections/flow.md#watch-the-principal-axes-turn).
 - Under **Area centroid**, turn on **Mark in view and PNG** to place a cyan target at that point. Select a body under **Body areas** to move the marker to its own cut. In split Blueprint view the marker appears only on the section side. Viewport PNG exports include it while enabled. Closing Section clears the marker.
 - In a narrow Solid viewport, the Blueprint toolbar wraps to keep its controls available. Scroll inside the Section panel to reach its lower controls in a short window.
 
@@ -87,7 +87,7 @@ An exploded view shows how the bodies in an assembly fit together. Each group mo
 
 In the editor, choose **Exploded** and press **Play** to move from the assembled positions to the full layout in three seconds. Pause or drag the percentage slider to inspect a layer. Play resumes from that point and starts over at 100%. **Fit** frames the entire movement, even when paused halfway. The slider only moves the preview. **Save Layout** and **Drawing…** use the full distances. This animation doesn't simulate contact or check clearances.
 
-Try the [Monarch toolroom lathe](../Examples/README.md#204-monarch-toolroom-lathe). Pause at 50% to see how the tool post, compound and cross slide stack above the carriage. Compare with the [fully separated sheet](../Examples/drawings/monarch-presentation.pdf).
+Try the [Monarch toolroom lathe](../Examples/collections/lathe.md#204-monarch-toolroom-lathe). Pause at 50% to see how the tool post, compound and cross slide stack above the carriage. Compare with the [fully separated sheet](../Examples/drawings/monarch-presentation.pdf).
 
 ### Try Cyclone’s saved layout
 
@@ -164,7 +164,7 @@ Add `vibration: true` to include `frequencyHz`, `modeResidual`, `modeIterations`
 
 ## Optimize the DRS spar
 
-Try to take weight out of [Maranello](../Examples/README.md#273-maranello-grand-prix) while limiting movement in two directions. Start with an unmodified copy. Close the static study after checking the original spar.
+Try to take weight out of [Maranello](../Examples/collections/transport.md#273-maranello-grand-prix) while limiting movement in two directions. Start with an unmodified copy. Close the static study after checking the original spar.
 
 1. Choose **Model → Optimize Under Load**. Filter for **spar**, select **DRS spar** and choose **Aluminum**, axis **X**, fixed end **Min** and **24 grid divisions**.
 2. Choose `spar_width` from **30** to **50 mm**. Click **Add second driver** and use `spar_height` from **22.5** to **37.5 mm**. Set both to **5 sizes**.
@@ -196,7 +196,7 @@ For travel, a minimum of zero allows contact. Enter a positive minimum when the 
 - Choose **Angle** in **Measure**, or search for **Measure Angle** with Command-K. Choose **Planar Faces** or **Straight Edges**. If you already selected a compatible item, Shift-click the second one in the viewport. Faces report the angle between their outward normals and its supplement. Edges report the smaller angle between their supporting lines. Both readings use degrees and work across bodies.
 - Near a rounded corner, the viewport ranks visible picks that match the current Angle or Diameter mode. For example, **Straight Edges** can pick the adjoining line even when the cursor is closer to the arc.
 - **Subshape Selection** uses the same geometry filters for Angle and Diameter. In **Diameter → Face**, clicking a body in the navigator lists its cylindrical and spherical walls. Choose a wall by face number to measure its diameter.
-- Choose **Wall Thickness** in **Measure** or search for **Measure Wall Thickness** with Command-K. Click directly on the planar, cylindrical, spherical, conical or toroidal face you want to sample. On [Zosma](../Examples/README.md#120-zosma-return-coupling), click halfway around the orange bend, away from the collars. The measurement follows the local wall normal. MacCad uses the surface under the pointer, including beside the edge of a nearer body. It measures along the inward normal to where the material first ends and marks both points in the viewport. Click elsewhere on the same face to check how the thickness changes around cavities or pockets. Use **Section** to expose interior walls.
+- Choose **Wall Thickness** in **Measure** or search for **Measure Wall Thickness** with Command-K. Click directly on the planar, cylindrical, spherical, conical or toroidal face you want to sample. On [Zosma](../Examples/collections/hardware.md#120-zosma-return-coupling), click halfway around the orange bend, away from the collars. The measurement follows the local wall normal. MacCad uses the surface under the pointer, including beside the edge of a nearer body. It measures along the inward normal to where the material first ends and marks both points in the viewport. Click elsewhere on the same face to check how the thickness changes around cavities or pockets. Use **Section** to expose interior walls.
 - In **Distance**, choose **Faces** to measure the smallest gap between two trimmed faces. Shift-click the second face in the viewport. The reading uses the closest points on the actual faces, so two disjoint faces in the same plane can have a positive gap. Search for **Measure Face Distance** to open this mode directly.
 - To select by face number, click a body in the navigator and open **Subshape Selection**. Click the next body to browse its faces while keeping the first pick. This works for coincident bodies, including imports that share one geometry payload. Use **Clear Selection** to start a new pair. The same browsing workflow works in the other Distance modes, Angle, and Pitch Circle.
 - In **Distance**, choose **Edges** or search for **Measure Edge Distance** with Command-K. Select a straight or curved edge and Shift-click another on either body. The viewport marks the closest points on the trimmed edges. The inspector shows their minimum gap and signed world-axis differences.
@@ -229,7 +229,7 @@ The map can miss narrow details between samples. Increase the resolution and che
 
 ### Measure assembly mass
 
-Open [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam) to see how moving a weight changes the balance point without changing total mass.
+Open [Wasat Balance Beam](../Examples/collections/mechanisms.md#176-wasat-balance-beam) to see how moving a weight changes the balance point without changing total mass.
 
 1. Choose **Measure → Mass Properties**. In **Body**, click a solid in the viewport or choose its name. Switch **Scope** to **Visible** to include every visible solid at its assembled position.
 2. Check **Visible bodies** before reading the result. Hide or isolate parts to narrow the selection. The center marker and the world coordinates under **Center of Mass** follow the new selection.
@@ -240,7 +240,7 @@ Open [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam) to see h
 
 ### Measure with saved densities
 
-Try the [Syrma Trim Rotor](../Examples/README.md#177-syrma-trim-rotor). Its eight inserts have identical dimensions, but the red one has a higher density. Change that value to bring the center of mass back to the shaft axis while keeping the red finish.
+Try the [Syrma Trim Rotor](../Examples/collections/studio.md#177-syrma-trim-rotor). Its eight inserts have identical dimensions, but the red one has a higher density. Change that value to bring the center of mass back to the shaft axis while keeping the red finish.
 
 1. Open **Measure → Mass Properties**. Set **Scope** to **Visible** and **Density** to **Saved**. The **Edit body** menu lists the visible solids and their densities.
 2. Choose **Trim insert**. Change **7800** to **2700** in the kg/m³ field and click **Save**. The assembly reading updates. **Center of Mass** should now show X and Y at zero within rounding.
@@ -260,7 +260,7 @@ Choose **Measure → Interference → Check Groups…**. Use the A and B switche
 
 ### Read a clearance report on Ankaa
 
-Open [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive) at its saved position. In **Check Groups…**, put **Sun** and **Annulus** in A and **Planet 1**, **Planet 2** and **Planet 3** in B. Run **Check Pairs** twice, changing only **Minimum gap**.
+Open [Ankaa Planetary Drive](../Examples/collections/gears.md#157-ankaa-planetary-drive) at its saved position. In **Check Groups…**, put **Sun** and **Annulus** in A and **Planet 1**, **Planet 2** and **Planet 3** in B. Run **Check Pairs** twice, changing only **Minimum gap**.
 
 | Minimum gap | Pairs below minimum | Smallest measured gap |
 | --- | --- | --- |
@@ -269,7 +269,7 @@ Open [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive) at
 
 The second report flags six shortfalls. All six pairs still have space between the teeth. MacCad can reuse measurements for unchanged pairs when you change the threshold. Moving or reshaping a gear requires fresh measurements for that gear. [Turn the sun and resize the rim](whats-new.md#check-a-planetary-drive) to try another position.
 
-Try the [Fornax exercise](../Examples/README.md#check-all-four-runners) or [check a proposed edit through MCP](mcp.md#check-clearances-between-groups).
+Try the [Fornax exercise](../Examples/collections/flow.md#check-all-four-runners) or [check a proposed edit through MCP](mcp.md#check-clearances-between-groups).
 
 ## Export a viewport image
 
@@ -279,7 +279,7 @@ To capture a sketch with measurements, select its feature or finish the current 
 
 ## Light the model as you edit
 
-Open [295 Breguet](../Examples/README.md#295-breguet-astronomical-clock) and recall **Chapter** under **Saved Views**. Return to **Model**. Choose **View → Model Lighting** or use the lighting menu beside the projection control.
+Open [295 Breguet](../Examples/collections/clocks.md#295-breguet-astronomical-clock) and recall **Chapter** under **Saved Views**. Return to **Model**. Choose **View → Model Lighting** or use the lighting menu beside the projection control.
 
 - **Automatic** follows the workspace palette. Choose **Daylight** for a pale bench, **Midnight** for narrow highlights on dark metal or **Amber** for a warm light over wood.
 - Turn on **Show Model Edges** to see the wire boundaries. **Classic** uses the original solid shading and always draws edges. Showing tangent edges also forces edge display.
@@ -348,7 +348,7 @@ Open a duplicate of [210 Spica Bearing Showcase](../Examples/210%20Spica%20Beari
 
 ### Film a moving mechanism
 
-[Watch Breguet in motion](../Examples/videos/295-breguet.mp4). The camera rests on the tourbillon as the balance swings. Each shot uses the actual bodies, joints and saved views in [example 295](../Examples/README.md#295-breguet-astronomical-clock).
+[Watch Breguet in motion](../Examples/videos/295-breguet.mp4). The camera rests on the tourbillon as the balance swings. Each shot uses the actual bodies, joints and saved views in [example 295](../Examples/collections/clocks.md#295-breguet-astronomical-clock).
 
 1. Open a copy of **Breguet**. Leave Section and Blueprint off. Choose **File → Export Animation…**.
 2. Choose **Showreel · cameras and motion**, **Automatic duration**, **Brief holds** and **Two turns**. Save the MP4. MacCad renders at 1920 × 1080 and 24 frames per second.
@@ -371,7 +371,7 @@ Through MCP, use `maccad_studio` with `action: "show"` and `preset: "interactive
 
 Open [Capella Bearing Carrier](../Examples/217%20Capella%20Bearing%20Carrier.maccad) and choose **Saved Views → Capella • North light**. Look at the broad highlight on the cobalt clearcoat, the rings on the turned steel spindle and the soft reflection on the textured nylon collar. They share one light setup.
 
-[![Capella under an embedded HDR panorama with a white and gold face decal](../Examples/screenshots/217-capella-north-light.webp)](../Examples/README.md#217-capella-bearing-carrier)
+[![Capella under an embedded HDR panorama with a white and gold face decal](../Examples/screenshots/217-capella-north-light.webp)](../Examples/collections/hardware.md#217-capella-bearing-carrier)
 
 1. Open **HDR Environment**. With an imported panorama, **Match panorama brightness** balances the dome using its mean linear brightness, weighted by the sky area each pixel covers. Switch it off to compare the original intensity. The correction applies before **Dome brightness** and leaves the camera exposure and other lamps alone. Different skies can still produce very different highlights.
 2. Open **Face Decal**. Set **Vertical** to **22 mm** and **Rotation** to **180°** to move the 18 mm logo to the opposite side. Recall the saved view to discard those changes.
@@ -380,7 +380,7 @@ Open [Capella Bearing Carrier](../Examples/217%20Capella%20Bearing%20Carrier.mac
 
 ### Shoot Capella in Cinema
 
-[![Capella in the Atelier environment with a foil face decal](../Examples/screenshots/217-capella-cinema.webp)](../Examples/README.md#217-capella-bearing-carrier)
+[![Capella in the Atelier environment with a foil face decal](../Examples/screenshots/217-capella-cinema.webp)](../Examples/collections/hardware.md#217-capella-bearing-carrier)
 
 1. Recall **Capella • North light** as above, then choose **Preset → Cinema**. The lights change while the decal stays on its face.
 2. In **Face Decal**, change **Ink finish** from **Match body** to **Foil**. Try **Matte** for soft lettering, or **Enamel** for a glossy print. Reduce **Opacity** to 40% to see the cobalt underneath. Return to **Foil** at 95%.
@@ -397,7 +397,7 @@ Both files contain the visible assembled display meshes in meters, with Y up. Th
 
 ### Inspect zebra stripes
 
-Open [Merak Fairing](../Examples/README.md#169-merak-fairing) in MacCad 0.6.0. Look along the top of the red intake from the wide opening toward the narrower collar. Reflected stripes make it easier to see where the slope changes.
+Open [Merak Fairing](../Examples/collections/transport.md#169-merak-fairing) in MacCad 0.6.0. Look along the top of the red intake from the wide opening toward the narrower collar. Reflected stripes make it easier to see where the slope changes.
 
 1. Press **⌘K** and choose **Zebra Stripes**, or open **Views → Photo Studio** and choose **Zebra Stripes**. The bands follow the reflections on the surfaces. Body appearances, lights and shadows are set aside for the inspection.
 2. Orbit slowly. Look for a stripe that jumps, changes direction abruptly or changes width as it crosses a join. Try **Stripe Angle** at **0°** and **90°** to inspect both directions. Flat faces can show a single color.
@@ -408,7 +408,7 @@ This is a visual check of the displayed surface. A sharp transition can be inten
 
 ### Inspect draft angles
 
-Find the shallow wall on [Ascella Draft Gauge](../Examples/README.md#170-ascella-draft-gauge). The five bosses narrow or widen by different amounts. Use the outside walls for this check.
+Find the shallow wall on [Ascella Draft Gauge](../Examples/collections/inspection.md#170-ascella-draft-gauge). The five bosses narrow or widen by different amounts. Use the outside walls for this check.
 
 1. Press **⌘K** and choose **Draft Analysis**, or choose **Draft Analysis** in **Views → Photo Studio**. The inspection uses the displayed surface normals.
 2. Set **Pull Direction** to **+Z** and **Draft Angle** to **3°**. A wall parallel to the pull has zero draft. The top faces point along the pull, so their signed angle is +90°.
@@ -424,13 +424,13 @@ Choose **Preset → Gallery** for a warm key light, cool fill, and a dark blue g
 
 The key light falls off across the part. An overhead panel linked to **Fill** casts a broad reflection even on a flat face. Both scale with the model, so zooming in leaves the highlights in place. Rotate the lights to move the bright band or reduce **Fill** to soften it.
 
-Try [Gallery light on Aster](../Examples/README.md#move-the-gallery-light-on-aster) to compare two angles on the same machined housing.
+Try [Gallery light on Aster](../Examples/collections/machine-tools.md#move-the-gallery-light-on-aster) to compare two angles on the same machined housing.
 
 ### Set the camera by angle
 
 Open **Camera Angles**. Drag a slider for whole degrees or type a fractional value. **Azimuth** turns around Z from +X toward +Y, between −180° and 180°. **Elevation** runs from −90° underneath the model to 90° overhead. Front is −90° azimuth and 0° elevation.
 
-Try [Alcyone’s two camera positions](../Examples/README.md#aim-the-camera-on-alcyone). Choose **Fill HD Frame** after changing the angle, then **Saved Views** to keep the composition. For the same framing in [MCP](mcp.md#set-exact-camera-angles), use the same projection, visible geometry and section plane with `frameFill` set to 0.88.
+Try [Alcyone’s two camera positions](../Examples/collections/flow.md#aim-the-camera-on-alcyone). Choose **Fill HD Frame** after changing the angle, then **Saved Views** to keep the composition. For the same framing in [MCP](mcp.md#set-exact-camera-angles), use the same projection, visible geometry and section plane with `frameFill` set to 0.88.
 
 ### Set a custom gradient
 
@@ -438,31 +438,31 @@ In **Photo Studio**, choose **Backdrop → Custom Gradient**. Pick the **Start**
 
 **Gradient angle** sets the direction from start to end. At 0° the start color is at the top. At 90° it is on the left. A negative angle turns toward the left, so at −90° the start color is on the right. Save the camera in **Saved Views** to keep these settings. The gradient fills the frame without changing the lighting or reflections. **Transparent PNG** omits it.
 
-Try **Lagoon** in the [Serpens recuperator](../Examples/README.md#106-serpens-recuperator). Change the angle from 32° to −90° and look for the lighter teal on the left.
+Try **Lagoon** in the [Serpens recuperator](../Examples/collections/cooling.md#106-serpens-recuperator). Change the angle from 32° to −90° and look for the lighter teal on the left.
 
 ### Balance three lights
 
 Expand **Light Levels** in Photo Studio. **Key** controls the main light, **Fill** opens up shadows and **Rim** picks out edges. Each slider runs from 0% (off) to 300% of that source's level in the selected lighting rig. Turning down a source leaves the other two levels alone. Even with all three off, ambient light remains.
 
-Use **Reset Light Levels** to restore all three to 100% while keeping your exposure, framing, rotation and finish. Selecting a preset resets all Studio settings. Save a view to keep a particular balance with its camera. Try [Sirius](../Examples/README.md#104-sirius-impeller) to compare two lighting setups at the same exposure.
+Use **Reset Light Levels** to restore all three to 100% while keeping your exposure, framing, rotation and finish. Selecting a preset resets all Studio settings. Save a view to keep a particular balance with its camera. Try [Sirius](../Examples/collections/flow.md#104-sirius-impeller) to compare two lighting setups at the same exposure.
 
 ### Filter each Studio light
 
 Open **Photo Studio → Light Levels**. Click the color swatch beside **Key**, **Fill** or **Rim** and pick a color. The filter tints that source and its reflections. A warm key and cool fill can make adjacent polished faces easier to tell apart. Filtering reduces the light reaching the model, so raise the level if the image looks too dark.
 
-White passes the original rig color. **Clear Color Filters** clears all three swatches while preserving the levels. **Reset Light Levels** keeps the filters. Save a camera view to keep the combination. Compare the two [filtered Sirius views](../Examples/README.md#filter-the-impeller-lights).
+White passes the original rig color. **Clear Color Filters** clears all three swatches while preserving the levels. **Reset Light Levels** keeps the filters. Save a camera view to keep the combination. Compare the two [filtered Sirius views](../Examples/collections/flow.md#filter-the-impeller-lights).
 
 ### Reflections and shadows
 
 Adjust **Softbox Reflections** to control the broad highlights on metal finishes. **Light Rotation** moves the highlights around the part, which helps show curved shoulders and bores. Set reflections to 0% to turn them off. The control affects both the preview and Studio PNG export.
 
-On metal, the reflection includes a bright ceiling, a darker band at the horizon and a narrow upright reflector tied to **Rim**. Try **Light from right** on [Almach](../Examples/README.md#move-the-shadow-on-almach). Lower **Rim** to soften the narrow highlight on each turn. Polished surfaces show the clearest bands. Rough finishes spread them out.
+On metal, the reflection includes a bright ceiling, a darker band at the horizon and a narrow upright reflector tied to **Rim**. Try **Light from right** on [Almach](../Examples/collections/surface.md#move-the-shadow-on-almach). Lower **Rim** to soften the narrow highlight on each turn. Polished surfaces show the clearest bands. Rough finishes spread them out.
 
-Use **Softbox Shape** to change the reflected shape of the key and fill lights. **Tall** is the original setup. **Strip** makes narrow highlights on cylinders. **Square** spreads the reflection across more of a curved wall. **Wide** stretches it sideways. Light levels and shadows stay the same. Set **Softbox Reflections** above zero to enable the picker. Compare [Aster’s four saved views](../Examples/README.md#compare-the-softboxes-on-aster).
+Use **Softbox Shape** to change the reflected shape of the key and fill lights. **Tall** is the original setup. **Strip** makes narrow highlights on cylinders. **Square** spreads the reflection across more of a curved wall. **Wide** stretches it sideways. Light levels and shadows stay the same. Set **Softbox Reflections** above zero to enable the picker. Compare [Aster’s four saved views](../Examples/collections/machine-tools.md#compare-the-softboxes-on-aster).
 
 Use **Softbox Size** to scale both highlights from 25% to 200%. **Softbox Lift** moves them up or down relative to the original position. Lower the reflections into a bore or raise them onto a dome. The direct lights and shadows stay put. For the original placement use 100% and 0°. Both controls are stored in saved Studio views.
 
-Try [Polaris](../Examples/README.md#move-the-reflections-on-polaris). Recall **Edge highlights**, then change **Softbox Lift** to **85°** before raising **Softbox Size** to **135%**. Watch the highlights travel across the dome, then widen.
+Try [Polaris](../Examples/collections/products.md#move-the-reflections-on-polaris). Recall **Edge highlights**, then change **Softbox Lift** to **85°** before raising **Softbox Size** to **135%**. Watch the highlights travel across the dome, then widen.
 
 Turn on **Ray Tracing** to see how parts shadow and reflect one another. Try **Polished Steel** beside a colored part, raise **Softbox Reflections** and orbit until the color appears in the steel. Set the slider to zero for shadows alone. Shadows follow all three lights and can come from outside the camera frame. Hidden solids and geometry removed by Section have no effect.
 
@@ -470,17 +470,17 @@ Under **Ray Tracing**, use **Shadow Softness** to control how widely the three l
 
 **Shadow Quality** controls how many rays Studio traces per light. Use **Fast** (4) while composing, **Standard** (12) for everyday work or **Fine** (48) to reduce grain on broad shadows. The setting applies to the preview and Studio PNG. A crisp shadow only needs one ray per light. Older saved views open at 100% and Standard.
 
-Try the [Solstice clock](../Examples/README.md#72-solstice-shadow-clock). Recall **Hard shadows** and **Soft shadows** from Saved Views. Look at the spokes on the silver dial. The camera, finishes and light directions are identical.
+Try the [Solstice clock](../Examples/collections/clocks.md#72-solstice-shadow-clock). Recall **Hard shadows** and **Soft shadows** from Saved Views. Look at the spokes on the silver dial. The camera, finishes and light directions are identical.
 
-With **Ray Tracing** on, choose **1 Bounce** to see a nearby part in a polished face. Choose **2 Bounces** to see a reflection within that reflection. Try the [Iris reflection bench](../Examples/README.md#60-iris-reflection-bench). Recall **One bounce**, then **Two bounces**. The colored rings behind the upper mirror appear in the lower mirror. The saved views use identical framing. Older saved setups default to one bounce.
+With **Ray Tracing** on, choose **1 Bounce** to see a nearby part in a polished face. Choose **2 Bounces** to see a reflection within that reflection. Try the [Iris reflection bench](../Examples/collections/studio.md#60-iris-reflection-bench). Recall **One bounce**, then **Two bounces**. The colored rings behind the upper mirror appear in the lower mirror. The saved views use identical framing. Older saved setups default to one bounce.
 
 Enable **Shadows in Reflections** to show which lights reach the parts you see in a mirror. It works at both reflection depths and follows **Shadow Softness**, **Shadow Quality** and the Section plane. The option is off in older views. It adds GPU work, especially with two bounces. When **Reflection Quality** uses several rays, Studio shares the shadow samples among those rays.
 
-Try [Mirach](../Examples/README.md#121-mirach-shadow-theater). Recall **Unshaded reflection**, then turn on **Shadows in Reflections**. Light passing through the holes in the roof spells CAD on the rear screen. Look in the polished base to read the projection.
+Try [Mirach](../Examples/collections/studio.md#121-mirach-shadow-theater). Recall **Unshaded reflection**, then turn on **Shadows in Reflections**. Light passing through the holes in the roof spells CAD on the rear screen. Look in the polished base to read the projection.
 
 Use **Reflection Quality** to control the edges of reflected parts. **Mirror** traces one sharp ray per pixel and preserves older saved views. **Standard** uses 8 rays and **Fine** uses 32. Both follow the finish of the first metal surface. Polished steel keeps a sharp image, while brushed aluminum spreads the color of distant parts. At two bounces, each first hit traces at most one further ray.
 
-Compare **Mirror rays** and **Finish reflections** on the [Arcturus tone bank](../Examples/README.md#81-arcturus-tone-bank). Watch the copper pipes in the two silver plates. Try Standard while positioning the camera and Fine for the final PNG.
+Compare **Mirror rays** and **Finish reflections** on the [Arcturus tone bank](../Examples/collections/products.md#81-arcturus-tone-bank). Watch the copper pipes in the two silver plates. Try Standard while positioning the camera and Fine for the final PNG.
 
 Studio rasterizes the camera view and traces direct shadows and reflections against the display triangles. The second bounce adds GPU work on reflective surfaces. The section hatch and ground shadow remain separate effects. Ray tracing uses more GPU memory and may slow down large assemblies. It requires Metal support for ray tracing from render shaders. Choose a preset first, then enable tracing. A saved Studio view keeps the choice and falls back to standard lighting on Macs without support.
 
@@ -488,25 +488,25 @@ Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, the
 
 Turn on **Ground Shadow** and look down at the base of the model. Surfaces touching the floor cast a tight, dark shadow. Raised parts cast softer shadows, including in an exploded view. Studio combines the three lights into one floor shadow. **Light Rotation**, light levels and color filters change its direction. Orbiting the camera leaves it fixed to the model.
 
-Try [moving the shadow on Almach](../Examples/README.md#move-the-shadow-on-almach). The floor shadow works with or without **Ray Tracing**.
+Try [moving the shadow on Almach](../Examples/collections/surface.md#move-the-shadow-on-almach). The floor shadow works with or without **Ray Tracing**.
 
 Turn on **Ambient Occlusion** to give recesses and nearby surfaces more definition. The shading returns when you stop moving the camera and is included in Studio PNGs, including transparent exports.
 
 Enable **Ray Tracing** and **Ambient Occlusion** together to set **Occlusion Radius**. At **0 mm** Studio uses its original screen-space shading. Increase the radius to trace nearby geometry, including surfaces outside the frame. The setting uses model millimeters, so zooming leaves the reach unchanged. Studio traces 32 rays per shaded pixel and fades their effect with distance. This changes the ambient fill. Direct shadows, reflections and the ground shadow keep their own controls.
 
-In the [Nashira diffuser](../Examples/README.md#85-nashira-diffuser), recall **Short reach** and **Deep wells**. Look between the tall turquoise cells. At 1 mm the 3 mm spaces keep neighbors out of range. At 45 mm the surrounding walls darken the low cells.
+In the [Nashira diffuser](../Examples/collections/flow.md#85-nashira-diffuser), recall **Short reach** and **Deep wells**. Look between the tall turquoise cells. At 1 mm the 3 mm spaces keep neighbors out of range. At 45 mm the surrounding walls darken the low cells.
 
 ### Bounce color between parts
 
 Enable **Ray Tracing** and **Ambient Occlusion**, then set a positive **Occlusion Radius**. Raise **Color Bounce** from 0% to add diffuse light reflected by nearby surfaces. It works with **Softbox Reflections** at zero. Use a radius large enough to reach the adjacent wall of a recess.
 
-Try [Caph](../Examples/README.md#94-caph-light-wells). Recall **Direct light** and **Color bounce** in **Saved Views**. Look at the pale rings around the brass centers. Copper warms them and the blue wells give them a cooler tint. The only change between the two views is the bounce strength.
+Try [Caph](../Examples/collections/studio.md#94-caph-light-wells). Recall **Direct light** and **Color bounce** in **Saved Views**. Look at the pale rings around the brass centers. Copper warms them and the blue wells give them a cooler tint. The only change between the two views is the bounce strength.
 
 Studio uses the first surface hit by each of the 32 ambient rays. It tests visibility to each light center, attenuates the returned color with distance and applies exposure once at the camera. This is a single diffuse bounce. It adds GPU work on occupied samples and can show grain in narrow gaps. The setting has no effect when ambient occlusion is off or in screen space.
 
 ### Compare and export Studio shots
 
-Open [Aurelia](../Examples/README.md#218-aurelia-chronograph) and recall **Nocturne**. Choose **Shot List & Compare…** in Photo Studio. Select **Nocturne** and **Porcelain light**. Click **Compare Two** and drag the divider to see the same case under both lights. Choose HD or 4K and export. The ZIP includes each PNG, a split **comparison.png** when comparing, and **shots.json** mapping the numbered frames to their saved views and configurations. Closing the sheet leaves your live camera and model in place.
+Open [Aurelia](../Examples/collections/clocks.md#218-aurelia-chronograph) and recall **Nocturne**. Choose **Shot List & Compare…** in Photo Studio. Select **Nocturne** and **Porcelain light**. Click **Compare Two** and drag the divider to see the same case under both lights. Choose HD or 4K and export. The ZIP includes each PNG, a split **comparison.png** when comparing, and **shots.json** mapping the numbered frames to their saved views and configurations. Closing the sheet leaves your live camera and model in place.
 
 [![Two lighting setups on the same chronograph](../Examples/screenshots/218-aurelia-comparison.webp)](../Examples/screenshots/218-aurelia-comparison.webp)
 
@@ -514,7 +514,7 @@ For your own model, save the views while Photo Studio is open. Use **Fill HD Fra
 
 ### Frame a Studio image
 
-Choose **Fill HD Frame** to center visible solids at your current angle and enable the 16∶9 preview. The model fills 88% of the limiting dimension, leaving about 6% at each end. The calculation includes exploded positions and the retained part of a section. Shadows can extend beyond the solids. Use the button again after changing the cut, projection or angle. Choose **Fit** for a wider composition. [Try the saved Orion view](../Examples/README.md#frame-orion-in-photo-studio).
+Choose **Fill HD Frame** to center visible solids at your current angle and enable the 16∶9 preview. The model fills 88% of the limiting dimension, leaving about 6% at each end. The calculation includes exploded positions and the retained part of a section. Shadows can extend beyond the solids. Use the button again after changing the cut, projection or angle. Choose **Fit** for a wider composition. [Try the saved Orion view](../Examples/collections/cooling.md#frame-orion-in-photo-studio).
 
 Enable **Preview HD Frame** to see the 16∶9 area that will appear in HD and 4K images. Orbit, zoom or pan inside the frame. The dark margins stay outside the image. Save the view with this option enabled to repeat the composition at another window size. Choosing a new preset resets the frame.
 
@@ -530,7 +530,7 @@ Each choice opens its usual options or save panel. If MacCad reports that the do
 
 ### Share an interactive 3D view
 
-Send someone the [Breguet clock](../Examples/README.md#295-breguet-astronomical-clock) they can take apart in a browser. The viewer runs offline and needs only the exported file.
+Send someone the [Breguet clock](../Examples/collections/clocks.md#295-breguet-astronomical-clock) they can take apart in a browser. The viewer runs offline and needs only the exported file.
 
 1. Open **295 Breguet Astronomical Clock**. Leave the bodies you want to share visible. Choose **File → Export Interactive 3D…** and save `Breguet.html`. The file name becomes the presentation title.
 2. Open the saved file in a browser with WebGL 2 enabled. Drag to orbit, Shift-drag to pan and scroll to zoom. On a touch screen use one finger to orbit and two to pan or pinch. Choose **Spin** for an automatic turntable.
@@ -556,13 +556,13 @@ For automation, use `maccad_export_model` with `format: "html"`, an absolute `.h
 
 ### Rework a STEP solid
 
-Open the original [Chara STEP plate](../Examples/exchange/Chara.step) with **File → Open STEP or IGES…**. The imported solid has no driving sketch. Two local edits turn it into the [brass selector plate](../Examples/README.md#223-chara-selector-plate).
+Open the original [Chara STEP plate](../Examples/exchange/Chara.step) with **File → Open STEP or IGES…**. The imported solid has no driving sketch. Two local edits turn it into the [brass selector plate](../Examples/collections/inspection.md#223-chara-selector-plate).
 
 1. Select the broad top face. Choose **Model → Move, Tilt or Delete Face…**. Leave **Move Face** selected and enter **2 mm**. Preview the new outline in gold over the original. Apply to extend the plate from 10 to 12 mm while keeping the bottom fixed. A negative offset shortens it.
 2. Select the cylindrical wall of the small center hole. Choose **Model → Change Diameter, Lay Out Bores or Heal…**. Select **Heal Hole** and preview. Filling the 6 mm bore adds about **339.292 mm³**. Apply, then try **Undo** and **Redo**.
 3. Save as a new MacCad document. Reopen it and change the **Move Face** offset to **4 mm**. The 14 mm plate keeps its healed center. [Verify the STEP export](#verify-a-step-export) before sending it out.
 
-Try the other operations on the [Siena espresso diffuser](../Examples/README.md#256-siena-diffuser). Its imported solid has a stepped rim, a hub and curved slots. The same commands also work on native solids.
+Try the other operations on the [Siena espresso diffuser](../Examples/collections/surface.md#256-siena-diffuser). Its imported solid has a stepped rim, a hub and curved slots. The same commands also work on native solids.
 
 - **Move Face** extends or trims a planar footprint along its normal, keeping openings in that face. A move that runs into another feature partway through the travel can fail. Try a smaller offset.
 - **Replace Face** links a planar face to the plane of another. Select the face to change, then Shift-click the guide face on this solid or another. Choose **Replace Face** in **Model**. Set the offset to zero to match the plane, or enter a signed distance along the guide’s outward normal. A guide can [cross the selected face](solid-modeling.md#match-a-crossing-guide-plane) at up to 60° if all boundaries survive. Perpendicular planes are unsupported. Both faces use their authored positions.
@@ -571,7 +571,7 @@ Try the other operations on the [Siena espresso diffuser](../Examples/README.md#
 
 Import [Counterbore.step](../Examples/exchange/Counterbore.step). Select either cylindrical wall and preview a connected repair. Expect three faces and an increase of **678.584 mm³**. Apply. The plate is now **60 × 40 × 12 mm**, with a volume of **28,800 mm³**.
 
-Try a new shaft size or machine a different seating angle directly on the imported stock in [Ferrara](../Examples/README.md#261-ferrara-angle-fixture).
+Try a new shaft size or machine a different seating angle directly on the imported stock in [Ferrara](../Examples/collections/inspection.md#261-ferrara-angle-fixture).
 
 - Select a cylindrical wall to change its size. Choose **Model → Change Diameter, Lay Out Bores or Heal…**. Select **Diameter** and enter the desired diameter or radius. Preview the proposed outline in gold and check the volume change. The axis, axial limits and other concentric features stay fixed. This requires a complete cylindrical face between circular rims with perpendicular flat shoulders. A split wall, blend or change that crosses another feature can prevent the edit.
 - To change an angle, select a plane, choose **Model → Move, Tilt or Delete Face…** and pick **Tilt Face**. A positive tilt lowers the surface along the heading. Heading starts at projected +X, or +Y for a face nearly normal to X. It turns around the outward normal by the right-hand rule. **Pivot offset** moves the hinge along that heading from the face’s area centroid. On Ferrara’s 28 mm seat, heading **0°** and offset **−14 mm** hold the left edge fixed. Use a nonzero tilt up to **60°** in either direction. The adjacent walls must still bound a single valid solid.
@@ -586,7 +586,7 @@ The two complete cylinders must share an axis in authored coordinates. The opera
 
 ### Lay out a bore
 
-The entire indexing ring on [Como](../Examples/README.md#265-como-index-plate) comes from one counterbore. You can also do this on an imported STEP solid with no drilling history.
+The entire indexing ring on [Como](../Examples/collections/fixtures.md#265-como-index-plate) comes from one counterbore. You can also do this on an imported STEP solid with no drilling history.
 
 1. Select any complete cylindrical **inside** wall of the bore. Choose **Model → Change Diameter, Lay Out Bores or Heal… → Bore Layout**.
 2. Enter **Offset** for the first location in the body's authored XYZ coordinates, in millimeters. Leave it zero to keep the original bore when adding more positions. The offset and any linear pitch must be perpendicular to the bore axis.
@@ -612,7 +612,7 @@ Inspection is temporary. Closing the panel leaves the document and the original 
 
 ### Exchange solids with IGES
 
-Try the [Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16) with a supplier that accepts IGES.
+Try the [Spindle Cartridge](../Examples/collections/start.md#trace-the-bolt-circle-on-example-16) with a supplier that accepts IGES.
 
 1. Choose **File → Export IGES… → All Visible**, then **Verify IGES**. MacCad checks that both solids come back in millimeters with matching positions, bounds, surface areas and volumes.
 2. Choose **Save IGES…**. Open the result with **File → Open STEP or IGES…**. The two independent solids should still fit together. Hide **IGES solid 2** to inspect the first body.
@@ -638,11 +638,11 @@ MacCad restores editable definitions for its own AP242 profile. Other readers ca
 
 Choose **File → Export STEP…**, select the bodies, then choose **Verify STEP**. MacCad writes the AP242 data and reads it back to check that each selected body remains a valid solid at its world position. It checks millimeter units, bounds, volume, surface area, original names, and supported colors. Overlapping or coincident bodies stay separate.
 
-Choose **Save STEP…** after verification. Changing the selection discards the prepared file. If the model changes, reopen export and verify the new revision. **Stop Verification** keeps the options open so you can try a different selection. A single STEP supports up to 2,048 bodies, 192 MiB and 180 seconds of native verification. Try **All Visible** on the [Leonardo Precision Tool Grinder](../Examples/README.md#289-leonardo-precision-tool-grinder). Open the STEP file in a new document and look for the curved **Braided coolant hose** among its 1,631 solids.
+Choose **Save STEP…** after verification. Changing the selection discards the prepared file. If the model changes, reopen export and verify the new revision. **Stop Verification** keeps the options open so you can try a different selection. A single STEP supports up to 2,048 bodies, 192 MiB and 180 seconds of native verification. Try **All Visible** on the [Leonardo Precision Tool Grinder](../Examples/collections/machine-tools.md#289-leonardo-precision-tool-grinder). Open the STEP file in a new document and look for the curved **Braided coolant hose** among its 1,631 solids.
 
 ### Keep components in one STEP file
 
-Try [Gemini Twin Screws](../Examples/README.md#24-gemini-twin-screws). Choose **File → Export STEP… → All Visible**. Check **Preserve assembly tree**, then **Verify STEP** and **Save STEP…**. Open the file and choose **By Assembly**. Expand **Test stand** to find **Left spindle** and **Right spindle**.
+Try [Gemini Twin Screws](../Examples/collections/mechanisms.md#24-gemini-twin-screws). Choose **File → Export STEP… → All Visible**. Check **Preserve assembly tree**, then **Verify STEP** and **Save STEP…**. Open the file and choose **By Assembly**. Expand **Test stand** to find **Left spindle** and **Right spindle**.
 
 The option appears for grouped bodies in a single STEP file. Native component names and imported STEP branches become assembly products. Bodies keep their assembled coordinates. The exported tree contains only selected occurrences and their ancestors. Even when two branches share a title, they keep distinct identities. Changing this option requires a fresh verification.
 
@@ -652,7 +652,7 @@ Each body remains an independent solid. Design history, component links, joints,
 
 ### Share a large assembly as a STEP set
 
-Send the complete [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) to another CAD system in one ZIP. MacCad places each solid at its assembled position in millimeters.
+Send the complete [Monarch lathe](../Examples/collections/lathe.md#204-monarch-toolroom-lathe) to another CAD system in one ZIP. MacCad places each solid at its assembled position in millimeters.
 
 1. Open **File → Export STEP…** and select **All Visible**. Enable **Include body manifest in a STEP ZIP**. Leave this unchecked to send all 567 solids in a single STEP.
 2. Check the counts. Monarch’s 567 bodies fit in three files of **256, 256 and 55**. MacCad groups bodies by component before packing files. Components over 256 bodies span multiple files.
@@ -708,6 +708,6 @@ The layout reserves even the empty space inside a ring. If it finds no fit, try 
 | Standard | 0.1 mm | 0.25 rad | Start here for everyday prints and smaller files. |
 | Fine | 0.025 mm | 0.125 rad | Use for curved ducts, round ports and other surfaces that show visible facets. |
 
-Try both settings on [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge). Set `bow` to **8 mm**, select **Bridge** alone, then save one file at each setting. Compare the round outlet and the outside of the bend in a slicer. Fine usually adds triangles to curves. Flat faces may look identical.
+Try both settings on [Zaurak Flow Bridge](../Examples/collections/surface.md#185-zaurak-flow-bridge). Set `bow` to **8 mm**, select **Bridge** alone, then save one file at each setting. Compare the round outlet and the outside of the bend in a slicer. Fine usually adds triangles to curves. Flat faces may look identical.
 
 If Fine exceeds the triangle limit, switch to Standard. For a large assembly, **Per-body ZIP** gives each body its own triangle budget. Configuration archives and fabrication packages use Standard. [Compare both settings through MCP](mcp.md#choose-stl-mesh-quality).

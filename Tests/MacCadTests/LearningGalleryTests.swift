@@ -4,6 +4,18 @@ import XCTest
 @testable import MacCad
 
 final class LearningGalleryTests: XCTestCase {
+    @MainActor func testMCPDiscoveryAndFilteringUseTheOfflineCollections() async throws {
+        let api = MacCadMCP(application: Application(documentRecoveryRoot: try temporaryFolder()))
+        let result = try await api.call("maccad_examples", ["action": "list", "collection": "machine-tools", "limit": 2])
+        let options = try XCTUnwrap(result.value["collections"] as? [[String: String]])
+        XCTAssertEqual(options.compactMap { $0["id"] }, LearningGallery.shared.collections.map(\.id))
+        let rows = try XCTUnwrap(result.value["examples"] as? [MacCadMCP.Object])
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertTrue(rows.allSatisfy { $0["collection"] as? String == "machine-tools" })
+        XCTAssertEqual(result.value["total"] as? Int, LearningGallery.shared.search("", collection: "machine-tools").count)
+        XCTAssertTrue(try XCTUnwrap(result.value["featured"] as? [Int]).contains(339))
+    }
+
     func testOfflineGalleryResourcesAndCombinedSearch() throws {
         let gallery = LearningGallery.shared
         XCTAssertTrue(Set(1...339).isSubset(of: Set(gallery.examples.map(\.id))))
@@ -12,6 +24,11 @@ final class LearningGalleryTests: XCTestCase {
         XCTAssertEqual(Set(gallery.search("", tag: "Inventor").map(\.id)), Set(319...325))
         XCTAssertEqual(Set(gallery.search("", tag: "Precision Art").map(\.id)), Set(326...331))
         XCTAssertEqual(Set(gallery.search("", tag: "Mechanical Music").map(\.id)), Set(332...337))
+        XCTAssertEqual(Set(gallery.collections.map(\.id)), Set(gallery.examples.map(\.collection)))
+        XCTAssertFalse(gallery.featured.isEmpty)
+        XCTAssertEqual(gallery.featured.compactMap(gallery.example).map(\.id), gallery.featured)
+        XCTAssertEqual(gallery.search("Torricelli", difficulty: "advanced", collection: "machine-tools").map(\.id), [339])
+        XCTAssertTrue(gallery.search("Torricelli", collection: "transport").isEmpty)
         for item in gallery.examples {
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: gallery.thumbnailURL(item).path), item.fileName)
             XCTAssertFalse(try gallery.manifestData(item).isEmpty, item.fileName)

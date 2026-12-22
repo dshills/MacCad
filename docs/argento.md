@@ -1,6 +1,6 @@
 # Argento · a mechanical rangefinder
 
-[MacCad](../README.md) · [Watch the 16-second film](../Examples/videos/296-cinema.mp4) · [Editable camera](../Examples/296%20Argento%20Rangefinder.maccad) · [Example gallery](../Examples/README.md#296-argento-rangefinder) · [MCP](mcp.md)
+[MacCad](../README.md) · [Watch the 16-second film](../Examples/videos/296-cinema.mp4) · [Editable camera](../Examples/296%20Argento%20Rangefinder.maccad) · [Example gallery](../Examples/collections/products.md#296-argento-rangefinder) · [MCP](mcp.md)
 
 ![Argento with a brushed titanium shell, black leather and a black lens barrel](../Examples/screenshots/296-argento.png)
 

@@ -28,36 +28,36 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="Examples/README.md#338-falco"><img src="Examples/screenshots/338-falco.png" alt="Falco drone with four carbon arms and a gimbal camera"></a>
+      <a href="Examples/collections/transport.md#338-falco"><img src="Examples/screenshots/338-falco.png" alt="Falco drone with four carbon arms and a gimbal camera"></a>
       <br><strong>Falco · Folding drone</strong><br>
       <a href="Examples/videos/338-falco.mp4">Watch the arms fold</a>. Add 12 mm to each rotor’s radius in the <a href="docs/assembly-motion.md#rotor-clearance">clearance check</a> and the gap shrinks from 25 mm to 1 mm.
     </td>
     <td width="50%" valign="top">
-      <a href="Examples/README.md#296-argento-rangefinder"><img src="Examples/screenshots/296-notte.webp" alt="Argento rangefinder in black leather with gold lens markings"></a>
+      <a href="Examples/collections/products.md#296-argento-rangefinder"><img src="Examples/screenshots/296-notte.webp" alt="Argento rangefinder in black leather with gold lens markings"></a>
       <br><strong>Argento · Rangefinder camera</strong><br>
       <a href="Examples/videos/296-cinema.mp4">Look inside the lens</a>. Close the twelve-blade iris or <a href="docs/argento-studio.md#explore-alternatives">compare three finishes</a> under the same light.
     </td>
   </tr>
   <tr>
     <td valign="top">
-      <a href="Examples/README.md#273-maranello-grand-prix"><img src="Examples/screenshots/273-maranello.webp" alt="Red Maranello Grand Prix car with a carbon halo and swept front wing"></a>
+      <a href="Examples/collections/transport.md#273-maranello-grand-prix"><img src="Examples/screenshots/273-maranello.webp" alt="Red Maranello Grand Prix car with a carbon halo and swept front wing"></a>
       <br><strong>Maranello · Grand Prix car</strong><br>
       <a href="docs/assets/maranello-film.mp4">Watch the film</a>. Lift the bodywork, cycle the front suspension or <a href="docs/user-guide.md#lighten-maranellos-rear-wing">lighten the rear wing</a>.
     </td>
     <td valign="top">
-      <a href="Examples/README.md#278-portofino-runabout"><img src="Examples/screenshots/278-portofino.png" alt="Portofino runabout with a polished mahogany deck and exposed V12"></a>
+      <a href="Examples/collections/transport.md#278-portofino-runabout"><img src="Examples/screenshots/278-portofino.png" alt="Portofino runabout with a polished mahogany deck and exposed V12"></a>
       <br><strong>Portofino · V12 runabout</strong><br>
       <a href="docs/portofino.md">Widen the hull by 40 mm</a>. The deck and windscreen follow while the dashboard instruments keep their size.
     </td>
   </tr>
   <tr>
     <td valign="top">
-      <a href="Examples/README.md#339-torricelli"><img src="Examples/screenshots/339-torricelli.png" alt="Torricelli precision lathe with a digital readout, steel billet and geared headstock"></a>
+      <a href="Examples/collections/machine-tools.md#339-torricelli"><img src="Examples/screenshots/339-torricelli.png" alt="Torricelli precision lathe with a digital readout, steel billet and geared headstock"></a>
       <br><strong>Torricelli · Precision lathe</strong><br>
       <a href="docs/toolroom.md">Take the handwheels</a>. Shift gears, engage the half-nut and watch a 40 mm blank become a stepped, threaded shaft.
     </td>
     <td valign="top">
-      <a href="Examples/README.md#294-galvani-five-axis-machining-center"><img src="Examples/screenshots/294-galvani.webp" alt="Galvani machining center with a tool carousel and tilting rotary table"></a>
+      <a href="Examples/collections/machine-tools.md#294-galvani-five-axis-machining-center"><img src="Examples/screenshots/294-galvani.webp" alt="Galvani machining center with a tool carousel and tilting rotary table"></a>
       <br><strong>Galvani · Five-axis machining center</strong><br>
       <a href="docs/assembly-motion.md#drive-a-five-axis-machining-center">Tilt the table</a>, check the cutter against the vise and explore the <a href="Examples/drawings/294-assembly.pdf">83-sheet drawing set</a>.
     </td>

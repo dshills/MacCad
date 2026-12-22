@@ -1,6 +1,6 @@
 # Nautilus · steer a marine thruster
 
-[MacCad](../README.md) · [Open Nautilus](../Examples/275%20Nautilus%20Azimuth%20Thruster.maccad) · [Gallery](../Examples/README.md#275-nautilus-azimuth-thruster) · [Connect MCP](mcp.md#connect-a-client)
+[MacCad](../README.md) · [Open Nautilus](../Examples/275%20Nautilus%20Azimuth%20Thruster.maccad) · [Gallery](../Examples/collections/transport.md#275-nautilus-azimuth-thruster) · [Connect MCP](mcp.md#connect-a-client)
 
 ![A 360° drive cycle with steering and synchronized blade pitch, captured in MacCad](assets/nautilus-motion.gif)
 

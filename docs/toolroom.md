@@ -1,4 +1,4 @@
-[MacCad](../README.md) · [Torricelli](../Examples/README.md#339-torricelli) · [Control it with MCP](mcp.md#operate-a-toolroom-lathe)
+[MacCad](../README.md) · [Torricelli](../Examples/collections/machine-tools.md#339-torricelli) · [Control it with MCP](mcp.md#operate-a-toolroom-lathe)
 
 # Turn a stepped shaft on Torricelli
 

@@ -8,7 +8,7 @@
 
 [![Torricelli precision lathe with a geared headstock and live readouts](../Examples/screenshots/339-torricelli.png)](toolroom.md)
 
-Open **Help → Example Gallery** and choose [339 Torricelli](../Examples/README.md#339-torricelli). Recall **Transmission** and turn on **Machine Controls → Cutaway**. Watch the three gear pairs turn, switch ranges and engage the half-nut. Each new selection picks up from the current shaft angles.
+Open **Help → Example Gallery** and choose [339 Torricelli](../Examples/collections/machine-tools.md#339-torricelli). Recall **Transmission** and turn on **Machine Controls → Cutaway**. Watch the three gear pairs turn, switch ranges and engage the half-nut. Each new selection picks up from the current shaft angles.
 
 - **Workholding and travel.** Switch between a scroll chuck, an independent four-jaw chuck and a collet. Drag a handwheel on the machine or advance one division at a time. Reverse the wheel to see backlash before the slide moves.
 - **Turning.** [Turn a stepped shaft](toolroom.md#watch-a-cut) from a 40 mm blank. Edit the passes and thread length, scrub the cut, then return to the untouched blank. The preview generates no controller code.
@@ -23,7 +23,7 @@ Keep a copy of a project before saving machine settings. Older versions may not 
 
 [![Falco with its four carbon arms extended](../Examples/screenshots/338-falco.png)](../Examples/videos/338-falco.mp4)
 
-[Fold Falco’s arms](../Examples/README.md#338-falco) and see why the propellers need to stop in the right position. The editable drone has 379 bodies, four driven rotors and a tilting camera.
+[Fold Falco’s arms](../Examples/collections/transport.md#338-falco) and see why the propellers need to stop in the right position. The editable drone has 379 bodies, four driven rotors and a tilting camera.
 
 - **Check spinning rotors.** In [Rotor Clearance](assembly-motion.md#rotor-clearance), add 12 mm to each radius without editing the blades. The deployed gap falls from about 25 mm to 1 mm. Reset the radius and scan the fold to find where the gap reaches 2 mm.
 - **Check parked blades.** With the arms fully folded, compare the actual solids at 0° and 20° of drive. The first pose clears. The second has two overlaps. A solid check covers one pose at a time.
@@ -40,7 +40,7 @@ Keep a copy of a project before saving machine settings. Older versions may not 
 - [Pin contact](mechanical-score.md#what-the-checks-mean) trips hammers, plucks tines or releases marbles. Check follower reset and same-lane ball clearance across the loop.
 - [Mechanical Acoustics](mechanical-acoustics.md) estimates pitch, compares materials and suggests a dimension for a target frequency.
 - [Mechanical Score](mechanical-score.md) turns MIDI or a hand-edited grid into pins and tuned solids. Preserve the surrounding assembly when editing a pattern.
-- [Program a mechanical instrument through MCP](mcp.md#program-a-mechanical-instrument), compare tempos and export a synchronized movie. Find examples 332–337 under **Mechanical Music** in the [gallery](../Examples/README.md#the-sound-of-mechanics).
+- [Program a mechanical instrument through MCP](mcp.md#program-a-mechanical-instrument), compare tempos and export a synchronized movie. Find examples 332–337 under **Mechanical Music** in the [gallery](../Examples/collections/music.md#the-sound-of-mechanics).
 
 ## MacCad 0.37.0
 
@@ -51,7 +51,7 @@ Keep a copy of a project before saving machine settings. Older versions may not 
 - Compare six [rose engine designs](rose-engine.md) for one dial. Select by stock size, torque or accuracy, then cut a standalone dial or build a working drive.
 - [Follow the crank](connected-drive.md) across several shafts. Reverse through free play and see where an overloaded train stops.
 - [Generate ornaments](ornamental-geometry.md) on a blank or a planar face. Edit a rosette, engraved bands, relief, lace or a face knurl.
-- Watch the three grooves grow on [Fiorentina](../Examples/README.md#331-fiorentina-rose-engine) and measure the lost volume. Replay the cut in Studio or export a showreel.
+- Watch the three grooves grow on [Fiorentina](../Examples/collections/art.md#331-fiorentina-rose-engine) and measure the lost volume. Replay the cut in Studio or export a showreel.
 - Add [emerald and midnight glazes, satin steel, hairline silver, piano walnut or engine-turned gold](precision-finishes.md).
 - [Run the experiments through MCP](mcp.md#turn-a-rose-engine), including a visual comparison sheet. In the offline Example Gallery choose **Precision Art** for models 326–331.
 
@@ -112,7 +112,7 @@ Watch your AI build in a read-only window. Ask it to highlight a part, move clos
 
 ## MacCad 0.31.0
 
-**Build 34** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.31.0) · [Printable clock exercise, page 65](../output/pdf/MacCad-Users-Guide.pdf#page=65) · [Watch Breguet](../Examples/videos/295-breguet.mp4) · [Try the editable clock](../Examples/README.md#295-breguet-astronomical-clock) · [Follow along with MCP](mcp.md#photograph-and-test-breguet)
+**Build 34** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.31.0) · [Printable clock exercise, page 65](../output/pdf/MacCad-Users-Guide.pdf#page=65) · [Watch Breguet](../Examples/videos/295-breguet.mp4) · [Try the editable clock](../Examples/collections/clocks.md#295-breguet-astronomical-clock) · [Follow along with MCP](mcp.md#photograph-and-test-breguet)
 
 [![The dial, hands and balance of the astronomical clock under Midnight light](../Examples/screenshots/295-midnight.webp)](../Examples/videos/295-breguet.mp4)
 
@@ -139,7 +139,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.29.0
 
-**Build 32** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.29.0) · [Printable exercises, pages 61–64](../output/pdf/MacCad-Users-Guide.pdf#page=61) · [Galvani](../Examples/README.md#294-galvani-five-axis-machining-center) · [83-sheet drawing set](../Examples/drawings/294-assembly.pdf)
+**Build 32** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.29.0) · [Printable exercises, pages 61–64](../output/pdf/MacCad-Users-Guide.pdf#page=61) · [Galvani](../Examples/collections/machine-tools.md#294-galvani-five-axis-machining-center) · [83-sheet drawing set](../Examples/drawings/294-assembly.pdf)
 
 [![Galvani, with the doors hidden to show the tool changer and five-axis mechanism](../Examples/screenshots/294-galvani.webp)](assembly-motion.md#drive-a-five-axis-machining-center)
 
@@ -154,7 +154,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 **Build 31** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.28.0) · [Printable exercises, pages 57–60](../output/pdf/MacCad-Users-Guide.pdf#page=57) · [Run the tool changer](project-engineering.md#run-the-stradivari-tool-changer) · [Open its 70-sheet drawing set](../Examples/drawings/292-stradivari.pdf) · [Control it with MCP](mcp.md#verify-a-tool-change)
 
-[![Stradivari’s 24-pocket rotary magazine](../Examples/screenshots/292-carousel.webp)](../Examples/README.md#292-stradivari-automatic-tool-changer)
+[![Stradivari’s 24-pocket rotary magazine](../Examples/screenshots/292-carousel.webp)](../Examples/collections/machine-tools.md#292-stradivari-automatic-tool-changer)
 
 - **Repair a changed reference.** [Resize a linked plate](assembly-motion.md#recover-a-support-after-resizing), review match confidence and recover the seat for a through-hole.
 - **Shape a housing.** [Taper a curvature blend](solid-modeling.md#ease-a-blend-into-two-flat-walls), [set a sealed cavity’s floor thickness](solid-modeling.md#make-a-sealed-cavity) or [follow a tilted face](solid-modeling.md#match-a-crossing-guide-plane).
@@ -165,7 +165,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.27.0
 
-**Build 30** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.27.0) · [Printable exercises, pages 53–56](../output/pdf/MacCad-Users-Guide.pdf#page=53) · [Open the Leonardo Precision Tool Grinder](../Examples/README.md#289-leonardo-precision-tool-grinder) · [Follow the bearing change](project-engineering.md#run-the-leonardo-grinder)
+**Build 30** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.27.0) · [Printable exercises, pages 53–56](../output/pdf/MacCad-Users-Guide.pdf#page=53) · [Open the Leonardo Precision Tool Grinder](../Examples/collections/machine-tools.md#289-leonardo-precision-tool-grinder) · [Follow the bearing change](project-engineering.md#run-the-leonardo-grinder)
 
 [![The helical cutter, workhead and shielded wheel on Leonardo](../Examples/screenshots/289-leonardo-grinder.webp)](../Examples/drawings/289-leonardo-grinder.pdf)
 
@@ -178,11 +178,11 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.26.0
 
-**From model to workshop** · [Printable guide, pages 47–52](../output/pdf/MacCad-Users-Guide.pdf#page=47) · [Five workshop projects](../Examples/README.md#in-the-workshop--0260) · [Download MacCad](https://github.com/dshills/MacCad/releases/latest)
+**From model to workshop** · [Printable guide, pages 47–52](../output/pdf/MacCad-Users-Guide.pdf#page=47) · [Five workshop projects](../Examples/highlights.md#in-the-workshop--0260) · [Download MacCad](https://github.com/dshills/MacCad/releases/latest)
 
 [![The blue mirror cell and open truss of the Galileo reflector](../Examples/screenshots/286-galileo.webp)](skeleton-frames.md#fit-a-saddle-to-a-round-rail)
 
-- **Cut a telescope frame.** Widen [Galileo’s braces](../Examples/README.md#286-galileo-reflector) by 7 mm. The saddle cuts follow the rails. [Print a tube wrap](skeleton-frames.md#print-a-full-size-tube-wrap) and find out [when you need another bar](skeleton-frames.md#plan-cuts-from-stock-bars).
+- **Cut a telescope frame.** Widen [Galileo’s braces](../Examples/collections/products.md#286-galileo-reflector) by 7 mm. The saddle cuts follow the rails. [Print a tube wrap](skeleton-frames.md#print-a-full-size-tube-wrap) and find out [when you need another bar](skeleton-frames.md#plan-cuts-from-stock-bars).
 - **Brace a shop crane.** Choose a [rolled section](skeleton-frames.md#choose-a-structural-section) for Brunel and [cut a gusset](skeleton-frames.md#add-a-gusset-plate) that follows its frame.
 - **Form sheet stock.** On Sonora, [change a flange angle](solid-modeling.md#angle-a-partial-flange), unfold one bend and [carry a window across it](solid-modeling.md#cut-a-window-across-a-bend). On Volta, [unroll a tapered liner](solid-modeling.md#develop-a-rolled-cylinder-or-cone) to an exact arc pattern.
 - **Fit a cover.** [Adjust the lip and groove](solid-modeling.md#fit-a-lip-and-groove) on the Rivoli tachometer. [Map wall thickness](inspection-and-exchange.md#find-thin-walls-across-a-face) to look for thin spots.
@@ -247,7 +247,7 @@ Choose **Help → Guided Tours → Leonardo · Spread the wings**. Recall **Peda
 - [Drive closed linkages](linkage-studies.md) from one or more synchronized hinges. Give a hinge a timed [rise and return](linkage-studies.md#give-a-hinge-a-rise-return-and-dwell). Track a point through a cycle, find limits and inspect input torque, energy and support reactions.
 - [Drive a master sketch](skeleton-frames.md) with named dimensions. Pin other routes to it, place structural members and export miter and butt cuts.
 - [Route a cable or belt](flexible-components.md), measure a spring and stretch a cambered panel between moving supports.
-- [Synthesize a crank-rocker](leonardo.md#design-a-linkage-from-its-stroke) from travel and loading requirements. Inspect the resulting eight solids in [Vinci](../Examples/README.md#277-vinci-rocker).
+- [Synthesize a crank-rocker](leonardo.md#design-a-linkage-from-its-stroke) from travel and loading requirements. Inspect the resulting eight solids in [Vinci](../Examples/collections/mechanisms.md#277-vinci-rocker).
 - Recall **Feathers** in Leonardo to inspect the linen. Try Walnut, Oak, Aged Brass, Leather and Woven Linen in the **Workshop** finishes.
 - Open any of **277 editable examples** from the gallery. The [MCP server](mcp.md#connect-a-client) offers **248 tools**, including linkage synthesis, playback, frames and flexible components.
 
@@ -274,7 +274,7 @@ All 275 bundled examples in 0.21.0 include a thumbnail and exercise in the app. 
 
 ## MacCad 0.19.0
 
-**Maranello Grand Prix** · [Explore the car](../Examples/README.md#273-maranello-grand-prix) · [Lighten the rear wing](user-guide.md#lighten-maranellos-rear-wing) · [Run the comparison through MCP](mcp.md#optimize-maranello-under-load)
+**Maranello Grand Prix** · [Explore the car](../Examples/collections/transport.md#273-maranello-grand-prix) · [Lighten the rear wing](user-guide.md#lighten-maranellos-rear-wing) · [Run the comparison through MCP](mcp.md#optimize-maranello-under-load)
 
 [![Maranello from above, showing the cockpit, wheel positions and aerodynamic surfaces](../Examples/screenshots/273-scuderia.webp)](../Examples/screenshots/273-maranello.webp)
 
@@ -287,9 +287,9 @@ All 275 bundled examples in 0.21.0 include a thumbnail and exercise in the app. 
 
 ## MacCad 0.18.0
 
-**Ascari No. 27** · [Tune the steering](user-guide.md#tune-ascaris-steering) · [Three new models](../Examples/README.md#270-ascari-front-suspension) · [Repeat the study through MCP](mcp.md#study-bump-steer-through-mcp)
+**Ascari No. 27** · [Tune the steering](user-guide.md#tune-ascaris-steering) · [Three new models](../Examples/collections/transport.md#270-ascari-front-suspension) · [Repeat the study through MCP](mcp.md#study-bump-steer-through-mcp)
 
-[![Ascari in the Paddock view with the slicks, rims and brakes separated](../Examples/screenshots/270-paddock.webp)](../Examples/README.md#270-ascari-front-suspension)
+[![Ascari in the Paddock view with the slicks, rims and brakes separated](../Examples/screenshots/270-paddock.webp)](../Examples/collections/transport.md#270-ascari-front-suspension)
 
 Open a copy of **270 Ascari Front Suspension**. Choose **Model → Suspension Study** and press **Cycle**. Pause and reset, then drag one wheel. Follow the pushrod to the rocker and watch how far the damper moves. Compare 49 steering rack positions to reduce bump steer.
 
@@ -301,20 +301,20 @@ Open a copy of **270 Ascari Front Suspension**. Choose **Model → Suspension St
 
 ## MacCad 0.17.0
 
-**Freeform surfaces and 3D constraints** · [Try the wing](user-guide.md#reshape-a-racing-wing) · [17 new examples](../Examples/README.md#253-lira-spatial-routes) · [Spatial MCP tools](mcp.md#reshape-bellini-through-mcp)
+**Freeform surfaces and 3D constraints** · [Try the wing](user-guide.md#reshape-a-racing-wing) · [17 new examples](../Examples/collections/surface.md#253-lira-spatial-routes) · [Spatial MCP tools](mcp.md#reshape-bellini-through-mcp)
 
-[![Imola’s swept front wing and vented endplates](../Examples/screenshots/269-apex.webp)](../Examples/README.md#269-imola-front-wing)
+[![Imola’s swept front wing and vented endplates](../Examples/screenshots/269-apex.webp)](../Examples/collections/transport.md#269-imola-front-wing)
 
-Reduce the sweep of [Imola](../Examples/README.md#269-imola-front-wing) from 32 to 22 mm. The gold leading edge stays attached and four silver stays adjust to the new geometry. Then change a single stay dimension and watch both chords lengthen.
+Reduce the sweep of [Imola](../Examples/collections/transport.md#269-imola-front-wing) from 32 to 22 mm. The gold leading edge stays attached and four silver stays adjust to the new geometry. Then change a single stay dimension and watch both chords lengthen.
 
 - **3D sketches** use [16 constraint types](sketching.md#solve-a-3d-sketch). Drag a station, check its remaining freedom and trace conflicting dimensions to numbered rows. Pin points to earlier surfaces.
 - **Freeform surfaces** let you [move control points](solid-modeling.md#shape-a-freeform-wing), taper a tip or twist a wing. Inspect the curvature across seams. The cage protects against folds over the working plane.
 - **Routes and lofts** let you [measure bend allowances on Savona](sketching.md#dimension-a-tube-route), vary sections through a sweep and [shape a nozzle with cubic spans](solid-modeling.md#shape-a-nozzle-with-cubic-spans).
 
-[![Bellini separated into its ten groups in the Officina view](../Examples/screenshots/258-officina.webp)](../Examples/README.md#258-bellini-espresso-machine)
+[![Bellini separated into its ten groups in the Officina view](../Examples/screenshots/258-officina.webp)](../Examples/collections/products.md#258-bellini-espresso-machine)
 
-- **Direct editing** lets you [repair a STEP solid](inspection-and-exchange.md#rework-a-step-solid), tilt a planar face or [relocate a connected bore pattern](../Examples/README.md#265-como-index-plate).
-- **Wraps** follow cylinders and tapered walls. [Try a crown](../Examples/README.md#262-torino-crown) or [program a music box](../Examples/README.md#266-orfeo-music-box) with an editable pattern.
+- **Direct editing** lets you [repair a STEP solid](inspection-and-exchange.md#rework-a-step-solid), tilt a planar face or [relocate a connected bore pattern](../Examples/collections/fixtures.md#265-como-index-plate).
+- **Wraps** follow cylinders and tapered walls. [Try a crown](../Examples/collections/surface.md#262-torino-crown) or [program a music box](../Examples/collections/music.md#266-orfeo-music-box) with an editable pattern.
 - **MCP** offers 232 tools. Choose the [spatial catalog](mcp.md#load-a-smaller-tool-catalog) to work with routes, surfaces, sweeps, wraps and face edits. [Run the Bellini exercise](mcp.md#reshape-bellini-through-mcp) on a copy.
 
 ## MacCad 0.16.0
@@ -333,8 +333,8 @@ In **Motion → Edit Motor Drive → Simulate**, trace the six-slot star. Step t
 
 ### Five more machines to try
 
-- [Solara Actuators](../Examples/README.md#248-solara-actuators), [Argus Transmissions](../Examples/README.md#249-argus-transmissions) and [Celeste Indexers](../Examples/README.md#250-celeste-indexers) demonstrate [16 editable mechanisms](mechanical-design.md#insert-a-mechanism). Change Celeste’s cam lift from 10 to 16 mm and the roller moves 3 mm outward.
-- [Lyra Indexer](../Examples/README.md#251-lyra-indexer) stores its timing requirement. Halve the speed to 25 rpm and the index takes 0.8 seconds, twice the target. Click the failed check to inspect the mechanism. [Ask your AI to compare three designs](mcp.md#design-an-indexer-from-requirements) using the new indexer tool in the 228-tool MCP catalog.
+- [Solara Actuators](../Examples/collections/mechanisms.md#248-solara-actuators), [Argus Transmissions](../Examples/collections/gears.md#249-argus-transmissions) and [Celeste Indexers](../Examples/collections/mechanisms.md#250-celeste-indexers) demonstrate [16 editable mechanisms](mechanical-design.md#insert-a-mechanism). Change Celeste’s cam lift from 10 to 16 mm and the roller moves 3 mm outward.
+- [Lyra Indexer](../Examples/collections/mechanisms.md#251-lyra-indexer) stores its timing requirement. Halve the speed to 25 rpm and the index takes 0.8 seconds, twice the target. Click the failed check to inspect the mechanism. [Ask your AI to compare three designs](mcp.md#design-an-indexer-from-requirements) using the new indexer tool in the 228-tool MCP catalog.
 - [Vesta Spring Bench](assembly-motion.md#tune-a-spring-follower) has two independent motors and a spring-loaded carriage. Raise the stiffness from 2 to 3 N/mm. At the stop, the force climbs from 20 to 30 N at the same deflection.
 
 ### Take a part to the shop or the studio
@@ -376,7 +376,7 @@ Keep a copy for older versions. The load study uses a two-stage analytical model
 
 [![The Tourbillon’s gold cage and blue balance spring under the bridge](../Examples/screenshots/244-flight.webp)](../Examples/videos/244-tourbillon.mp4)
 
-[Watch the ten-second film](../Examples/videos/244-tourbillon.mp4), then open a copy of [244 Tourbillon](../Examples/README.md#244-tourbillon). Recall **Playback** and choose **Motion → Play Drive**. Pause at five seconds. The cage has turned halfway around the dial and the escape pinion has already spun once. [Follow the movement](assembly-motion.md#run-the-tourbillon) or [film it in Cinema](assembly-motion.md#film-the-movement).
+[Watch the ten-second film](../Examples/videos/244-tourbillon.mp4), then open a copy of [244 Tourbillon](../Examples/collections/clocks.md#244-tourbillon). Recall **Playback** and choose **Motion → Play Drive**. Pause at five seconds. The cage has turned halfway around the dial and the escape pinion has already spun once. [Follow the movement](assembly-motion.md#run-the-tourbillon) or [film it in Cinema](assembly-motion.md#film-the-movement).
 
 ### How much clearance is enough?
 
@@ -399,12 +399,12 @@ Keep a copy before saving a project you need to reopen in an earlier version. Th
 
 [![Antikythera with an oxidized barrel and anodized bezel](../Examples/screenshots/241-patina.webp)](../Examples/videos/241-antikythera-cutaway.mp4)
 
-**[Watch the Antikythera cutaway](../Examples/videos/241-antikythera-cutaway.mp4)**. MacCad generated the two-stage reducer design through MCP. The [75-body gearbox](../Examples/README.md#241-antikythera-precision-gearbox) has four clutch settings. At 90 rpm the output turns once in eight seconds in low gear. Lock both stages for direct drive. [Review all four sampled runs](assembly-motion.md#repeat-the-antikythera-motion-checks).
+**[Watch the Antikythera cutaway](../Examples/videos/241-antikythera-cutaway.mp4)**. MacCad generated the two-stage reducer design through MCP. The [75-body gearbox](../Examples/collections/gears.md#241-antikythera-precision-gearbox) has four clutch settings. At 90 rpm the output turns once in eight seconds in low gear. Lock both stages for direct drive. [Review all four sampled runs](assembly-motion.md#repeat-the-antikythera-motion-checks).
 
 Use version 0.13.0 for the new clutch settings and design studies. Keep a copy of older projects before saving changes if you need to reopen them in a previous version.
 
 - **Find problems as you edit.** [Change the Atlas spindle](assembly-motion.md#review-design-advisories) to see which seats and drawing views need attention. [Compare three repairs](mcp.md#find-the-smallest-permitted-repair) when a Janus withdrawal check fails.
-- **Generate a drive from requirements.** [Compare alternatives by weight and tooling](mcp.md#rank-a-gearbox-by-weight). Open [Lyra](../Examples/README.md#242-lyra-lightweight-reducer) for a helical planetary drive or [Talos](../Examples/README.md#243-talos-reverted-drive) for a reverted train with just two gear patterns.
+- **Generate a drive from requirements.** [Compare alternatives by weight and tooling](mcp.md#rank-a-gearbox-by-weight). Open [Lyra](../Examples/collections/gears.md#242-lyra-lightweight-reducer) for a helical planetary drive or [Talos](../Examples/collections/gears.md#243-talos-reverted-drive) for a reverted train with just two gear patterns.
 - **Take a part to the shop.** Try the [mill](solid-modeling.md#plan-a-mill-setup) and [lathe](solid-modeling.md#plan-a-lathe-setup) panels. Play the cuts, inspect tool access and save an illustrated setup sheet with actual measurements.
 - **Show what happens inside.** [Customize surface grain](solid-modeling.md#custom-surface-textures), [ghost the housing or animate installation](assembly-motion.md#export-a-movie), and [draw a patent figure](shop-drawings.md#export-an-exploded-assembly-drawing). [Map stress on Proxima](mechanical-design.md#read-a-shaft-stress-map) or [estimate an operating fit, rotor response or gear contact](mechanical-design.md#estimate-a-mechanism).
 - **Explore alternatives without losing the original.** [Save a branch](getting-started.md#compare-and-restore-designs) with a decision note. [Replay the steps and compare regression checks](mcp.md#replay-and-merge-a-branch) before accepting a dimension or previewing a three-way merge.
@@ -417,19 +417,19 @@ Use version 0.13.0 for the new clutch settings and design studies. Keep a copy o
 
 [![Atlas Rotary Indexer with its servo, worm drive and slotted table](../Examples/screenshots/238-atlas.webp)](../Examples/videos/238-atlas-exploded.mp4)
 
-[Run the 472-body Atlas Rotary Indexer](../Examples/README.md#238-atlas-rotary-indexer), [resize the servo through MCP](mechanical-design.md#resize-the-atlas-servo) and compare the fixed sections in both PDFs. [Pyxis](../Examples/README.md#239-pyxis-motion-enclosure) shows how to turn a motion envelope into an editable enclosure.
+[Run the 472-body Atlas Rotary Indexer](../Examples/collections/machine-tools.md#238-atlas-rotary-indexer), [resize the servo through MCP](mechanical-design.md#resize-the-atlas-servo) and compare the fixed sections in both PDFs. [Pyxis](../Examples/collections/products.md#239-pyxis-motion-enclosure) shows how to turn a motion envelope into an editable enclosure.
 
 [Look through an assembly](mechanical-design.md#see-inside-an-assembly) to reveal interior parts, measure nearby gaps, animate the drive path, trace a parameter or plan installation.
 
-[Choose a component and estimate its performance](mechanical-design.md). Try [Dione’s twin-screw slide](../Examples/README.md#237-dione-linear-stage) at two lift heights, then calculate the pulley spacing for a longer belt.
+[Choose a component and estimate its performance](mechanical-design.md). Try [Dione’s twin-screw slide](../Examples/collections/fixtures.md#237-dione-linear-stage) at two lift heights, then calculate the pulley spacing for a longer belt.
 
-[Build an editable bearing cartridge](mechanical-design.md#build-a-bearing-cartridge) with a pair of opposed bearings and dimensioned carriers. Try the new [Atlas cartridge](../Examples/README.md#236-atlas-bearing-cartridge).
+[Build an editable bearing cartridge](mechanical-design.md#build-a-bearing-cartridge) with a pair of opposed bearings and dimensioned carriers. Try the new [Atlas cartridge](../Examples/collections/hardware.md#236-atlas-bearing-cartridge).
 
-[Fit a stepped coupling to two shafts](mcp.md#fit-a-coupling-to-two-shafts). [Atlas Input Coupling](../Examples/README.md#235-atlas-input-coupling) demonstrates two independently driven bores, a center relief and saved checks for both running gaps.
+[Fit a stepped coupling to two shafts](mcp.md#fit-a-coupling-to-two-shafts). [Atlas Input Coupling](../Examples/collections/hardware.md#235-atlas-input-coupling) demonstrates two independently driven bores, a center relief and saved checks for both running gaps.
 
 [Link selected dimensions between documents](assembly-motion.md#link-dimensions-between-designs). Change a supplier’s bolt circle in Chertan and preview the changes in Kraz. [Refresh through MCP](mcp.md#refresh-linked-dimensions) to verify the proposed geometry against both mounting fixtures before accepting it.
 
-[Measure the space a drive needs](assembly-motion.md#check-how-much-space-the-drive-needs) in [Mintaka](../Examples/README.md#240-mintaka-travel-case). Check the moving racks against the inside of their case. [Export a clearance PDF](assembly-motion.md#export-a-drive-clearance-pdf) to share where two parts come closest.
+[Measure the space a drive needs](assembly-motion.md#check-how-much-space-the-drive-needs) in [Mintaka](../Examples/collections/products.md#240-mintaka-travel-case). Check the moving racks against the inside of their case. [Export a clearance PDF](assembly-motion.md#export-a-drive-clearance-pdf) to share where two parts come closest.
 
 Assembly checks now run independent calculations in parallel and reuse measurements for unchanged geometry. The [five-model benchmark](development.md#assembly-geometry-performance) took 19.21 seconds on an M4 Pro, down from 49.27 seconds in the earlier Debug build.
 
@@ -445,33 +445,33 @@ Start with a supplier’s STEP file, turn the geometry into editable features an
 
 | Open a copy of | What to try |
 | --- | --- |
-| [225 Achernar](../Examples/README.md#225-achernar-spindle) · [226 Porrima](../Examples/README.md#226-porrima-inertia-wheel) | Check a spindle fit at its limits or size a flywheel for two targets. |
-| [227 Saros Gallery](../Examples/README.md#227-saros-gallery) · [228 Alrescha](../Examples/README.md#228-alrescha-reduction-drive) | Measure space for a moving handle or inspect two teeth during rotation. |
-| [229 Hyperion](../Examples/README.md#229-hyperion-planetary-drive) · [230 Janus](../Examples/README.md#230-janus-captive-slide) | Reverse a planetary drive or see why a key traps a slide. |
-| [231 Proxima](../Examples/README.md#231-proxima-spindle) · [232 Shaula](../Examples/README.md#232-shaula-mandrel-family) | Recover a spindle or compare three sizes of one mandrel. |
-| [233 Chertan](../Examples/README.md#233-chertan-fixture-plate) · [234 Kraz](../Examples/README.md#234-kraz-adapter) | Check a revised bolt circle or test an adapter against both mounting patterns. |
+| [225 Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle) · [226 Porrima](../Examples/collections/hardware.md#226-porrima-inertia-wheel) | Check a spindle fit at its limits or size a flywheel for two targets. |
+| [227 Saros Gallery](../Examples/collections/clocks.md#227-saros-gallery) · [228 Alrescha](../Examples/collections/gears.md#228-alrescha-reduction-drive) | Measure space for a moving handle or inspect two teeth during rotation. |
+| [229 Hyperion](../Examples/collections/gears.md#229-hyperion-planetary-drive) · [230 Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide) | Reverse a planetary drive or see why a key traps a slide. |
+| [231 Proxima](../Examples/collections/machine-tools.md#231-proxima-spindle) · [232 Shaula](../Examples/collections/machine-tools.md#232-shaula-mandrel-family) | Recover a spindle or compare three sizes of one mandrel. |
+| [233 Chertan](../Examples/collections/fixtures.md#233-chertan-fixture-plate) · [234 Kraz](../Examples/collections/hardware.md#234-kraz-adapter) | Check a revised bolt circle or test an adapter against both mounting patterns. |
 
 Open the HTML studies from the unzipped **Examples/studies** folder in a browser. Keep an older copy of any model you need to reopen in a previous release, especially before saving design checks or a planetary drive.
 
 ### Recover a part and adapt it to another
 
-[Design an adapter between two bolt circles](mcp.md#design-an-adapter-between-two-bolt-circles). MacCad reads both parts, finds a rotation with room for the fasteners and builds an editable ring. [Kraz](../Examples/README.md#234-kraz-adapter) keeps both patterns as independent checks for future edits.
+[Design an adapter between two bolt circles](mcp.md#design-an-adapter-between-two-bolt-circles). MacCad reads both parts, finds a rotation with room for the fasteners and builds an editable ring. [Kraz](../Examples/collections/hardware.md#234-kraz-adapter) keeps both patterns as independent checks for future edits.
 
 [Compare supplier revisions](mcp.md#match-a-revised-step-plate). MacCad can infer editable changes from another STEP plate, prove the proposed geometry matches and check it against the original fixture.
 
-[Recover a two-sided plate from STEP](solid-modeling.md#recover-a-drilled-plate-from-step) from the Model menu or [through MCP](mcp.md#recover-a-drilled-plate-from-step). [Chertan](../Examples/README.md#233-chertan-fixture-plate) turns 39 holes into seven editable Hole features. Resize or rotate the twelve countersinks together with two parameters. [Try the layout in your browser](../Examples/studies/233-chertan.html) or [solve for the best angle in MacCad](mcp.md#find-a-bolt-circle-that-clears-both-faces). [Save a pin fixture](mcp.md#protect-a-mounting-pattern-with-a-pin-fixture) to catch lost mounting material or holes that no longer align.
+[Recover a two-sided plate from STEP](solid-modeling.md#recover-a-drilled-plate-from-step) from the Model menu or [through MCP](mcp.md#recover-a-drilled-plate-from-step). [Chertan](../Examples/collections/fixtures.md#233-chertan-fixture-plate) turns 39 holes into seven editable Hole features. Resize or rotate the twelve countersinks together with two parameters. [Try the layout in your browser](../Examples/studies/233-chertan.html) or [solve for the best angle in MacCad](mcp.md#find-a-bolt-circle-that-clears-both-faces). [Save a pin fixture](mcp.md#protect-a-mounting-pattern-with-a-pin-fixture) to catch lost mounting material or holes that no longer align.
 
-[Recover three STEP files as one editable family](mcp.md#recover-a-family-from-step-samples). [Shaula](../Examples/README.md#232-shaula-mandrel-family) starts with four identical bearing seats. Two more sizes reveal which pair needs its own dimension. Change one length and the whole tail moves with it. Switch between all three in **Model → Product Configurations…**. [Test every size against one fixture](mcp.md#check-every-saved-configuration-before-applying) and [repair only the failing configuration](mcp.md#repair-one-saved-size).
+[Recover three STEP files as one editable family](mcp.md#recover-a-family-from-step-samples). [Shaula](../Examples/collections/machine-tools.md#232-shaula-mandrel-family) starts with four identical bearing seats. Two more sizes reveal which pair needs its own dimension. Change one length and the whole tail moves with it. Switch between all three in **Model → Product Configurations…**. [Test every size against one fixture](mcp.md#check-every-saved-configuration-before-applying) and [repair only the failing configuration](mcp.md#repair-one-saved-size).
 
-[![The three recovered Shaula mandrels](../Examples/screenshots/232-shaula.webp)](../Examples/README.md#232-shaula-mandrel-family)
+[![The three recovered Shaula mandrels](../Examples/screenshots/232-shaula.webp)](../Examples/collections/machine-tools.md#232-shaula-mandrel-family)
 
-[Recover an editable spindle from STEP](solid-modeling.md#recover-a-turned-part-from-step) from the Model menu or [in one MCP call](mcp.md#recover-an-editable-turning-from-step). MacCad checks a reconstructed profile against the source solid. [Open Proxima](../Examples/README.md#231-proxima-spindle) or [explore its section offline](../Examples/studies/231-proxima.html) and grow three ribs with one parameter. The [turning schedule](../Examples/drawings/231-proxima-turning.pdf) shows all 37 stations.
+[Recover an editable spindle from STEP](solid-modeling.md#recover-a-turned-part-from-step) from the Model menu or [in one MCP call](mcp.md#recover-an-editable-turning-from-step). MacCad checks a reconstructed profile against the source solid. [Open Proxima](../Examples/collections/machine-tools.md#231-proxima-spindle) or [explore its section offline](../Examples/studies/231-proxima.html) and grow three ribs with one parameter. The [turning schedule](../Examples/drawings/231-proxima-turning.pdf) shows all 37 stations.
 
-[![Proxima’s spindle in Photo Studio](../Examples/screenshots/231-proxima.png)](../Examples/README.md#231-proxima-spindle)
+[![Proxima’s spindle in Photo Studio](../Examples/screenshots/231-proxima.png)](../Examples/collections/machine-tools.md#231-proxima-spindle)
 
 ### Check assembly and service access
 
-[Can you take Janus apart?](../Examples/README.md#230-janus-captive-slide) [Watch a key, a keeper pin and a brass slide](../Examples/videos/230-janus.mp4) come out in order and slide back into place. [Ask MCP for the sequence](mcp.md#plan-a-removal-sequence), then widen the key to see a design that fits when assembled but traps the slide.
+[Can you take Janus apart?](../Examples/collections/mechanisms.md#230-janus-captive-slide) [Watch a key, a keeper pin and a brass slide](../Examples/videos/230-janus.mp4) come out in order and slide back into place. [Ask MCP for the sequence](mcp.md#plan-a-removal-sequence), then widen the key to see a design that fits when assembled but traps the slide.
 
 [Review tolerance limits in Model → Design Checks](assembly-motion.md#review-design-checks). [Save the design checks inside a model](mcp.md#carry-design-checks-with-the-model). Open Janus in a new session and run its withdrawal test without a separate file. Use the same checks to rank edits and protect the final change. [Find the smallest permitted repair](mcp.md#find-the-smallest-permitted-repair) and [review the result offline](../Examples/studies/230-janus.html).
 
@@ -481,9 +481,9 @@ Open the HTML studies from the unzipped **Examples/studies** folder in a browser
 
 [Watch Hyperion’s five planets](../Examples/videos/229-hyperion.mp4) turn inside a fixed ring. Select a gear and [open the motor editor](assembly-motion.md#drive-a-planet-carrier) to see its speed. The new carrier and planet links calculate the orbit and spin from the gear sizes. [Build the transmission through MCP](mcp.md#design-a-planetary-reducer) from a target ratio and housing diameter.
 
-[![Five orbiting planets in Hyperion](../Examples/screenshots/229-hyperion.png)](../Examples/README.md#229-hyperion-planetary-drive)
+[![Five orbiting planets in Hyperion](../Examples/screenshots/229-hyperion.png)](../Examples/collections/gears.md#229-hyperion-planetary-drive)
 
-[Build a reducer from a target ratio](mcp.md#design-a-gear-train-from-a-ratio). MacCad finds gear counts that fit the shaft spacing, aligns both meshes and checks the starting clearances. Include the motor in the same preview. [Open Alrescha](../Examples/README.md#228-alrescha-reduction-drive) or watch six input turns become one output turn.
+[Build a reducer from a target ratio](mcp.md#design-a-gear-train-from-a-ratio). MacCad finds gear counts that fit the shaft spacing, aligns both meshes and checks the starting clearances. Include the motor in the same preview. [Open Alrescha](../Examples/collections/gears.md#228-alrescha-reduction-drive) or watch six input turns become one output turn.
 
 [![Alrescha’s four gears and jeweled bearing caps](../Examples/screenshots/228-alrescha.webp)](../Examples/videos/228-alrescha.mp4)
 
@@ -501,7 +501,7 @@ Open the HTML studies from the unzipped **Examples/studies** folder in a browser
 
 [Give Porrima a target mass and moment of inertia](mcp.md#solve-for-mass-and-inertia-together). MacCad varies both dimensions of the brass rim, measures the entire assembly and checks both goals before applying. Unchanged solids reuse their geometric mass properties across trials. [See exactly what changed](mcp.md#see-what-material-changed) with separate views of material removed and added.
 
-[![The original Porrima flywheel beside the solved rim](../Examples/screenshots/226-porrima-solved.webp)](../Examples/README.md#226-porrima-inertia-wheel)
+[![The original Porrima flywheel beside the solved rim](../Examples/screenshots/226-porrima-solved.webp)](../Examples/collections/hardware.md#226-porrima-inertia-wheel)
 
 [Find the dimension that controls Spica’s roller clearance](mcp.md#find-the-dimension-that-controls-a-gap). Measure each input’s effect, solve for the required gap and check the adjacent shaft fit on the proposed assembly. [Reuse both requirements](mcp.md#reuse-design-requirements) to block an edit or check a saved copy.
 
@@ -519,7 +519,7 @@ Open the HTML studies from the unzipped **Examples/studies** folder in a browser
 
 [Check a full stroke against a proposed edit](mcp.md#require-a-clear-motion-path). On Sextans, find where the gap first falls short and inspect the smallest measured shortfall in a native section without moving the saved wheel. [Rank four pin diameters](mcp.md#rank-designs-through-a-full-turn) and pick the largest that clears the stop through the entire rotation.
 
-[Measure the space a mechanism needs](mcp.md#measure-the-space-a-mechanism-needs). Fit a frame around [Saros Gallery](../Examples/README.md#227-saros-gallery). Shrink the opening by 2 mm and see exactly where the handle comes too close to the upper rail. Before modeling a case, [reserve a window for Mirzam’s grip](mcp.md#reserve-space-for-moving-parts) and rule out designs that exceed it.
+[Measure the space a mechanism needs](mcp.md#measure-the-space-a-mechanism-needs). Fit a frame around [Saros Gallery](../Examples/collections/clocks.md#227-saros-gallery). Shrink the opening by 2 mm and see exactly where the handle comes too close to the upper rail. Before modeling a case, [reserve a window for Mirzam’s grip](mcp.md#reserve-space-for-moving-parts) and rule out designs that exceed it.
 
 [Ask for a section of a failed fit](mcp.md#show-the-first-failed-fit) in the verification response. See the measured gap, the two bodies and the tolerance case. Save the PNG from Terminal with `--failure-image` or omit the travel samples for a shorter MCP response.
 
@@ -555,11 +555,11 @@ Open **218 Aurelia Chronograph**, recall **Nocturne** and choose **Play Drive**.
 
 ### Mechanical intelligence
 
-[Watch the Aurelia Chronograph](../Examples/videos/218-aurelia.mp4) or [open its editable model](../Examples/README.md#218-aurelia-chronograph). One six-second clock drives the mesh ratios, balance, pallet fork and hands. Change a [timed track](assembly-motion.md#synchronize-independent-tracks), [engrave your own mark](solid-modeling.md#engrave-a-planar-face) and [compare two lighting setups](inspection-and-exchange.md#compare-and-export-studio-shots). The [MCP walkthrough](mcp.md#automate-the-aurelia-chronograph) performs the same edits and exports.
+[Watch the Aurelia Chronograph](../Examples/videos/218-aurelia.mp4) or [open its editable model](../Examples/collections/clocks.md#218-aurelia-chronograph). One six-second clock drives the mesh ratios, balance, pallet fork and hands. Change a [timed track](assembly-motion.md#synchronize-independent-tracks), [engrave your own mark](solid-modeling.md#engrave-a-planar-face) and [compare two lighting setups](inspection-and-exchange.md#compare-and-export-studio-shots). The [MCP walkthrough](mcp.md#automate-the-aurelia-chronograph) performs the same edits and exports.
 
-- [Lacerta](../Examples/README.md#219-lacerta-optical-stage) demonstrates cylindrical, planar, pin-slot and ball joints.
-- [Saros](../Examples/README.md#220-saros-contact-stop) stops a crank at a slim pin even when its requested endpoint is clear.
-- [Capella](../Examples/README.md#217-capella-bearing-carrier) now includes two independent assembly sections, enlarged details and a [true-shape auxiliary view](shop-drawings.md#show-an-inclined-face-at-true-shape) in its [eight-sheet PDF](../Examples/drawings/217-capella-assembly.pdf).
+- [Lacerta](../Examples/collections/products.md#219-lacerta-optical-stage) demonstrates cylindrical, planar, pin-slot and ball joints.
+- [Saros](../Examples/collections/clocks.md#220-saros-contact-stop) stops a crank at a slim pin even when its requested endpoint is clear.
+- [Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier) now includes two independent assembly sections, enlarged details and a [true-shape auxiliary view](shop-drawings.md#show-an-inclined-face-at-true-shape) in its [eight-sheet PDF](../Examples/drawings/217-capella-assembly.pdf).
 
 ### Independent joint motion and product rules
 
@@ -571,31 +571,31 @@ Open **218 Aurelia Chronograph**, recall **Nocturne** and choose **Play Drive**.
 
 ### Sheet metal
 
-[Grus Instrument Tray](../Examples/README.md#221-grus-instrument-tray) folds four walls from one sheet. [Change the stock thickness](solid-modeling.md#fold-an-instrument-tray) and inspect how the 57 openings and four bend lines move on the developed blank. [Automate the same edit and exports with MCP](mcp.md#automate-edge-flanges).
+[Grus Instrument Tray](../Examples/collections/products.md#221-grus-instrument-tray) folds four walls from one sheet. [Change the stock thickness](solid-modeling.md#fold-an-instrument-tray) and inspect how the 57 openings and four bend lines move on the developed blank. [Automate the same edit and exports with MCP](mcp.md#automate-edge-flanges).
 
 ### Sheet nesting
 
-[Fit seven Grus trays](../Examples/README.md#221-grus-instrument-tray) on a sheet that holds six with the grain locked. [Nest Blanks](solid-modeling.md#nest-blanks-on-stock) previews margins, spacing and net material use. Export a full-scale DXF with optional bend layers from the editor or [through MCP](mcp.md#nest-and-export-sheet-blanks).
+[Fit seven Grus trays](../Examples/collections/products.md#221-grus-instrument-tray) on a sheet that holds six with the grain locked. [Nest Blanks](solid-modeling.md#nest-blanks-on-stock) previews margins, spacing and net material use. Export a full-scale DXF with optional bend layers from the editor or [through MCP](mcp.md#nest-and-export-sheet-blanks).
 
 ### Enclosures
 
-[Errai Control Housing](../Examples/README.md#222-errai-control-housing) has six ribbed posts around an engraved part number. [Adjust the grid and pilot holes](solid-modeling.md#add-mounting-bosses) in **Shell → Enclosure** or [preview the edit through MCP](mcp.md#automate-mounting-bosses). MacCad checks for wall intersections and shows how much material remains under each pilot.
+[Errai Control Housing](../Examples/collections/products.md#222-errai-control-housing) has six ribbed posts around an engraved part number. [Adjust the grid and pilot holes](solid-modeling.md#add-mounting-bosses) in **Shell → Enclosure** or [preview the edit through MCP](mcp.md#automate-mounting-bosses). MacCad checks for wall intersections and shows how much material remains under each pilot.
 
 ### Supplier geometry
 
-[Chara Selector Plate](../Examples/README.md#223-chara-selector-plate) starts as an imported STEP solid. [Move its top face and heal the center bore](inspection-and-exchange.md#rework-a-step-solid), then [inspect the companion STL](inspection-and-exchange.md#inspect-an-stl-reference) for a missing triangle. Both workflows are available [through MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate).
+[Chara Selector Plate](../Examples/collections/inspection.md#223-chara-selector-plate) starts as an imported STEP solid. [Move its top face and heal the center bore](inspection-and-exchange.md#rework-a-step-solid), then [inspect the companion STL](inspection-and-exchange.md#inspect-an-stl-reference) for a missing triangle. Both workflows are available [through MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate).
 
 ### Studio and 3D review
 
-[Capella in north light](../Examples/README.md#217-capella-bearing-carrier) puts a white and gold logo on cobalt clearcoat beside turned steel and matte nylon. [Match HDR brightness and move the decal](inspection-and-exchange.md#put-a-decal-on-capella), then share the assembly as [USDZ or GLB](inspection-and-exchange.md#share-a-3d-review). The [MCP workflow](mcp.md#share-a-branded-assembly) can produce both from one saved shot.
+[Capella in north light](../Examples/collections/hardware.md#217-capella-bearing-carrier) puts a white and gold logo on cobalt clearcoat beside turned steel and matte nylon. [Match HDR brightness and move the decal](inspection-and-exchange.md#put-a-decal-on-capella), then share the assembly as [USDZ or GLB](inspection-and-exchange.md#share-a-3d-review). The [MCP workflow](mcp.md#share-a-branded-assembly) can produce both from one saved shot.
 
 ### Faster assembly rendering
 
-Orbit [Monarch](../Examples/README.md#204-monarch-toolroom-lathe) or preview [Aurelia](../Examples/README.md#218-aurelia-chronograph) in Photo Studio. Metal groups eligible parts into fewer draws and finds visible callout positions for Presentation sheets. Acceleration is automatic. [See the before and after timings](development.md#benchmark-metal-rendering).
+Orbit [Monarch](../Examples/collections/lathe.md#204-monarch-toolroom-lathe) or preview [Aurelia](../Examples/collections/clocks.md#218-aurelia-chronograph) in Photo Studio. Metal groups eligible parts into fewer draws and finds visible callout positions for Presentation sheets. Acceleration is automatic. [See the before and after timings](development.md#benchmark-metal-rendering).
 
 ### Large assembly STEP export
 
-[Send the entire Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) in one ZIP. [Plan a STEP set](inspection-and-exchange.md#share-a-large-assembly-as-a-step-set), verify each file and match every imported part to its MacCad body ID. [Automate the handoff through MCP](mcp.md#export-a-verified-step-set).
+[Send the entire Monarch lathe](../Examples/collections/lathe.md#204-monarch-toolroom-lathe) in one ZIP. [Plan a STEP set](inspection-and-exchange.md#share-a-large-assembly-as-a-step-set), verify each file and match every imported part to its MacCad body ID. [Automate the handoff through MCP](mcp.md#export-a-verified-step-set).
 
 ### Fixes and compatibility
 
@@ -611,10 +611,10 @@ STL sections count shared edges once and omit diagonals inside flat patches. Stu
 
 | Open a copy | Try this |
 | --- | --- |
-| [214 Saros Orrery](../Examples/README.md#214-saros-orrery) | [Follow the gears](assembly-motion.md#turn-the-crank-on-saros) from the hand crank to the lunar arm. |
-| [215 Saros Crank](../Examples/README.md#215-saros-crank) | Choose **Model → Move Joint**, select **Crank swing** and [drag the red grip](assembly-motion.md#move-a-joint-by-hand) through a quarter turn. The gear stack stays put. |
-| [216 Alhena Gear Cluster](../Examples/README.md#216-alhena-gear-cluster) | Change `output_teeth` from 28 to 34. MacCad uses [Smart Joints](assembly-motion.md#smart-joints) to move the output wheel 6 mm and align its teeth. |
-| [217 Capella Bearing Carrier](../Examples/README.md#217-capella-bearing-carrier) | Choose **Drawing → Assembly Drawing…** and [follow the east screw](shop-drawings.md#draw-an-assembly) through the section and enlarged detail. Compare the [five-sheet PDF from 0.9.0](https://github.com/dshills/MacCad/blob/v0.9.0/Examples/drawings/217-capella-assembly.pdf). |
+| [214 Saros Orrery](../Examples/collections/clocks.md#214-saros-orrery) | [Follow the gears](assembly-motion.md#turn-the-crank-on-saros) from the hand crank to the lunar arm. |
+| [215 Saros Crank](../Examples/collections/clocks.md#215-saros-crank) | Choose **Model → Move Joint**, select **Crank swing** and [drag the red grip](assembly-motion.md#move-a-joint-by-hand) through a quarter turn. The gear stack stays put. |
+| [216 Alhena Gear Cluster](../Examples/collections/gears.md#216-alhena-gear-cluster) | Change `output_teeth` from 28 to 34. MacCad uses [Smart Joints](assembly-motion.md#smart-joints) to move the output wheel 6 mm and align its teeth. |
+| [217 Capella Bearing Carrier](../Examples/collections/hardware.md#217-capella-bearing-carrier) | Choose **Drawing → Assembly Drawing…** and [follow the east screw](shop-drawings.md#draw-an-assembly) through the section and enlarged detail. Compare the [five-sheet PDF from 0.9.0](https://github.com/dshills/MacCad/blob/v0.9.0/Examples/drawings/217-capella-assembly.pdf). |
 
 ### Edit a face and preview the result
 
@@ -630,7 +630,7 @@ Large assemblies reuse unchanged geometry during edits. [Adaptive Detail](inspec
 
 ### Follow a part from selection to motion
 
-Open a copy of [209 Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). Find one component among 597 solids, then watch the whole machine run.
+Open a copy of [209 Monarch Open Drive](../Examples/collections/lathe.md#209-monarch-open-drive). Find one component among 597 solids, then watch the whole machine run.
 
 | [Select the chuck](getting-started.md#navigate-the-adaptive-workspace) | [Follow the carriage](assembly-motion.md#run-a-motor-drive) |
 | --- | --- |
@@ -643,7 +643,7 @@ Choose **Done** to return to the model. Use **Inspect** to cut a [section](inspe
 
 Use a copy of each model. In **Model → Parameters…**, change the named value, then choose **Preview** and **Apply**.
 
-| [211 · Alphard](../Examples/README.md#211-alphard-keyed-gear) | [212 · Thuban](../Examples/README.md#212-thuban-hub-drive) | [213 · Denebola](../Examples/README.md#213-denebola-spoked-drive) |
+| [211 · Alphard](../Examples/collections/gears.md#211-alphard-keyed-gear) | [212 · Thuban](../Examples/collections/gears.md#212-thuban-hub-drive) | [213 · Denebola](../Examples/collections/gears.md#213-denebola-spoked-drive) |
 | --- | --- | --- |
 | ![Keyway cut through a herringbone gear](../Examples/screenshots/211-alphard-keyed-gear.webp) | ![Raised steel pinion hub beside a brass wheel](../Examples/screenshots/212-thuban-hub-drive.webp) | ![Brass wheel with six spokes](../Examples/screenshots/213-denebola-spoked-drive.webp) |
 | Change `key_angle` from **55° to 145°**. The [keyway](solid-modeling.md#cut-a-bore-keyway) turns a quarter turn while the teeth stay put. | Reduce `reach` from **12 to 6 mm**. The [two hubs](solid-modeling.md#extend-a-gear-hub) sit level and the pinion teeth stay 16 mm wide. | Change `arms` from **6 to 8**. Only the brass wheel gains [two spokes](solid-modeling.md#make-a-spoked-gear). |
@@ -665,75 +665,75 @@ To compare the designs from the same angle, start from the original Denebola and
 ### Try the 12 new models
 
 - **Run the lathe.** Set Monarch to 60 RPM and press Play again. The same move takes three seconds. [Check the motion for collisions](assembly-motion.md#check-for-collisions), [export a movie](assembly-motion.md#export-a-movie) or [automate the run through MCP](mcp.md#run-a-motor-and-export-a-movie).
-- **Build a spindle.** Explore the [228-solid Riverton](../Examples/README.md#199-riverton-lathe-spindle), then [change the nose taper and bearing seat](solid-modeling.md#turn-a-precision-shaft) or [machine a knurled grip](solid-modeling.md#make-a-knurled-grip). [Import eight mechanical parts](solid-modeling.md#import-the-monarch-mechanical-parts) to use in your own models.
+- **Build a spindle.** Explore the [228-solid Riverton](../Examples/collections/machine-tools.md#199-riverton-lathe-spindle), then [change the nose taper and bearing seat](solid-modeling.md#turn-a-precision-shaft) or [machine a knurled grip](solid-modeling.md#make-a-knurled-grip). [Import eight mechanical parts](solid-modeling.md#import-the-monarch-mechanical-parts) to use in your own models.
 - **Prepare drawings.** [Dimension a shaft](shop-drawings.md#dimension-a-shaft-and-mark-its-inspection-requirements), mark circularity, runout and surface finish, or [check a fit and stack up tolerances](shop-drawings.md#try-a-standard-fit-or-a-tolerance-stack). Follow item balloons across the [36-page lathe parts list](../Examples/drawings/monarch-parts-list.pdf).
-- **Light an assembly.** Recall **Unpacked** in [Spica](../Examples/README.md#210-spica-bearing-showcase). [Rotate the HDR lighting](inspection-and-exchange.md#photograph-an-exploded-assembly), adjust focus and bring the bearing back together. Try glass, acrylic, cast iron and knurled finishes.
+- **Light an assembly.** Recall **Unpacked** in [Spica](../Examples/collections/hardware.md#210-spica-bearing-showcase). [Rotate the HDR lighting](inspection-and-exchange.md#photograph-an-exploded-assembly), adjust focus and bring the bearing back together. Try glass, acrylic, cast iron and knurled finishes.
 - **Make room for the model.** Expand the window to give the viewport more space while the sidebar stays compact. MacCad remembers the window size and position between launches.
 
 ## MacCad 0.6.0
 
 Open any of the 34 new models in [the 0.6.0 example set](https://github.com/dshills/MacCad/archive/refs/tags/v0.6.0.zip). Try reversing the teeth inside a planetary gearbox, steering a loft with two guides or moving a whole row of cooling fins with one angle.
 
-| [Dabih · Herringbone gears](../Examples/README.md#195-dabih-planetary-drive) | [Sabik · Paired guides](../Examples/README.md#193-sabik-venturi) | [Furud · Angled patterns](../Examples/README.md#197-furud-index-plate) |
+| [Dabih · Herringbone gears](../Examples/collections/gears.md#195-dabih-planetary-drive) | [Sabik · Paired guides](../Examples/collections/surface.md#193-sabik-venturi) | [Furud · Angled patterns](../Examples/collections/fixtures.md#197-furud-index-plate) |
 | --- | --- | --- |
 | ![Three planets inside a blue herringbone ring](../Examples/screenshots/195-dabih.webp) | ![A narrow brass throat meeting a round flange](../Examples/screenshots/193-sabik.webp) | ![A sloping grid of twelve level indicators](../Examples/screenshots/197-furud.webp) |
 
 **Before you edit**, duplicate the entire `.maccad` package in Finder. Open the copy with **File → Open**. For a named value, choose **Model → Parameters…**, change the value, then **Preview → Apply**. For a feature name, select it in the navigator and choose **Edit Feature**. Use **⌘Z** to compare the result with the original. Each project link leads to the model, its screenshots and a longer exercise.
 
-The [Twin Helix](../Examples/README.md#163-almach-twin-helix) also shows a fix for gaps in the mesh on tightly wound coils. Try [Fine STL](inspection-and-exchange.md#choose-stl-mesh-quality) to export smoother curves.
+The [Twin Helix](../Examples/collections/surface.md#163-almach-twin-helix) also shows a fix for gaps in the mesh on tightly wound coils. Try [Fine STL](inspection-and-exchange.md#choose-stl-mesh-quality) to export smoother curves.
 
 ## Explore the new models
 
 ### Drives, finishes and inspection
 
-- [Menkent Twin Pinion](../Examples/README.md#165-menkent-twin-pinion) uses opposite [profile shifts](solid-modeling.md#shift-an-external-gear-profile) to fit two 12-tooth pinions alongside a 36-tooth wheel. Turn the drive and measure the gaps without moving the shafts.
-- [Tarazed Spacing Track](../Examples/README.md#166-tarazed-spacing-track) uses [variable path pattern pitch](solid-modeling.md#vary-path-pattern-pitch). Reverse the spacing of 17 carriers around a U-turn while both ends stay in place.
-- [Hamal Strip Spring](../Examples/README.md#167-hamal-strip-spring) winds [rectangular stock](solid-modeling.md#wind-a-rectangular-strip) around a guide. Change the gauge, measure the gap under the retainer and compare the saved Studio view.
-- [Kitalpha Regulator](../Examples/README.md#168-kitalpha-regulator) combines [eight new finishes](solid-modeling.md#solid-appearance) on one dial. Recall its three Studio views to compare the brushed case, enamel ring and polished gears.
-- [Merak Fairing](../Examples/README.md#169-merak-fairing) pairs a Studio portrait with [Zebra Stripes](inspection-and-exchange.md#inspect-zebra-stripes). Rotate the bands to inspect changes in surface direction along the fairing.
-- [Ascella Draft Gauge](../Examples/README.md#170-ascella-draft-gauge) shows five tapered bosses in [Draft Analysis](inspection-and-exchange.md#inspect-draft-angles). Change the pull direction, then edit a shallow wall and recheck it.
-- [Rasalas Rack Slide](../Examples/README.md#171-rasalas-rack-slide) has independent [mounting extensions](solid-modeling.md#extend-a-gear-rack). Lengthen a slotted pad while preserving the pitch and position of the teeth.
+- [Menkent Twin Pinion](../Examples/collections/gears.md#165-menkent-twin-pinion) uses opposite [profile shifts](solid-modeling.md#shift-an-external-gear-profile) to fit two 12-tooth pinions alongside a 36-tooth wheel. Turn the drive and measure the gaps without moving the shafts.
+- [Tarazed Spacing Track](../Examples/collections/fixtures.md#166-tarazed-spacing-track) uses [variable path pattern pitch](solid-modeling.md#vary-path-pattern-pitch). Reverse the spacing of 17 carriers around a U-turn while both ends stay in place.
+- [Hamal Strip Spring](../Examples/collections/hardware.md#167-hamal-strip-spring) winds [rectangular stock](solid-modeling.md#wind-a-rectangular-strip) around a guide. Change the gauge, measure the gap under the retainer and compare the saved Studio view.
+- [Kitalpha Regulator](../Examples/collections/clocks.md#168-kitalpha-regulator) combines [eight new finishes](solid-modeling.md#solid-appearance) on one dial. Recall its three Studio views to compare the brushed case, enamel ring and polished gears.
+- [Merak Fairing](../Examples/collections/transport.md#169-merak-fairing) pairs a Studio portrait with [Zebra Stripes](inspection-and-exchange.md#inspect-zebra-stripes). Rotate the bands to inspect changes in surface direction along the fairing.
+- [Ascella Draft Gauge](../Examples/collections/inspection.md#170-ascella-draft-gauge) shows five tapered bosses in [Draft Analysis](inspection-and-exchange.md#inspect-draft-angles). Change the pull direction, then edit a shallow wall and recheck it.
+- [Rasalas Rack Slide](../Examples/collections/gears.md#171-rasalas-rack-slide) has independent [mounting extensions](solid-modeling.md#extend-a-gear-rack). Lengthen a slotted pad while preserving the pitch and position of the teeth.
 
 ### Sketches, sheet metal and mass properties
 
-- [Phecda Keyhole Panel](../Examples/README.md#172-phecda-keyhole-panel) uses [dimensioned keyhole slots](sketching.md#sketch-a-keyhole-slot). Slide the screws into the necks, then narrow the slots and check the fit.
-- [Gacrux Mounting Rail](../Examples/README.md#173-gacrux-mounting-rail) carries [keyhole punches](solid-modeling.md#punch-a-keyhole) from a folded sheet to the DXF, SVG and punch schedule. Change six slots together without moving their entries.
-- [Algedi Belt Drive](../Examples/README.md#174-algedi-belt-drive) uses a [tangent belt path](sketching.md#sketch-a-belt-path). Slide the carriage and swap pulley sizes to see the wrap and contact length change.
-- [Alula Scissor Lift](../Examples/README.md#175-alula-scissor-lift) turns one angle into horizontal and vertical travel. Try [eight new formula functions](solid-modeling.md#drive-a-mechanism-with-formulas) and copy examples from the Parameters editor.
-- [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam) demonstrates [assembly mass properties](inspection-and-exchange.md#measure-assembly-mass). Move a weight and track the combined centroid and inertia.
-- [Syrma Trim Rotor](../Examples/README.md#177-syrma-trim-rotor) uses [saved densities](inspection-and-exchange.md#measure-with-saved-densities) to calculate a mixed-material assembly’s center of mass. Change a single insert and keep its finish.
-- [Zaniah Gauge Set](../Examples/README.md#178-zaniah-gauge-set) shows how one heavier sleeve changes the [parts list and CSV](shop-drawings.md#weigh-a-parts-list) while the eight linked sleeves stay on one row.
+- [Phecda Keyhole Panel](../Examples/collections/panels.md#172-phecda-keyhole-panel) uses [dimensioned keyhole slots](sketching.md#sketch-a-keyhole-slot). Slide the screws into the necks, then narrow the slots and check the fit.
+- [Gacrux Mounting Rail](../Examples/collections/fixtures.md#173-gacrux-mounting-rail) carries [keyhole punches](solid-modeling.md#punch-a-keyhole) from a folded sheet to the DXF, SVG and punch schedule. Change six slots together without moving their entries.
+- [Algedi Belt Drive](../Examples/collections/gears.md#174-algedi-belt-drive) uses a [tangent belt path](sketching.md#sketch-a-belt-path). Slide the carriage and swap pulley sizes to see the wrap and contact length change.
+- [Alula Scissor Lift](../Examples/collections/mechanisms.md#175-alula-scissor-lift) turns one angle into horizontal and vertical travel. Try [eight new formula functions](solid-modeling.md#drive-a-mechanism-with-formulas) and copy examples from the Parameters editor.
+- [Wasat Balance Beam](../Examples/collections/mechanisms.md#176-wasat-balance-beam) demonstrates [assembly mass properties](inspection-and-exchange.md#measure-assembly-mass). Move a weight and track the combined centroid and inertia.
+- [Syrma Trim Rotor](../Examples/collections/studio.md#177-syrma-trim-rotor) uses [saved densities](inspection-and-exchange.md#measure-with-saved-densities) to calculate a mixed-material assembly’s center of mass. Change a single insert and keep its finish.
+- [Zaniah Gauge Set](../Examples/collections/inspection.md#178-zaniah-gauge-set) shows how one heavier sleeve changes the [parts list and CSV](shop-drawings.md#weigh-a-parts-list) while the eight linked sleeves stay on one row.
 
 ### Tooth profiles, lofts and printing
 
-- [Lesath Index Socket](../Examples/README.md#179-lesath-index-socket) links the [vertex angles](sketching.md#set-the-first-vertex-angle) of a hex driver, socket and gold inlay to one parameter. Turn the assembly and check the gap between flats.
-- [Thalassa Twist Column](../Examples/README.md#180-thalassa-twist-column) winds a hollow hexagonal loft through 90°. [Change the turn between sections](solid-modeling.md#twist-a-polygon-loft) to straighten three columns together.
-- [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive) pairs brass and steel gears on parallel shafts. [Set the helix angle](solid-modeling.md#mesh-two-helical-gears) to zero to compare their fit with straight teeth.
-- [Rotanev Herringbone Drive](../Examples/README.md#182-rotanev-herringbone-drive) reverses the [chevrons on three gears](solid-modeling.md#make-a-herringbone-gear) while the teeth at both ends stay in position.
-- Match a [helical rack](solid-modeling.md#mesh-a-helical-rack) to two pinions in [Kochab](../Examples/README.md#183-kochab-rack-drive). One angle straightens all three sets of teeth and shortens the backing.
-- Flare a [round neck into a hexagonal mouth](solid-modeling.md#loft-from-a-polygon-to-a-circle). Change one wall thickness across seven offset horns in [Matar Intake](../Examples/README.md#184-matar-intake).
-- Use a [spline to bend a hexagon into a circular port](solid-modeling.md#guide-a-polygon-to-a-circle). Adjust the sweep of all eight brass ducts in [Zaurak](../Examples/README.md#185-zaurak-flow-bridge) without moving the ports.
-- [Fine STL](inspection-and-exchange.md#choose-stl-mesh-quality) adds detail to round ports and curved walls. Compare the two mesh settings on one duct in [Zaurak](../Examples/README.md#185-zaurak-flow-bridge).
+- [Lesath Index Socket](../Examples/collections/fixtures.md#179-lesath-index-socket) links the [vertex angles](sketching.md#set-the-first-vertex-angle) of a hex driver, socket and gold inlay to one parameter. Turn the assembly and check the gap between flats.
+- [Thalassa Twist Column](../Examples/collections/surface.md#180-thalassa-twist-column) winds a hollow hexagonal loft through 90°. [Change the turn between sections](solid-modeling.md#twist-a-polygon-loft) to straighten three columns together.
+- [Mirzam Helical Drive](../Examples/collections/gears.md#181-mirzam-helical-drive) pairs brass and steel gears on parallel shafts. [Set the helix angle](solid-modeling.md#mesh-two-helical-gears) to zero to compare their fit with straight teeth.
+- [Rotanev Herringbone Drive](../Examples/collections/gears.md#182-rotanev-herringbone-drive) reverses the [chevrons on three gears](solid-modeling.md#make-a-herringbone-gear) while the teeth at both ends stay in position.
+- Match a [helical rack](solid-modeling.md#mesh-a-helical-rack) to two pinions in [Kochab](../Examples/collections/gears.md#183-kochab-rack-drive). One angle straightens all three sets of teeth and shortens the backing.
+- Flare a [round neck into a hexagonal mouth](solid-modeling.md#loft-from-a-polygon-to-a-circle). Change one wall thickness across seven offset horns in [Matar Intake](../Examples/collections/transport.md#184-matar-intake).
+- Use a [spline to bend a hexagon into a circular port](solid-modeling.md#guide-a-polygon-to-a-circle). Adjust the sweep of all eight brass ducts in [Zaurak](../Examples/collections/surface.md#185-zaurak-flow-bridge) without moving the ports.
+- [Fine STL](inspection-and-exchange.md#choose-stl-mesh-quality) adds detail to round ports and curved walls. Compare the two mesh settings on one duct in [Zaurak](../Examples/collections/surface.md#185-zaurak-flow-bridge).
 - [Verified printing through MCP](mcp.md#export-verified-stl-files) supports per-body ZIPs, separate shells and native union. Inspect a body pair and check the triangle count and volume after export.
 
 ### Machining and hardware
 
-- Set the [first tooth angle](sketching.md#turn-a-splined-shaft) on a splined shaft. In [Alzirr](../Examples/README.md#186-alzirr-indexed-coupling), the shaft and two sockets follow the same angle parameter.
-- Rotate a [keyway](sketching.md#turn-a-keyway) to a precise angle. In [Celaeno](../Examples/README.md#187-celaeno-keyed-rotor), the shaft slot, hub recess and key share a single parameter.
-- Size a [Dogbone Pocket](sketching.md#cut-a-dogbone-pocket) for a square tab and preview how far the cutter extends beyond the straight walls. The [Talitha fixture](../Examples/README.md#188-talitha-tab-fixture) fits three brass tabs in six patterned pockets.
-- Drill [counterbores and countersinks from a sketch plane](solid-modeling.md#drill-from-a-sketch-plane) across multiple bodies in [Sulafat Lens Mount](../Examples/README.md#189-sulafat-lens-mount). Each drawing reports the opening at that plate, including where the seat ends flush with the surface.
-- Size a [flush socket-head seat](solid-modeling.md#fit-a-socket-head) from the hardware catalog. Try lifting the front screw in [Marfik](../Examples/README.md#190-marfik-clamp). Rear plate drawings can now identify entries on both sides of a split surface.
-- [Seat a socket-head fastener](solid-modeling.md#seat-a-fastener) on a circular edge. The screw follows the rim as the model changes. Try moving the jaw in [Alphecca](../Examples/README.md#191-alphecca-sliding-clamp).
-- Place screws or other solids with [Sketch Point Pattern](solid-modeling.md#pattern-a-body-at-sketch-points). In [Wezen](../Examples/README.md#192-wezen-valve-cover), one sketch drives both the counterbores and the screws.
-- [Control a polygon-to-circle loft with two guides](solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides). Adjust the width of [Sabik’s throat](../Examples/README.md#193-sabik-venturi) without moving either flange.
-- Choose [T-bone reliefs](sketching.md#cut-a-t-bone-pocket) along X or Y to protect the webs between adjacent slots. Compare the two layouts on [Saiph](../Examples/README.md#194-saiph-mortise-plate).
+- Set the [first tooth angle](sketching.md#turn-a-splined-shaft) on a splined shaft. In [Alzirr](../Examples/collections/hardware.md#186-alzirr-indexed-coupling), the shaft and two sockets follow the same angle parameter.
+- Rotate a [keyway](sketching.md#turn-a-keyway) to a precise angle. In [Celaeno](../Examples/collections/hardware.md#187-celaeno-keyed-rotor), the shaft slot, hub recess and key share a single parameter.
+- Size a [Dogbone Pocket](sketching.md#cut-a-dogbone-pocket) for a square tab and preview how far the cutter extends beyond the straight walls. The [Talitha fixture](../Examples/collections/fixtures.md#188-talitha-tab-fixture) fits three brass tabs in six patterned pockets.
+- Drill [counterbores and countersinks from a sketch plane](solid-modeling.md#drill-from-a-sketch-plane) across multiple bodies in [Sulafat Lens Mount](../Examples/collections/products.md#189-sulafat-lens-mount). Each drawing reports the opening at that plate, including where the seat ends flush with the surface.
+- Size a [flush socket-head seat](solid-modeling.md#fit-a-socket-head) from the hardware catalog. Try lifting the front screw in [Marfik](../Examples/collections/fixtures.md#190-marfik-clamp). Rear plate drawings can now identify entries on both sides of a split surface.
+- [Seat a socket-head fastener](solid-modeling.md#seat-a-fastener) on a circular edge. The screw follows the rim as the model changes. Try moving the jaw in [Alphecca](../Examples/collections/fixtures.md#191-alphecca-sliding-clamp).
+- Place screws or other solids with [Sketch Point Pattern](solid-modeling.md#pattern-a-body-at-sketch-points). In [Wezen](../Examples/collections/flow.md#192-wezen-valve-cover), one sketch drives both the counterbores and the screws.
+- [Control a polygon-to-circle loft with two guides](solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides). Adjust the width of [Sabik’s throat](../Examples/collections/surface.md#193-sabik-venturi) without moving either flange.
+- Choose [T-bone reliefs](sketching.md#cut-a-t-bone-pocket) along X or Y to protect the webs between adjacent slots. Compare the two layouts on [Saiph](../Examples/collections/fixtures.md#194-saiph-mortise-plate).
 
 ### Ring gears and angled patterns
 
-- Cut [helical or herringbone teeth inside a ring](solid-modeling.md#build-a-helical-ring-gear). In [Dabih](../Examples/README.md#195-dabih-planetary-drive), one parameter reverses all five gears’ chevrons.
-- [Rotate a rectangular sketch pattern](sketching.md#rotate-a-rectangular-sketch-pattern) while keeping the copies parallel. One angle tilts [Rukbat’s two vent banks](../Examples/README.md#196-rukbat-vent-panel) in opposite directions.
-- [Rotate rectangular solid patterns](solid-modeling.md#rotate-a-rectangular-solid-pattern) for holes, extrusions, revolutions and bodies. [Furud](../Examples/README.md#197-furud-index-plate) keeps twelve controls aligned with their bores as the rows change slope.
-- [Angle a linear feature repeat](solid-modeling.md#angle-a-linear-feature-repeat) to turn a row of existing holes, pockets, or bosses. [Acamar](../Examples/README.md#198-acamar-cooling-bridge) pairs each raised fin with a matching recessed inlay.
+- Cut [helical or herringbone teeth inside a ring](solid-modeling.md#build-a-helical-ring-gear). In [Dabih](../Examples/collections/gears.md#195-dabih-planetary-drive), one parameter reverses all five gears’ chevrons.
+- [Rotate a rectangular sketch pattern](sketching.md#rotate-a-rectangular-sketch-pattern) while keeping the copies parallel. One angle tilts [Rukbat’s two vent banks](../Examples/collections/panels.md#196-rukbat-vent-panel) in opposite directions.
+- [Rotate rectangular solid patterns](solid-modeling.md#rotate-a-rectangular-solid-pattern) for holes, extrusions, revolutions and bodies. [Furud](../Examples/collections/fixtures.md#197-furud-index-plate) keeps twelve controls aligned with their bores as the rows change slope.
+- [Angle a linear feature repeat](solid-modeling.md#angle-a-linear-feature-repeat) to turn a row of existing holes, pockets, or bosses. [Acamar](../Examples/collections/cooling.md#198-acamar-cooling-bridge) pairs each raised fin with a matching recessed inlay.
 
 ## Keep exploring the 0.5.0 models
 
@@ -741,7 +741,7 @@ The [Twin Helix](../Examples/README.md#163-almach-twin-helix) also shows a fix f
 
 ## Check a planetary drive
 
-| [Ankaa · internal ring gear](../Examples/README.md#157-ankaa-planetary-drive) | [Hadar · rack and pinion](../Examples/README.md#159-hadar-index-drive) |
+| [Ankaa · internal ring gear](../Examples/collections/gears.md#157-ankaa-planetary-drive) | [Hadar · rack and pinion](../Examples/collections/mechanisms.md#159-hadar-index-drive) |
 | --- | --- |
 | ![Three silver planets between an orange sun and a blue annulus](../Examples/screenshots/157-ankaa.webp) | ![A pinion meshing with a straight rack at a 25° pressure angle](../Examples/screenshots/159-hadar-steep.webp) |
 
@@ -752,10 +752,10 @@ The [Twin Helix](../Examples/README.md#163-almach-twin-helix) also shows a fix f
 
 | Try another drive | Change | What to check |
 | --- | --- | --- |
-| [142 Mizar](../Examples/README.md#142-mizar-spur-drive) | `face_width` from 8 to 14 mm | Both [spur gears](solid-modeling.md#build-a-spur-gear) grow toward the collars. The counterbores follow their faces. |
-| [143 Procyon](../Examples/README.md#143-procyon-satellite-gears) | Set `sun_angle` to 15° and `flank_trim` to 0.45 mm together | The satellites turn 30° clockwise. [Tooth thinning and phase](solid-modeling.md#set-tooth-clearance-and-phase) bring the closest gap to about 0.423 mm. |
-| [144 Mintaka](../Examples/README.md#144-mintaka-opposed-racks) | Set `stroke` to 20 mm, then −20 mm | The [two racks](solid-modeling.md#build-a-gear-rack) slide in opposite directions and the pinion reverses. |
-| [159 Hadar](../Examples/README.md#159-hadar-index-drive) | Raise `mesh_angle` from 14.5° to 25° | The [shared pressure angle](solid-modeling.md#match-pressure-angles) brings both base pitches to 5.6945 mm. The pinion pitch diameter stays at 64 mm. |
+| [142 Mizar](../Examples/collections/gears.md#142-mizar-spur-drive) | `face_width` from 8 to 14 mm | Both [spur gears](solid-modeling.md#build-a-spur-gear) grow toward the collars. The counterbores follow their faces. |
+| [143 Procyon](../Examples/collections/gears.md#143-procyon-satellite-gears) | Set `sun_angle` to 15° and `flank_trim` to 0.45 mm together | The satellites turn 30° clockwise. [Tooth thinning and phase](solid-modeling.md#set-tooth-clearance-and-phase) bring the closest gap to about 0.423 mm. |
+| [144 Mintaka](../Examples/collections/gears.md#144-mintaka-opposed-racks) | Set `stroke` to 20 mm, then −20 mm | The [two racks](solid-modeling.md#build-a-gear-rack) slide in opposite directions and the pinion reverses. |
+| [159 Hadar](../Examples/collections/mechanisms.md#159-hadar-index-drive) | Raise `mesh_angle` from 14.5° to 25° | The [shared pressure angle](solid-modeling.md#match-pressure-angles) brings both base pitches to 5.6945 mm. The pinion pitch diameter stays at 64 mm. |
 
 ## Fit a shaft to a hub
 
@@ -763,27 +763,27 @@ Choose a profile in **Sketch → Precision tools**. **Extrude** the shaft profil
 
 | Profile | Edit the example | Check the fit |
 | --- | --- | --- |
-| [One or two flats](sketching.md#sketch-a-d-shaft-or-matching-bore) | [148 Aldebaran](../Examples/README.md#148-aldebaran-twin-coupler) · Set `flat_offset` to 6 mm | Hide the shafts to see the sockets follow the flats. Each keeps 0.25 mm clearance. |
-| [Keyway](sketching.md#sketch-a-keyed-shaft-or-bore) | [158 Regor](../Examples/README.md#158-regor-keyed-hub) · Set `key_width` to 14 mm | Compare **Parallel key** with **Slotted shaft** and **Keyed bushing**. The gaps are 0.10 and 0.15 mm. |
-| [Straight-sided spline](sketching.md#sketch-a-splined-shaft-or-bore) | [160 Sargas](../Examples/README.md#160-sargas-spline-coupling) · Set `tooth_width` to 8 mm | The twelve recesses widen to 8.24 mm. **Drive spline** and **Broached sleeve** remain 0.12 mm apart. |
+| [One or two flats](sketching.md#sketch-a-d-shaft-or-matching-bore) | [148 Aldebaran](../Examples/collections/hardware.md#148-aldebaran-twin-coupler) · Set `flat_offset` to 6 mm | Hide the shafts to see the sockets follow the flats. Each keeps 0.25 mm clearance. |
+| [Keyway](sketching.md#sketch-a-keyed-shaft-or-bore) | [158 Regor](../Examples/collections/hardware.md#158-regor-keyed-hub) · Set `key_width` to 14 mm | Compare **Parallel key** with **Slotted shaft** and **Keyed bushing**. The gaps are 0.10 and 0.15 mm. |
+| [Straight-sided spline](sketching.md#sketch-a-splined-shaft-or-bore) | [160 Sargas](../Examples/collections/hardware.md#160-sargas-spline-coupling) · Set `tooth_width` to 8 mm | The twelve recesses widen to 8.24 mm. **Drive spline** and **Broached sleeve** remain 0.12 mm apart. |
 
 ## Wind a spring or tube
 
-| [163 Almach · 32 mm end diameter](../Examples/README.md#163-almach-twin-helix) | Same pair of tubes · 108 mm end diameter |
+| [163 Almach · 32 mm end diameter](../Examples/collections/surface.md#163-almach-twin-helix) | Same pair of tubes · 108 mm end diameter |
 | --- | --- |
 | ![Silver and copper tubes narrow toward the top of a spindle](../Examples/screenshots/163-almach.webp) | ![The same tubes flare outward above the base](../Examples/screenshots/163-almach-flared.webp) |
 
 1. In **Almach Twin Helix**, change `crown` from **32 to 80 mm**. Both [tapered coils](solid-modeling.md#taper-a-coil) become cylindrical because the two end diameters now match.
 2. Change it again to **108 mm**. Edit **Copper winding**. The tube length has grown from the original 712.30 mm to 1,185.93 mm. The bore is still 6.2 mm and the four turns still rise 104 mm.
-3. To change the bore alone, open [150 Arcturus](../Examples/README.md#150-arcturus-counterflow-coil). Increase `tube_wall` from **1.25 to 3.5 mm**. The [hollow tubes](solid-modeling.md#wind-a-hollow-tube) keep their 12 mm outside diameters and 4 mm gap. Each bore shrinks to 5 mm.
+3. To change the bore alone, open [150 Arcturus](../Examples/collections/cooling.md#150-arcturus-counterflow-coil). Increase `tube_wall` from **1.25 to 3.5 mm**. The [hollow tubes](solid-modeling.md#wind-a-hollow-tube) keep their 12 mm outside diameters and 4 mm gap. Each bore shrinks to 5 mm.
 
-**Change the spacing.** In [164 Diphda](../Examples/README.md#164-diphda-spring-strut), set `start_spacing` to **14 mm** for evenly spaced turns, then **21 mm** to move the tight turns to the cap. The end pitch uses `28 mm - start_spacing`. The [average pitch](solid-modeling.md#vary-the-pitch-of-a-coil) stays at 14 mm, so six turns still span 84 mm between end centers.
+**Change the spacing.** In [164 Diphda](../Examples/collections/hardware.md#164-diphda-spring-strut), set `start_spacing` to **14 mm** for evenly spaced turns, then **21 mm** to move the tight turns to the cap. The end pitch uses `28 mm - start_spacing`. The [average pitch](solid-modeling.md#vary-the-pitch-of-a-coil) stays at 14 mm, so six turns still span 84 mm between end centers.
 
-**Change the height.** In [149 Capella](../Examples/README.md#149-capella-spring-press), lower `winding_pitch` from **10 to 6.5 mm**. Both [constant-pitch springs](solid-modeling.md#wind-a-helical-coil) shorten by 21 mm. Measure **Punch** against **Die insert** to check the remaining 2 mm. The model links the dimensions by formula. It does not predict spring force.
+**Change the height.** In [149 Capella](../Examples/collections/mechanisms.md#149-capella-spring-press), lower `winding_pitch` from **10 to 6.5 mm**. Both [constant-pitch springs](solid-modeling.md#wind-a-helical-coil) shorten by 21 mm. Measure **Punch** against **Die insert** to check the remaining 2 mm. The model links the dimensions by formula. It does not predict spring force.
 
 ## Space parts along a route
 
-| [153 Bellatrix · 20 shoes](../Examples/README.md#153-bellatrix-indexing-loop) | 32 shoes on the same path |
+| [153 Bellatrix · 20 shoes](../Examples/collections/mechanisms.md#153-bellatrix-indexing-loop) | 32 shoes on the same path |
 | --- | --- |
 | ![Twenty shoes and pivots on two straights and four quarter arcs](../Examples/screenshots/153-bellatrix.webp) | ![Twelve additional shoes evenly distributed around the same loop](../Examples/screenshots/153-bellatrix-close.webp) |
 
@@ -791,53 +791,53 @@ In **Bellatrix Indexing Loop**, edit **Shoes around loop**. Check **Spacing on P
 
 | Keep this fixed | Try this edit | Result |
 | --- | --- | --- |
-| Endpoints of a [spline path](solid-modeling.md#pattern-a-body-along-a-sketch-curve) | [152 Alhena](../Examples/README.md#152-alhena-s-curve-conveyor) · Raise `slat_count` from 11 to 17 | **Follow Tangent** turns the slats through the S bend. The first and last slats stay put. |
-| Number of positions with [Fixed Pitch](solid-modeling.md#set-a-fixed-pitch) | [154 Electra](../Examples/README.md#154-electra-contact-rotor) · Raise `contact_pitch` from 13 to 17 mm | **Seam Gap** falls from 129.99 to 53.99 mm along the circle. This measures center spacing. |
-| Height of a [helical pattern](solid-modeling.md#pattern-bodies-along-a-helix) | [151 Antares](../Examples/README.md#151-antares-helical-rotor) · Raise `index_angle` from 12° to 27° | Twenty steps turn the 21 vanes through 540°. The top vane still starts 80 mm above the first. |
-| Outlets of three [300° sweeps](solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) | [155 Elnath](../Examples/README.md#155-elnath-cooling-plate) · Raise `inlet_trim` from 6 to 54 mm | All three pipes shorten by 48 mm. The inlet on the smallest radius moves through the largest angle. |
+| Endpoints of a [spline path](solid-modeling.md#pattern-a-body-along-a-sketch-curve) | [152 Alhena](../Examples/collections/mechanisms.md#152-alhena-s-curve-conveyor) · Raise `slat_count` from 11 to 17 | **Follow Tangent** turns the slats through the S bend. The first and last slats stay put. |
+| Number of positions with [Fixed Pitch](solid-modeling.md#set-a-fixed-pitch) | [154 Electra](../Examples/collections/mechanisms.md#154-electra-contact-rotor) · Raise `contact_pitch` from 13 to 17 mm | **Seam Gap** falls from 129.99 to 53.99 mm along the circle. This measures center spacing. |
+| Height of a [helical pattern](solid-modeling.md#pattern-bodies-along-a-helix) | [151 Antares](../Examples/collections/flow.md#151-antares-helical-rotor) · Raise `index_angle` from 12° to 27° | Twenty steps turn the 21 vanes through 540°. The top vane still starts 80 mm above the first. |
+| Outlets of three [300° sweeps](solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) | [155 Elnath](../Examples/collections/cooling.md#155-elnath-cooling-plate) · Raise `inlet_trim` from 6 to 54 mm | All three pipes shorten by 48 mm. The inlet on the smallest radius moves through the largest angle. |
 
 ## Steer a cut with an angle
 
-| [162 Avior · 15° ports, 1 mm corners](../Examples/README.md#162-avior-port-rotor) | 65° ports, 4 mm corners on the outer ring |
+| [162 Avior · 15° ports, 1 mm corners](../Examples/collections/flow.md#162-avior-port-rotor) | 65° ports, 4 mm corners on the outer ring |
 | --- | --- |
 | ![Two rings of narrow rounded openings reveal copper and blue inserts](../Examples/screenshots/162-avior.webp) | ![The outer openings turn toward the rim and the inner openings turn the other way](../Examples/screenshots/162-avior-turned.webp) |
 
 In **Avior Port Rotor**, choose **Top**. Set `port_angle` to **65°** and `corner_radius` to **4 mm** together. The two rows turn in opposite directions. The [rounded rectangles](sketching.md#rotate-a-rounded-rectangle) on the outside still measure 24 × 10 mm. Inspect **Port rotor** alone. Its volume increases from about 101,684 to 103,423 mm³ because larger corners remove less material.
 
-- **Rotate a straight edge.** In [161 Mirfak](../Examples/README.md#161-mirfak-vane-cascade), change `vane_angle` from **18° to 66°**. The 16 inner and 24 outer vanes turn in opposite directions. Edit **Inner vane profile** to see the [anchored rectangle](sketching.md#rotate-a-rectangle-about-its-anchor) still centered 33 mm from the axis.
-- **Extend a curved opening.** In [147 Algol](../Examples/README.md#147-algol-timing-plate), change `track_arc` from **16° to 44°**. Twelve [arc slots](sketching.md#sketch-a-dimensioned-arc-slot) lengthen around the plate. The rollers stay at their starting ends.
-- **Extend a guide.** In [156 Suhail](../Examples/README.md#156-suhail-travel-gauge), change `travel` from **135° to 255°**. A single [dimensioned arc](sketching.md#sketch-a-dimensioned-arc) drives the rail and all 13 shoes. Their angular spacing rises from 11.25° to 21.25°.
+- **Rotate a straight edge.** In [161 Mirfak](../Examples/collections/flow.md#161-mirfak-vane-cascade), change `vane_angle` from **18° to 66°**. The 16 inner and 24 outer vanes turn in opposite directions. Edit **Inner vane profile** to see the [anchored rectangle](sketching.md#rotate-a-rectangle-about-its-anchor) still centered 33 mm from the axis.
+- **Extend a curved opening.** In [147 Algol](../Examples/collections/fixtures.md#147-algol-timing-plate), change `track_arc` from **16° to 44°**. Twelve [arc slots](sketching.md#sketch-a-dimensioned-arc-slot) lengthen around the plate. The rollers stay at their starting ends.
+- **Extend a guide.** In [156 Suhail](../Examples/collections/inspection.md#156-suhail-travel-gauge), change `travel` from **135° to 255°**. A single [dimensioned arc](sketching.md#sketch-a-dimensioned-arc) drives the rail and all 13 shoes. Their angular spacing rises from 11.25° to 21.25°.
 
 ## Shape a wall or a grip
 
-| [145 Dubhe · 50° reverse angle](../Examples/README.md#145-dubhe-cutaway-motor) | 170° reverse angle |
+| [145 Dubhe · 50° reverse angle](../Examples/collections/mechanisms.md#145-dubhe-cutaway-motor) | 170° reverse angle |
 | --- | --- |
 | ![A half-open motor guard exposes the copper coils](../Examples/screenshots/145-dubhe.webp) | ![The longer guard leaves a narrow opening at the front](../Examples/screenshots/145-dubhe-closed.webp) |
 
-Edit **Guard sleeve** in **Dubhe Cutaway Motor**. Choose **Show Inputs** to see the [two revolve angles](solid-modeling.md#set-independent-angles-on-a-revolve), then cancel. Change `return_arc` from **50° to 170°**. The forward side stays at 130°, leaving a 60° opening. For equal growth on both sides, open [141 Deneb](../Examples/README.md#141-deneb-segmented-chuck) and raise `shoe_arc` from **36° to 54°**. Each [symmetric revolve](solid-modeling.md#center-a-revolve-on-the-sketch) gains 9° at each end.
+Edit **Guard sleeve** in **Dubhe Cutaway Motor**. Choose **Show Inputs** to see the [two revolve angles](solid-modeling.md#set-independent-angles-on-a-revolve), then cancel. Change `return_arc` from **50° to 170°**. The forward side stays at 130°, leaving a 60° opening. For equal growth on both sides, open [141 Deneb](../Examples/collections/machine-tools.md#141-deneb-segmented-chuck) and raise `shoe_arc` from **36° to 54°**. Each [symmetric revolve](solid-modeling.md#center-a-revolve-on-the-sketch) gains 9° at each end.
 
 ### Choose where the material goes
 
 | Start with | Change | Inspect the result |
 | --- | --- | --- |
-| [133 Vela](../Examples/README.md#133-vela-sleeve-carrier) · [Thicken Face](solid-modeling.md#thicken-a-face) | Edit **Sleeve 1 skin** to 6 mm. Set **Roll outside corners** to 7 mm. | The bore narrows to Ø20 mm. The [rounded tray](solid-modeling.md#round-the-corners-of-an-outward-shell) grows to 134 mm wide around a 120 mm cavity. |
-| [134 Tethys](../Examples/README.md#134-tethys-vane-wheel) · [Freeform face](solid-modeling.md#thicken-a-freeform-face) | Triple `vane_wall` to 4.8 mm | Inspect **Vane skin** to see how one loft face shapes all 18 vanes. |
-| [135 Oberon](../Examples/README.md#135-oberon-spring-fixture) · [Symmetric](solid-modeling.md#center-a-wall-on-a-surface) | Raise `leaf_gauge` from 2 to 5 mm | Cut at X = 0 in **Views → Section**. Select **Centered spring** in **Body areas**. Its centroid stays at Z = 24 mm. |
-| [136 Callisto](../Examples/README.md#136-callisto-seal-cartridge) · [Two Sides](solid-modeling.md#set-independent-wall-distances) | Set `bore_stock` to 7.25 mm, then `rim_stock` to 9.5 mm | The inner gap reaches 0.75 mm first. The second edit reduces the outer gap to 0.50 mm without changing the bore. |
-| [137 Aquila](../Examples/README.md#137-aquila-spherical-rotor) · [Spherical face](solid-modeling.md#thicken-a-spherical-face) | Raise `band_wall` from 4 to 16 mm | Cut at Y = 0. The retainer grows both ways and the gap to the rotor drops to 2 mm. |
-| [139 Altair](../Examples/README.md#139-altair-rolled-bellmouth) · [Thin Revolve](solid-modeling.md#revolve-a-thin-wall) | Raise `lip_wall` from 2 to 6 mm | Cut at Y = 0. The throat narrows from Ø46 to Ø42 mm. |
-| [140 Elara](../Examples/README.md#140-elara-heat-exchanger) · [Extrude and Revolve wall sides](solid-modeling.md#choose-which-side-of-the-path-gets-material) | Raise `tube_wall` from 2 to 5 mm | The feed grows outward and the jacket grows inward. All six radial gaps shrink to 1 mm. |
-| [146 Aries](../Examples/README.md#146-aries-return-bend) · [Sweep wall sides](solid-modeling.md#choose-which-side-of-the-sweep-section-grows) | Raise `wall` from 1.5 to 3.5 mm | Cut just inside a clamp. Check for 0.75 mm on either side of the middle pipe. |
+| [133 Vela](../Examples/collections/hardware.md#133-vela-sleeve-carrier) · [Thicken Face](solid-modeling.md#thicken-a-face) | Edit **Sleeve 1 skin** to 6 mm. Set **Roll outside corners** to 7 mm. | The bore narrows to Ø20 mm. The [rounded tray](solid-modeling.md#round-the-corners-of-an-outward-shell) grows to 134 mm wide around a 120 mm cavity. |
+| [134 Tethys](../Examples/collections/flow.md#134-tethys-vane-wheel) · [Freeform face](solid-modeling.md#thicken-a-freeform-face) | Triple `vane_wall` to 4.8 mm | Inspect **Vane skin** to see how one loft face shapes all 18 vanes. |
+| [135 Oberon](../Examples/collections/hardware.md#135-oberon-spring-fixture) · [Symmetric](solid-modeling.md#center-a-wall-on-a-surface) | Raise `leaf_gauge` from 2 to 5 mm | Cut at X = 0 in **Views → Section**. Select **Centered spring** in **Body areas**. Its centroid stays at Z = 24 mm. |
+| [136 Callisto](../Examples/collections/hardware.md#136-callisto-seal-cartridge) · [Two Sides](solid-modeling.md#set-independent-wall-distances) | Set `bore_stock` to 7.25 mm, then `rim_stock` to 9.5 mm | The inner gap reaches 0.75 mm first. The second edit reduces the outer gap to 0.50 mm without changing the bore. |
+| [137 Aquila](../Examples/collections/flow.md#137-aquila-spherical-rotor) · [Spherical face](solid-modeling.md#thicken-a-spherical-face) | Raise `band_wall` from 4 to 16 mm | Cut at Y = 0. The retainer grows both ways and the gap to the rotor drops to 2 mm. |
+| [139 Altair](../Examples/collections/surface.md#139-altair-rolled-bellmouth) · [Thin Revolve](solid-modeling.md#revolve-a-thin-wall) | Raise `lip_wall` from 2 to 6 mm | Cut at Y = 0. The throat narrows from Ø46 to Ø42 mm. |
+| [140 Elara](../Examples/collections/cooling.md#140-elara-heat-exchanger) · [Extrude and Revolve wall sides](solid-modeling.md#choose-which-side-of-the-path-gets-material) | Raise `tube_wall` from 2 to 5 mm | The feed grows outward and the jacket grows inward. All six radial gaps shrink to 1 mm. |
+| [146 Aries](../Examples/collections/surface.md#146-aries-return-bend) · [Sweep wall sides](solid-modeling.md#choose-which-side-of-the-sweep-section-grows) | Raise `wall` from 1.5 to 3.5 mm | Cut just inside a clamp. Check for 0.75 mm on either side of the middle pipe. |
 
 ### Vary the radius along an edge
 
-In [131 Vega](../Examples/README.md#131-vega-contour-rail), edit **Crowned rail**. Change **Position (%)** from **50 to 35**. The [14 mm radius](solid-modeling.md#add-a-middle-radius) moves 18 mm along the edge while the end radii stay fixed.
+In [131 Vega](../Examples/collections/surface.md#131-vega-contour-rail), edit **Crowned rail**. Change **Position (%)** from **50 to 35**. The [14 mm radius](solid-modeling.md#add-a-middle-radius) moves 18 mm along the edge while the end radii stay fixed.
 
-In [138 Lyra](../Examples/README.md#138-lyra-contour-grip), edit **Finger contours** to inspect five [fillet stations](solid-modeling.md#vary-the-radius-at-several-stations). Cancel and reduce `grip_radius` from **14 to 5 mm**. The three broad curves on each side become shallower. The small radii stay at 3 mm. You can place up to eight intermediate stations on an edge.
+In [138 Lyra](../Examples/collections/surface.md#138-lyra-contour-grip), edit **Finger contours** to inspect five [fillet stations](solid-modeling.md#vary-the-radius-at-several-stations). Cancel and reduce `grip_radius` from **14 to 5 mm**. The three broad curves on each side become shallower. The small radii stay at 3 mm. You can place up to eight intermediate stations on an edge.
 
 ## Try the 0.5.0 workspace
 
-1. Open **MacCad → Settings… → Workspace** and choose **Open in a new tab**. Open Vega and [132 Carina](../Examples/README.md#132-carina-helical-dial). Use Control-Tab to switch between them or **Window → Move Tab to New Window** to compare them side by side.
+1. Open **MacCad → Settings… → Workspace** and choose **Open in a new tab**. Open Vega and [132 Carina](../Examples/collections/clocks.md#132-carina-helical-dial). Use Control-Tab to switch between them or **Window → Move Tab to New Window** to compare them side by side.
 2. Under **Appearance**, [try the ten theme previews](getting-started.md#choose-tabs-and-a-theme). The Blueprint theme changes workspace colors. For a drawing alongside the shaded part, choose **Views → Blueprint** in Vega. Zoom in on a hole and pause for the [finer outlines](inspection-and-exchange.md#inspect-small-features-in-blueprint).
 3. Switch to Carina. Under **Model → Assembly Motion…**, choose **Dial lift**, set **Angle** to **180°** and preview. The pointer turns another quarter turn and rises 3 mm. Choose **Adaptive → Check Travel**, then expand **Sampled Positions** to see how a [helical joint](assembly-motion.md#turn-and-lift-the-carina-dial) converts each angle into lift.
 
@@ -867,7 +867,7 @@ Use [punch grids and rings](solid-modeling.md#repeat-a-punch-in-a-grid), [edge n
 
 ## Change a passage while keeping its connections fixed
 
-| [Canopus · two guide rails](../Examples/README.md#129-canopus-offset-manifold) | [Adhara · two shell openings](../Examples/README.md#127-adhara-spherical-coupling) |
+| [Canopus · two guide rails](../Examples/collections/flow.md#129-canopus-offset-manifold) | [Adhara · two shell openings](../Examples/collections/hardware.md#127-adhara-spherical-coupling) |
 | --- | --- |
 | [![Six curved ducts with trapezoidal ports and copper trim](../Examples/screenshots/129-canopus-wide.webp)](../Examples/129%20Canopus%20Offset%20Manifold.maccad) | [![Section through the spherical sleeve and two flanges](../Examples/screenshots/127-adhara-section.webp)](../Examples/127%20Adhara%20Spherical%20Coupling.maccad) |
 
@@ -875,11 +875,11 @@ Use [punch grids and rings](solid-modeling.md#repeat-a-punch-in-a-grid), [edge n
 
 **Change the inside profile.** In Adhara, change `skin` from **2 to 5 mm**. Cut at **Y = 0** and measure the two spherical faces. The outer diameter stays **80 mm** while the inner diameter drops from **76 to 70 mm**. [General Offset](solid-modeling.md#shell-a-solid-with-general-offset) also lets you preserve the inside fit, create a sealed cavity or open a curved wall.
 
-**Inspect the cut.** In [Section](inspection-and-exchange.md#blueprint-and-section), expand **Area centroid** or **Second moments of area**. Select one body to see its own values. Try [Antares](../Examples/README.md#watch-the-principal-axes-turn) to see how the principal axes rotate as the five ducts move. The centroid marker and axes can appear in the exported viewport PNG.
+**Inspect the cut.** In [Section](inspection-and-exchange.md#blueprint-and-section), expand **Area centroid** or **Second moments of area**. Select one body to see its own values. Try [Antares](../Examples/collections/flow.md#watch-the-principal-axes-turn) to see how the principal axes rotate as the five ducts move. The centroid marker and axes can appear in the exported viewport PNG.
 
 ## Catch a tight spot between sampled positions
 
-Open [Acrux Incline Gauge](../Examples/README.md#128-acrux-incline-gauge) and choose **Model → Assembly Motion…**. Set **Climb** to **74 mm**, **Gap against** to **Reference bush**, and **Minimum gap** to **0.13 mm**.
+Open [Acrux Incline Gauge](../Examples/collections/inspection.md#128-acrux-incline-gauge) and choose **Model → Assembly Motion…**. Set **Climb** to **74 mm**, **Gap against** to **Reference bush**, and **Minimum gap** to **0.13 mm**.
 
 | Check Travel mode | What to look for |
 | --- | --- |
@@ -891,15 +891,15 @@ An **unresolved** interval still needs investigation. See [how to interpret trav
 
 ## Compare two versions of a part
 
-Open [Atlas Radial Cooler](../Examples/README.md#25-atlas-radial-cooler). Press **Command-K** and choose **Product Configurations**. Compare **Tower** and **Low profile**, then preview the shorter cooler. It has 16 fins instead of 32. The mounting flange and its eight holes stay fixed.
+Open [Atlas Radial Cooler](../Examples/collections/cooling.md#25-atlas-radial-cooler). Press **Command-K** and choose **Product Configurations**. Compare **Tower** and **Low profile**, then preview the shorter cooler. It has 16 fins instead of 32. The mounting flange and its eight holes stay fixed.
 
 Choose **Export STL Archive…** for meshes of both variants or [export a fabrication package](solid-modeling.md#export-one-configuration-for-fabrication) for one. The latter includes the editable model, STEP, meshes, a drawing and a parts list. Both exports leave the current configuration in place.
 
-For an individual pattern, try [Libra](../Examples/README.md#leave-two-sockets-empty). Clear two positions to leave their sockets vacant while keeping the original pitch. **Restore All** brings the connectors back.
+For an individual pattern, try [Libra](../Examples/collections/fixtures.md#leave-two-sockets-empty). Clear two positions to leave their sockets vacant while keeping the original pitch. **Restore All** brings the connectors back.
 
 ## Save the shot and reproduce it
 
-| [Alcyone · camera position](../Examples/README.md#aim-the-camera-on-alcyone) | [Mirach · shadows in a reflection](../Examples/README.md#121-mirach-shadow-theater) |
+| [Alcyone · camera position](../Examples/collections/flow.md#aim-the-camera-on-alcyone) | [Mirach · shadows in a reflection](../Examples/collections/studio.md#121-mirach-shadow-theater) |
 | --- | --- |
 | [![View up through the lower ring of the Alcyone jet crown](../Examples/screenshots/125-alcyone-under.webp)](../Examples/screenshots/125-alcyone-under.webp) | [![Projected dots spell CAD in the polished base](../Examples/screenshots/121-mirach-lit.webp)](../Examples/screenshots/121-mirach-lit.webp) |
 

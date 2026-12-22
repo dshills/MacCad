@@ -40,7 +40,8 @@ def catalog(client, directory):
     assert illustrated(client, "help", article="leonardo")["article"]["example"] == 276
     page = client.call("examples", action="list", limit=2, offset=1)
     assert page["total"] >= 274 and [row["id"] for row in page["examples"]] == [2, 3]
-    cars = client.call("examples", action="list", query="grand maranello", tag="Suspension", difficulty="Advanced")
+    assert "transport" in {group["id"] for group in page["collections"]}
+    cars = client.call("examples", action="list", collection="transport", query="grand maranello", tag="Suspension", difficulty="Advanced")
     assert [row["id"] for row in cars["examples"]] == [273]
     car = illustrated(client, "examples", example=273)["example"]
     assert car["bodyCount"] == 895 and "500 N" in car["exercise"]

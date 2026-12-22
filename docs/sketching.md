@@ -4,7 +4,7 @@
 
 ## Draw a 3D sketch
 
-Open [Bellini](../Examples/README.md#258-bellini-espresso-machine) and edit **Walnut grip · Spine** in History. Each number marks a station. The orange marker shows which station you are editing. Set station 3 to **[121, −99, 145] mm**. Apply to see the handle bow upward between its ferrules.
+Open [Bellini](../Examples/collections/products.md#258-bellini-espresso-machine) and edit **Walnut grip · Spine** in History. Each number marks a station. The orange marker shows which station you are editing. Set station 3 to **[121, −99, 145] mm**. Apply to see the handle bow upward between its ferrules.
 
 To make a route from scratch, choose **Model → 3D Sketch…** in the Solid workspace.
 
@@ -15,7 +15,7 @@ To make a route from scratch, choose **Model → 3D Sketch…** in the Solid wor
 
 ## Dimension a tube route
 
-[Open Savona](../Examples/README.md#259-savona-intercooler). Its two tubes use circular bends between straight runs. Pick **Primary route → Edit Feature**. The orange point marks the theoretical intersection of the two straight legs. The radius lines show where the actual bend starts and ends.
+[Open Savona](../Examples/collections/transport.md#259-savona-intercooler). Its two tubes use circular bends between straight runs. Pick **Primary route → Edit Feature**. The orange point marks the theoretical intersection of the two straight legs. The radius lines show where the actual bend starts and ends.
 
 1. In **Model → 3D Sketch…**, turn **Smooth** off. Choose **XY**, **XZ** or **YZ** and press **Face plane**. Turn on **Snap** and pick a spacing to round both moving coordinates to that grid. **Isometric** restores an angled view.
 2. At a corner, enable **Bend radius**. Set a radius larger than the outside radius of the tubing. **Use radius on all turns** copies that value to the other corners. Use **Close loop** for a continuous return, including the bend at the first station.
@@ -27,7 +27,7 @@ To make a route from scratch, choose **Model → 3D Sketch…** in the Solid wor
 
 ### Drive a winding from a single station
 
-Open [Volta](../Examples/README.md#267-volta-induction-coil), recall **Volta** and return to Model. Edit **Winding**. Station 2 rotates station 1 by 90° around Z and rises 4 mm. Each following station repeats the construction from its predecessor. Change station 1 from **46, −46, 16** to **49, −49, 16**. All five turns widen while the top end stays 96 mm high.
+Open [Volta](../Examples/collections/cooling.md#267-volta-induction-coil), recall **Volta** and return to Model. Edit **Winding**. Station 2 rotates station 1 by 90° around Z and rises 4 mm. Each following station repeats the construction from its predecessor. Change station 1 from **46, −46, 16** to **49, −49, 16**. All five turns widen while the top end stays 96 mm high.
 
 The [numbered markers](../Examples/screenshots/267-route.png) show sharp station positions. The selected station is orange and its source is mint. When stations line up in **Face plane**, click repeatedly to cycle through them. Drag to move the selected one. Use the **Station** picker to reach any point shown as a small dot.
 
@@ -41,7 +41,7 @@ Expand **Tube layout** on a straight-leg route with all turns radiused. Click a 
 
 ### Solve a 3D sketch
 
-Open a copy of [Imola](../Examples/README.md#269-imola-front-wing). In Model, edit **Stay 01** in History. The stay bridges two separately shaped wing elements. Its silver strip follows a smooth three-station path.
+Open a copy of [Imola](../Examples/collections/transport.md#269-imola-front-wing). In Model, edit **Stay 01** in History. The stay bridges two separately shaped wing elements. Its silver strip follows a smooth three-station path.
 
 ![Imola's constrained flap stay with the first chord selected](../Examples/screenshots/269-constraints.png)
 
@@ -239,7 +239,7 @@ Opening a precision tool with **Command-K** focuses its first coordinate. Press 
 
 ### Set the first vertex angle
 
-The [Lesath Index Socket](../Examples/README.md#179-lesath-index-socket) uses one named angle to keep a driver, a socket and a gold inlay aligned. To build a matching pair of hexagons, create an angle parameter named `clocking` with the value `15 deg` in **Model → Parameters…**.
+The [Lesath Index Socket](../Examples/collections/fixtures.md#179-lesath-index-socket) uses one named angle to keep a driver, a socket and a gold inlay aligned. To build a matching pair of hexagons, create an angle parameter named `clocking` with the value `15 deg` in **Model → Parameters…**.
 
 1. Start a sketch and search for **Vertex Angle Polygon**. Select **6** sides, **Inscribed diameter**, and a center of **0, 0**. Set **Across flats** to **56 mm** and enter `clocking` as the vertex angle. Choose **Add Regular Polygon**.
 2. Use that profile to cut a socket. In a second sketch on the same plane, use **55.6 mm** across the flats with the same center and angle, then extrude the driver as a new body.
@@ -261,7 +261,7 @@ Search Command-K for **Angled Rectangle** or choose **At Angle** in **Dimensione
 
 Enter an angle greater than 0° and less than 360°. For a clockwise 30° turn, use **330°**. Choose **Axis Aligned** for a conventional horizontal rectangle. To change an angled rectangle later, edit its sketch dimensions or its named parameters. The separate **Resize Rectangle** tool is for axis-aligned rectangles.
 
-In [Mirfak Vane Cascade](../Examples/README.md#161-mirfak-vane-cascade), two circular body patterns follow two centered rectangles. The outer rectangle uses `180 deg - vane_angle`, so it turns in the opposite direction. See [Angled rectangles through MCP](mcp.md#rotate-a-rectangle-about-its-anchor).
+In [Mirfak Vane Cascade](../Examples/collections/flow.md#161-mirfak-vane-cascade), two circular body patterns follow two centered rectangles. The outer rectangle uses `180 deg - vane_angle`, so it turns in the opposite direction. See [Angled rectangles through MCP](mcp.md#rotate-a-rectangle-about-its-anchor).
 
 ## Resize a rectangle
 
@@ -285,11 +285,11 @@ Choose **Center** to rotate around the middle of the profile. Choose **Lower lef
 
 **X span** and **Y span** measure the actual rounded outline. At an oblique angle, increasing the corner radius reduces both spans even if the overall width and height stay the same. Leave at least **0.001 mm** of straight edge between the corner arcs.
 
-In [Avior Port Rotor](../Examples/README.md#162-avior-port-rotor), the two rows of ports share a width angle and a corner radius. See [MCP rectangle profiles](mcp.md#rotate-a-rectangle-about-its-anchor).
+In [Avior Port Rotor](../Examples/collections/flow.md#162-avior-port-rotor), the two rows of ports share a width angle and a corner radius. See [MCP rectangle profiles](mcp.md#rotate-a-rectangle-about-its-anchor).
 
 ## Cut a dogbone pocket
 
-A round end mill leaves material in the corners of a rectangular pocket. A dogbone extends the cut past each corner so a square tab can seat against the straight walls. Try the [Talitha Tab Fixture](../Examples/README.md#188-talitha-tab-fixture) to see the relief around the brass inserts.
+A round end mill leaves material in the corners of a rectangular pocket. A dogbone extends the cut past each corner so a square tab can seat against the straight walls. Try the [Talitha Tab Fixture](../Examples/collections/fixtures.md#188-talitha-tab-fixture) to see the relief around the brass inserts.
 
 1. Start a sketch on the face of a plate. Press **⌘K**, search for **Dogbone Pocket** and choose **Center** or **Lower left**. The anchor belongs to the nominal rectangle.
 2. For a **23.6 × 15.6 mm** tab with **0.20 mm** clearance on each side, enter **24 mm** for **Nominal width** and **16 mm** for **Nominal height**.
@@ -300,7 +300,7 @@ Increasing the cutter to **8 mm** doubles the relief to **1.172 mm** per side. T
 
 ## Cut a T-bone pocket
 
-The [Saiph Mortise Plate](../Examples/README.md#194-saiph-mortise-plate) has two banks of pockets separated by thin webs. The left bank stacks pockets vertically, so its cutter reliefs project left and right. The right bank puts pockets side by side, so its reliefs project up and down.
+The [Saiph Mortise Plate](../Examples/collections/fixtures.md#194-saiph-mortise-plate) has two banks of pockets separated by thin webs. The left bank stacks pockets vertically, so its cutter reliefs project left and right. The right bank puts pockets side by side, so its reliefs project up and down.
 
 1. Start a sketch on the plate and search for **T-Bone Pocket** with **⌘K**. Choose **Center** or **Lower left** to locate the nominal rectangle.
 2. Choose **T-bone X**. Enter **28 mm** for **Nominal width**, **16 mm** for **Nominal height** and **4 mm** for **Cutter diameter**. Include any fit clearance in the nominal dimensions.
@@ -322,11 +322,11 @@ For **T-bone X**, the nominal height must leave at least **0.001 mm** between th
 3. Check the preview and choose **Add Dimensioned Arc**. The sketch contains one circular arc and three construction lines that hold its angular dimensions. Finish the sketch.
 4. Use the arc as a [Sweep](solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) or [Path Pattern](solid-modeling.md#pattern-a-body-along-a-sketch-curve) guide. To change its shape, edit the driving dimensions or the named parameters you entered.
 
-In [Suhail Travel Gauge](../Examples/README.md#156-suhail-travel-gauge), a single angle drives both a curved rail and the positions of 13 index shoes. See [Dimensioned Arc through MCP](mcp.md#drive-a-guide-arc-with-dimensions).
+In [Suhail Travel Gauge](../Examples/collections/inspection.md#156-suhail-travel-gauge), a single angle drives both a curved rail and the positions of 13 index shoes. See [Dimensioned Arc through MCP](mcp.md#drive-a-guide-arc-with-dimensions).
 
 ## Sketch a belt path
 
-Build a drive like [Algedi](../Examples/README.md#174-algedi-belt-drive) with an uncrossed belt around two parallel shafts. MacCad joins the two pulley arcs with straight tangents. Each time you resize a pulley or move its center, the tangency points and contact length update.
+Build a drive like [Algedi](../Examples/collections/gears.md#174-algedi-belt-drive) with an uncrossed belt around two parallel shafts. MacCad joins the two pulley arcs with straight tangents. Each time you resize a pulley or move its center, the tangency points and contact length update.
 
 1. Start a sketch perpendicular to the shafts. Press **⌘K** and choose **Dimensioned Belt Path**.
 2. Enter the first center at **X = −54 mm**, **Y = 0 mm**. Set **Pulley 2 toward** to **Right**. Use **68 mm** for **Diameter 1**, **36 mm** for **Diameter 2** and **104 mm** for **Center distance**. Leave at least 0.001 mm between pulley rims.
@@ -337,7 +337,7 @@ Use the same named dimensions for the pulleys and the path. The readout measures
 
 ## Sketch a keyhole slot
 
-Make a removable cover like the [Phecda Keyhole Panel](../Examples/README.md#172-phecda-keyhole-panel). The screw head passes through the large opening. Slide the cover to seat the shank in the neck.
+Make a removable cover like the [Phecda Keyhole Panel](../Examples/collections/panels.md#172-phecda-keyhole-panel). The screw head passes through the large opening. Slide the cover to seat the shank in the neck.
 
 1. Start a sketch on the panel face. Open **Dimensioned Keyhole** in the precision tools, or search for **mounting slot**.
 2. Set **Head center X** and **Head center Y** where the screw enters. Choose **Top** for **Slot toward** if the cover will slide down over a fixed screw. You can also point the neck right, down or left.
@@ -353,7 +353,7 @@ For an 11 mm head on a 5 mm shank, this leaves 1 mm of radial clearance at entry
 3. Enter the **Start Angle** counterclockwise from sketch +X and the **Sweep** counterclockwise from that starting ray. Each must be greater than 0° and less than 360°. Use 330° to start 30° below +X. The slot may cross +X.
 4. Choose **Add Dimensioned Arc Slot**. The four arcs form a closed profile with tangent ends. The construction lines let you edit the path radius and angles. Enter named parameters to drive the shape. A slot must retain a positive inner radius and its end caps must stay apart on sweeps greater than 180°.
 
-In [Algol Timing Plate](../Examples/README.md#147-algol-timing-plate) two sketches drive six cuts each. The named angle `track_arc` sets the span between each pair of rounded ends. See [Arc Slot through MCP](mcp.md#sketch-an-arc-slot) to build a track from a plan.
+In [Algol Timing Plate](../Examples/collections/fixtures.md#147-algol-timing-plate) two sketches drive six cuts each. The named angle `track_arc` sets the span between each pair of rounded ends. See [Arc Slot through MCP](mcp.md#sketch-an-arc-slot) to build a track from a plan.
 
 ## Sketch a D shaft or matching bore
 
@@ -361,7 +361,7 @@ In [Algol Timing Plate](../Examples/README.md#147-algol-timing-plate) two sketch
 2. Enter **Center X**, **Center Y** and the original round **Diameter**. **Center to flat** measures the perpendicular distance from the shaft axis to the machined surface. A smaller value cuts deeper. Leave at least 0.001 mm between each flat and the center and between each flat and the original rim.
 3. Choose **Add D Shaft** or **Add Double-D Shaft**. Extrude the profile for a shaft or use **Cut** for a socket. To make a matching bore with 0.25 mm clearance, increase the diameter by 0.5 mm and the center-to-flat distance by 0.25 mm.
 
-In [Aldebaran Twin Coupler](../Examples/README.md#148-aldebaran-twin-coupler) the shaft and both sockets share a named dimension. See [D shafts through MCP](mcp.md#sketch-a-d-shaft-or-double-d-bore) for the profile fields.
+In [Aldebaran Twin Coupler](../Examples/collections/hardware.md#148-aldebaran-twin-coupler) the shaft and both sockets share a named dimension. See [D shafts through MCP](mcp.md#sketch-a-d-shaft-or-double-d-bore) for the profile fields.
 
 ## Sketch a keyed shaft or bore
 
@@ -371,11 +371,11 @@ In [Aldebaran Twin Coupler](../Examples/README.md#148-aldebaran-twin-coupler) th
 
 The opening must be narrower than the diameter. Leave at least 0.001 mm between the center and the flat. For a shaft, leave at least 0.001 mm of straight wall at either side of the slot. For a bore, extend the flat at least 0.001 mm beyond the radius.
 
-In [Regor Keyed Hub](../Examples/README.md#158-regor-keyed-hub) the key, shaft and bore share a width parameter. Each slot includes a different allowance. See [Keyways through MCP](mcp.md#sketch-a-keyed-shaft-and-matching-hub).
+In [Regor Keyed Hub](../Examples/collections/hardware.md#158-regor-keyed-hub) the key, shaft and bore share a width parameter. Each slot includes a different allowance. See [Keyways through MCP](mcp.md#sketch-a-keyed-shaft-and-matching-hub).
 
 ### Turn a keyway
 
-In [Celaeno Keyed Rotor](../Examples/README.md#187-celaeno-keyed-rotor), one parameter moves the shaft slot, the recess in the hub and the red key. Change `key_angle` from **25 deg** to **115 deg** to turn the key a quarter turn and keep the rotor fixed.
+In [Celaeno Keyed Rotor](../Examples/collections/hardware.md#187-celaeno-keyed-rotor), one parameter moves the shaft slot, the recess in the hub and the red key. Change `key_angle` from **25 deg** to **115 deg** to turn the key a quarter turn and keep the rotor fixed.
 
 1. Create an angle parameter named `key_angle` under **Model → Parameters…**. Start at **25 deg**.
 2. In the shaft sketch, search for **Angled Keyway**. Under **Keyway on**, choose **At Angle**. Enter `key_angle` as **Key angle**. MacCad measures counterclockwise from +X to the midpoint of the flat. Use the **Right** preset for 0°. Custom angles must be greater than 0° and less than 360°.
@@ -391,13 +391,13 @@ Use **Dimensioned Splined Shaft** to draw a straight-sided drive profile. The fi
 1. In a sketch, open **Precision tools** or press Command-K and search for **Dimensioned Splined Shaft**. Set the center and choose **4–16 teeth**. The count is fixed when you add the profile.
 2. Set **Root radius** to the radius at the bottom of a gap. Set **Tip radius** to the outer radius. Set **Tooth width** to the distance between the parallel sides. For an eight-tooth shaft, start with **12 mm**, **15 mm** and **4 mm**.
 3. Choose **Add Splined Shaft** and finish the sketch. **Extrude** it to make a shaft. To cut a matching hub, make a second profile and use **Cut → Through All**. Keep the same tooth count and orientation. Allow for clearance at the tips, roots and sides.
-4. Use a named length to drive both widths. In [Sargas Spline Coupling](../Examples/README.md#160-sargas-spline-coupling), the sleeve has **0.18 mm** more radius at the tips and roots. Its recesses are **0.24 mm** wider, leaving **0.12 mm** on either side.
+4. Use a named length to drive both widths. In [Sargas Spline Coupling](../Examples/collections/hardware.md#160-sargas-spline-coupling), the sleeve has **0.18 mm** more radius at the tips and roots. Its recesses are **0.24 mm** wider, leaving **0.12 mm** on either side.
 
 Leave at least 0.001 mm between root and tip radii and between neighboring teeth at the root. If the teeth meet, reduce the width or increase the root radius.
 
 ### Turn a splined shaft
 
-Use [Alzirr Indexed Coupling](../Examples/README.md#186-alzirr-indexed-coupling) to align a splined shaft with a hub. A red dot marks the first tooth. The right-hand gauge shows the matching recesses without the shaft in the way.
+Use [Alzirr Indexed Coupling](../Examples/collections/hardware.md#186-alzirr-indexed-coupling) to align a splined shaft with a hub. A red dot marks the first tooth. The right-hand gauge shows the matching recesses without the shaft in the way.
 
 1. Create an angle parameter named `clocking` under **Model → Parameters…** and give it a value of **12 deg**.
 2. In a sketch, search for **Indexed Splined Shaft**. Choose **8 teeth**, a **14 mm** root radius, a **19 mm** tip radius and a **6 mm** tooth width. Under **Orientation**, choose **Tooth Angle** and enter `clocking`. The angle runs counterclockwise from +X to the centerline of the first tooth.
@@ -440,7 +440,7 @@ A circular pattern rejects a coincident copy, including a half-turn of a line ce
 
 ### Rotate a rectangular sketch pattern
 
-The [Rukbat Vent Panel](../Examples/README.md#196-rukbat-vent-panel) has two banks of horizontal slots. Change `slant` from **15°** to **−15°** to reverse the slope of each bank. Every slot stays horizontal.
+The [Rukbat Vent Panel](../Examples/collections/panels.md#196-rukbat-vent-panel) has two banks of horizontal slots. Change `slant` from **15°** to **−15°** to reverse the slope of each bank. Every slot stays horizontal.
 
 1. Sketch a horizontal **Slot** with **4 mm** width and **15 mm** between centers. Select its two straight edges and both semicircles.
 2. Choose **Pattern → Rectangular**. Enter **4** columns and **4** rows, with **22 mm** column spacing and **8 mm** row spacing.
@@ -480,7 +480,7 @@ Edit the receiving sketch and find **Projected Edges**. With no linked curves se
 - **Replace Boundary…** previews a parallel face from an earlier solid. The projected outline and openings must match the selected curves one to one. An opposite cap can list edges in reverse order. MacCad keeps the sketch's curve IDs, endpoints and construction flags. Choose **Replace Boundary** to accept the new links.
 - **Make Independent** keeps the current geometry and removes the selected source links and their automatic locks. Later source edits leave these curves in place. Other projections stay linked.
 
-Each operation takes one sketch Undo step. Finish the sketch to rebuild downstream features. Try the [Eclipse Aperture Stack](../Examples/README.md#30-eclipse-aperture-stack) to compare linked and independent openings.
+Each operation takes one sketch Undo step. Finish the sketch to rebuild downstream features. Try the [Eclipse Aperture Stack](../Examples/collections/products.md#30-eclipse-aperture-stack) to compare linked and independent openings.
 
 ## Close a gap in a profile
 

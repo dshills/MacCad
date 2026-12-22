@@ -22,13 +22,13 @@ In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace),
 
 [Open the eight-sheet Capella PDF](../Examples/drawings/217-capella-assembly.pdf) and compare the two cuts. The first passes through both screw seats. The second passes between them to reveal the bearing sleeve.
 
-**Try a full car.** Open a fresh copy of [Maranello](../Examples/README.md#273-maranello-grand-prix) and choose **Drawing → Assembly Drawing…**. Keep the default layout. The preview covers 47 sheets with 16 bodies intersecting the section. Move the cut to see which components cross the plane, then restore the original position before exporting. For a shorter parts list, hide the bodies you want to omit before opening the drawing.
+**Try a full car.** Open a fresh copy of [Maranello](../Examples/collections/transport.md#273-maranello-grand-prix) and choose **Drawing → Assembly Drawing…**. Keep the default layout. The preview covers 47 sheets with 16 bodies intersecting the section. Move the cut to see which components cross the plane, then restore the original position before exporting. For a shorter parts list, hide the bodies you want to omit before opening the drawing.
 
 **Hold a cut on a centerline.** Turn on **Fixed** beside the section position. Enter a world coordinate in millimeters or choose **Zero**. Section A–A and each additional cut can use different settings. A fixed cut stays at that coordinate when the assembly grows. Clear **Fixed** to follow a percentage of the visible bounds again. If a changed assembly no longer reaches a fixed cut, move the station before exporting.
 
 An assembly drawing can show up to 2,048 bodies within the projection budget. MacCad stores up to 13 sections in one assembly layout. Each has its own plane, position, optional enlarged detail and dimension offsets. Add one [auxiliary view](#show-an-inclined-face-at-true-shape) after the last section or detail. MacCad 0.9.0 supports the first section and detail only. Keep a copy before using an earlier build.
 
-1. Open a [copy of Capella](../Examples/README.md#217-capella-bearing-carrier). Finish any active edit and choose **Drawing → Assembly Drawing…** or **File → Assembly Drawing…**. The drawing uses the current assembled positions of visible bodies. You can skip the exploded layout.
+1. Open a [copy of Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier). Finish any active edit and choose **Drawing → Assembly Drawing…** or **File → Assembly Drawing…**. The drawing uses the current assembled positions of visible bodies. You can skip the exploded layout.
 2. On sheet 1, compare the top, front and right views. They share a scale. The isometric view is for orientation. The three automatic dimensions measure the overall width, height and depth in the model’s display units.
 3. Set **Section A–A** to **XZ** and press **Center**. The plane moves along Y from the minimum to the maximum of the visible assembly. The arrows on sheet 1 show the viewing direction. On sheet 2, look for separate hatch patterns where the spindle meets the sleeve. Only material intersecting the plane is shown.
 4. Choose **East screw** for **Detail B**. Sheet 2 locates the center of its bounding box from the left and bottom of the assembly. Sheet 3 enlarges the box marked B. The dimensions measure the full component along the two view axes. Adjacent cut material gives context. If the component is hidden, misses the plane or cannot be enlarged, change the selection or choose **None**.
@@ -41,7 +41,7 @@ Cut letters stay with their views as sheet numbers change. Use **−** to remove
 
 The register gives each visible component’s X, Y and Z extents, bounding box center in assembly coordinates and the letters of all sections that intersect it. The register and revision history continue onto extra sheets as needed. Save a PDF for each issued revision. The history records the changes you enter and does not archive old geometry.
 
-For a larger example, [inspect Riverton’s front bearing](../Examples/README.md#199-riverton-lathe-spindle). The spindle has 228 visible components. Its [16-sheet drawing set](../Examples/drawings/199-riverton-assembly.pdf) includes a 12-page component register.
+For a larger example, [inspect Riverton’s front bearing](../Examples/collections/machine-tools.md#199-riverton-lathe-spindle). The spindle has 228 visible components. Its [16-sheet drawing set](../Examples/drawings/199-riverton-assembly.pdf) includes a 12-page component register.
 
 ### Export a drawing set for multiple configurations
 
@@ -58,7 +58,7 @@ Through MCP, pass the current revision, ordered configuration IDs and an absolut
 
 ### Resolve hidden edges across components
 
-Open [Capella](../Examples/README.md#217-capella-bearing-carrier). Under **General arrangement**, choose **Exact** and enable **Show hidden edges**. On sheet 1 the front, right and top views now include dashed edges behind visible material. Switch **Projection** to **First angle** to move the top view below the front view and the right view to its left. **Third angle** restores the original layout. Save the layout to keep both choices with the model.
+Open [Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier). Under **General arrangement**, choose **Exact** and enable **Show hidden edges**. On sheet 1 the front, right and top views now include dashed edges behind visible material. Switch **Projection** to **First angle** to move the top view below the front view and the right view to its left. **Third angle** restores the original layout. Save the layout to keep both choices with the model.
 
 **Exact** computes visibility against all visible assembled solids at once. The isometric uses the same operation, with hidden lines omitted. The PDF traces curved results as vectors at drawing tolerance. The heading identifies the visibility method. A dense spline or more than two million face–edge pairs can make an exact view unavailable. Isolate the subassembly or select **Sampled** explicitly. MacCad never silently substitutes sampled visibility for an exact request. Projection placement alone does not apply every convention of a national drafting standard.
 
@@ -70,7 +70,7 @@ Read the printed dimensions at any print size. The drawing shows assembly envelo
 
 ### Step a section through two stations
 
-On a fresh copy of [Capella](../Examples/README.md#217-capella-bearing-carrier), choose **Assembly Drawing → Sections → Section A–A**. Clear **Detail B** so the east screw can leave the cut. Choose **XZ**, enable **Fixed** and enter **0 mm**. Turn on **Offset section**, set **Split X** to **0 mm** and **Second Y** to **8 mm**. Sheet 1 shows the jog. On sheet 2 the section crosses the west screw but misses the east screw. The register follows the two clipped halves.
+On a fresh copy of [Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier), choose **Assembly Drawing → Sections → Section A–A**. Clear **Detail B** so the east screw can leave the cut. Choose **XZ**, enable **Fixed** and enter **0 mm**. Turn on **Offset section**, set **Split X** to **0 mm** and **Second Y** to **8 mm**. Sheet 1 shows the jog. On sheet 2 the section crosses the west screw but misses the east screw. The register follows the two clipped halves.
 
 [Compare the stepped cut on sheet 2 with the revision clouds on sheet 1](../Examples/drawings/217-capella-revised.pdf). The assembly is in the raised position. Sheet 6 measures the resulting 2 mm separation between the original contact planes.
 
@@ -78,7 +78,7 @@ Each section can make one step. Coordinates below the split use the original cut
 
 ### Align a radial section through a bolt circle
 
-Open a fresh [Capella](../Examples/README.md#217-capella-bearing-carrier). Choose **Assembly Drawing → Section A–A**, remove section C–C, clear **Detail B** and select **XZ**. Enable **Fixed** and set the Y station to **0 mm**. Enable **Aligned section**, set **Pivot X** to **0 mm** and **Angle** to **30°**.
+Open a fresh [Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier). Choose **Assembly Drawing → Section A–A**, remove section C–C, clear **Detail B** and select **XZ**. Enable **Fixed** and set the Y station to **0 mm**. Enable **Aligned section**, set **Pivot X** to **0 mm** and **Angle** to **30°**.
 
 - On sheet 1 the cutting line enters from the left, passes through the west screw and turns through the neighboring empty hole in the flange.
 - On sheet 2 the angled side turns back into the XZ plane. The west screw remains in section. The east screw drops out. The distance from the spindle axis along the angled leg stays at its radial value.
@@ -92,7 +92,7 @@ With MCP, add `"axis": "y", "stationMM": 0, "alignment": {"pivotXMM": 0, "angleD
 
 ### Shorten a section or revolve it in place
 
-Open a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier). On **Section A–A**, change **Detail B** to **None**, choose **XZ** and set the fixed station to **0 mm**. Keep **Offset section** off.
+Open a copy of [Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier). On **Section A–A**, change **Detail B** to **None**, choose **XZ** and set the fixed station to **0 mm**. Keep **Offset section** off.
 
 1. Enable **Revolve onto sheet 1**. The top view shows the hatched section turned through 90° onto its cutting line. The independent section sheet stays available. X and Y cuts use the top view, while Z cuts use the right view. Choose one straight revolved cut per locator view.
 2. Enable **Break section**. Set **From X** to **−17 mm** and **To X** to **17 mm**. The two fastener seats move closer together on the section sheet. Zigzag lines mark the omitted interval. Both ends share the printed scale. The locator still shows the full component span.
@@ -116,7 +116,7 @@ Choose **Title block → Save template…** to write the organization, preparer,
 
 ### Dimension parallel faces across components
 
-On a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier), open **Assembly Drawing → Face spacing → Add dimension**. Choose **Carrier** under **From** and **Index ring** under **To**, using their top faces. Click **Add dimension sheet**, then check D1. The sheet shows just the two assembled solids, with blue witness lines through the selected face centers. Save the layout, move **Index lift** up 2 mm and reopen the drawing. D1 increases by 2 mm. No component needs a matching orientation before assembly. The assembled planes must be parallel.
+On a copy of [Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier), open **Assembly Drawing → Face spacing → Add dimension**. Choose **Carrier** under **From** and **Index ring** under **To**, using their top faces. Click **Add dimension sheet**, then check D1. The sheet shows just the two assembled solids, with blue witness lines through the selected face centers. Save the layout, move **Index lift** up 2 mm and reopen the drawing. D1 increases by 2 mm. No component needs a matching orientation before assembly. The assembled planes must be parallel.
 
 Each pair has a separate sheet after the sections and auxiliary view. D1 measures perpendicular distance between infinite planes. A zero means the planes coincide. Use **Check Clearances** to find the minimum gap between solids. A hidden body, lost face or tilted plane flags its sheet and blocks final export. Remove the pair with **−** or repair the model.
 
@@ -124,7 +124,7 @@ Through MCP, choose two authored planar references as for an auxiliary view. Add
 
 ### Show an inclined face at true shape
 
-Open [Capella](../Examples/README.md#217-capella-bearing-carrier) and choose **Drawing → Assembly Drawing… → Auxiliary · 6**. The blue outline marks one flat inside the east screw’s hex socket, including edges hidden by the head. The angled view below shows where it sits on the screw. On the right, the view looks straight at the flat. Its width is **2.887 mm** and its depth is **3 mm**. The left projection uses 1:1 when it fits. Read the scale above each view before measuring on paper.
+Open [Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier) and choose **Drawing → Assembly Drawing… → Auxiliary · 6**. The blue outline marks one flat inside the east screw’s hex socket, including edges hidden by the head. The angled view below shows where it sits on the screw. On the right, the view looks straight at the flat. Its width is **2.887 mm** and its depth is **3 mm**. The left projection uses 1:1 when it fits. Read the scale above each view before measuring on paper.
 
 [![Capella’s inclined socket flat and assembled position on sheet 6](../Examples/screenshots/217-capella-auxiliary.webp)](../Examples/drawings/217-capella-assembly.pdf)
 
@@ -136,7 +136,7 @@ To see a view track a moving component, use a fresh copy. Choose **Index ring** 
 
 ## Update a bolt circle on a saved sheet
 
-1. [Open a duplicate](getting-started.md#open-an-example) of [16 Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16). Select **Aluminum Bearing Housing** and choose **Views → Shop Drawing…**. Find the mounting circle on the saved A3 sheet.
+1. [Open a duplicate](getting-started.md#open-an-example) of [16 Spindle Cartridge](../Examples/collections/start.md#trace-the-bolt-circle-on-example-16). Select **Aluminum Bearing Housing** and choose **Views → Shop Drawing…**. Find the mounting circle on the saved A3 sheet.
 2. In the model window, choose **Model → Parameters…**. Change `mounting_pcd` from **88 to 90 mm**. Choose **Preview**, then **Apply**. Leave `thread_length` at 15 mm.
 3. On the refreshed sheet, check the flange hole callout for **PCD Ø90 mm** and the dimension between opposite hole centers for **90 mm**. If the callout is missing, check the selected body and the **Flange Mounting Bolt Circle** feature.
 4. Choose **Export → PDF…** and save under a new name. Compare it with the [90 mm sheet](assets/spindle-cartridge-shop-drawing-90-mm.pdf). The layout follows the model. An exported PDF records one revision, so export it again after further edits.
@@ -147,7 +147,7 @@ To check the spindle fit before and after the change, use [Measure → Interfere
 
 [![Spindle cartridge hole map and dimensions in MacCad](../Examples/screenshots/16-hole-table.webp)](../Examples/drawings/16-hole-table.pdf)
 
-Use a single setup to locate the two rings of holes in the [Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16). Start with a fresh copy at 88 mm.
+Use a single setup to locate the two rings of holes in the [Spindle Cartridge](../Examples/collections/start.md#trace-the-bolt-circle-on-example-16). Start with a fresh copy at 88 mm.
 
 1. Select **Aluminum Bearing Housing**. Open **Drawing → Shop Drawing… → Hole Table…**. Choose **Top**, **Bounds center** and **Tag**. The preview counts 14 entries.
 2. Choose **Add Table**. Use the sheet arrows to open sheet 2. H01 is at X 44, Y 0 mm. Its 6.6 mm bore opens into a 12 mm counterbore, 5 mm deep. H09 is on the inner ring at X 26 mm.
@@ -202,7 +202,7 @@ Keep the original CSV with your report. The PDF shows aligned coordinates. Switc
 4. In **Model → Parameters…**, change `journal_length` to **53 mm** and `journal_diameter` to **44 mm**. Choose **Preview**, then **Apply**. The same shoulder moves to X = 53 mm, 101 mm from S1. The journal now reads **Ø44 +0.01/−0.02** (43.98 to 44.01 mm). The adjoining diameter changes to Ø38.
 5. Choose **Export → PDF…** for all sheets. **SVG** and **DXF** contain only the first sheet. Save the part to keep the axis selection and tolerances.
 
-For a larger example, open a copy of [Riverton](../Examples/README.md#199-riverton-lathe-spindle), select **Hollow spindle** and choose **X**. Changing `bar_bore` from **36 mm** to **37 mm** updates the bore rims while the bolt-circle holes stay out of the table.
+For a larger example, open a copy of [Riverton](../Examples/collections/machine-tools.md#199-riverton-lathe-spindle), select **Hollow spindle** and choose **X**. Changing `bar_bore` from **36 mm** to **37 mm** updates the bore rims while the bolt-circle holes stay out of the table.
 
 The turning axis passes through the center of the body's bounds, parallel to the world axis you choose. MacCad groups complete circular edges on that axis by position, including bore and chamfer rims. Partial arcs and off-axis holes are omitted. **S1** is the first qualifying rim plane in the positive axis direction. The table shows world coordinates, distance from S1, distance from the previous station and rim diameters in document units. The profile above it is a locator drawn without a print scale.
 
@@ -214,7 +214,7 @@ To inspect the dimensions from MCP, call `maccad_shop_drawing` with the active b
 
 ## Dimension a shaft and mark its inspection requirements
 
-Open [Monarch Stepped Shaft](../Examples/README.md#201-monarch-stepped-shaft) and choose **Views → Shop Drawing…**. Its [six-sheet PDF](../Examples/drawings/monarch-turning.pdf) combines the views and section, a station table and four dimensioned profile sheets. Use the sheet arrows to find **S10** on sheet 5.
+Open [Monarch Stepped Shaft](../Examples/collections/lathe.md#201-monarch-stepped-shaft) and choose **Views → Shop Drawing…**. Its [six-sheet PDF](../Examples/drawings/monarch-turning.pdf) combines the views and section, a station table and four dimensioned profile sheets. Use the sheet arrows to find **S10** on sheet 5.
 
 1. Under **Turning Schedule**, select **X**. Enable **Shaft Dimensions** for every station. With this off, profiles appear only for stations that have datums, geometric controls or finishes.
 2. Open **Rim Callouts… → Datums, GD&T & Finish**. The Ø40 journal at S10 identifies datum **A**. Its circularity tolerance is **0.01 mm** and its surface finish is **Ra 0.8 µm**. The Ø34 rim at S10 has a **0.02 mm** circular runout tolerance relative to **A**. These are example requirements.
@@ -291,7 +291,7 @@ For a **Stacked Stock** Hole, the drawing uses the openings verified on the sele
 
 For a **Repeat Feature** based on a Hole, the original opening and the repeated openings get separate callouts. The repeated callout counts the openings verified on the drawing’s body. Its planned pattern includes the existing source position.
 
-For a [Hole drilled from a sketch plane](solid-modeling.md#drill-from-a-sketch-plane), the leader points to the verified rim on the selected body. Compare **Faceplate** and **Backplate** in [Sulafat Lens Mount](../Examples/README.md#189-sulafat-lens-mount). The front sheet identifies counterbores and countersinks. The rear sheet shows only the Ø6 mm entries. If an air gap consumes part of a seat, the sheet gives the opening measured at the stock surface. For example, a 90° countersink starting at Ø8 mm leaves a Ø6 mm entry after a 1 mm gap.
+For a [Hole drilled from a sketch plane](solid-modeling.md#drill-from-a-sketch-plane), the leader points to the verified rim on the selected body. Compare **Faceplate** and **Backplate** in [Sulafat Lens Mount](../Examples/collections/products.md#189-sulafat-lens-mount). The front sheet identifies counterbores and countersinks. The rear sheet shows only the Ø6 mm entries. If an air gap consumes part of a seat, the sheet gives the opening measured at the stock surface. For example, a 90° countersink starting at Ø8 mm leaves a Ø6 mm entry after a 1 mm gap.
 
 After **Scale Body**, MacCad verifies the original holes on the resized solid. The drawing updates diameters, depths, linear pattern spacing, bolt circles, and saved center dimensions. Angles and pattern counts retain their values. If another operation changes or fills a cavity, the drawing identifies the affected Hole and disables drawing export until it can verify it again.
 
@@ -369,7 +369,7 @@ On a copy of [Imperial Turret](../Examples/245%20Imperial%20Turret.maccad), [mov
 
 ### Weigh a parts list
 
-Open a copy of [Zaniah Gauge Set](../Examples/README.md#178-zaniah-gauge-set) and choose **File → Parts List…**. Find **Gauge sleeve**. All eight sleeves share the same geometry and [saved density](inspection-and-exchange.md#measure-with-saved-densities), so you can read both **Unit Mass** and **Mass Subtotal** in kilograms.
+Open a copy of [Zaniah Gauge Set](../Examples/collections/inspection.md#178-zaniah-gauge-set) and choose **File → Parts List…**. Find **Gauge sleeve**. All eight sleeves share the same geometry and [saved density](inspection-and-exchange.md#measure-with-saved-densities), so you can read both **Unit Mass** and **Mass Subtotal** in kilograms.
 
 1. Click **Edit Densities…**. In **Mass Properties**, switch **Scope** to **Visible** and keep **Density** on **Saved**. Choose **Sleeve 8** under **Edit body**.
 2. Change **2700** to **7800 kg/m³** and click **Save**. Return to the parts list. **Unit Mass** now reads **Mixed**. The row still counts eight sleeves and the subtotal rises from **0.0769514 kg** to **0.0951205 kg**.
@@ -396,6 +396,6 @@ One sheet supports up to 2,048 visible bodies and 24 group labels. Visible bodie
 
 ### Match balloons to the parts list
 
-Open [Monarch Toolroom Lathe](../Examples/README.md#204-monarch-toolroom-lathe), then **Views → Exploded Assembly Drawing… → Style → Parts List**. Compare item numbers against **File → Parts List…** or the exported CSV at the same model revision. Each balloon points to one visible occurrence of its design. Quantities include hidden copies. Items with no visible attachment are listed without a leader.
+Open [Monarch Toolroom Lathe](../Examples/collections/lathe.md#204-monarch-toolroom-lathe), then **Views → Exploded Assembly Drawing… → Style → Parts List**. Compare item numbers against **File → Parts List…** or the exported CSV at the same model revision. Each balloon points to one visible occurrence of its design. Quantities include hidden copies. Items with no visible attachment are listed without a leader.
 
 Each A3 page groups up to 16 items and arranges labels by their projected height. Item numbers follow the parts list order across pages. Compare sheet 1 in the [ballooned assembly PDF](../Examples/drawings/monarch-parts-list.pdf) with the preview. On a copy, hide **Cooling louvre** (item 7). Its leader disappears and the label becomes **Item 7 · Qty 1 · Hidden**. The quantity stays at one. Re-export the parts list and PDF together after changes to assembly membership.

@@ -67,7 +67,7 @@ These presets control the tools offered to the client. They do not isolate files
 
 ## Live Preview
 
-**MacCad 0.32.0** · Try [Breguet](../Examples/README.md#295-breguet-astronomical-clock) with its 955 bodies. Keep voice and conversation in your AI app.
+**MacCad 0.32.0** · Try [Breguet](../Examples/collections/clocks.md#295-breguet-astronomical-clock) with its 955 bodies. Keep voice and conversation in your AI app.
 
 1. Connect with `["--mcp", "--mcp-mode", "preview"]`. Ask the agent to open a disposable copy of Breguet and recall **Chapter**.
 2. Ask **“Which ring carries the Roman numerals? Highlight it and bring it closer.”** The agent can frame **Chapter ring 5** and return to the previous view. The temporary color leaves the model, selection and normal exports alone.
@@ -339,7 +339,7 @@ Open an editable copy of [338 Falco](../Examples/338%20Falco.maccad) in MacCad 0
 
 ## Photograph and test Breguet
 
-Open a copy of [295 Breguet](../Examples/README.md#295-breguet-astronomical-clock) with the full catalog or `studio`. Pass the open `document` and its current `revision` for edits, reviews and exports. Refresh the revision after applying or undoing an edit.
+Open a copy of [295 Breguet](../Examples/collections/clocks.md#295-breguet-astronomical-clock) with the full catalog or `studio`. Pass the open `document` and its current `revision` for edits, reviews and exports. Refresh the revision after applying or undoing an edit.
 
 1. **Light the dial.** List `maccad_saved_view` entries, recall **Chapter** by `viewID`, then call `maccad_studio` with `action: "model"`. Set `modelLighting: "midnight"` and `modelEdges: false` with `maccad_set_view`. Capture `maccad_export_image` with `subject: "viewport"`. Compare [automatic, daylight, midnight, amber and classic lighting](inspection-and-exchange.md#light-the-model-as-you-edit).
 2. **Compare alternatives.** Call `maccad_design_options` with `includeImage: true`. Compare the PNG and the checks. A second call with the returned `reviewID` and `name: "Glacier"` previews that finish. Poll `maccad_plan_status`, then apply or cancel the plan. [Change spoke count and finish together](project-engineering.md#compare-design-options).
@@ -565,7 +565,7 @@ Compare up to three candidates. Alternatives for `objective` are `compact` and `
 All catalogs in 0.22.0 include three learning tools. The **inspect** catalog limits these tools to reading the articles, examples, tours and progress. Use the full catalog to run every modeling, drawing and export operation referenced in a tour.
 
 1. Call `maccad_help` with `{"action":"search","query":"hollow out a solid"}`, then `{"action":"read","article":"shell","image":true}`. The response includes steps, recovery tips and a PNG. For the current tool, use `{"action":"context","document":"<id>"}`.
-2. Call `maccad_examples` with `{"action":"list","query":"Maranello","difficulty":"Advanced","tag":"Suspension"}`. Page through results with `offset` and `limit`. Use `{"action":"read","example":273,"image":true}` to inspect the exercise. **open** and **teach** take a numeric `example` and return a new practice document in `model.id`. **copy** takes an existing absolute `directory` and writes a new project folder including linked designs.
+2. Call `maccad_examples` with `{"action":"list"}` to discover collection IDs, tags and featured models. Combine filters with `{"action":"list","collection":"transport","query":"Maranello","difficulty":"Advanced","tag":"Suspension"}`. Page through results with `offset` and `limit`. Use `{"action":"read","example":273,"image":true}` to inspect the exercise. **open** and **teach** take a numeric `example` and return a new practice document in `model.id`. **copy** takes an existing absolute `directory` and writes a new project folder including linked designs.
 3. Call `maccad_tour` with `{"action":"list"}`, then `{"action":"read","tour":"spindle"}` to see each step’s instructions, suggested tools and prompts. Use `{"action":"start","tour":"spindle"}` to get a fresh practice window. Follow [the verified spindle workflow](#spindle-cartridge-walkthrough) in this document.
 4. Send `{"action":"status","document":"<model.id>"}`. Read `status.hint`, `articleID` and `suggestedStep`. A suggestion never changes the document. **follow** takes the suggested detour. To explore any other step, send **jump** with a one-based `step`. Use **back** to return to `returnStep`. **next**, **skip**, **restart**, **pause**, **resume** and **exit** control the guide. Use `{"action":"resume","tour":"spindle"}` to find an existing session or reopen the saved step on a clean example.
 5. To run one offered action, send **perform** with the document and current numeric `revision`. Poll **status** after a preview or rebuild. When `status.useToolsDirectly` is true, use `status.tools` to edit parameters or surfaces, configure a drive, solve a structural study or export drawings and images with explicit paths. These steps need inputs that a person would normally enter in a panel. Check the results with the user before applying edits. **exit** hides the guide and leaves the window open. Save edits separately.
@@ -619,14 +619,14 @@ Use [MacCad 0.22.0](https://github.com/dshills/MacCad/releases) and the [matchin
 
 > Rebuild this imported plate in a fresh document. Keep the corner margins fixed, widen the blank to 200 mm and move the twelve countersinks onto an 84 mm circle at 12°. Verify the circle and the material change before saving.
 
-[![Chertan’s 39 holes in Photo Studio](../Examples/screenshots/233-chertan.webp)](../Examples/README.md#233-chertan-fixture-plate)
+[![Chertan’s 39 holes in Photo Studio](../Examples/screenshots/233-chertan.webp)](../Examples/collections/fixtures.md#233-chertan-fixture-plate)
 
 You can also inspect the groups in [Model → Recover Plate…](solid-modeling.md#recover-a-drilled-plate-from-step).
 
 1. Import [Chertan STEP](../Examples/exchange/233-chertan.step) into a new document with `maccad_import_step`. Use its document ID, revision and body ID with `maccad_recognize_plate`. The report gives a **180 × 120 × 16 mm** blank, seven groups, and one 12-hole circle at **78 mm** and **15°**. Positions are relative to the recovered lower corner. Use `originMM`, `xAxis`, `yAxis` and `normal` to locate them on a rotated source.
 2. Call `maccad_recover_plate` with the same identifiers. You can skip recognition if you only need the editable copy. Both tools build the actual recipe, align it to the source and check the volume and both solid differences. Recovery opens a new unsaved preview only after those checks pass. Use the returned **id** as the document for `maccad_plan_status`. When ready, call `maccad_apply_plan` with the returned `planId`, or cancel with `maccad_cancel_plan`.
 3. On the copy, set `pitch_diameter_1` to `84 mm`, `phase_1` to `12 deg` and `blank_width` to `200 mm` using three `maccad_edit_parameter` steps in a single `maccad_preview_plan`. Review and apply. Run recognition using the new body ID and revision. Expect twelve holes on the new centered circle and a volume increase of **38,400 mm³**. The two changes to the bolt circle alone preserve the volume.
-4. Compare with the [editable example](../Examples/README.md#233-chertan-fixture-plate) or save the new document under its own name. To customize the reconstruction first, request `includeSteps: true` from recognition, then preview those steps in an empty document.
+4. Compare with the [editable example](../Examples/collections/fixtures.md#233-chertan-fixture-plate) or save the new document under its own name. To customize the reconstruction first, request `includeSteps: true` from recognition, then preview those steps in an empty document.
 
 **Review the inferred relationships.** Equal coordinates share rows or columns. Mirrored ones follow opposite edges and centerlines stay centered. Set `linkMargins: false` for independent coordinates from the origin. A complete group of at least five equally spaced holes around the blank center gets pitch and phase controls. Set `inferCircles: false` to keep that group on linear coordinates. The solid comparison verifies the starting shape. Only the designer can confirm the intended relationships.
 
@@ -636,7 +636,7 @@ Choose rectangular stock with up to 64 parallel, through or flat-bottom blind ho
 
 > Move Chertan’s twelve countersinks to an 88 mm circle. Find every rotation that leaves 2 mm of material in plan view. Show me what limits it and check the best angle on a preview.
 
-Call `maccad_fit_bolt_circle` on the [Chertan example](../Examples/README.md#233-chertan-fixture-plate) with the current document, revision and body. Set `diameterMM` to **88**, `phaseDegrees` to **0** and `minimumWebMM` to **2**. If more than one centered circle is present, use the `circle` number from `maccad_recognize_plate`.
+Call `maccad_fit_bolt_circle` on the [Chertan example](../Examples/collections/fixtures.md#233-chertan-fixture-plate) with the current document, revision and body. Set `diameterMM` to **88**, `phaseDegrees` to **0** and `minimumWebMM` to **2**. If more than one centered circle is present, use the `circle` number from `maccad_recognize_plate`.
 
 | Result | What to check |
 | --- | --- |
@@ -662,7 +662,7 @@ The solver checks the moving holes against each other, fixed holes and the four 
 
 > The plate can change, but it still has to fit the existing dial. Preserve the twelve pin positions and enough solid material around each hole. Show me any failure before applying an edit.
 
-[Chertan](../Examples/README.md#233-chertan-fixture-plate) carries two saved fixtures. Run **Model → Design Checks…** or call `maccad_verify_design` with `requirements: "saved"`. The first fixture has twelve 5 mm pins. The second checks four blind holes on the underside. Check both on a copy with the [command-line verifier](../Scripts/verify-design.py) or review the [fixture coordinates](../Examples/requirements/233-chertan.json).
+[Chertan](../Examples/collections/fixtures.md#233-chertan-fixture-plate) carries two saved fixtures. Run **Model → Design Checks…** or call `maccad_verify_design` with `requirements: "saved"`. The first fixture has twelve 5 mm pins. The second checks four blind holes on the underside. Check both on a copy with the [command-line verifier](../Scripts/verify-design.py) or review the [fixture coordinates](../Examples/requirements/233-chertan.json).
 
 1. On the original size, preview a change to `hole_4_diameter`. Use **4.8 mm** to obstruct the pins, **6.5 mm** to remove required surrounding stock or **5.8 mm** for a passing fit.
 2. Call `maccad_verify_design` with the ready `planId`, live revision and `requirements: "saved"`. A failed row includes `fixture.failures`. For each pin, `overlapMM3` is material in the way and `missingLandMM3` is material needed around it. Zero gap can mean contact, including a pin tip resting on a blind floor.
@@ -682,7 +682,7 @@ Pins are fixed in assembly coordinates from the entry face to the original floor
 
 > A supplier sent two revisions. For each one, find the edits that reproduce it on our editable plate, show me the material changes, and tell me whether the original fixture still fits. Leave both reference files alone.
 
-Start with a separate copy of [Chertan](../Examples/README.md#233-chertan-fixture-plate) for each comparison. Import [revision B](../Examples/exchange/233-chertan-b.step) or [revision C](../Examples/exchange/233-chertan-c.step) into another document with `maccad_import_step`. Use the `plate` catalog or the full server.
+Start with a separate copy of [Chertan](../Examples/collections/fixtures.md#233-chertan-fixture-plate) for each comparison. Import [revision B](../Examples/exchange/233-chertan-b.step) or [revision C](../Examples/exchange/233-chertan-c.step) into another document with `maccad_import_step`. Use the `plate` catalog or the full server.
 
 1. Call `maccad_match_plate` on the editable document with its `revision` and `body`. Supply a `target` object with the other document’s `document`, `revision` and `body`.
 2. Inspect `changes` for proposed values in millimeters and degrees. Wait for `maccad_plan_status` to return **ready** and read `results[0]`. MacCad aligns the rebuilt plate to the target for the comparison. It accepts a match only when the volumes agree and both `extraMM3` and `missingMM3` are zero. This compares shapes independently of their placement. The target stays unchanged. If the shapes already match, the tool returns **unchanged** without opening a plan.
@@ -720,7 +720,7 @@ For a turned part, [plot nominal shaft stress](mechanical-design.md#read-a-shaft
 
 > Join these opposed 14 and 18 mm journals with a turned sleeve. Keep 0.03 mm radial clearance, allow 16 mm engagement on each side and check the rest of the assembly before applying.
 
-Use the `motion` catalog. [Atlas Input Coupling](../Examples/README.md#235-atlas-input-coupling) shows the completed stack. To generate the blank, start with just the two shafts. Atlas uses a 4 mm gap between the ends. The tool works in assembled coordinates, including on tilted axes.
+Use the `motion` catalog. [Atlas Input Coupling](../Examples/collections/hardware.md#235-atlas-input-coupling) shows the completed stack. To generate the blank, start with just the two shafts. Atlas uses a 4 mm gap between the ends. The tool works in assembled coordinates, including on tilted axes.
 
 1. Call `maccad_get_topology` on each body with `kind: "edge"` and `filter: {"curve":"circle"}`. Select a full outer circular edge at each facing end. Use the two returned selectors as `first` and `second`.
 2. Call `maccad_design_coupling` with the open document and revision, the two selectors, `engagementMM: 16`, `radialClearanceMM: 0.03` and `wallMM: 5`. To drive a bore from a named shaft diameter, add `diameterParameter` to that selector. Otherwise the measured size becomes a new independent dimension. Optional `prefix` defaults to `coupling`.
@@ -732,7 +732,7 @@ The profile includes end chamfers and a central relief. The captured axis and en
 
 > Can we keep the original mounting holes and use revision C? Design a 12 mm thick adapter. Tell me how far the other part needs to turn, and keep both patterns as checks.
 
-[![Kraz with the two mounting patterns interleaved](../Examples/screenshots/234-kraz.webp)](../Examples/README.md#234-kraz-adapter)
+[![Kraz with the two mounting patterns interleaved](../Examples/screenshots/234-kraz.webp)](../Examples/collections/hardware.md#234-kraz-adapter)
 
 Open [Chertan](../Examples/233%20Chertan%20Fixture%20Plate.maccad) and import [revision C](../Examples/exchange/233-chertan-c.step) into a separate document with `maccad_import_step`. In the `plate` catalog, call `maccad_design_adapter` with the first document’s `document`, `revision` and `body`. Supply the second set of identifiers in `other`. When there are multiple patterns, use the one-based `circle` number from `maccad_recognize_plate` on the corresponding side.
 
@@ -745,7 +745,7 @@ Open [Chertan](../Examples/233%20Chertan%20Fixture%20Plate.maccad) and import [r
 
 1. With the recovered X and Y axes aligned, the two sets of twelve Ø5.5 mm drills sit on Ø78 mm at 15° and Ø84 mm at 12°. The fixed pattern overlaps by **4.327 mm**. No preview is created.
 2. If the mating part is free to turn, `"maximizeGap"` suggests **−12°**, setting the back phase to 0° and leaving **2.983 mm** of projected material. Read `backPhaseWindowsDegrees` for all usable back phases, about 0°–1.464° and 28.536°–30° in each 30° repeat. Adding the same `backCounterbore` leaves only 0.483 mm at best, so omit it for Kraz.
-3. To build the part, repeat the feasible request with `preview: true` and `preservePatterns: {"radialAllowanceMM":0.25,"landWidthMM":1.5}`. MacCad checks for one solid with the expected volume (57,773.89 mm³) and tests 24 Ø5 mm pins with Ø6 to Ø9 mm annular lands. Use the **new** document `id` and `planId` with `maccad_plan_status`. Once ready, run `maccad_apply_plan` with `requirements: "saved"`, then save under a new name. The [example](../Examples/README.md#234-kraz-adapter) adds a turned brass finish and three Studio views.
+3. To build the part, repeat the feasible request with `preview: true` and `preservePatterns: {"radialAllowanceMM":0.25,"landWidthMM":1.5}`. MacCad checks for one solid with the expected volume (57,773.89 mm³) and tests 24 Ø5 mm pins with Ø6 to Ø9 mm annular lands. Use the **new** document `id` and `planId` with `maccad_plan_status`. Once ready, run `maccad_apply_plan` with `requirements: "saved"`, then save under a new name. The [example](../Examples/collections/hardware.md#234-kraz-adapter) adds a turned brass finish and three Studio views.
 
 The ring inherits drill sizes. Specify recesses separately. Web clearance uses the largest projected cut on either face. Check available rotation, seating, hardware access and strength for the real assembly. The two source documents stay unchanged. The saved gauges retain the chosen alignment even after both sources close.
 
@@ -753,7 +753,7 @@ The ring inherits drill sizes. Specify recesses separately. Web clearance uses t
 
 > Read the Proxima spindle from STEP. Rebuild it in a fresh document as a constrained turning. Check the result against the imported solid. Increase all three cooling ribs to 67 mm without changing the adjacent chamfer. Show me the added material before applying.
 
-Start with the [STEP file](../Examples/exchange/231-proxima.step). In the app, try [Model → Recover Turning…](solid-modeling.md#recover-a-turned-part-from-step). Compare your result with the [editable model](../Examples/README.md#231-proxima-spindle) and [four-sheet drawing](../Examples/drawings/231-proxima-turning.pdf). Use the full server or launch MacCad with `--mcp --mcp-tools turning`.
+Start with the [STEP file](../Examples/exchange/231-proxima.step). In the app, try [Model → Recover Turning…](solid-modeling.md#recover-a-turned-part-from-step). Compare your result with the [editable model](../Examples/collections/machine-tools.md#231-proxima-spindle) and [four-sheet drawing](../Examples/drawings/231-proxima-turning.pdf). Use the full server or launch MacCad with `--mcp --mcp-tools turning`.
 
 1. Create an empty document with `maccad_new_document`. Pass its handle, revision and the absolute STEP path to `maccad_import_step`. Read the returned revision and body ID.
 2. Call `maccad_recover_turning` with those values. MacCad intersects the solid with a radial plane, revolves that section, compares the volumes and checks for leftover material in both directions.
@@ -808,7 +808,7 @@ The base has four Ø24 runs. Compare the two ends across all three sizes and a d
 
 - Read `splitDiameters` to see which single-sample groups split. Each configuration’s `changesMM` gives its **new values** relative to the base. The recovered Shaula model has 58 parameters. Use `maccad_list_parameters` in that copy for the actual driver names. Recognizing Standard alone would group all four runs again.
 - Use the **new** document ID and matching plan ID to review and apply the family in one undoable operation. The base size stays active. Read `maccad_list_configurations`, then pass the saved IDs to `maccad_compare_configurations`. Check each row’s body size and volume against its import.
-- For a profile check, use `maccad_preview_configuration` and apply each size in the copy. Call `maccad_recognize_turning` with `linkEqualLands: false` on the copy and its source. Compare the 55 segment endpoints. Return to Standard before saving. [Try the finished family](../Examples/README.md#232-shaula-mandrel-family).
+- For a profile check, use `maccad_preview_configuration` and apply each size in the copy. Call `maccad_recognize_turning` with `linkEqualLands: false` on the copy and its source. Compare the 55 segment endpoints. Return to Standard before saving. [Try the finished family](../Examples/collections/machine-tools.md#232-shaula-mandrel-family).
 
 Supply 1–4 variants with distinct names and shapes. The base name defaults to **Original**. The ordered stations, shoulders, cylindrical runs and taper directions must correspond. When a part faces the opposite way, confirm the orientation and set `reverseAxis: true` on that variant. Compare its section from the other end. MacCad links matching outer runs or matching bore runs only when they agree in every sample. Set `linkEqualLands: false` to keep each run independent. Check the proposed links against the intended fit.
 
@@ -820,7 +820,7 @@ Read `inferredFormulas` before applying. Shaula returns eight formulas. Six hold
 
 > Does every mandrel fit a 110 mm fixture with a Ø24 rear seat? Show the first mismatched surface. Preserve the current parameters, Standard and Heavy. Adjust only Extended and rerun the original checks before applying.
 
-Use a copy of [Shaula](../Examples/README.md#232-shaula-mandrel-family) and the [fixture requirements](../Examples/requirements/232-shaula-fixture.json). The fixture is an exercise. Its limits are deliberately narrower than the family. The probe references the example’s body ID. Capture a new [line probe](#preserve-a-passage-through-an-edit) for a newly recovered copy.
+Use a copy of [Shaula](../Examples/collections/machine-tools.md#232-shaula-mandrel-family) and the [fixture requirements](../Examples/requirements/232-shaula-fixture.json). The fixture is an exercise. Its limits are deliberately narrower than the family. The probe references the example’s body ID. Capture a new [line probe](#preserve-a-passage-through-an-edit) for a newly recovered copy.
 
 1. Send the file’s `requirements` array to `maccad_verify_design` with the document, revision, `configurations: "all"` and `includeFailureImage: true`. The active part passes. The overall result fails. **Extended** is 114 mm long, and the line at X = 64 mm sees a 2 mm inward shift on each side of the rear seat.
 2. Read `maccad_list_configurations`. Use `maccad_edit_configuration` on Extended with two `overrides`. Use the returned `parameterID` for `station_35` with `formula: {"text":"108 mm","lengthUnit":"mm"}` and the ID for `land_diameter_8` with the value **24 mm**.
@@ -843,7 +843,7 @@ python3 Scripts/verify-design.py --app /Applications/MacCad.app 'Examples/232 Sh
 
 > Fit Extended to the same fixture without changing the active model or any other size. Shorten the part by at most 6 mm. Increase the diameter of the rear seats by at most 4 mm. Use 2 mm increments. Show the smallest passing edit.
 
-Use the same [fixture checks](../Examples/requirements/232-shaula-fixture.json) on [Shaula](../Examples/README.md#232-shaula-mandrel-family). Include their `requirements` array with the document, revision and these fields on `maccad_repair_design`. Get the configuration ID from `maccad_list_configurations`.
+Use the same [fixture checks](../Examples/requirements/232-shaula-fixture.json) on [Shaula](../Examples/collections/machine-tools.md#232-shaula-mandrel-family). Include their `requirements` array with the document, revision and these fields on `maccad_repair_design`. Get the configuration ID from `maccad_list_configurations`.
 
 ```json
 {
@@ -874,7 +874,7 @@ Use the [Proxima setup sheet](../Examples/studies/231-proxima-setup.html) for a 
 
 ### Plan and inspect a milled plate
 
-1. On [Chertan](../Examples/README.md#233-chertan-fixture-plate), send `document`, `revision`, the plate `body` and `readings:[]` to `maccad_recognize_plate`. The optional `shop` report includes the sample `machine`, `operations`, setup order, warnings, removed volume and inspectable `dimensions`. These measurements use the recovered top-view axes even on the underside.
+1. On [Chertan](../Examples/collections/fixtures.md#233-chertan-fixture-plate), send `document`, `revision`, the plate `body` and `readings:[]` to `maccad_recognize_plate`. The optional `shop` report includes the sample `machine`, `operations`, setup order, warnings, removed volume and inspectable `dimensions`. These measurements use the recovered top-view axes even on the underside.
 2. Return the complete `machine` object with `fluteMM:1` to see the 13 depth warnings. Restore `fluteMM:18`. Enter actual shop values for travel, stock, cutter diameter, flute length, reach, holder diameter, countersink diameter and included angle, and the two jaw dimensions. [Review the assumptions](solid-modeling.md#plan-a-mill-setup).
 3. Add `readings:[{"dimension":"thickness","actualMM":16.01,"lowerMM":-0.02,"upperMM":0.02}]`. The result includes the signed deviation and verdict. Try 16.03 mm for a failure.
 4. Send those inputs and an absolute `.html` path to `maccad_export_mill`. Choose a fresh file or explicitly set `overwrite:true`. The [printable sheet](../Examples/studies/233-chertan-mill.html) includes playback, coordinates and inspection results. Both tools work in the `plate` toolset.
@@ -908,7 +908,7 @@ You can pick a feature in the section or use **Outer lands**, **Bores**, **Stati
 
 ## Design an indexer from requirements
 
-Load the [motion catalog](#load-a-smaller-tool-catalog). [Lyra](../Examples/README.md#251-lyra-indexer) starts with a design request.
+Load the [motion catalog](#load-a-smaller-tool-catalog). [Lyra](../Examples/collections/mechanisms.md#251-lyra-indexer) starts with a design request.
 
 > Give me three six-station mechanisms with a 0.4-second index window. Fit the assembly within 150 mm and leave at least 0.1 mm on each side of the roller. Favor the smallest midpoint angle error.
 
@@ -935,7 +935,7 @@ The span check measures the largest rest-pose bounding-box dimension of the asse
 
 ## Run Regent through MCP
 
-Open a disposable copy of [247 Regent Automatic](../Examples/README.md#247-regent-automatic). Use `maccad_motor` with its document handle. Read `drive.stages` from `status` instead of copying body IDs across documents.
+Open a disposable copy of [247 Regent Automatic](../Examples/collections/clocks.md#247-regent-automatic). Use `maccad_motor` with its document handle. Read `drive.stages` from `status` instead of copying body IDs across documents.
 
 | Action | Arguments and observations |
 | --- | --- |
@@ -972,7 +972,7 @@ Run [the Regent verification script](../Scripts/verify-regent.py) with the local
 
 **Build.** Call `maccad_new_document`. Give its ID and revision to `maccad_preview_plan` with the returned `steps` from a `matched` result. Review `maccad_plan_status` when ready. The last step checks all six pairs of solids. The smallest initial gap is about **0.07047 mm**. The motor step shows ratios **1, −⅓, ⅙**. Apply the plan with `maccad_apply_plan` for one undoable edit. Call `maccad_motor` with `action: "play"`, then `"close"` to return to the saved pose.
 
-**Customize.** The steps create editable gears and Gear Mesh constraints. [Alrescha](../Examples/README.md#228-alrescha-reduction-drive) adds [spoke windows](#make-a-spoked-gear), shafts, a case and details attached to the rotating stages. Open the [native movie](../Examples/videos/228-alrescha.mp4) or edit the example and [export another](#run-a-motor-and-export-a-movie).
+**Customize.** The steps create editable gears and Gear Mesh constraints. [Alrescha](../Examples/collections/gears.md#228-alrescha-reduction-drive) adds [spoke windows](#make-a-spoked-gear), shafts, a case and details attached to the rotating stages. Open the [native movie](../Examples/videos/228-alrescha.mp4) or edit the example and [export another](#run-a-motor-and-export-a-movie).
 
 | Setting | How to choose |
 | --- | --- |
@@ -1006,7 +1006,7 @@ Call `maccad_design_planetary`. No document is needed for the search. The `motio
 
 The matching layout has a **20-tooth sun**, five **20-tooth planets**, a **60-tooth internal ring** and a **40 mm orbit radius**. The ring measures **141 mm** across. MacCad checks planet spacing and whether the sun and ring can both mesh at every station. The sun drives the carrier at one quarter speed.
 
-Open a new document. Pass the returned `steps` to `maccad_preview_plan`. Wait for `maccad_plan_status` to finish. The last step checks all **28 pairs** of the eight solids. Inspect the small gaps, then apply with `maccad_apply_plan`. The result includes the gears and carrier plate. Add pins, bearings and a housing to take it toward [Hyperion](../Examples/README.md#229-hyperion-planetary-drive).
+Open a new document. Pass the returned `steps` to `maccad_preview_plan`. Wait for `maccad_plan_status` to finish. The last step checks all **28 pairs** of the eight solids. Inspect the small gaps, then apply with `maccad_apply_plan`. The result includes the gears and carrier plate. Add pins, bearings and a housing to take it toward [Hyperion](../Examples/collections/gears.md#229-hyperion-planetary-drive).
 
 - Supply `reduction`, `moduleMM` and `faceWidthMM`. Choose 2–5 planets, default 3. Optional `centerDistanceMM` fixes the orbit radius. The default rim is three modules thick. The sun, planets and plate share a bore diameter, default zero. Positive tooth thinning defaults to 5% of the module.
 - Review `candidates` in order of absolute ratio error, then outside diameter. `maxErrorPercent` defaults to zero. Only a matching `rank` returns plan steps. Lowering the diameter limit above to **136 mm** gives `noLayout`.
@@ -1039,7 +1039,7 @@ Run `inputSteps` then `outputSteps` as separate previews in one fresh document. 
 
 ### Rank a gearbox by weight
 
-[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.22.0 and a fresh destination.
+[Lyra](../Examples/collections/gears.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.22.0 and a fresh destination.
 
 ```sh
 python3 Scripts/compound-reducer.py /Applications/MacCad.app/Contents/MacOS/MacCad \
@@ -1054,7 +1054,7 @@ The search ranks estimated annular blanks. It assigns 7,850 kg/m³ to steel suns
 
 For external spur gears, try `--layout reverted --reduction 9 --module 2 --shaft 12 --width 190 --output ~/Desktop/External.maccad`. The generator uses `maccad_design_gear_train` to build two coaxial 18/54 stages, six clear pairs, an output of 10 rpm and a **184 mm** overall span. At 180 mm available width there is no exact match. Use `--layout inline` to separate the input and output axes or `--layout pair --reduction 2` to reverse the output with one stage.
 
-For [Talos](../Examples/README.md#243-talos-reverted-drive) run `python3 Scripts/compound-reducer.py /Applications/MacCad.app/Contents/MacOS/MacCad --layout reverted --objective mass --patterns 2 --blank-grams 730 --reduction 9 --module 1.5 --shaft 8 --face-width 7 --output ~/Desktop/Talos.maccad`. The four blanks total **725.65 g**. Reducing the budget to 725 g removes the match.
+For [Talos](../Examples/collections/gears.md#243-talos-reverted-drive) run `python3 Scripts/compound-reducer.py /Applications/MacCad.app/Contents/MacOS/MacCad --layout reverted --objective mass --patterns 2 --blank-grams 730 --reduction 9 --module 1.5 --shaft 8 --face-width 7 --output ~/Desktop/Talos.maccad`. The four blanks total **725.65 g**. Reducing the budget to 725 g removes the match.
 
 The `pair`, `inline` and `reverted` layouts accept `objective` values `compact`, `mass`, `stock` and `workshop` through `maccad_design_gear_train`. Ratio error comes first. Use `maxGearPatterns` from 2 to 4 and `maxBlankMassGrams` to reject designs before ranking. Pattern counts distinguish the steel pinions from the brass wheels. The returned steps set densities on the bodies.
 
@@ -1062,7 +1062,7 @@ The `pair`, `inline` and `reverted` layouts accept `objective` values `compact`,
 
 > Check the entire spindle, including hidden parts. Try a 39 mm bore without changing the saved design. Show which two parts collide and the volume they share.
 
-Call `maccad_check_assembly` with the document and revision. It checks every active solid at the assembled position. On [Achernar](../Examples/README.md#225-achernar-spindle), the supplied **40.06 mm** bore clears all **13,530 pairs**.
+Call `maccad_check_assembly` with the document and revision. It checks every active solid at the assembled position. On [Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle), the supplied **40.06 mm** bore clears all **13,530 pairs**.
 
 1. Repeat with `variation: [{"name":"bore","value":39}]`. One pair now shares about **5,211.90 mm³**. The bronze liner extends into the journal.
 2. Pass the fields in `overlaps[0].inspection` to `maccad_inspect_clearance` with the document and revision. Keep any `planId` or study selection. The inspection includes the same temporary variation.
@@ -1078,7 +1078,7 @@ Call `maccad_check_assembly` with the document and revision. It checks every act
 
 > Can I remove the brass slide without taking off the bridge? You may set the pin and the red key aside. Check a 15 mm key too. Leave the document unchanged.
 
-Open [Janus](../Examples/README.md#230-janus-captive-slide). Resolve the first three names with `maccad_design_brief`. Call `maccad_plan_removal` with the document, revision and these fields from the supplied model.
+Open [Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide). Resolve the first three names with `maccad_design_brief`. Call `maccad_plan_removal` with the document, revision and these fields from the supplied model.
 
 ```json
 {
@@ -1120,7 +1120,7 @@ Discovery accepts **1–8** prerequisites. It explores at most **32** individual
 
 > If I widen the red key to 14.55 mm, how far can I pull it before the guide lips catch? Show me one of the two gaps just before it stops.
 
-On [Janus](../Examples/README.md#230-janus-captive-slide), send the document and revision with these fields to `maccad_inspect_pull`.
+On [Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide), send the document and revision with these fields to `maccad_inspect_pull`.
 
 ```json
 {
@@ -1177,7 +1177,7 @@ Up to eight removal and assembly checks may run in total across rows, nominal si
 
 > Check both pairs in Alrescha at nine positions over a tooth pitch. Show me the smallest sampled gap and the input angle where you found it. Leave the model unchanged.
 
-Open [228 Alrescha Reduction Drive](../Examples/README.md#228-alrescha-reduction-drive). Use `maccad_design_brief` to find the **Stage 2 pinion** and **Stage 2 wheel**. Send their IDs to `maccad_check_drive` with the open document and current revision.
+Open [228 Alrescha Reduction Drive](../Examples/collections/gears.md#228-alrescha-reduction-drive). Use `maccad_design_brief` to find the **Stage 2 pinion** and **Stage 2 wheel**. Send their IDs to `maccad_check_drive` with the open document and current revision.
 
 ```json
 {
@@ -1223,11 +1223,11 @@ Call `maccad_motor` with the open document ID, current revision and the fields b
 - `blocked` reports a measured violation. The first event lies within `interval.startSeconds` and `interval.endSeconds`. The `witness` gives body IDs, fraction, time, distance and overlap. On a saved drive use `action: "show"` with `witness.fraction` to inspect it. If a diagnostic reports incomplete refinement, an earlier violation may involve a different pair.
 - `unresolved` gives the remaining interval and diagnostic. Use a larger budget if necessary. Never accept this result as a pass.
 
-On [Pyxis](../Examples/README.md#91-pyxis-corner-gauge), include `"bodyID": "d532fb79-59e2-42a2-bcda-0054a95ffd22"` for the orbit pin. A `minimumMM` of 0.10 clears the full turn. At 0.13 the pin enters the forbidden gap near 1.635 seconds. Omitting `bodyID` also tests the intended contact at the wheel support, which blocks the assembly check at the initial pose.
+On [Pyxis](../Examples/collections/inspection.md#91-pyxis-corner-gauge), include `"bodyID": "d532fb79-59e2-42a2-bcda-0054a95ffd22"` for the orbit pin. A `minimumMM` of 0.10 clears the full turn. At 0.13 the pin enters the forbidden gap near 1.635 seconds. Omitting `bodyID` also tests the intended contact at the wheel support, which blocks the assembly check at the initial pose.
 
 ### Check clearance between motor positions
 
-Open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge). Run `maccad_verify_design` with `requirements: "saved"` to check the pin against the stop for a full turn. The 0.10 mm minimum clears. To challenge the mechanism, call `maccad_check_drive` with the document, revision and these fields.
+Open [Pyxis Corner Gauge](../Examples/collections/inspection.md#91-pyxis-corner-gauge). Run `maccad_verify_design` with `requirements: "saved"` to check the pin against the stop for a full turn. The 0.10 mm minimum clears. To challenge the mechanism, call `maccad_check_drive` with the document, revision and these fields.
 
 ```json
 {
@@ -1254,7 +1254,7 @@ Only `clear` passes an adaptive `drive` requirement in design checks, studies an
 
 An adaptive result can include `fixedSeparation`. Its `minimumMM` is the separation of the two solid bounds along the reported world axis. Neither stage changes its coordinates along that axis. Rotation and a planet’s orbit preserve their axial coordinates. A translating rack preserves its two transverse coordinates. This gives a lower limit over the whole drive, even when the motor makes many turns. A maximum clearance still needs an independent bound.
 
-Open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive) and pass the `drive` fields from `maccad_get_requirements` to `maccad_check_drive` with the document and revision. The first planet stays at least **4 mm** above the back plate. The saved **3.9 mm** check clears in two measurements. Set `minimumClearanceMM` to **4.1** to see a violation.
+Open [Hyperion](../Examples/collections/gears.md#229-hyperion-planetary-drive) and pass the `drive` fields from `maccad_get_requirements` to `maccad_check_drive` with the document and revision. The first planet stays at least **4 mm** above the back plate. The saved **3.9 mm** check clears in two measurements. Set `minimumClearanceMM` to **4.1** to see a violation.
 
 For [Achernar’s running journal](assembly-motion.md#check-a-spindle-journal-through-two-turns), use the saved `drive` fields with `maccad_check_drive`. The `axialSymmetry` result identifies the body and axis that keep the gap constant. For pure rotation around one fixed axis, either body can supply that symmetry. Both gap limits then hold over the turn. An offset pivot, orbit or sliding stage can invalidate this shortcut. Try `variation: [{"name":"journal","value":40.04}]` to see the lower limit fail without changing the document.
 
@@ -1286,7 +1286,7 @@ Alrescha’s `pinion_trim` controls the total pitch-circle thickness removed fro
 
 > Open Monarch. Find the three largest spindle-related parts by volume, show their component names and tell me which ones have an assigned density. Leave the lathe unchanged.
 
-Pass `compact: true` to `maccad_open_document` with the absolute path of [204 Monarch Toolroom Lathe](../Examples/README.md#204-monarch-toolroom-lathe). You get a document handle, revision, counts and rebuild warnings. Use the same option with `maccad_list_documents` to find an already open model.
+Pass `compact: true` to `maccad_open_document` with the absolute path of [204 Monarch Toolroom Lathe](../Examples/collections/lathe.md#204-monarch-toolroom-lathe). You get a document handle, revision, counts and rebuild warnings. Use the same option with `maccad_list_documents` to find an already open model.
 
 Call `maccad_design_brief` with the returned `id` as `document`.
 
@@ -1302,7 +1302,7 @@ Search matches a substring of a body name, component name, generating feature na
 
 ### Check fit and drawing impact before applying a plan
 
-Open a disposable copy of [Atlas Bearing Cartridge](../Examples/README.md#236-atlas-bearing-cartridge) and save an assembly drawing. Call `maccad_design_brief` with the current `revision`, `diagnostics: true` and `minimumWallMM: 0.1`. The report should show two checked journals. Read the first sketch with `maccad_get_model` and locate its 20 mm radius constraint. Preview a change to 17.5 mm with `maccad_edit_sketch_geometry`. Send the ready `planId` with the same brief request. The unchanged design is the reference for a plan. Without a plan MacCad compares against the last available undo entry.
+Open a disposable copy of [Atlas Bearing Cartridge](../Examples/collections/hardware.md#236-atlas-bearing-cartridge) and save an assembly drawing. Call `maccad_design_brief` with the current `revision`, `diagnostics: true` and `minimumWallMM: 0.1`. The report should show two checked journals. Read the first sketch with `maccad_get_model` and locate its 20 mm radius constraint. Preview a change to 17.5 mm with `maccad_edit_sketch_geometry`. Send the ready `planId` with the same brief request. The unchanged design is the reference for a plan. Without a plan MacCad compares against the last available undo entry.
 
 Look for two `journal` findings, both listing **6207** as a nominal bore match. The housing size, bearing type and load capacity need separate review. `drawingReview` identifies associated layouts to revisit. Cancel the plan and repeat the original brief to confirm the journals fit again.
 
@@ -1312,7 +1312,7 @@ The screen covers all bodies even when the brief is filtered. It uses the dimens
 
 ## Pick a face from a picture
 
-Open [Denebola](../Examples/README.md#213-denebola-spoked-drive). Ask your MCP client to “show the drive from above, identify the input pinion, measure the top face of the brass hub, and select the edge at the output bore.”
+Open [Denebola](../Examples/collections/gears.md#213-denebola-spoked-drive). Ask your MCP client to “show the drive from above, identify the input pinion, measure the top face of the brass hub, and select the edge at the output bore.”
 
 1. Call `maccad_visual_pick` with the document, current revision and `orientation: "Top"`. The response contains a 1280 × 720 Studio PNG and a `frameID`. Omit orientation to use the current camera direction. Both options fit the assembled model in orthographic projection. Supply `bodyIDs` to show just those parts, including hidden ones.
 2. Call the same tool with the returned token and the following points. Coordinates are fractions of the **original image** from its top-left corner. The extra legend in the response is outside the image used for picking.
@@ -1352,7 +1352,7 @@ Compare the numbered pins with the intended parts before proposing an edit. Ask 
 
 > Point at the hollow spindle. What is under the housing, and how thick are the walls on each side of the bore?
 
-On [199 Riverton](../Examples/README.md#199-riverton-lathe-spindle), capture a [visual pick](#pick-a-face-from-a-picture) with `orientation: "Top"`. Use the full model in its original configuration. Send this to `maccad_probe_stack` in the `inspect`, `studies` or `studio` catalog.
+On [199 Riverton](../Examples/collections/machine-tools.md#199-riverton-lathe-spindle), capture a [visual pick](#pick-a-face-from-a-picture) with `orientation: "Top"`. Use the full model in its original configuration. Send this to `maccad_probe_stack` in the `inspect`, `studies` or `studio` catalog.
 
 ```json
 {
@@ -1373,13 +1373,13 @@ Use the actual document revision. The line crosses **11 mm** of spindle, a **36 
 - To repeat a measurement on another design, replace the frame and pixel with the returned `fromMM`, `toMM` and `bodyIDs`. Add a ready `planId`, a study row or a [variation](#replay-a-failed-clearance-check). A world segment alone checks visible bodies. Supplying explicit IDs includes hidden parts.
 - The kernel intersects the line with the assembled solids. A segment can begin or end in material. Move the probe slightly if it runs along a boundary. Use `includeImage: false` for measurements only.
 
-For a precise world probe on [Achernar](../Examples/README.md#225-achernar-spindle), select **Bronze liner** and **Spindle journal** with `bodyIDs`. Probe from `[0, 0, 31]` to `[0, 0, -31]`. The gaps are **0.030, 22 and 0.030 mm**. Add `"variation": [{"name": "bore", "value": 40.08}]`. The outer gaps grow to **0.040 mm** while the 22 mm passage stays unchanged.
+For a precise world probe on [Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle), select **Bronze liner** and **Spindle journal** with `bodyIDs`. Probe from `[0, 0, 31]` to `[0, 0, -31]`. The gaps are **0.030, 22 and 0.030 mm**. Add `"variation": [{"name": "bore", "value": 40.08}]`. The outer gaps grow to **0.040 mm** while the 22 mm passage stays unchanged.
 
 ### Preserve a passage through an edit
 
 > Change the liner, keep the spindle axis clear and reject any change that shifts a measured surface by more than 0.005 mm.
 
-Open [Achernar](../Examples/README.md#225-achernar-spindle). Send the [two line checks](../Examples/requirements/225-achernar-stack.json) to `maccad_verify_design` with the document and revision. The first checks that the entire line down the spindle axis is empty. The second checks the radial entry and exit of each wall, including both sides of the hollow journal.
+Open [Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle). Send the [two line checks](../Examples/requirements/225-achernar-stack.json) to `maccad_verify_design` with the document and revision. The first checks that the entire line down the spindle axis is empty. The second checks the radial entry and exit of each wall, including both sides of the hollow journal.
 
 1. Preview a `bore` of **40.08 mm**. Verify the ready `planId` with the same requirements and `includeFailureImage: true`. The axis remains clear. Each inside surface of the liner moves **0.010 mm**. The arrow marks a largest shift.
 2. Try applying with those requirements. The failed check blocks the change. Cancel the plan and try **40.07 mm**. The surfaces move **0.005 mm**, right at the limit.
@@ -1395,7 +1395,7 @@ Open [Achernar](../Examples/README.md#225-achernar-spindle). Send the [two line 
 
 ### Check a passage diameter
 
-Ask your client to “check whether a 19 mm round-ended gauge fits through Achernar, then try 20 mm and show me what stops it.” Open [Achernar](../Examples/README.md#225-achernar-spindle) and send these fields with the document and revision to `maccad_probe_stack`.
+Ask your client to “check whether a 19 mm round-ended gauge fits through Achernar, then try 20 mm and show me what stops it.” Open [Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle) and send these fields with the document and revision to `maccad_probe_stack`.
 
 ```json
 {"fromMM":[-55,0,0],"toMM":[82,0,0],"allBodies":true,"diameterMM":19}
@@ -1413,7 +1413,7 @@ The **19.4 mm** lapped bore leaves **0.2 mm** per side. At **20 mm** the gauge i
 
 > The 19 mm gauge misses the center. Find a parallel path within 1 mm and save the selected line as a requirement.
 
-Send the following fields to `maccad_probe_stack` on [Achernar](../Examples/README.md#225-achernar-spindle). The original line admits only **18.4 mm**.
+Send the following fields to `maccad_probe_stack` on [Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle). The original line admits only **18.4 mm**.
 
 ```json
 {"fromMM":[-55,0.3,-0.4],"toMM":[82,0.3,-0.4],"allBodies":true,"diameterMM":19,"searchRadiusMM":1}
@@ -1431,7 +1431,7 @@ MacCad moves both ends by **[0, −0.3, 0.4] mm**, recovering **19.4 mm**. Reduc
 
 > Find which dimension sets the first roller’s clearance on Spica. Bring the gap to 0.075 mm without changing the shaft fit. Show me both measurements and wait before applying.
 
-Open a copy of [210 Spica Bearing Showcase](../Examples/README.md#210-spica-bearing-showcase). Use `maccad_design_brief` to find **Roller**, **Inner race** and **Stepped shaft**. Match the exact roller name because the bearing contains several.
+Open a copy of [210 Spica Bearing Showcase](../Examples/collections/hardware.md#210-spica-bearing-showcase). Use `maccad_design_brief` to find **Roller**, **Inner race** and **Stepped shaft**. Match the exact roller name because the bearing contains several.
 
 1. Send these arguments to `maccad_probe_drivers`. Use the current revision and substitute the first two body IDs.
 
@@ -1455,7 +1455,7 @@ Effects are sorted by the largest absolute measured change at the chosen steps. 
 
 > Check the bearing against the same requirements before and after the proposed change. Show me every failed check. Only apply the change if both fits pass.
 
-Use the [Spica requirements file](../Examples/requirements/210-spica.json) on a copy of [Spica](../Examples/README.md#210-spica-bearing-showcase). Have the client read the JSON and send its `requirements` array with each call. The IDs refer to the bodies in this model.
+Use the [Spica requirements file](../Examples/requirements/210-spica.json) on a copy of [Spica](../Examples/collections/hardware.md#210-spica-bearing-showcase). Have the client read the JSON and send its `requirements` array with each call. The IDs refer to the bodies in this model.
 
 1. Call `maccad_verify_design` with `document`, `revision` and `requirements`. The initial **0.060 mm** roller clearance fails. The shaft seat passes at **0.040 mm**. Inspect `failed` for names and `results` for measurements, tolerance cases and errors.
 2. [Solve for 0.075 mm](#find-the-dimension-that-controls-a-gap). Repeat the verification with the winning `studyID` and `index`, then replace both fields with the ready `planId`. The roller now measures **0.071 and 0.079 mm** at the two specified limits. Both fall inside **0.070–0.080 mm**. The shaft fit stays unchanged.
@@ -1467,7 +1467,7 @@ Keep the JSON with the project. The model does not store these checks or enforce
 
 > Open Janus and tell me what the designer wanted to protect. Run the saved checks, then compare key widths of 14.3 and 14.4 mm. Apply only a width that passes at both tolerance limits.
 
-[Janus](../Examples/README.md#230-janus-captive-slide) carries a copy of its [withdrawal check](../Examples/requirements/230-janus.json). [Review the results in Model → Design Checks](assembly-motion.md#review-design-checks) or use a fresh MCP session. Look at `savedRequirementCount` in `maccad_design_brief` and read `maccad_get_requirements` with the document handle. The returned fields describe the model. Only the checks you request will run.
+[Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide) carries a copy of its [withdrawal check](../Examples/requirements/230-janus.json). [Review the results in Model → Design Checks](assembly-motion.md#review-design-checks) or use a fresh MCP session. Look at `savedRequirementCount` in `maccad_design_brief` and read `maccad_get_requirements` with the document handle. The returned fields describe the model. Only the checks you request will run.
 
 1. Send `"requirements":"saved"` with the document and revision to `maccad_verify_design`. You can also verify a ready plan or a study row.
 2. Use the same field in [a key width study](#keep-a-part-removable-after-an-edit) to exclude the 14.4 mm option. Preview the winning row. Include `"requirements":"saved"` on `maccad_apply_plan` to check the candidate again just before committing the edit.
@@ -1486,7 +1486,7 @@ python3 Scripts/verify-design.py --app /Applications/MacCad.app "Examples/230 Ja
 
 > The cross key fits, but the slide can get trapped. Reduce only the key width in 0.1 mm steps. Keep the widest key that passes all saved checks. Show me what would change before applying it.
 
-On a **copy** of [Janus](../Examples/README.md#230-janus-captive-slide), set `key_width` to **14.4 mm**. The nominal key comes out. At the high limit of **14.55 mm** it catches the guide lips. Run `maccad_verify_design` with `requirements: "saved"` and `includeFailureImage: true` to [locate the obstruction](#find-where-a-pull-stops).
+On a **copy** of [Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide), set `key_width` to **14.4 mm**. The nominal key comes out. At the high limit of **14.55 mm** it catches the guide lips. Run `maccad_verify_design` with `requirements: "saved"` and `includeFailureImage: true` to [locate the obstruction](#find-where-a-pull-stops).
 
 Send the current document and revision to `maccad_repair_design` with these fields.
 
@@ -1515,7 +1515,7 @@ Reaching the requested number of solutions (default one) gives `verifiedEdit`. I
 
 > The bronze liner is finished. Give the spindle 0.040 mm nominal radial clearance, within 0.001 mm. Try a 0.02 mm change to either diameter. Only the spindle journal may be machined.
 
-Open [Achernar](../Examples/README.md#225-achernar-spindle) and pass the [repair request](../Examples/limits/225-achernar-repair.json) to `maccad_repair_design` with the document and revision. [Open the offline comparison](../Examples/studies/225-achernar-repair.html) to inspect the same results.
+Open [Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle) and pass the [repair request](../Examples/limits/225-achernar-repair.json) to `maccad_repair_design` with the document and revision. [Open the offline comparison](../Examples/studies/225-achernar-repair.html) to inspect the same results.
 
 | Row | Bore | Journal | Radial gap | Result |
 | --- | ---: | ---: | ---: | --- |
@@ -1531,7 +1531,7 @@ Both repair searches and `maccad_design_study` recheck [body scope](#review-a-pr
 
 > Follow the Saros crank through a half turn and allow 3 mm on each side. Show me where the handle goes beyond its end positions.
 
-Open [215 Saros Crank](../Examples/README.md#215-saros-crank) and find **Crank swing** with `maccad_list_motions`. Pass the document and revision to `maccad_motion_envelope` with these fields.
+Open [215 Saros Crank](../Examples/collections/clocks.md#215-saros-crank) and find **Crank swing** with `maccad_list_motions`. Pass the document and revision to `maccad_motion_envelope` with these fields.
 
 ```json
 {
@@ -1553,19 +1553,19 @@ Compare the Y spans in `endpoints.sizeMM` (**54.93 mm**) and `sweptBounds.sizeMM
 - Straight slides need only the two end positions. Rotation uses solid bounds at 64 intervals by default and includes a curvature allowance between samples. Read `members[].curvatureAllowanceMM` for the extra distance on each side. Use 1–128 `intervals` to trade precision for speed. For multiple turns, the first and last revolutions bound intermediate rotations and linear advance. At most 4,096 rotated bounds can be evaluated per call.
 - The envelope describes a single requested stroke with the other coordinates fixed. It includes positions past a collision. Use [a separate travel check](#check-assembly-travel) and check proposed walls against stationary parts.
 
-For a complete turn, use `start: -3.141592653589793` and `target: 3.141592653589793`. The five moving bodies need **97.68 × 97.68 × 26.80 mm** with the 3 mm margin. [227 Saros Gallery](../Examples/README.md#227-saros-gallery) rounds this up to a **98 mm** square opening between Z = 47 and 74 mm.
+For a complete turn, use `start: -3.141592653589793` and `target: 3.141592653589793`. The five moving bodies need **97.68 × 97.68 × 26.80 mm** with the 3 mm margin. [227 Saros Gallery](../Examples/collections/clocks.md#227-saros-gallery) rounds this up to a **98 mm** square opening between Z = 47 and 74 mm.
 
 [![Saros Gallery and the full crank path inside the proposed frame](../Examples/screenshots/227-saros-motion.webp)](../Examples/screenshots/227-saros-motion.webp)
 
 Open a copy of **227**. Pass the [two rail checks](../Examples/requirements/227-saros.json) to `maccad_verify_design` with the document and revision. Both pass. Preview changing `clear_opening` to **96 mm** with `maccad_edit_parameter`. Repeat the checks with the ready `planId`, `includeFailureImage: true` and `includeSamples: false`. At 148°, the handle comes within **2.757 mm** of the upper rail. The lower rail check is unresolved. Passing the same `requirements` to `maccad_apply_plan` blocks the edit. Cancel the plan to keep the original.
 
-Try [Mirzam](../Examples/README.md#224-mirzam-slotted-crank) with **Crank throw**, `unit: "mm"`, `start: -14`, `target: 14` and the same clearance. Its eight moving bodies need an interior **58 × 30 × 60.5 mm**.
+Try [Mirzam](../Examples/collections/mechanisms.md#224-mirzam-slotted-crank) with **Crank throw**, `unit: "mm"`, `start: -14`, `target: 14` and the same clearance. Its eight moving bodies need an interior **58 × 30 × 60.5 mm**.
 
 ### Reserve space for moving parts
 
 > The grip has to stay inside the access window, with 3 mm to spare at every position. Show which part breaks that rule and exclude the design from the shortlist.
 
-Open a copy of [224 Mirzam](../Examples/README.md#224-mirzam-slotted-crank). The [saved requirement](../Examples/requirements/224-mirzam.json) selects the free sleeve and both cuffs. The shaft and stop screw extend through the window, so checking the entire assembly would answer a different question.
+Open a copy of [224 Mirzam](../Examples/collections/mechanisms.md#224-mirzam-slotted-crank). The [saved requirement](../Examples/requirements/224-mirzam.json) selects the free sleeve and both cuffs. The shaft and stop screw extend through the window, so checking the entire assembly would answer a different question.
 
 1. Send `requirements` to `maccad_verify_design` on the original document. The top cuff leaves **1 mm** beyond the required 3 mm.
 2. Run the [four-option study](#run-a-design-study) and preview row **2**. Verify its ready `planId` with the same requirement and `includeFailureImage: true`. The long grip puts the upper cuff **5 mm** beyond the allowed limit. In the map, the solid rectangle marks the window. The dashed rectangle includes the clearance.
@@ -1587,7 +1587,7 @@ Use `travel` separately to check physical interference. Both types of motion req
 
 > Keep the pin at least 0.120 mm from the ground stop over a full turn. Would it also clear 0.130 mm? Show me the closest measured gap without moving the wheel.
 
-Open a copy of [83 Sextans Limit Gauge](../Examples/README.md#83-sextans-limit-gauge). Send the [full-turn requirements](../Examples/requirements/83-sextans.json) to `maccad_verify_design` with the current document and revision. The first check should pass. In a second request, change `minimumClearanceMM` to **0.130**.
+Open a copy of [83 Sextans Limit Gauge](../Examples/collections/inspection.md#83-sextans-limit-gauge). Send the [full-turn requirements](../Examples/requirements/83-sextans.json) to `maccad_verify_design` with the current document and revision. The first check should pass. In a second request, change `minimumClearanceMM` to **0.130**.
 
 1. Read `results[0].travel`. The first sampled shortfall is near **122.61°**. The smallest recorded gap below the requested limit is **0.125 mm** at **123.37°**. The first violation and the smallest measured gap can occur at different positions.
 2. Copy `smallestSampledShortfall.bodyIDs` and `smallestSampledShortfall.pose` into `maccad_inspect_clearance`. Include the document, revision and the same minimum. Keep any plan or study selection. MacCad solves that position privately and cuts a section through the closest points.
@@ -1617,7 +1617,7 @@ The badge and **First violation** cover the assembly travel check, including int
 
 > Check the roller and shaft against the saved limits. If a fit fails, show me the section, the measured gap and the requirement that failed.
 
-Open [Spica](../Examples/README.md#210-spica-bearing-showcase) and pass [both bearing checks](../Examples/requirements/210-spica.json) to `maccad_verify_design` with `includeFailureImage: true`. The roller misses the **0.070–0.080 mm** range. The shaft passes. The returned PNG shows the original **0.060 mm** gap.
+Open [Spica](../Examples/collections/hardware.md#210-spica-bearing-showcase) and pass [both bearing checks](../Examples/requirements/210-spica.json) to `maccad_verify_design` with `includeFailureImage: true`. The roller misses the **0.070–0.080 mm** range. The shaft passes. The returned PNG shows the original **0.060 mm** gap.
 
 [![Spica running clearance below the requested minimum](../Examples/screenshots/210-spica-failure.webp)](../Examples/screenshots/210-spica-failure.webp)
 
@@ -1649,7 +1649,7 @@ Use `--app /path/to/MacCad.app` for another build. The default is `.build/Derive
 
 > On a copy of Mirzam, try both grips with both cases. Find the largest material volume that fits a 76.5 mm overall height. Explain every combination you ruled out. Show me the winning geometry before applying it.
 
-Call `maccad_design_study` on [224 Mirzam](../Examples/README.md#224-mirzam-slotted-crank). Use the open document handle and revision. Each trial starts from that same revision. The study can run while the client does other work.
+Call `maccad_design_study` on [224 Mirzam](../Examples/collections/mechanisms.md#224-mirzam-slotted-crank). Use the open document handle and revision. Each trial starts from that same revision. The study can run while the client does other work.
 
 ```json
 {
@@ -1701,7 +1701,7 @@ With `searchTrials`, each of one to three unlocked inputs takes exactly two incr
 
 > Which of the four pin diameters keeps the most steel and clears the ground stop by at least 0.130 mm all the way around? Show the best passing choice and the next size up.
 
-1. On [Sextans](../Examples/README.md#83-sextans-limit-gauge), find **Orbit pin** with `maccad_design_brief`. Load [the full-turn check](../Examples/requirements/83-sextans.json) and increase its minimum to **0.130 mm** for this exercise.
+1. On [Sextans](../Examples/collections/inspection.md#83-sextans-limit-gauge), find **Orbit pin** with `maccad_design_brief`. Load [the full-turn check](../Examples/requirements/83-sextans.json) and increase its minimum to **0.130 mm** for this exercise.
 2. Send `maccad_design_study` the following fields plus `document`, `revision` and the edited `requirements` array. The pin’s length is fixed, so maximizing its volume favors larger diameters.
 
 ```json
@@ -1751,7 +1751,7 @@ A variation temporarily sets up to five independent unlocked drivers. Use absolu
 
 ## Compare designs in Photo Studio
 
-Try [Denebola](../Examples/README.md#213-denebola-spoked-drive). Ask your client to “show the original gear train alongside four, eight and ten spokes and rank by least material.” Recall **Open web** with `maccad_saved_view` to set the camera angle.
+Try [Denebola](../Examples/collections/gears.md#213-denebola-spoked-drive). Ask your client to “show the original gear train alongside four, eight and ten spokes and rank by least material.” Recall **Open web** with `maccad_saved_view` to set the camera angle.
 
 1. Call `maccad_design_study` with the current document and revision, `objective: "volumeMM3"` and `axes: [{"name":"arms","values":[4,8,10]}]`. Poll `maccad_study_status` until complete.
 2. Call `maccad_render_study` with the document, revision, returned `studyID` and `indices: [0,1,2]`. The image arrives as a PNG content block. The structured `panels` array gives the unrounded inputs and measurements in reading order.
@@ -1766,7 +1766,7 @@ The four-spoke variant uses about **2,146 mm³** less material than the six-spok
 
 ## Balance a mechanism with goal seek
 
-Open a fresh copy of [Wasat](../Examples/README.md#176-wasat-balance-beam). Ask your MCP client to balance **just the two weights** about X = 0. The blue weight stays at −84 mm. The red one is heavier, so it must move closer to the pivot.
+Open a fresh copy of [Wasat](../Examples/collections/mechanisms.md#176-wasat-balance-beam). Ask your MCP client to balance **just the two weights** about X = 0. The blue weight stays at −84 mm. The red one is heavier, so it must move closer to the pivot.
 
 1. Find **Left weight** and **Right weight** with `maccad_design_brief`. Use `maccad_set_body` with `body` and `densityKgM3` to assign 2700 to the left weight and 4500 to the right. Pass the current revision each time.
 2. Call `maccad_goal_seek` with the latest revision and the two IDs in place of the placeholders.
@@ -1793,7 +1793,7 @@ Use one continuous driver and choose bounds that put the measured outcome on opp
 
 > Make the Porrima wheel weigh 1,800 g with an X inertia of 0.011 kg·m². Change only the rim. Show me a before and after, and check the other parts before applying.
 
-Open a copy of [226 Porrima Inertia Wheel](../Examples/README.md#226-porrima-inertia-wheel). Recall **Balance** and find **Inertia rim** with `maccad_design_brief`. Measure the **whole visible wheel** by omitting `bodyIDs`. The two inputs control only the brass rim. Send this to `maccad_solve_pair` with the document handle and current revision.
+Open a copy of [226 Porrima Inertia Wheel](../Examples/collections/hardware.md#226-porrima-inertia-wheel). Recall **Balance** and find **Inertia rim** with `maccad_design_brief`. Measure the **whole visible wheel** by omitting `bodyIDs`. The two inputs control only the brass rim. Send this to `maccad_solve_pair` with the document handle and current revision.
 
 ```json
 {
@@ -1843,7 +1843,7 @@ The extra **42,166 mm³** around the circumference extends past the original sto
 
 > Which positions put the weights close to balance while keeping inertia low? Show me the choices where improving one costs something on the other. Leave the beam as it is.
 
-Use [Wasat](../Examples/README.md#176-wasat-balance-beam) with the two densities from [goal seek](#balance-a-mechanism-with-goal-seek). Recall **Balance**. Pass the current revision and both weight IDs to `maccad_design_study`.
+Use [Wasat](../Examples/collections/mechanisms.md#176-wasat-balance-beam) with the two densities from [goal seek](#balance-a-mechanism-with-goal-seek). Recall **Balance**. Pass the current revision and both weight IDs to `maccad_design_study`.
 
 ```json
 {
@@ -1885,7 +1885,7 @@ Choose 1–12 distinct measured rows. MacCad adds the baseline, frames the visib
 
 ## Require a design check before applying edits
 
-Set a measurable acceptance condition for a plan. Try this on [Wasat](../Examples/README.md#176-wasat-balance-beam) with the two densities from [goal seek](#balance-a-mechanism-with-goal-seek). Ask the client to keep the two weights under **130 g** and their center within **±0.001 mm** of the pivot.
+Set a measurable acceptance condition for a plan. Try this on [Wasat](../Examples/collections/mechanisms.md#176-wasat-balance-beam) with the two densities from [goal seek](#balance-a-mechanism-with-goal-seek). Ask the client to keep the two weights under **130 g** and their center within **±0.001 mm** of the pivot.
 
 Call `maccad_preview_plan` with the current document and revision. Supply these `steps`, replacing the body IDs.
 
@@ -1919,7 +1919,7 @@ Poll `maccad_plan_status`. At **51 mm**, the center misses by **+0.375 mm**. The
 
 ## Test manufacturing limits on the assembled model
 
-Open a copy of [225 Achernar Spindle](../Examples/README.md#225-achernar-spindle). Ask the client to “check that journal and bore tolerances of ±0.02 mm keep the radial gap between 0.015 and 0.045 mm, then try ±0.01 mm.” These limits are for the exercise.
+Open a copy of [225 Achernar Spindle](../Examples/collections/machine-tools.md#225-achernar-spindle). Ask the client to “check that journal and bore tolerances of ±0.02 mm keep the radial gap between 0.015 and 0.045 mm, then try ±0.01 mm.” These limits are for the exercise.
 
 Use `maccad_design_brief` to find **Spindle journal** and **Bronze liner**. Send their body IDs and the current revision to `maccad_tolerance_study`.
 
@@ -1955,7 +1955,7 @@ The last input changes fastest. Row 2 combines the largest journal and smallest 
 
 > How far can we loosen the journal and bore tolerances together in 0.001 mm increments? Keep the radial gap between 0.015 and 0.045 mm. What happens if we enlarge the bore to 40.08 mm?
 
-1. Open a copy of [Achernar](../Examples/README.md#225-achernar-spindle). Load the [budget inputs](../Examples/requirements/225-achernar-budget.json) into the client. Add `document` and `revision` to the object and send it to `maccad_tolerance_budget`.
+1. Open a copy of [Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle). Load the [budget inputs](../Examples/requirements/225-achernar-budget.json) into the client. Add `document` and `revision` to the object and send it to `maccad_tolerance_budget`.
 2. Preview the `bore` parameter at **40.08 mm**. Repeat with the ready `planId`. You can also inspect a study row using `studyID` and `index`.
 3. Compare the `passing` and `failing` corners. The bore edit consumes two thirds of the available tolerance on each diameter.
 
@@ -1976,7 +1976,7 @@ Each `increments` entry gives signed lower and upper deviations for one step, in
 
 > Use the least bronze that still keeps the radial clearance between 0.015 and 0.045 mm. Both diameters can vary by ±0.010 mm. Show me the best candidate and why you ruled out the next size up.
 
-On [Achernar](../Examples/README.md#225-achernar-spindle), use the IDs from the previous exercise. Give `maccad_design_study` only the liner in `bodyIDs` so the volume belongs to that part. Use both bodies in `clearancePair`.
+On [Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle), use the IDs from the previous exercise. Give `maccad_design_study` only the liner in `bodyIDs` so the volume belongs to that part. Use both bodies in `clearancePair`.
 
 ```json
 {
@@ -2018,7 +2018,7 @@ Omit `cornerIndex` to inspect the nominal row. You can use the same study, row a
 
 ## See a measured gap in section
 
-On [Achernar](../Examples/README.md#225-achernar-spindle), recall **Headstock**. Find the body IDs for **Spindle journal** and **Bronze liner** with `maccad_design_brief`. Call `maccad_inspect_clearance` with those IDs in that order and a deliberately tight minimum.
+On [Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle), recall **Headstock**. Find the body IDs for **Spindle journal** and **Bronze liner** with `maccad_design_brief`. Call `maccad_inspect_clearance` with those IDs in that order and a deliberately tight minimum.
 
 ```json
 {
@@ -2037,7 +2037,7 @@ For overlap, inspect the shared material in red alongside both parts. For contac
 
 ## Review a proposal and limit its scope
 
-Ask your client to “let me inspect the tightest tolerance case, then propose a 40.08 mm bore and show me everything it changes.” On [Achernar](../Examples/README.md#225-achernar-spindle), use the journal and liner IDs from the [fit exercise](#test-manufacturing-limits-on-the-assembled-model).
+Ask your client to “let me inspect the tightest tolerance case, then propose a 40.08 mm bore and show me everything it changes.” On [Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle), use the journal and liner IDs from the [fit exercise](#test-manufacturing-limits-on-the-assembled-model).
 
 1. After testing ±0.020 mm, send the original document and revision, `studyID` and `index` from `corners.minimumIndex` to `maccad_review_changes`. Expect the journal and liner to change. Send the same four fields plus their `bodyIDs` to `maccad_inspect_clearance` for a magnified **0.010 mm** gap. You can inspect a rejected row without proposing it as an edit.
 2. Start a new `maccad_edit_parameter` preview with `action: "set"`, `name: "bore"` and `formula: {"text":"40.08 mm","lengthUnit":"mm"}`. Poll `maccad_plan_status` until ready. Use its `planId` in place of the study ID and index.
@@ -2067,7 +2067,7 @@ The body list applies to the call that supplies it. Repeat it on apply to enforc
 
 > Trim the red key on Janus by 0.05 mm on each side. Leave the holes and center slot alone. Take off at most 11 mm³, add nothing and check that the slide still comes out.
 
-Open a fresh copy of [Janus](../Examples/README.md#230-janus-captive-slide) and preview a change from **14 to 13.9 mm** for `key_width`. Use the [example limits](../Examples/limits/230-janus-trim.json) or substitute the **Cross key** ID below. The boxes describe the allowed cuts in assembled XYZ coordinates. Each strip curves around a 2.4 mm corner radius, so its box reaches 2.45 mm inward from the original straight edge.
+Open a fresh copy of [Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide) and preview a change from **14 to 13.9 mm** for `key_width`. Use the [example limits](../Examples/limits/230-janus-trim.json) or substitute the **Cross key** ID below. The boxes describe the allowed cuts in assembled XYZ coordinates. Each strip curves around a 2.4 mm corner radius, so its box reaches 2.45 mm inward from the original straight edge.
 
 ```json
 {
@@ -2096,7 +2096,7 @@ The limits apply to the listed bodies only. Supply `allowedBodyIDs` separately t
 
 To check a proposed nominal change before applying it, add `deviations` to the final `maccad_check_design` step. MacCad rebuilds each corner from the proposed dimensions. The preview retains only the nominal edit.
 
-Use the [Achernar spindle](../Examples/README.md#225-achernar-spindle). Pass the current revision, document and these steps to `maccad_preview_plan` after substituting the two body IDs.
+Use the [Achernar spindle](../Examples/collections/machine-tools.md#225-achernar-spindle). Pass the current revision, document and these steps to `maccad_preview_plan` after substituting the two body IDs.
 
 ```json
 [
@@ -2134,7 +2134,7 @@ Use `requirePass: false` for an advisory report of all cases, including failed r
 
 > Open my copy of Diphda. Show the current spring spacing. Preview a change to start_spacing of 21 mm. Tell me what happens to the other end and the distance between the end centers. Wait for me to review the preview before applying or saving.
 
-The spring starts at **7 mm** per turn. Its end pitch follows `28 mm - start_spacing`. Reversing those pitches keeps the average at **14 mm** and the rise at **84 mm** across six turns. [Compare the two shapes](../Examples/README.md#164-diphda-spring-strut).
+The spring starts at **7 mm** per turn. Its end pitch follows `28 mm - start_spacing`. Reversing those pitches keeps the average at **14 mm** and the rise at **84 mm** across six turns. [Compare the two shapes](../Examples/collections/hardware.md#164-diphda-spring-strut).
 
 To reproduce the preview with tool calls, open the copy with `maccad_open_document` and pass its `id` as `document` to `maccad_get_model`. Use the returned `document.revision` as `revision` in `maccad_preview_plan`. Send this array as `steps`.
 
@@ -2179,7 +2179,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 
 Use `maccad_export_model` with `"format":"step"`, `"preserveAssembly":true` and an absolute `.step` or `.stp` path. Add `bodies` for an explicit selection. The selected bodies must include at least one native component group or imported STEP branch. Omit the option for a flat body list. It applies to a single file.
 
-The receipt includes `assemblyPaths` in export order. Each array lists the parent products of one occurrence. A loose body has an empty path. With [Gemini](../Examples/README.md#24-gemini-twin-screws), compare the left and right branches and the test stand, then use `maccad_import_step` in a fresh document and inspect `instanceNames` on the imported solids. [Replay the round trip](../Scripts/verify-step-tree.py).
+The receipt includes `assemblyPaths` in export order. Each array lists the parent products of one occurrence. A loose body has an empty path. With [Gemini](../Examples/collections/mechanisms.md#24-gemini-twin-screws), compare the left and right branches and the test stand, then use `maccad_import_step` in a fresh document and inspect `instanceNames` on the imported solids. [Replay the round trip](../Scripts/verify-step-tree.py).
 
 For STEP, `maccad_export_model` reads each generated file back and verifies each selected occurrence before publishing it. One STEP file supports up to 2,048 bodies and 192 MiB. Use a [verified STEP set](#export-a-verified-step-set) for smaller files and a body manifest. Each ZIP member contains at most 256 bodies. For a legacy solid handoff choose `format: "iges"` with a .igs or .iges path, up to 256 solids and 64 MiB. Call `maccad_import_step` on the IGES path to bring back geometry and placement. [See the limits on sewing and metadata](inspection-and-exchange.md#exchange-solids-with-iges).
 
@@ -2189,7 +2189,7 @@ If a feature or assembly relationship fails, both `maccad_export_model` and `mac
 
 ### Export a verified STEP set
 
-Open [Monarch](../Examples/README.md#204-monarch-toolroom-lathe) and pass its `document` handle to both tools.
+Open [Monarch](../Examples/collections/lathe.md#204-monarch-toolroom-lathe) and pass its `document` handle to both tools.
 
 1. Call `maccad_plan_step_export`. Omit `bodies` for all visible bodies or supply distinct active body IDs. Check `problems`, `revision`, `limitPerFile` and each file’s `bodyIDs`. The original lathe yields three groups of 256, 256 and 55. Planning leaves the filesystem untouched. Geometry verification runs during export.
 2. Call `maccad_export_model` with `format` set to `stepZip`, the returned `revision`, the same body selection and an absolute `.zip` path. The default protects existing files. Set `overwrite` to true to replace an earlier set. A stale revision or failed verification leaves the destination unchanged.
@@ -2208,7 +2208,7 @@ Run [the Janus exercise](../Scripts/branch-janus.py) with `python3 Scripts/branc
 
 For an alternative that leaves the live geometry untouched, capture a baseline and preview the change. Pass the ready `planId` to `maccad_capture_snapshot` with a new `name`, the live `revision`, the baseline snapshot ID as `parentID` and a one-line `rationale`. Cancel the plan. The branch remains available in Design History. Compare it with the current design, choose entries in `parameterChanges` and send their `step` objects to `maccad_preview_plan` at the reviewed revision. Only compatible, unlocked parameters with matching identities are offered. A formula uses current dependency values. Verify the preview and pass `requirements: "saved"` on apply when the design carries checks. Deleting the parent leaves the child intact.
 
-Use these tools directly on a working copy of [Mirzam](../Examples/README.md#224-mirzam-slotted-crank). See [Design History](getting-started.md#compare-and-restore-designs) for storage and comparison limits. Pass the open window’s `document` handle to every call. Include the current `revision` on every snapshot tool except the list.
+Use these tools directly on a working copy of [Mirzam](../Examples/collections/mechanisms.md#224-mirzam-slotted-crank). See [Design History](getting-started.md#compare-and-restore-designs) for storage and comparison limits. Pass the open window’s `document` handle to every call. Include the current `revision` on every snapshot tool except the list.
 
 1. Call `maccad_capture_snapshot` with `name: "Long throw"`. Keep the returned `snapshotID`. Capture saves the current applied model locally without changing its revision.
 2. Set **Crank throw** to **−14 mm** with [the motion tools](#define-and-edit-assembly-joints) and apply the plan. Use `maccad_list_snapshots` to get the current revision and the saved entries, newest first. After a reopen, use the new window handle.
@@ -2218,7 +2218,7 @@ Use these tools directly on a working copy of [Mirzam](../Examples/README.md#224
 
 ### Inspect an STL and rework a STEP plate
 
-Use the [Chara exchange files](../Examples/README.md#223-chara-selector-plate). Supply the current document ID in each call and the current revision on every edit.
+Use the [Chara exchange files](../Examples/collections/inspection.md#223-chara-selector-plate). Supply the current document ID in each call and the current revision on every edit.
 
 1. Call `maccad_inspect_stl` with the absolute `path` to `Chara-open.stl`, `mmPerUnit: 1`, `openEdge: 1` and `sectionZMM: 5`. Expect 6,275 triangles and three open edges. The first edge measures 92.542 mm. Read the intersection length in `sectionLengthMM` and the segment count in `sectionSegments`. A shared edge on the plane counts once. Coplanar patches contribute their boundaries. Optional `translationMM` is an array of three numbers. The measurement is read-only.
 2. Import `Chara.step` with `maccad_import_step`. Call `maccad_get_topology` with the body ID, `kind: "face"`, `space: "authored"`, `expectedCount: 1` and the filter below. The proximity filter uses the measured center of the face.
@@ -2231,7 +2231,7 @@ Use the [Chara exchange files](../Examples/README.md#223-chara-selector-plate). 
 4. Read topology again on the new body version. Filter for `surface: "cylinder"` near `[0,0,6]` with the same tolerance. Pass that selector to `maccad_edit_face` with `operation: "heal"` and no distance. The center bore adds 339.292 mm³ when filled.
 5. To revise the move, call `maccad_edit_face` with the saved move `featureID` and `distance: 4`, omitting `support` and `operation`. Read `maccad_get_model` for the final body after downstream edits. The edit receipt describes the solid at the edited feature.
 
-On a copy of [Siena](../Examples/README.md#256-siena-diffuser), get the **Move Face** feature ID, then call `maccad_edit_face` with that `featureID`, `distance: 3`, the document ID and revision. Verify the rim and hub with authored plane filters near `[0,0,9]` and `[0,0,11]`. Both should return one face after all downstream operations.
+On a copy of [Siena](../Examples/collections/surface.md#256-siena-diffuser), get the **Move Face** feature ID, then call `maccad_edit_face` with that `featureID`, `distance: 3`, the document ID and revision. Verify the rim and hub with authored plane filters near `[0,0,9]` and `[0,0,11]`. Both should return one face after all downstream operations.
 
 Use fresh authored selectors for each new `maccad_edit_face`. Preview with `preview: true` before committing.
 
@@ -2242,11 +2242,11 @@ For [Counterbore.step](../Examples/exchange/Counterbore.step), get an authored c
 
 For a bore or boss, pass an authored cylinder selector as `support` to `maccad_edit_face` with `operation: "diameter"` and either `diameter` or `radius` in millimeters. For a plane, use `operation: "tilt"` with `angleDegrees`, optional `headingDegrees` and optional `pivotOffset` in millimeters. See [face editing](inspection-and-exchange.md#rework-a-step-solid) for the hinge convention. Check `preview: true` first. Both edits require the current document and revision.
 
-On a copy of [Ferrara](../Examples/README.md#261-ferrara-angle-fixture), use `maccad_get_model` to find the second **Change Diameter** and **Tilt Face** feature IDs. Revise the bore with its `featureID` and `diameter: 24`, omitting `operation` and `support`. Refresh the revision, then supply the tilt’s `featureID` and `angleDegrees: 9`. The unchanged heading and pivot offset remain **0°** and **−14 mm**. Verify the bore with `maccad_measure_geometry` in diameter mode using a fresh cylindrical face selector centered near `[-22,0,11.5]`.
+On a copy of [Ferrara](../Examples/collections/inspection.md#261-ferrara-angle-fixture), use `maccad_get_model` to find the second **Change Diameter** and **Tilt Face** feature IDs. Revise the bore with its `featureID` and `diameter: 24`, omitting `operation` and `support`. Refresh the revision, then supply the tilt’s `featureID` and `angleDegrees: 9`. The unchanged heading and pivot offset remain **0°** and **−14 mm**. Verify the bore with `maccad_measure_geometry` in diameter mode using a fresh cylindrical face selector centered near `[-22,0,11.5]`.
 
 ### Reposition a counterbore
 
-To change [Como](../Examples/README.md#265-como-index-plate) on a disposable copy, read the **Bore Layout** feature ID from `maccad_get_model`. Call `maccad_edit_face` with only `document`, `revision` and that `featureID` to inspect its `layout`. Add `copies: 12` and `preview: true`, check the volume and repeat without preview. The existing pivot, offset and full sweep stay in effect.
+To change [Como](../Examples/collections/fixtures.md#265-como-index-plate) on a disposable copy, read the **Bore Layout** feature ID from `maccad_get_model`. Call `maccad_edit_face` with only `document`, `revision` and that `featureID` to inspect its `layout`. Add `copies: 12` and `preview: true`, check the volume and repeat without preview. The existing pivot, offset and full sweep stay in effect.
 
 To create a layout, pass `operation: "boreLayout"` with an authored `support` selector from `maccad_get_topology` for one cylindrical bore wall. The tool finds its connected steps and floor automatically. Choose one of these argument sets, following the [placement conventions](inspection-and-exchange.md#lay-out-a-bore).
 
@@ -2265,7 +2265,7 @@ Use `maccad_export_model` with `format: "stl"`. Choose `standard` for a smaller 
 | `standard` | 0.1 | 0.25 |
 | `fine` | 0.025 | 0.125 |
 
-1. Open a copy of [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to set `bow` to **8 mm** and apply the plan.
+1. Open a copy of [Zaurak Flow Bridge](../Examples/collections/surface.md#185-zaurak-flow-bridge). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to set `bow` to **8 mm** and apply the plan.
 2. Call `maccad_get_model` and find **Bridge** under `manifest.bodies`. Substitute its ID, the document handle and an absolute output path in this direct `maccad_export_model` call.
 
 ```json
@@ -2311,7 +2311,7 @@ Use `maccad_export_print` for the [print export options in MacCad](inspection-an
 | `3mf` | `.3mf` | One millimeter package with a named object for each body, its assembled position and a display color. Inspect multiple bodies first. |
 | `nativeUnion` | `.stl` | MacCad fuses connected solids before meshing. Disconnected solids stay separate. Select up to 64 bodies. |
 
-Open a copy of [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge) and apply the [8 mm `bow` edit](#guide-a-polygon-to-a-circle). Find **Bridge** and **Body 77** under `manifest.bodies` in `maccad_get_model`. Substitute their IDs, the document handle, the current revision in place of `12`, and writable absolute paths in these calls.
+Open a copy of [Zaurak Flow Bridge](../Examples/collections/surface.md#185-zaurak-flow-bridge) and apply the [8 mm `bow` edit](#guide-a-polygon-to-a-circle). Find **Bridge** and **Body 77** under `manifest.bodies` in `maccad_get_model`. Substitute their IDs, the document handle, the current revision in place of `12`, and writable absolute paths in these calls.
 
 First export the two ducts as separate files. Omit `bodies` to use all visible bodies, or pass distinct active IDs to include hidden parts. The [mesh quality](#choose-stl-mesh-quality) defaults to `standard`. Replacing an existing file requires `overwrite: true`.
 
@@ -2381,7 +2381,7 @@ Use `maccad_compare_feature` with the document handle and a `featureID` from `ma
 
 Set `includeImages: true` on a direct call to receive matching 192 × 192 PNGs as MCP image blocks after the text. `imageFrames` lists their order. An empty stage has no image. The changed bodies appear in cyan. If geometry exceeds the native thumbnail limits, omit images to get numeric results. Use numeric comparisons inside a modeling plan.
 
-On [Lyra](../Examples/README.md#compare-the-radial-cut), compare **Radial slots**. Expect `volumeChangeMM3` of approximately −3,763.2. Increase the slot count and width as shown in the exercise and compare the same feature again. The blank stays the same and the cut removes 8,870.4 mm³.
+On [Lyra](../Examples/collections/panels.md#compare-the-radial-cut), compare **Radial slots**. Expect `volumeChangeMM3` of approximately −3,763.2. Increase the slot count and width as shown in the exercise and compare the same feature again. The blank stays the same and the cut removes 8,870.4 mm³.
 
 ### Edit a single parameter
 
@@ -2398,7 +2398,7 @@ Call `maccad_edit_parameter` with the document, current revision and one action.
 | `delete` | Existing selector. Check dependencies first. The plan rejects edits that break enabled features. |
 | `repair` | Retired `missingID` and the replacement `parameterID`. A new parameter with the same name has a different identity. |
 
-On a fresh [Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16) copy, pass these steps to `maccad_preview_plan`. The name changes once. The next steps refer to the returned ID.
+On a fresh [Spindle Cartridge](../Examples/collections/start.md#trace-the-bolt-circle-on-example-16) copy, pass these steps to `maccad_preview_plan`. The name changes once. The next steps refer to the returned ID.
 
 ```json
 [
@@ -2411,7 +2411,7 @@ On a fresh [Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-ex
 
 ### Use formula functions
 
-Use functions in parameter definitions or directly in sketch and feature formulas. To see an angle drive several parts, open a copy of [Alula Scissor Lift](../Examples/README.md#175-alula-scissor-lift). For a smaller test, send the following steps to `maccad_preview_plan` in an empty document. The block shows the horizontal reach and vertical rise of an 80 mm arm.
+Use functions in parameter definitions or directly in sketch and feature formulas. To see an angle drive several parts, open a copy of [Alula Scissor Lift](../Examples/collections/mechanisms.md#175-alula-scissor-lift). For a smaller test, send the following steps to `maccad_preview_plan` in an empty document. The block shows the horizontal reach and vertical rise of an 80 mm arm.
 
 ```json
 [
@@ -2443,7 +2443,7 @@ Use lowercase names and parentheses. Expressions such as `sqrt(arm)` and `tan(90
 
 ### Trace dependencies
 
-Use `maccad_trace_dependencies` to follow inputs upstream or affected outputs downstream. It reads committed history directly, or the proposed model when included as a step in `maccad_preview_plan`. For the [spindle cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16), pass these arguments after opening a copy.
+Use `maccad_trace_dependencies` to follow inputs upstream or affected outputs downstream. It reads committed history directly, or the proposed model when included as a step in `maccad_preview_plan`. For the [spindle cartridge](../Examples/collections/start.md#trace-the-bolt-circle-on-example-16), pass these arguments after opening a copy.
 
 ```json
 {"document":"<window handle>","root":{"parameter":"mounting_pcd"},"direction":"outputs"}
@@ -2466,11 +2466,11 @@ Use `maccad_reference_repair` to open and control MacCad's native repair editor.
 
 For `kind: "midplane"`, send `choiceIds: [firstFace, secondFace]` in the saved support order. The native check requires separated, parallel faces. For `kind: "angled"`, send `choiceIds: [face]` and poll `status` for the verified straight edges on that face. Each hinge choice identifies its parent as `faceChoiceId`. Then send `choiceIds: [face, hinge]` and wait for that pair to resolve before Preview. Construction status reports the two ordered selections and uses `null` where a slot is unresolved.
 
-For `kind: "holeEntry"`, choices come from the stock before the Hole feature. Match both `bodyID` and `featureID`. A recognized extrusion cap includes `extrusionCap` (`start` or `end`). On [Counterbored Mounting Plate](../Examples/README.md#reverse-the-counterbores-on-example-02), open **Four Counterbored Holes**, select the `start` cap and preview. All four seats move to the underside. The drafted hole's entry must be a planar face. Holes driven directly from a sketch plane have no entry face to replace.
+For `kind: "holeEntry"`, choices come from the stock before the Hole feature. Match both `bodyID` and `featureID`. A recognized extrusion cap includes `extrusionCap` (`start` or `end`). On [Counterbored Mounting Plate](../Examples/collections/start.md#reverse-the-counterbores-on-example-02), open **Four Counterbored Holes**, select the `start` cap and preview. All four seats move to the underside. The drafted hole's entry must be a planar face. Holes driven directly from a sketch plane have no entry face to replace.
 
 For a **To Face** Hole or extrusion, open with `referenceRole: "endFace"` to replace the stop. A Hole defaults to `entryFace` when the role is omitted. End-face choices omit the existing stop and any stock added after this feature. Selecting a candidate does not guarantee it lies in the feature's path. Use Preview to verify the result.
 
-On [Lumen Depth Fixture](../Examples/README.md#31-lumen-depth-fixture), open **Eight stepped bores** with `referenceRole: "endFace"`. Find **High stop** by body ID and select its `end` extrusion cap. Preview and apply with the current proof. The 2 mm allowance moves with the stop, which puts the bore floors at Z = 16 mm. Undo restores the original stop and Z = 6 mm floors.
+On [Lumen Depth Fixture](../Examples/collections/fixtures.md#31-lumen-depth-fixture), open **Eight stepped bores** with `referenceRole: "endFace"`. Find **High stop** by body ID and select its `end` extrusion cap. Preview and apply with the current proof. The 2 mm allowance moves with the stop, which puts the bore floors at Z = 16 mm. Undo restores the original stop and Z = 6 mm floors.
 
 ### Preview and apply a modeling plan
 
@@ -2500,7 +2500,7 @@ Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch vis
 
 Use `beforeFeatureID` on a step of `maccad_preview_plan` to insert a new feature into history. Put the ID next to `command` and `arguments`. Each step sees the model immediately before that feature, including any steps just inserted at the same point. You can also use the ID on topology, planar face and sketch region discovery steps. Historical topology uses authored coordinates.
 
-On a fresh copy of [Pulsar](../Examples/README.md#machine-all-six-sleeves-at-once), substitute the feature ID of **Contact sleeve 2** and the body ID of **Contact sleeve** in this `steps` array.
+On a fresh copy of [Pulsar](../Examples/collections/fixtures.md#machine-all-six-sleeves-at-once), substitute the feature ID of **Contact sleeve 2** and the body ID of **Contact sleeve** in this `steps` array.
 
 ~~~json
 [
@@ -2541,7 +2541,7 @@ A region query can feed `$regions.items.0.reference` to an Extrude or Pocket as 
 
 Use `maccad_get_sketch` for the current solution or include it after an edit in a proposed plan. Read `status`, `degreesOfFreedom`, `entityCount`, `constraintCount` and the assembled `frame`. Set `expectedDegreesOfFreedom` to fail the preview if a step leaves the sketch freer or more constrained than intended.
 
-Try [Carina](../Examples/README.md#inspect-the-solved-dial). Get the **Reader apertures** sketch ID from `maccad_get_model`, then call `maccad_get_sketch` with these arguments.
+Try [Carina](../Examples/collections/clocks.md#inspect-the-solved-dial). Get the **Reader apertures** sketch ID from `maccad_get_model`, then call `maccad_get_sketch` with these arguments.
 
 ```json
 {"document":"<document>","sketch":"<Reader apertures>","limit":50,"expectedDegreesOfFreedom":1}
@@ -2591,7 +2591,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | [`splinedShaft`](#sketch-a-splined-shaft-or-bore) | Locate the shaft center. Enter `rootRadius`, `tipRadius`, the straight tooth `width` and a fixed integer `teeth` from 4 to 16. Add [`angleDegrees`](#turn-a-splined-shaft) to turn the first tooth. |
 | [`regularPolygon`](#clock-a-regular-polygon) | Locate the center. Supply `sides` from 3 to 16 and either `diameter` through the vertices or `inscribedDiameter` for the tangent circle. Choose a fixed `orientation` or drive the first vertex with `angleDegrees`. |
 
-For a small plate using the same tools as [Corvus](../Examples/README.md#46-corvus-radial-fixture), add the current document and revision to these arguments.
+For a small plate using the same tools as [Corvus](../Examples/collections/fixtures.md#46-corvus-radial-fixture), add the current document and revision to these arguments.
 
 ```json
 {
@@ -2607,7 +2607,7 @@ For a small plate using the same tools as [Corvus](../Examples/README.md#46-corv
 
 Inspect `profiles.<id>` in the preview for `edgeIDs`, `constructionIDs` and driving `constraintIDs`. The `anchor` constraint controls X and Y. For slots, the driving radius is half the width. For polygons, it is the circumradius. Use `maccad_get_sketch` with `expectedDegreesOfFreedom: 0` to verify the solution, then extrude by 5 mm. In Corvus, changing `slot_width` updates all six cap radii.
 
-To make the center window and two bores from [Norma](../Examples/README.md#77-norma-gauge-plate), define a length named `gauge_size` at 18 mm. Include these profiles inside the plate's outer contour.
+To make the center window and two bores from [Norma](../Examples/collections/fixtures.md#77-norma-gauge-plate), define a length named `gauge_size` at 18 mm. Include these profiles inside the plate's outer contour.
 
 ```json
 [
@@ -2621,7 +2621,7 @@ Set `gauge_size` to 36 mm with `maccad_set_parameters`. Inspect the constraints 
 
 #### Clock a regular polygon
 
-On a copy of [Lesath Index Socket](../Examples/README.md#179-lesath-index-socket), use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `clocking` from 15° to 45°. Apply the ready plan. The hex socket turns 30° about its center and keeps the same distance across the flats.
+On a copy of [Lesath Index Socket](../Examples/collections/fixtures.md#179-lesath-index-socket), use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `clocking` from 15° to 45°. Apply the ready plan. The hex socket turns 30° about its center and keeps the same distance across the flats.
 
 To build a smaller dial, send these steps to `maccad_preview_plan` in an empty document. The opening measures 12 mm across the flats.
 
@@ -2686,7 +2686,7 @@ Change `bearing` to 225° and `corner_size` to 5 mm. The left profile turns arou
 
 #### Cut a dogbone pocket
 
-Use [dogbone reliefs](sketching.md#cut-a-dogbone-pocket) to let a square-cornered tab sit in a pocket cut with a round tool. On a copy of [Talitha Tab Fixture](../Examples/README.md#188-talitha-tab-fixture), change `cutter_diameter` from 4 mm to 8 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). Apply the ready plan. The four reliefs grow from 2 mm to 4 mm radius while the nominal opening stays **24 × 16 mm**.
+Use [dogbone reliefs](sketching.md#cut-a-dogbone-pocket) to let a square-cornered tab sit in a pocket cut with a round tool. On a copy of [Talitha Tab Fixture](../Examples/collections/fixtures.md#188-talitha-tab-fixture), change `cutter_diameter` from 4 mm to 8 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). Apply the ready plan. The four reliefs grow from 2 mm to 4 mm radius while the nominal opening stays **24 × 16 mm**.
 
 In an empty document, pass these steps to `maccad_preview_plan` to cut two pockets 6 mm deep into the underside of a 10 mm plate. The left pocket uses a center anchor. The right one uses the lower-left corner of the nominal rectangle.
 
@@ -2717,7 +2717,7 @@ The receipt stores the **radius** driver alongside `anchor`, `width` and `height
 
 #### Cut a T-bone pocket
 
-Use [T-bone reliefs](sketching.md#cut-a-t-bone-pocket) to keep two opposite edges straight for the full length of a tab. In a copy of [Saiph Mortise Plate](../Examples/README.md#194-saiph-mortise-plate), change `cutter` from 4 mm to 6 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). The reliefs reach 3 mm beyond the nominal rectangle while the tab dimensions stay fixed.
+Use [T-bone reliefs](sketching.md#cut-a-t-bone-pocket) to keep two opposite edges straight for the full length of a tab. In a copy of [Saiph Mortise Plate](../Examples/collections/fixtures.md#194-saiph-mortise-plate), change `cutter` from 4 mm to 6 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). The reliefs reach 3 mm beyond the nominal rectangle while the tab dimensions stay fixed.
 
 To compare both directions in a new document, pass these steps to `maccad_preview_plan`. Both pockets use a 24 × 16 mm tab and a shared cutter diameter.
 
@@ -2774,7 +2774,7 @@ Change `turn` to 190° and `guide_diameter` to 42 mm with `maccad_set_parameters
 
 #### Sketch a belt path
 
-Use `shape: "belt"` to draw a closed, uncrossed path around two pulleys. Two straight runs meet the contact arcs tangentially. These `maccad_preview_plan` steps build a belt 2 mm thick and 6 mm wide. For a complete drive, open [Algedi Belt Drive](../Examples/README.md#174-algedi-belt-drive).
+Use `shape: "belt"` to draw a closed, uncrossed path around two pulleys. Two straight runs meet the contact arcs tangentially. These `maccad_preview_plan` steps build a belt 2 mm thick and 6 mm wide. For a complete drive, open [Algedi Belt Drive](../Examples/collections/gears.md#174-algedi-belt-drive).
 
 ```json
 [
@@ -2799,7 +2799,7 @@ Increase `spacing` to 64 mm after applying the plan. Read the solved sketch with
 
 #### Sketch a keyhole slot
 
-Use `keyhole` for a mounting slot with a round entry and a narrower neck. This plan cuts two openings in a 60 × 40 × 3 mm panel. The first slot points up and the second points right. Try the steps in an empty document or open [Phecda Keyhole Panel](../Examples/README.md#172-phecda-keyhole-panel) to inspect a complete example.
+Use `keyhole` for a mounting slot with a round entry and a narrower neck. This plan cuts two openings in a 60 × 40 × 3 mm panel. The first slot points up and the second points right. Try the steps in an empty document or open [Phecda Keyhole Panel](../Examples/collections/panels.md#172-phecda-keyhole-panel) to inspect a complete example.
 
 ```json
 [
@@ -2888,7 +2888,7 @@ For an existing hub, add the bore to its sketch with an `addProfile` edit. The r
 
 #### Turn a keyway
 
-Open a copy of [Celaeno Keyed Rotor](../Examples/README.md#187-celaeno-keyed-rotor). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `key_angle` from 25° to 115° and apply the ready plan. The shaft seat and hub slot turn a quarter revolution together.
+Open a copy of [Celaeno Keyed Rotor](../Examples/collections/hardware.md#187-celaeno-keyed-rotor). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `key_angle` from 25° to 115° and apply the ready plan. The shaft seat and hub slot turn a quarter revolution together.
 
 For a [custom keyway angle](sketching.md#turn-a-keyway), omit `side` and set `angleDegrees` to a number or formula strictly between 0° and 360°. Measure counterclockwise from sketch +X toward the floor midpoint. To point along +X, use `"side":"right"` alone.
 
@@ -2935,7 +2935,7 @@ All five lengths accept formulas, including the center coordinates. For example,
 
 #### Turn a splined shaft
 
-Open a copy of [Alzirr Indexed Coupling](../Examples/README.md#186-alzirr-indexed-coupling). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `clocking` from 12° to 32° and apply the ready plan. The shaft and socket turn 20° together. Each tooth stays aligned with its opening.
+Open a copy of [Alzirr Indexed Coupling](../Examples/collections/hardware.md#186-alzirr-indexed-coupling). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `clocking` from 12° to 32° and apply the ready plan. The shaft and socket turn 20° together. Each tooth stays aligned with its opening.
 
 Use [`angleDegrees`](sketching.md#turn-a-splined-shaft) to set the first tooth's centerline counterclockwise from sketch +X. Enter a number or angle formula strictly between 0° and 360°. Omit the field to point the first tooth along +X.
 
@@ -2983,7 +2983,7 @@ Use `maccad_plan_status` to review the downstream geometry before Apply. Invalid
 
 ### Resize an existing rectangle
 
-To [enlarge the pocket in Face-Offset Fixture](../Examples/README.md#enlarge-the-pocket-on-example-13), find **Pocket Profile** with `maccad_get_model`. Pass this edit alone in `edits` to `maccad_edit_sketch_geometry` with the document, revision and sketch ID.
+To [enlarge the pocket in Face-Offset Fixture](../Examples/collections/start.md#enlarge-the-pocket-on-example-13), find **Pocket Profile** with `maccad_get_model`. Pass this edit alone in `edits` to `maccad_edit_sketch_geometry` with the document, revision and sketch ID.
 
 ```json
 [{"type":"resizeRectangle","widthMM":21,"heightMM":26}]
@@ -2995,7 +2995,7 @@ Supply both dimensions in millimeters. If several rectangles qualify, include `e
 
 Use `copyGeometry` as the only edit in a `maccad_edit_sketch_geometry` step. Give the destination sketch ID in `sketch`, supply the selected source entity IDs, and use `translationMM` for an XY shift in local sketch coordinates. Omit `sourceSketch` to copy within the destination. Supply another solved sketch in the same document to transfer a profile across planes. This uses the desktop paste rules without accessing the system clipboard.
 
-For [First Plate](../Examples/README.md#copy-a-parameter-driven-bore-on-example-01), start with the constrained bore from step 1 of the exercise. Read the circle ID with `maccad_get_sketch`. Use this edit to place a second bore 36 mm to its right.
+For [First Plate](../Examples/collections/start.md#copy-a-parameter-driven-bore-on-example-01), start with the constrained bore from step 1 of the exercise. Read the circle ID with `maccad_get_sketch`. Use this edit to place a second bore 36 mm to its right.
 
 ```json
 {"type":"copyGeometry","entities":["<circle ID>"],"translationMM":[36,0]}
@@ -3009,7 +3009,7 @@ Apply the plan. Repeat with both circle IDs and `translationMM` of `[0,20]`. Che
 
 Use `maccad_edit_sketch_geometry` to add a linked pattern. Select whole source curves. Counts include the original. Each layout field accepts a number or a formula string. Lengths are in millimeters and sweeps are in degrees. For a full turn, MacCad spaces the copies evenly. On a partial turn, the last copy sits at the end of the sweep.
 
-These edits reproduce [Carina](../Examples/README.md#42-carina-index-dial) on two separate sketches. Create the named parameters first. Use the aliases returned by your sketch creation steps.
+These edits reproduce [Carina](../Examples/collections/clocks.md#42-carina-index-dial) on two separate sketches. Create the named parameters first. Use the aliases returned by your sketch creation steps.
 
 ```json
 [
@@ -3022,7 +3022,7 @@ Inspect `patterns` in the result. Each pattern includes `patternID`, `type`, `la
 
 ### Rotate a rectangular sketch pattern
 
-Open a copy of [Rukbat Vent Panel](../Examples/README.md#196-rukbat-vent-panel). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `slant` from 15° to −15°. The [grid](sketching.md#rotate-a-rectangular-sketch-pattern) tilts the other way. The original stays put and every vent keeps its orientation.
+Open a copy of [Rukbat Vent Panel](../Examples/collections/panels.md#196-rukbat-vent-panel). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `slant` from 15° to −15°. The [grid](sketching.md#rotate-a-rectangular-sketch-pattern) tilts the other way. The original stays put and every vent keeps its orientation.
 
 In an empty document, pass these steps to `maccad_preview_plan`. A positive `layout.angleDegrees` turns both spacing directions counterclockwise from the sketch axes. The negative row spacing places the second row below the first in the rotated grid.
 
@@ -3052,12 +3052,12 @@ Use `mirror` in `maccad_edit_sketch_geometry` with a straight line as `axis` and
 
 The default linked mirror follows the original curves and axis. Inspect `mirrors` for `mirrorID`, `axis`, ordered `sourceIDs` and corresponding `copyIDs`. To change the axis, use `replaceMirrorAxis` with `mirrorID` and the new `axis`. The reflected entities keep their IDs. Use `removeMirror` with the ID to drop the copies.
 
-- **Detach a link.** Use `detachMirror` with `mirrorID` to keep the reflected geometry at its current dimensions. Try the two bore sizes in [Gemini](../Examples/README.md#43-gemini-port-bridge).
+- **Detach a link.** Use `detachMirror` with `mirrorID` to keep the reflected geometry at its current dimensions. Try the two bore sizes in [Gemini](../Examples/collections/fixtures.md#43-gemini-port-bridge).
 - **Copy constraints at creation.** Set `linked: false` on `mirror` to create independent curves with compatible constraints and formulas. Include every curve needed by those constraints. A copied named radius still follows that parameter. Inspect `independentMirrors` for maps from original to copied entity and constraint IDs.
 
 ### Offset a closed sketch outline
 
-Use `offsetOutline` in `maccad_edit_sketch_geometry`. Select one `entity` on the closed boundary. Supply a positive `distance` in mm or as a length expression. Use `outward: false` for an inset. The following step creates the inner boundary of the [Gemini rim](../Examples/README.md#widen-the-perimeter-rim) before extrusion.
+Use `offsetOutline` in `maccad_edit_sketch_geometry`. Select one `entity` on the closed boundary. Supply a positive `distance` in mm or as a length expression. Use `outward: false` for an inset. The following step creates the inner boundary of the [Gemini rim](../Examples/collections/fixtures.md#widen-the-perimeter-rim) before extrusion.
 
 ```json
 {"command":"maccad_edit_sketch_geometry","as":"edge","arguments":{"sketch":"$lip","edits":[{"type":"offsetOutline","entity":"$lip.entityIDs.seg0","distance":"rim_width","outward":false}]}}
@@ -3071,7 +3071,7 @@ The default link follows its source and the named dimension. Read `outlines` for
 
 ### Transform sketch curves
 
-Use `translate`, `rotate` and `scale` in `maccad_edit_sketch_geometry`. Select whole curves by ID. Use coordinates in the local sketch plane, millimeters for length and degrees for rotation. The default pivot is the sketch origin. Edits run in order. This plan step uses the source IDs from a circular pattern receipt to reshape all [Carina windows](../Examples/README.md#angle-the-index-windows).
+Use `translate`, `rotate` and `scale` in `maccad_edit_sketch_geometry`. Select whole curves by ID. Use coordinates in the local sketch plane, millimeters for length and degrees for rotation. The default pivot is the sketch origin. Edits run in order. This plan step uses the source IDs from a circular pattern receipt to reshape all [Carina windows](../Examples/collections/clocks.md#angle-the-index-windows).
 
 ```json
 {"command":"maccad_edit_sketch_geometry","arguments":{"sketch":"$slots","edits":[
@@ -3087,7 +3087,7 @@ Here `$slots` is the source sketch and `$windows` is the result of adding its ci
 
 Choose two straight profile lines meeting at a corner. Use their ordered IDs in `entities`. A fillet takes a `radius`. For a chamfer, specify `firstSetback` along the first line and optionally `secondSetback` along the second line. Omitting the second uses equal setbacks. Each field accepts millimeters or a length expression.
 
-For [First Plate](../Examples/README.md#finish-opposite-corners-on-example-01), use the four line IDs in **Dimensioned Rectangle** from `maccad_get_model`. Call `maccad_edit_sketch_geometry` with the live document, revision, sketch ID and these edits.
+For [First Plate](../Examples/collections/start.md#finish-opposite-corners-on-example-01), use the four line IDs in **Dimensioned Rectangle** from `maccad_get_model`. Call `maccad_edit_sketch_geometry` with the live document, revision, sketch ID and these edits.
 
 ```json
 [
@@ -3102,7 +3102,7 @@ Changing the outer boundary can give a New Body extrusion a new identity. Check 
 
 ### Trim and extend sketch curves
 
-In [Vesper Inlay Gauge](../Examples/README.md#44-vesper-inlay-gauge), find **Inlay layout** with `maccad_get_model`. Pass its sketch ID, current revision, document and these ordered `edits` to `maccad_edit_sketch_geometry`. Substitute the bottom and top line IDs from the sketch.
+In [Vesper Inlay Gauge](../Examples/collections/inspection.md#44-vesper-inlay-gauge), find **Inlay layout** with `maccad_get_model`. Pass its sketch ID, current revision, document and these ordered `edits` to `maccad_edit_sketch_geometry`. Substitute the bottom and top line IDs from the sketch.
 
 ```json
 [
@@ -3117,7 +3117,7 @@ Inspect `spanEdits` before applying. Each entry reports the removed or added cur
 
 ### Add a missing closing edge
 
-For [Argo Transfer Link](../Examples/README.md#45-argo-transfer-link), pass the ID of **Transfer link** with the current document and revision to `maccad_edit_sketch_geometry`. Use `"edits":[{"type":"closeGap"}]` as a separate step. MacCad finds two open ends on one continuous line or arc chain, skips construction geometry and checks that a straight closure makes a single region and a valid solid.
+For [Argo Transfer Link](../Examples/collections/hardware.md#45-argo-transfer-link), pass the ID of **Transfer link** with the current document and revision to `maccad_edit_sketch_geometry`. Use `"edits":[{"type":"closeGap"}]` as a separate step. MacCad finds two open ends on one continuous line or arc chain, skips construction geometry and checks that a straight closure makes a single region and a valid solid.
 
 Review `closingEdge.startMM` and `closingEdge.endMM`. In Argo these are (−32, −12) and (32, −12) in either order. The receipt gives the new line's `entityID` and both coincident `constraintIDs`. To extrude in the same preview, name the edit step `fixed` and use `"sketch":"$fixed"` with `"distance":6` in the following `maccad_extrude` step. Apply or cancel both changes together.
 
@@ -3125,7 +3125,7 @@ Review `closingEdge.startMM` and `closingEdge.endMM`. In Argo these are (−32, 
 
 Use `addGeometry` in `maccad_edit_sketch_geometry` to add points, lines, circles, arcs or splines to the existing sketch. Each entry in `geometry` uses the same fields as an entity in `maccad_create_sketch_geometry`, including optional `construction`. Give each new entity a unique alias. Later `addConstraint` edits in this call can mix these aliases with persistent IDs from the original sketch.
 
-After [closing and extruding the Argo link](../Examples/README.md#45-argo-transfer-link), read the two arc IDs from **Transfer link** with `maccad_get_model`. Replace the placeholders in this `edits` array. Identify each arc by its center.
+After [closing and extruding the Argo link](../Examples/collections/hardware.md#45-argo-transfer-link), read the two arc IDs from **Transfer link** with `maccad_get_model`. Replace the placeholders in this `edits` array. Identify each arc by its center.
 
 ```json
 [
@@ -3140,11 +3140,11 @@ After [closing and extruding the Argo link](../Examples/README.md#45-argo-transf
 ]
 ```
 
-The preview maps aliases to persistent IDs in `entityIDs` and `constraintIDs`. Check the rebuilt link volume of **10,987.858 mm³**. After Apply, use the returned `constraintIDs.size` in a `setDimension` edit with `field` set to `scalar` and `value` set to 6. Both bores enlarge together and the volume falls to **10,573.168 mm³**. [See the result](../Examples/README.md#bore-both-ends-of-the-link).
+The preview maps aliases to persistent IDs in `entityIDs` and `constraintIDs`. Check the rebuilt link volume of **10,987.858 mm³**. After Apply, use the returned `constraintIDs.size` in a `setDimension` edit with `field` set to `scalar` and `value` set to 6. Both bores enlarge together and the volume falls to **10,573.168 mm³**. [See the result](../Examples/collections/hardware.md#bore-both-ends-of-the-link).
 
 ### Project a single edge
 
-To [move the opening in Argo](../Examples/README.md#move-one-opening-between-bearing-seats), first close the link and extrude its blank. Read each seat's circular edges with `maccad_get_topology` using `kind` set to `edge`, `filter` set to `{"curve":"circle"}` and `beforeFeatureID` set to the **Transfer link** sketch ID. Choose the 5 mm radius rim with center Z = 20 mm on each seat. Use the returned historical `selector` as `edge` in `maccad_edit_sketch_geometry`.
+To [move the opening in Argo](../Examples/collections/hardware.md#move-one-opening-between-bearing-seats), first close the link and extrude its blank. Read each seat's circular edges with `maccad_get_topology` using `kind` set to `edge`, `filter` set to `{"curve":"circle"}` and `beforeFeatureID` set to the **Transfer link** sketch ID. Choose the 5 mm radius rim with center Z = 20 mm on each seat. Use the returned historical `selector` as `edge` in `maccad_edit_sketch_geometry`.
 
 ```json
 {"type":"projectEdge","id":"bore","edge":{"body":"<Seat 1>","featureID":"<writer>","reference":"<rim>"},"construction":false}
@@ -3162,7 +3162,7 @@ A replacement preserves the projected entity ID. Use `construction: true` when a
 
 Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` selector and `entities: []` to start a sketch from a parallel face with its openings. To add the same geometry to an existing sketch use `projectFaceBoundary` with `face` in `maccad_edit_sketch_geometry`. Review the plan's `projectedEntityIDs`. A saved sketch also records these IDs in its inputs with `role: "projection"` and `entityId`.
 
-On [Eclipse](../Examples/README.md#30-eclipse-aperture-stack), use the ID of **Upper linked outline** as `sketch`. Send a `replaceFaceBoundary` edit with all 25 projected IDs in `entities` and the **Base aperture plate** body's `start` cap as `face`. The order of the IDs is immaterial. Check the preview before Apply. Missing curves, extra openings, duplicate links and changes to the projected outline fail before the model changes.
+On [Eclipse](../Examples/collections/products.md#30-eclipse-aperture-stack), use the ID of **Upper linked outline** as `sketch`. Send a `replaceFaceBoundary` edit with all 25 projected IDs in `entities` and the **Base aperture plate** body's `start` cap as `face`. The order of the IDs is immaterial. Check the preview before Apply. Missing curves, extra openings, duplicate links and changes to the projected outline fail before the model changes.
 
 Send `detachProjections` with the same IDs to release the whole outline in one plan. After Apply the guide's [parameter exercise](sketching.md#replace-or-detach-a-linked-boundary) leaves the upper aperture unchanged.
 
@@ -3170,7 +3170,7 @@ Send `detachProjections` with the same IDs to release the whole outline in one p
 
 Use the full catalog or launch MacCad 0.22.0 with `--mcp --mcp-tools spatial`. Call `maccad_new_document`. Supply the open `document` and current `revision` alongside the fields in each example. These are individual tool calls. To check a result first, add `preview: true`. A preview leaves the revision unchanged. Use the committed response’s revision for the next edit.
 
-Call `maccad_sketch_3d` with the [Lira supply route](../Examples/README.md#253-lira-spatial-routes).
+Call `maccad_sketch_3d` with the [Lira supply route](../Examples/collections/surface.md#253-lira-spatial-routes).
 
 ```json
 {
@@ -3199,7 +3199,7 @@ Expect a `bodyID`, a separate sweep `featureID` and about **6,592 mm³** in `vol
 
 ### Adjust a blade at an intermediate section
 
-On a copy of [Vento](../Examples/README.md#263-vento-impeller), get the **Blade 01** ID from `maccad_get_model`. Call `maccad_spatial_loft` with `document`, `revision` and `featureID`. In `design.controls`, change the first scale from **2.15** to **1.45**. Send the entire updated array alongside the same three fields. Compare the returned volume and repeat without preview to commit.
+On a copy of [Vento](../Examples/collections/flow.md#263-vento-impeller), get the **Blade 01** ID from `maccad_get_model`. Call `maccad_spatial_loft` with `document`, `revision` and `featureID`. In `design.controls`, change the first scale from **2.15** to **1.45**. Send the entire updated array alongside the same three fields. Compare the returned volume and repeat without preview to commit.
 
 ```json
 {
@@ -3223,7 +3223,7 @@ python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-spatial-examples.p
 
 ### Inspect a bent tube
 
-On a copy of [Savona](../Examples/README.md#259-savona-intercooler), find **Primary route** in the manifest. Use `maccad_sketch_3d` with just `document`, `revision` and the sketch `featureID` to inspect its current definition. `sketch.stations` contains the editable inputs. `stationsMM` gives the solved intersections. For a straight-leg path, `schedule.lengthMM` gives the sum of tangent runs and circular arcs. `schedule.legs` includes endpoints, lengths, and the bend center and normal when present.
+On a copy of [Savona](../Examples/collections/transport.md#259-savona-intercooler), find **Primary route** in the manifest. Use `maccad_sketch_3d` with just `document`, `revision` and the sketch `featureID` to inspect its current definition. `sketch.stations` contains the editable inputs. `stationsMM` gives the solved intersections. For a straight-leg path, `schedule.lengthMM` gives the sum of tangent runs and circular arcs. `schedule.legs` includes endpoints, lengths, and the bend center and normal when present.
 
 1. Copy the second item in `sketch.stations`. Change only its `bendRadius` to **13**. Pass the resulting object as `station` and specify `stationNumber: 2`. Preview, check the new centerline length of **964.814 mm**, then apply without the preview flag.
 2. For related dimensions, use `reference` to select an earlier leg by the one-based station number at its end. Omit it for the preceding leg. Use `equalLength: true` in place of `length`. For a driven turn use `relation: "angle"` and `angleDegrees` strictly between 0 and 180.
@@ -3231,7 +3231,7 @@ On a copy of [Savona](../Examples/README.md#259-savona-intercooler), find **Prim
 
 ### Drive a linked 3D station
 
-In [Volta](../Examples/README.md#267-volta-induction-coil), inspect **Winding** with `maccad_sketch_3d`. Station 2 has these fields.
+In [Volta](../Examples/collections/cooling.md#267-volta-induction-coil), inspect **Winding** with `maccad_sketch_3d`. Station 2 has these fields.
 
 ```json
 {"point":[0,0,4],"link":{"kind":"rotate","source":1,"axis":"z","degrees":90},"bendRadius":31}
@@ -3254,14 +3254,14 @@ To insert before a station, send `stationAction: "insert"`, `stationNumber` and 
 
 ### Control a cubic loft and swept duct
 
-On a copy of [Scirocco](../Examples/README.md#268-scirocco-vector-nozzle), inspect **Petal 01** with `maccad_spatial_loft` using `document`, `revision` and `featureID`. Add `startNormal: 0.94` and `preview: true`. Expect **5,302.20 mm³**. Apply without preview. Use the resulting revision and the **Jacket 01** feature ID to preview `endHeightScale: 1.9`. Expect **1,388.93 mm³**.
+On a copy of [Scirocco](../Examples/collections/transport.md#268-scirocco-vector-nozzle), inspect **Petal 01** with `maccad_spatial_loft` using `document`, `revision` and `featureID`. Add `startNormal: 0.94` and `preview: true`. Expect **5,302.20 mm³**. Apply without preview. Use the resulting revision and the **Jacket 01** feature ID to preview `endHeightScale: 1.9`. Expect **1,388.93 mm³**.
 
 - For `profile: "sections"`, set `cubic: true` and leave `ruled` off. With no rails use `startNormal` and `endNormal` from 0 to 3. Zero selects automatic derivatives. With rails, leave both at zero and edit each rail's tangents to shape its exact cubic edge.
 - For variable sweeps, set `ease: true` to blend the controls. Add `heightScale` to a noncircular control or `endHeightScale` to override the uniform scale along section Y. Send `clearEndHeight: true` to relink the outlet. `offset: [x,y]` inside each control and `endOffset: [x,y]` shift the section in its twisted frame in millimeters. Supply the full `controls` array when editing intermediate sections.
 
 ### Reshape Bellini through MCP
 
-Open a copy of [Bellini](../Examples/README.md#258-bellini-espresso-machine) with `maccad_open_document`. Read `manifest.features` from `maccad_get_model`.
+Open a copy of [Bellini](../Examples/collections/products.md#258-bellini-espresso-machine) with `maccad_open_document`. Read `manifest.features` from `maccad_get_model`.
 
 1. Find **Walnut grip · Spine**. Pass its ID as `featureID` to `maccad_sketch_3d` with these five station points in order, each in a `point` object as above. Use **[64, −99, 138]**, **[89, −99, 138]**, **[121, −99, 145]**, **[143, −99, 138]**, **[153, −99, 138]**. The third Z coordinate was **138**. Preview should report about **91.044 mm** of sampled length. Repeat without preview.
 2. Check the rebuilt handle with `maccad_spatial_loft`. Supply the **Walnut grip** feature ID, spine ID in `sources`, `profile: "circle"`, `width: 23.6`, `endScale: 1.19` and `preview: true`. Expect about **47,872 mm³**.
@@ -3290,17 +3290,17 @@ Call `maccad_surface` with `document`, its current `revision` and the fields bel
 
 Heights run through each column from low to high V before advancing in U. Set `fill: true` on a patch for a boundary fill. Optional `origin`, `axisU` and `axisV` default to the origin, X and Y. For an existing Surface, pass its `featureID` and revision without a design to read the current definition and resolved heights. Choose a normalized `atV` within the trim interval and 4–128 `steps` per span. Read the comb samples in `section.spans`. Each entry in `section.seams` reports `gapMM`, `turnDegrees` and `curvatureJumpPerMM`. Send the edited design with the same feature ID to replace the panel.
 
-Try the first **Surface** in [Maris](../Examples/README.md#255-maris-continuity-study). Keep `atV` at 0.5. Change `design.continuity` from `G0` to `G1` and then `G2` in two previews. The tangent angle falls from 49.44° to zero in the first preview. The curvature difference falls from 0.02082 mm⁻¹ to zero in the second. [Read the curvature comb](solid-modeling.md#compare-curvature-across-a-join).
+Try the first **Surface** in [Maris](../Examples/collections/surface.md#255-maris-continuity-study). Keep `atV` at 0.5. Change `design.continuity` from `G0` to `G1` and then `G2` in two previews. The tangent angle falls from 49.44° to zero in the first preview. The curvature difference falls from 0.02082 mm⁻¹ to zero in the second. [Read the curvature comb](solid-modeling.md#compare-curvature-across-a-join).
 
 For a grid, set `design.rows` from 1 to 8 and supply up to eight patches per row, advancing U before V. Each patch still lists four columns of four heights. Optional `seamsU` and `seamsV` arrays override `continuity` along the corresponding direction. Supply one G0, G1 or G2 string per internal boundary. A four-column, three-row panel has three U joins and two V joins. For a tapered back, set `depth` at the start corner and `endDepths` to the three depths at (1,0), (0,1) and (1,1).
 
-Read [Ondine](../Examples/README.md#260-ondine-wave-panel) with `maccad_surface` using the first Surface’s `featureID`, `document`, `revision`, `atU: 0.5` and `atV: 0.5`. The response includes `section` along U, `crossSection` along V, and `probe` at their intersection. For each seam compare `normalTurnDegrees` and `curvatureJumpPerMM`. The probe gives `positionMM`, `normal`, `depthMM`, `minimumCurvaturePerMM`, `maximumCurvaturePerMM` and `gaussianPerMM2`. Leave out `design` and `subdivide` for a read-only call.
+Read [Ondine](../Examples/collections/surface.md#260-ondine-wave-panel) with `maccad_surface` using the first Surface’s `featureID`, `document`, `revision`, `atU: 0.5` and `atV: 0.5`. The response includes `section` along U, `crossSection` along V, and `probe` at their intersection. For each seam compare `normalTurnDegrees` and `curvatureJumpPerMM`. The probe gives `positionMM`, `normal`, `depthMM`, `minimumCurvaturePerMM`, `maximumCurvaturePerMM` and `gaussianPerMM2`. Leave out `design` and `subdivide` for a read-only call.
 
 Repeat with `subdivide: "V"` and `preview: true`. The 12 patches become 24 without changing the measured volume. Repeat without preview to commit. To change the taper on a copy, send the returned `design` with `endDepths: [5,7,13]` and the new revision. Omit `subdivide` this time. Midpoint depth rises from 6 to 7 mm.
 
 ### Edit freeform poles and wing planform
 
-On [Imola](../Examples/README.md#269-imola-front-wing), pass the first Surface feature ID, document and revision to `maccad_surface`. Add these fields to preview a 10 mm sweep reduction.
+On [Imola](../Examples/collections/transport.md#269-imola-front-wing), pass the first Surface feature ID, document and revision to `maccad_surface`. Add these fields to preview a 10 mm sweep reduction.
 
 ```json
 {"wing":{"sweepMM":22,"riseMM":9,"tipScale":0.72,"twistDegrees":-8,"symmetric":true},"preview":true}
@@ -3308,7 +3308,7 @@ On [Imola](../Examples/README.md#269-imola-front-wing), pass the first Surface f
 
 Supply a complete `wing` object on creation in `design.wing` or patch an existing feature with top-level `wing`. Use `clearWing: true` alone with the feature ID to remove the modifier. With `symmetric: false`, U=0 remains fixed. With `true`, U=0.5 remains fixed. Tip scale ranges from 0.01 to 10 and twist must be strictly between −90° and 90°.
 
-On a copy of [Monza](../Examples/README.md#264-monza-aerofoil), preview the following edit to its first Surface. Compare `probe.positionMM` in component coordinates with the last entry of `resolvedPolesMM` in the local frame. Expect **[133,13,30.5]** and **[269,57,4.5]** respectively. Repeat without preview to apply.
+On a copy of [Monza](../Examples/collections/transport.md#264-monza-aerofoil), preview the following edit to its first Surface. Compare `probe.positionMM` in component coordinates with the last entry of `resolvedPolesMM` in the local frame. Expect **[133,13,30.5]** and **[269,57,4.5]** respectively. Repeat without preview to apply.
 
 ```json
 {"atU":1,"atV":1,"pole":{"patch":32,"column":4,"row":4,"deltaMM":[-3,-1,1.5]},"preview":true}
@@ -3318,7 +3318,7 @@ Patch, column and row start at 1. A pole delta moves an independent control alon
 
 ### Inspect and adjust Mugello
 
-Open a copy of [Mugello](../Examples/README.md#272-mugello-rear-wing) and call `maccad_surface` with the document, current revision and **Overhanging flap** feature ID. Include these fields to preview the change.
+Open a copy of [Mugello](../Examples/collections/transport.md#272-mugello-rear-wing) and call `maccad_surface` with the document, current revision and **Overhanging flap** feature ID. Include these fields to preview the change.
 
 ```json
 {
@@ -3338,11 +3338,11 @@ To preview a longer return lip on the unchanged **Overhanging flap**, pass `exte
 
 ### Trim and blend Lesmo
 
-Use `maccad_surface` in the full or spatial catalog on [Lesmo](../Examples/README.md#274-lesmo-aero-cascade). Preview the other half of **Blade 1** with `keepUV: [0.5,0.05]`. Use `intersect` to inspect the crossing and `trimBy` to store a snapshot of the cutting face. For a curvature bridge between different axes, specify `join.fromEdge`, `toEdge`, `reach` and `endReach`. See [the complete arguments and expected volumes](solid-modeling.md#repeat-in-mcp).
+Use `maccad_surface` in the full or spatial catalog on [Lesmo](../Examples/collections/transport.md#274-lesmo-aero-cascade). Preview the other half of **Blade 1** with `keepUV: [0.5,0.05]`. Use `intersect` to inspect the crossing and `trimBy` to store a snapshot of the cutting face. For a curvature bridge between different axes, specify `join.fromEdge`, `toEdge`, `reach` and `endReach`. See [the complete arguments and expected volumes](solid-modeling.md#repeat-in-mcp).
 
 ### Solve and release a flap stay
 
-On a copy of [Imola](../Examples/README.md#269-imola-front-wing), [reduce the sweep](#edit-freeform-poles-and-wing-planform) to 22 mm and apply. Inspect **Stay 01** with `maccad_sketch_3d` using its `featureID`, `document` and the new `revision`. Add the following fields to change the distance without modifying the file.
+On a copy of [Imola](../Examples/collections/transport.md#269-imola-front-wing), [reduce the sweep](#edit-freeform-poles-and-wing-planform) to 22 mm and apply. Inspect **Stay 01** with `maccad_sketch_3d` using its `featureID`, `document` and the new `revision`. Add the following fields to change the distance without modifying the file.
 
 ```json
 {"constraintNumber":1,"constraint":{"kind":"distance","stations":[1,2],"value":20},"preview":true}
@@ -3368,7 +3368,7 @@ Use `constraints` for a complete list or `[]` to clear it. To edit one row, use 
 
 ### Sculpt and scan a panel through MCP
 
-On a copy of [Monza](../Examples/README.md#264-monza-aerofoil), find the first Surface feature in the manifest. Supply its `featureID`, `document` and `revision` to `maccad_surface` with these fields.
+On a copy of [Monza](../Examples/collections/transport.md#264-monza-aerofoil), find the first Surface feature in the manifest. Supply its `featureID`, `document` and `revision` to `maccad_surface` with these fields.
 
 ```json
 {
@@ -3401,7 +3401,7 @@ Open a copy of [Torino Crown](../Examples/262%20Torino%20Crown.maccad). Call `ma
 
 ### Program a wrapped pattern
 
-Read the final **Wrap** in [Orfeo](../Examples/README.md#266-orfeo-music-box) with `maccad_wrap`, passing just `document`, `revision` and `featureID`. The result reports 70 placed pins in `instanceCount`, with 50 cell numbers in `omitted`. Reading leaves the revision unchanged.
+Read the final **Wrap** in [Orfeo](../Examples/collections/music.md#266-orfeo-music-box) with `maccad_wrap`, passing just `document`, `revision` and `featureID`. The result reports 70 placed pins in `instanceCount`, with 50 cell numbers in `omitted`. Reading leaves the revision unchanged.
 
 Add `omitted: []`, `rowPhase: 0` and `preview: true`. Expect **120** pins, a **30°** pitch and **836.677 mm³** added to the blank barrel. Repeat without preview to apply. Save and reopen the copy to inspect the straight ranks.
 
@@ -3485,7 +3485,7 @@ Both `maccad_extrude` and `maccad_revolve` accept `thinWallPlacement` with `thin
 
 For `left` and `right`, MacCad chooses and saves a direction anchor on the path. To choose the direction yourself, pass a sketch curve ID as `thinWallAnchor`, for example `"$path.entityIDs.rail"` in a plan. Omit the anchor for all other placements.
 
-For a Join or Cut, pass a rectangular or circular `pattern` to repeat the tool within the extrusion. Counts include the seed. In [Lyra](../Examples/README.md#40-lyra-radial-grille), this plan step cuts all the slots at once. The centerline sketch lies on the upper face. Define the length `slot_width` and number `slot_count` first.
+For a Join or Cut, pass a rectangular or circular `pattern` to repeat the tool within the extrusion. Counts include the seed. In [Lyra](../Examples/collections/panels.md#40-lyra-radial-grille), this plan step cuts all the slots at once. The centerline sketch lies on the upper face. Define the length `slot_width` and number `slot_count` first.
 
 ```json
 {"command":"maccad_extrude","arguments":{"sketch":"$line","mode":"cut","target":"$blank.bodyID","direction":"reverse","termination":{"type":"throughAll"},"thinWallThickness":1.2,"pattern":{"type":"circular","count":28,"center":[0,0],"sweepDegrees":360},"formulas":{"thinWallThickness":"slot_width","instances":"slot_count"}}}
@@ -3495,7 +3495,7 @@ Use `distanceFormula` for fixed depth. The `formulas` object accepts active dime
 
 ### Draft a polygon
 
-To [draft a polygon](solid-modeling.md#taper-an-extrusion-or-cut), use one convex loop of 3 to 16 lines. The [Spica](../Examples/README.md#109-spica-segment-chuck) jaws use this plan step with a trapezoid sketch and a named angle of 9°. A negative angle widens the end.
+To [draft a polygon](solid-modeling.md#taper-an-extrusion-or-cut), use one convex loop of 3 to 16 lines. The [Spica](../Examples/collections/machine-tools.md#109-spica-segment-chuck) jaws use this plan step with a trapezoid sketch and a named angle of 9°. A negative angle widens the end.
 
 ```json
 {"command":"maccad_extrude","arguments":{"sketch":"$jaw","distance":18,"draftAngle":9,"formulas":{"draftAngle":"pull"},"name":"Jaw taper"}}
@@ -3516,13 +3516,13 @@ Use `maccad_create_sketch_geometry` with one of these supports. Omit `componentI
 - **Midplane** takes `midplane` as an ordered pair of planar face selectors. Both faces must be in one component on parallel, distinct planes. The first face sets the normal. An optional `offset` shifts the sketch from the midpoint.
 - **Angled plane** takes `angled` with `face`, `hinge`, signed `angleDegrees` (−180 to 180) and optional `angleFormula`. Use `maccad_get_planar_face` with `hinges: {}` to list straight edges. Pass the returned face `selector` and one `hinges.items[].selector` from the same body version. The directed edge from `startMM` to `endMM` sets local +X and the positive rotation axis. For a longer list, pass `hinges: {"offset": 50, "limit": 50}`. Pages can contain up to 100 entries.
 
-In [Solstice](../Examples/README.md#35-solstice-louver-bank), request the end cap of **Floating frame** with hinges enabled. Its 24 edges include four around each of the five louver openings. The five front edges carry the blades. Change the post height and blade angle as described in the example. If a support disappears, use [reference repair](#repair-a-native-reference).
+In [Solstice](../Examples/collections/panels.md#35-solstice-louver-bank), request the end cap of **Floating frame** with hinges enabled. Its 24 edges include four around each of the five louver openings. The five front edges carry the blades. Change the post height and blade angle as described in the example. If a support disappears, use [reference repair](#repair-a-native-reference).
 
 ### Sketch through three vertices
 
 Call `maccad_get_topology` with `kind: "vertex"` and `space: "authored"`. Pass three `items[].selector` objects as `vertices` in `maccad_create_sketch_geometry`, in the order **origin**, **+X direction**, **+Y side**. Omit `plane`, `support` and `componentID`. Each selector must include the body ID, producing feature ID and persistent reference. Choose noncollinear vertices in a single component. Sketch coordinates and plane offsets are local millimeters.
 
-To change the angle in [Altair Tilt Table](../Examples/README.md#33-altair-tilt-table), read the sketch ID of **Tilting grid**. Use that ID as `beforeFeatureID` on each topology query to inspect earlier stock, even if later operations changed it. Historical queries use authored coordinates. Set `expectedCount: 1` and filter by `nearPointMM` and `withinMM: 0.001`.
+To change the angle in [Altair Tilt Table](../Examples/collections/machine-tools.md#33-altair-tilt-table), read the sketch ID of **Tilting grid**. Use that ID as `beforeFeatureID` on each topology query to inspect earlier stock, even if later operations changed it. Historical queries use authored coordinates. Set `expectedCount: 1` and filter by `nearPointMM` and `withinMM: 0.001`.
 
 | Slot | Body | Point in mm |
 | --- | --- | --- |
@@ -3553,7 +3553,7 @@ To edit the gear in place, pass the saved feature ID as `replace`, supply the fu
 
 Use MacCad 0.8.0 or later for the keyway, hub and spoke fields below. Check the executable path in your [client configuration](#connect-a-client) if the tool schema lacks these fields.
 
-This plan step creates the gear blank for [Alphard](../Examples/README.md#211-alphard-keyed-gear). Its teeth follow a double helix while the slot runs straight through the full 18 mm face.
+This plan step creates the gear blank for [Alphard](../Examples/collections/gears.md#211-alphard-keyed-gear). Its teeth follow a double helix while the slot runs straight through the full 18 mm face.
 
 ```json
 {"command":"maccad_spur_gear","as":"gear",
@@ -3568,7 +3568,7 @@ Check `keywayWidthMM`, `keywayDepthMM` and `keywayAngleDegrees` in the ready pla
 
 #### Extend a gear hub
 
-Use this step to make the steel pinion blank from [Thuban Hub Drive](../Examples/README.md#212-thuban-hub-drive).
+Use this step to make the steel pinion blank from [Thuban Hub Drive](../Examples/collections/gears.md#212-thuban-hub-drive).
 
 ```json
 {"command":"maccad_spur_gear","as":"pinion",
@@ -3583,7 +3583,7 @@ Check `hubDiameterMM`, `hubStartMM`, `hubEndMM` and `overallWidthMM` in the prev
 
 #### Make a spoked gear
 
-This plan step makes the center gear of [Denebola Spoked Drive](../Examples/README.md#213-denebola-spoked-drive) before the circular grooves are cut.
+This plan step makes the center gear of [Denebola Spoked Drive](../Examples/collections/gears.md#213-denebola-spoked-drive) before the circular grooves are cut.
 
 ```json
 {"command":"maccad_spur_gear","as":"wheel",
@@ -3600,7 +3600,7 @@ Check `spokeCount`, `spokeWidthMM`, `windowInnerDiameterMM`, `windowOuterDiamete
 
 #### Mesh two helical gears
 
-Open a copy of [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 20° to 0° and apply the ready plan. Both gears now have straight teeth. Restore 20° to see the teeth lean in opposite directions. Pitch diameters and shaft spacing stay fixed.
+Open a copy of [Mirzam Helical Drive](../Examples/collections/gears.md#181-mirzam-helical-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 20° to 0° and apply the ready plan. Both gears now have straight teeth. Restore 20° to see the teeth lean in opposite directions. Pitch diameters and shaft spacing stay fixed.
 
 To build a pair in an empty document, send these steps to `maccad_preview_plan`. The gears have a transverse module of 2 mm and transverse pressure angle of 20°. Their axes are 40 mm apart. The mate's 9° phase places a gap opposite the first tooth at Z = 0.
 
@@ -3627,7 +3627,7 @@ After applying, look up each feature in `maccad_get_model`. The native `paramete
 
 #### Make a herringbone gear
 
-Open a copy of [Rotanev Herringbone Drive](../Examples/README.md#182-rotanev-herringbone-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 28° to −28°. Apply the ready plan. The chevrons reverse direction while the teeth at both end faces stay in place.
+Open a copy of [Rotanev Herringbone Drive](../Examples/collections/gears.md#182-rotanev-herringbone-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 28° to −28°. Apply the ready plan. The chevrons reverse direction while the teeth at both end faces stay in place.
 
 To build a single wheel, send these steps to `maccad_preview_plan` in an empty document. Set `herringbone: true` on an external gear or an [internal ring](#build-a-helical-ring-gear). The two halves meet at the center of the face width without a gap.
 
@@ -3665,7 +3665,7 @@ Pass these steps to `maccad_preview_plan` in a new document to build a 12-tooth 
 
 Read `profileShift` for the resolved coefficient and `profileShiftMM` for its product with the module. Here the radial shift is 0.60 mm. Check `rootDiameterMM` (20.2), `pitchDiameterMM` (24) and `tipDiameterMM` (29.2). Apply the plan, then set `pinion_shift` to **0.45**. The root and tip diameters grow to 20.8 and 29.8 mm. Use `maccad_get_topology` with `kind: "edge"` and `filter: {"curve":"circle"}` to check the new radii.
 
-In [Menkent Twin Pinion](../Examples/README.md#165-menkent-twin-pinion), change `pinion_shift` on a copy and compare the positive shift on the two pinions with the negative shift on their mating wheel. [Measure the gaps](#check-clearances-between-groups) after each change.
+In [Menkent Twin Pinion](../Examples/collections/gears.md#165-menkent-twin-pinion), change `pinion_shift` on a copy and compare the positive shift on the two pinions with the negative shift on their mating wheel. [Measure the gaps](#check-clearances-between-groups) after each change.
 
 #### Create an internal ring gear
 
@@ -3697,7 +3697,7 @@ Change `ring_wall` to 5 mm with `maccad_set_parameters`. The outside diameter gr
 
 #### Build a helical ring gear
 
-Open a copy of [Dabih Planetary Drive](../Examples/README.md#195-dabih-planetary-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 25° to −25°. The chevrons reverse throughout the drive while the teeth at both end faces stay in place.
+Open a copy of [Dabih Planetary Drive](../Examples/collections/gears.md#195-dabih-planetary-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 25° to −25°. The chevrons reverse throughout the drive while the teeth at both end faces stay in place.
 
 To build the gears in a new document, send these steps to `maccad_preview_plan`. With all +Z axes aligned, use the **same signed angle** on the [ring and planet](solid-modeling.md#build-a-helical-ring-gear) and the opposite angle on the sun. Match the transverse module and pressure angle. Align the midplanes of all three herringbone gears.
 
@@ -3789,7 +3789,7 @@ To try another position, set the rack's `travel` to 6.283185307 mm and the pinio
 
 #### Mesh a helical rack
 
-Open a copy of [Kochab Rack Drive](../Examples/README.md#183-kochab-rack-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to set `helix` from 24° to 0°. Apply the ready plan. The chevrons straighten and the backing shortens as the extra stock for the angled teeth disappears.
+Open a copy of [Kochab Rack Drive](../Examples/collections/gears.md#183-kochab-rack-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to set `helix` from 24° to 0°. Apply the ready plan. The chevrons straighten and the backing shortens as the extra stock for the angled teeth disappears.
 
 With the pinion on the rack's +Y side and both +Z axes aligned, use the **same signed helix angle** for the rack and pinion. Match their transverse module and pressure angle. For a [herringbone pinion](#make-a-herringbone-gear), set `herringbone: true` on both parts and align the centers of their face widths.
 
@@ -3830,7 +3830,7 @@ Try these steps in an empty document. The middle tooth sits at X = 4 mm.
 
 The preview reports `leftExtensionMM` of 8 and `rightExtensionMM` of 14. The teeth span nine pitches, so `toothedLengthMM` is about 56.549 mm and the overall `lengthMM` is about 78.549 mm. The signed X limits are `leftEndMM` ≈ −32.274 and `rightEndMM` ≈ 46.274.
 
-After applying, change `mount_pad` to 18 mm. Only the left end moves, adding 10 × 4 × 8 = 320 mm³ of stock. To remove the extensions with `replace`, resend the full rack definition, omit both extension inputs and clear their formulas. Try the editable [Rasalas Rack Slide](../Examples/README.md#171-rasalas-rack-slide) to see the mounting stock on a finished part.
+After applying, change `mount_pad` to 18 mm. Only the left end moves, adding 10 × 4 × 8 = 320 mm³ of stock. To remove the extensions with `replace`, resend the full rack definition, omit both extension inputs and clear their formulas. Try the editable [Rasalas Rack Slide](../Examples/collections/gears.md#171-rasalas-rack-slide) to see the mounting stock on a finished part.
 
 ### Create and edit a helical coil
 
@@ -3898,7 +3898,7 @@ Try these plan steps in an empty document. The 6 mm wide strip advances 4 mm per
 
 Check for `section: "rectangularStrip"`, `stripWidthMM: 6`, `stripThicknessMM: 1.25`, `riseMM: 5` and `innerDiameterMM: 24`. The tilted outer corners make `outerDiameterMM` slightly larger than 36 mm. Increase `gauge` to 1.5 mm to thicken the strip while keeping the same centerline. The volume increases by 20%.
 
-To switch back to round wire, replace the feature with the same mean diameter, pitch and turns, set `wireDiameter` to 2, omit `stripThickness` and send `"formulas":{}`. For a complete model, open [Hamal Strip Spring](../Examples/README.md#167-hamal-strip-spring).
+To switch back to round wire, replace the feature with the same mean diameter, pitch and turns, set `wireDiameter` to 2, omit `stripThickness` and send `"formulas":{}`. For a complete model, open [Hamal Strip Spring](../Examples/collections/hardware.md#167-hamal-strip-spring).
 
 #### Taper a coil
 
@@ -3962,11 +3962,11 @@ Use the returned `size` key with `maccad_socket_head_fastener`, a Hole `preset` 
 
 Supply `length` in mm, optionally with `lengthFormula`. To change a saved blank's size or length, pass its feature ID as `replace` and omit `componentID`. Resend the formula to keep it. A literal length alone replaces the formula. Apply or cancel the plan after reviewing `size`, `lengthMM` and `bodyID`. The smooth blank supports clearance checks. Use [Thread](#model-a-thread-from-a-cylindrical-wall) to add helical geometry.
 
-In [Vela](../Examples/README.md#37-vela-hardware-rail), change `grip` to 24 mm and compare the measured gaps with half the difference between `clearanceMM` and `nominalDiameterMM`.
+In [Vela](../Examples/collections/hardware.md#37-vela-hardware-rail), change `grip` to 24 mm and compare the measured gaps with half the difference between `clearanceMM` and `nominalDiameterMM`.
 
 #### Fit a socket head
 
-Open a copy of [Marfik Clamp](../Examples/README.md#190-marfik-clamp). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `lift` from 0 mm to 12 mm and apply the ready plan. One M6 fastener rises to reveal the counterbore. The other three stay flush. Reset `lift` to 0 mm to seat the head between Z = 11 mm and Z = 17 mm.
+Open a copy of [Marfik Clamp](../Examples/collections/fixtures.md#190-marfik-clamp). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `lift` from 0 mm to 12 mm and apply the ready plan. One M6 fastener rises to reveal the counterbore. The other three stay flush. Reset `lift` to 0 mm to seat the head between Z = 11 mm and Z = 17 mm.
 
 Pass `{"size":"m6"}` to `maccad_hardware_catalog`. The [socket-head clearance preset](solid-modeling.md#fit-a-socket-head) links three dimensions to the selected size.
 
@@ -4001,7 +4001,7 @@ Apply the plan. Call `maccad_measure` with `kind: "clearance"`, the plate ID as 
 
 #### Seat a fastener
 
-In a copy of [Alphecca Sliding Clamp](../Examples/README.md#191-alphecca-sliding-clamp), change `station` from 22 mm to 38 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). Both M6 screws on the red slide follow their counterbores by 16 mm. The [seat](solid-modeling.md#seat-a-fastener) stores an edge reference, so the original search coordinates only matter when you choose the rim.
+In a copy of [Alphecca Sliding Clamp](../Examples/collections/fixtures.md#191-alphecca-sliding-clamp), change `station` from 22 mm to 38 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). Both M6 screws on the red slide follow their counterbores by 16 mm. The [seat](solid-modeling.md#seat-a-fastener) stores an edge reference, so the original search coordinates only matter when you choose the rim.
 
 To try this on the plate from [Fit a socket head](#fit-a-socket-head), insert these two steps at the end of that plan before previewing it. The right counterbore has two concentric circular edges at [14, 0, 0] mm. Select the inner one by its 3.3 mm radius. `expectedCount` stops the plan if the selection is ambiguous.
 
@@ -4027,7 +4027,7 @@ To edit, pass `replace` with the fastener feature ID, `size` and `length`. Resen
 
 Catalog and left-hand threads have entry relief. For custom right-hand threads, include `startOffset` (even zero) for relief or omit it to start at the rim. Formula keys are `length`, `startOffset` with relief, and `nominalDiameter` and `pitch` with custom sizes. See [thread length and runout](solid-modeling.md#model-a-thread).
 
-To reverse [both threads in example 10](../Examples/README.md#reverse-the-metric-thread-pair), pass each saved thread's feature ID as `beforeFeatureID` on both queries. Match the saved rim reference. Create two `maccad_thread` steps with their respective `support`, `replace` set to the original thread feature ID, `size: "m10"`, `hand: "left"`, `length: 4.5`, `startOffset: 0.5` and `formulas: {"length":"engagement"}`. Apply both changes together. To clear existing formulas during replacement, explicitly pass `formulas: {}`.
+To reverse [both threads in example 10](../Examples/collections/start.md#reverse-the-metric-thread-pair), pass each saved thread's feature ID as `beforeFeatureID` on both queries. Match the saved rim reference. Create two `maccad_thread` steps with their respective `support`, `replace` set to the original thread feature ID, `size: "m10"`, `hand: "left"`, `length: 4.5`, `startOffset: 0.5` and `formulas: {"length":"engagement"}`. Apply both changes together. To clear existing formulas during replacement, explicitly pass `formulas: {}`.
 
 ### Fit a part around a source body
 
@@ -4047,13 +4047,13 @@ Omit formulas for literal millimeters. Check the resolved `fit`, `bodyID` and `t
 
 New fits follow the source pose by default. Set `followsSource: false` to hold the current placement while still updating dimensions. An edited fit keeps the previous follow setting unless you change it.
 
-Try the [Kepler Fit Kit](../Examples/README.md#36-kepler-fit-kit). After changing the parameters, call `maccad_measure` with `kind: "clearance"`, `body` and `otherBody` for each matched pair. Expect `distanceMM` of 3 and `overlapMM3` of 0.
+Try the [Kepler Fit Kit](../Examples/collections/hardware.md#36-kepler-fit-kit). After changing the parameters, call `maccad_measure` with `kind: "clearance"`, `body` and `otherBody` for each matched pair. Expect `distanceMM` of 3 and `overlapMM3` of 0.
 
 ### Repeat a machining feature
 
 `maccad_repeat_feature` creates an associative repeat from a single-center Hole (except To Face), a fixed-depth Extrude Cut or a single-stock fixed-depth Extrude Join. Use the source **feature** ID. The native evaluator follows the stock through intervening edits and rigid moves. Changing the original machining dimensions updates its copies.
 
-For a new circular repeat like **Radial vanes** in [Helios](../Examples/README.md#34-helios-impeller), supply the current document and revision with these arguments.
+For a new circular repeat like **Radial vanes** in [Helios](../Examples/collections/flow.md#34-helios-impeller), supply the current document and revision with these arguments.
 
 ~~~json
 {
@@ -4090,13 +4090,13 @@ For a fixed-depth pocket on an XY sketch with a named `slope` parameter, supply 
 
 At `16 deg`, the last pocket lands 3.31 mm left and 11.54 mm above the source. Check `arrangement`, `spacingMM` and `gridAngleDegrees` in the preview result. To fix the direction, replace `formulas` with `"angleDegrees":16` when creating the repeat. For a circular repeat use `sweepDegrees` and omit both linear angle inputs.
 
-On a copy of [Acamar Cooling Bridge](../Examples/README.md#198-acamar-cooling-bridge), use `maccad_set_parameters` to change `slope` from `16 deg` to `-16 deg`. The row tilts the other way around the middle fin. The seed sketches also use `slope` to keep the array centered. See [Angle a linear feature repeat](solid-modeling.md#angle-a-linear-feature-repeat) for the editor controls.
+On a copy of [Acamar Cooling Bridge](../Examples/collections/cooling.md#198-acamar-cooling-bridge), use `maccad_set_parameters` to change `slope` from `16 deg` to `-16 deg`. The row tilts the other way around the middle fin. The seed sketches also use `slope` to keep the array centered. See [Angle a linear feature repeat](solid-modeling.md#angle-a-linear-feature-repeat) for the editor controls.
 
 ### Capture intersecting stock
 
 For a new fixed-depth Extrude Join or Cut, Through All Cut, Revolve Join or Cut, or sketch-plane Hole, set `captureTargets: true` and omit `target`, `targets` and `preview`. MacCad opens a modeling plan. A Join can name a captured `primaryTarget` to keep its body ID.
 
-To update an existing operation, open a copy of [Strata Drill Stack](../Examples/README.md#32-strata-drill-stack) and read the feature ID of **Eight guide holes** from `maccad_get_model`. Call `maccad_capture_targets` with `document`, `revision` and that `featureID`. MacCad tests for positive overlap with stock in the same component at that step, including hidden bodies. A saved Join keeps its primary when it still overlaps unless you choose a different `primaryTarget`.
+To update an existing operation, open a copy of [Strata Drill Stack](../Examples/collections/fixtures.md#32-strata-drill-stack) and read the feature ID of **Eight guide holes** from `maccad_get_model`. Call `maccad_capture_targets` with `document`, `revision` and that `featureID`. MacCad tests for positive overlap with stock in the same component at that step, including hidden bodies. A saved Join keeps its primary when it still overlaps unless you choose a different `primaryTarget`.
 
 Review `results[0].targetVersions` in `maccad_plan_status` when ready. Strata should list the bottom, center and upper plates in order. The carrier came later and stays solid. Pass the plan ID to `maccad_apply_plan` or `maccad_cancel_plan`. Apply saves explicit target versions, so later edits never silently add stock. Recapturing an unchanged list reports a failed plan without adding an Undo step.
 
@@ -4112,7 +4112,7 @@ To export, call `maccad_export_sketch_dxf` with the current `revision`, the fini
 
 Use `maccad_body_mirror` with a document, revision, target body ID and either a datum `plane` or a planar `face` selector. Pin the input version with `featureID`. The signed `offset` in mm moves the plane along its normal. A formula in `offsetFormula` can reference a named dimension. The reflected geometry moves twice as far as the plane.
 
-In [Aquila](../Examples/README.md#38-aquila-bridge-clamp), these plan steps follow machining the right wing. Bind `wing.bodyID` to its body and define the length `opening` first.
+In [Aquila](../Examples/collections/fixtures.md#38-aquila-bridge-clamp), these plan steps follow machining the right wing. Bind `wing.bodyID` to its body and define the length `opening` first.
 
 ```json
 [
@@ -4127,13 +4127,13 @@ In [Aquila](../Examples/README.md#38-aquila-bridge-clamp), these plan steps foll
 
 `maccad_body_pattern`, `maccad_boolean` and `maccad_split_body` each start a native preview. Pass the document, revision and target body ID. Optionally pin the target's current `featureID`. Review the proposed geometry with `maccad_plan_status`, then apply or cancel the plan. Use `maccad_preview_plan` to combine the operations into one Undo step.
 
-Set `keepOrientation: true` on `maccad_body_pattern` alongside the circular `pattern` object to [keep the copies parallel](solid-modeling.md#keep-circular-copies-parallel). The source bounds center travels around the specified axis. The default is false. For [Libra](../Examples/README.md#107-libra-socket-carousel), the source connector is centered at (74, 0) mm on XY.
+Set `keepOrientation: true` on `maccad_body_pattern` alongside the circular `pattern` object to [keep the copies parallel](solid-modeling.md#keep-circular-copies-parallel). The source bounds center travels around the specified axis. The default is false. For [Libra](../Examples/collections/fixtures.md#107-libra-socket-carousel), the source connector is centered at (74, 0) mm on XY.
 
 ```json
 {"plane":"XY","keepOrientation":true,"pattern":{"type":"circular","center":[0,0],"count":8,"sweepDegrees":360}}
 ```
 
-To edit the existing [Libra](../Examples/README.md#107-libra-socket-carousel) fixture, open a copy and read the **Connector orbit** feature ID from `maccad_get_model`. Call `maccad_edit_body_pattern` with the document, revision, `featureID` and `keepOrientation: false`. Inspect the preview with `maccad_plan_status`. The result includes `copyBodyIDs`, `keepOrientation`, `result` and `inputVersions`. Apply and repeat with `keepOrientation: true` to line up the slots again.
+To edit the existing [Libra](../Examples/collections/fixtures.md#107-libra-socket-carousel) fixture, open a copy and read the **Connector orbit** feature ID from `maccad_get_model`. Call `maccad_edit_body_pattern` with the document, revision, `featureID` and `keepOrientation: false`. Inspect the preview with `maccad_plan_status`. The result includes `copyBodyIDs`, `keepOrientation`, `result` and `inputVersions`. Apply and repeat with `keepOrientation: true` to line up the slots again.
 
 - Leave out `pattern` to keep the current layout and formula bindings. Use `formulas` to change specific bindings, such as `{"columnSpacing":"14 mm"}` on a grid.
 - Use `omittedPositions` on either body pattern command to [skip copies](solid-modeling.md#skip-body-copies). Try `[{"instance":3},{"instance":7}]` on Libra. For grids use `[{"row":2,"column":3}]`. Addresses start at one. Keep the source and at least one copy. Receipts return `omittedPositions` including any gaps outside the current count. Send `[]` to restore all copies.
@@ -4179,7 +4179,7 @@ To drive the grid with a parameter, use `formulas.gridAngle`. Pass these steps t
 
 Check `gridAngleDegrees` in the preview step result. For a fixed direction, remove `formulas` and put `"angleDegrees":20` inside `pattern`. To change only the binding on a saved Body Pattern, send `maccad_edit_body_pattern` with the document, revision, feature ID and `formulas`. Leave out `pattern` to keep skipped positions and other bindings.
 
-Try a copy of [Furud Index Plate](../Examples/README.md#197-furud-index-plate). Change `rake` from `20 deg` to `-20 deg` with `maccad_set_parameters`. The column direction now slopes down from the seed. See [Rotate a rectangular solid pattern](solid-modeling.md#rotate-a-rectangular-solid-pattern) for the corresponding editor controls.
+Try a copy of [Furud Index Plate](../Examples/collections/fixtures.md#197-furud-index-plate). Change `rake` from `20 deg` to `-20 deg` with `maccad_set_parameters`. The column direction now slopes down from the seed. See [Rotate a rectangular solid pattern](solid-modeling.md#rotate-a-rectangular-solid-pattern) for the corresponding editor controls.
 
 ### Pattern a body along a helix
 
@@ -4271,7 +4271,7 @@ Compare `barCount` with `plan.lowerBound` and check `plan.minimumProven`. Each b
 
 ### Pattern a body at sketch points
 
-In [Wezen Valve Cover](../Examples/README.md#192-wezen-valve-cover), change `spread` from 26 mm to 32 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). The holes and M4 screws follow the same irregular layout. To build a similar assembly, use the same sketch entity IDs for the Hole centers and for `maccad_point_pattern`. Put the center of the [seated fastener](#seat-a-fastener) first.
+In [Wezen Valve Cover](../Examples/collections/flow.md#192-wezen-valve-cover), change `spread` from 26 mm to 32 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). The holes and M4 screws follow the same irregular layout. To build a similar assembly, use the same sketch entity IDs for the Hole centers and for `maccad_point_pattern`. Put the center of the [seated fastener](#seat-a-fastener) first.
 
 Try these steps in a new document with `maccad_preview_plan`. The first point marks the source screw at [0, 0]. The two copies use the centers of a circle and an arc.
 
@@ -4378,7 +4378,7 @@ The four intervals increase linearly from 5 to 8 mm in steps of 1 mm. The positi
 
 Use at least three positions and set both pitches to at least 0.001 mm. Total travel equals `(count − 1) × (pitch + endPitch) / 2`, even when you skip the last position. On a closed route the remaining length forms the gap back to the source. Leave at least 0.001 mm for that gap.
 
-To drive the final interval from a length parameter, add `"formulas":{"endPitch":"exit_pitch"}` after defining `exit_pitch`. On a `replace` call, omit `endPitch` to keep its value and formula, send `endPitch: null` to return to the starting pitch throughout, or send `fit: true` to clear both pitches and their bindings. Try the editable [Tarazed Spacing Track](../Examples/README.md#166-tarazed-spacing-track).
+To drive the final interval from a length parameter, add `"formulas":{"endPitch":"exit_pitch"}` after defining `exit_pitch`. On a `replace` call, omit `endPitch` to keep its value and formula, send `endPitch: null` to return to the starting pitch throughout, or send `fit: true` to clear both pitches and their bindings. Try the editable [Tarazed Spacing Track](../Examples/collections/fixtures.md#166-tarazed-spacing-track).
 
 ### Sweep a section along a route
 
@@ -4406,13 +4406,13 @@ Set `wallPlacement` on a hollow sweep to choose which dimension stays fixed as t
 
 For a duct with a fixed 12 × 8 mm opening, sketch that rectangle and add `"wallPlacement":"outward","wallThickness":2` to the Sweep arguments. The exterior measures 16 × 12 mm. Increasing the wall to 3 mm gives an 18 × 14 mm exterior. Check the resolved `wallPlacement`, `wallThickness`, `inwardThickness` and `outwardThickness` in the step result. Include the placement and any wall formula again when replacing the sweep.
 
-For a hexagonal opening like [Corona](../Examples/README.md#108-corona-tube-bank), use this `profiles` array in the path-normal section sketch and set `entities` to `[]`. Set `wallThickness` to 1.25 for 11.5 mm across the inside flats.
+For a hexagonal opening like [Corona](../Examples/collections/cooling.md#108-corona-tube-bank), use this `profiles` array in the path-normal section sketch and set `entities` to `[]`. Set `wallThickness` to 1.25 for 11.5 mm across the inside flats.
 
 ```json
 [{"id":"rim","shape":"regularPolygon","x":0,"y":0,"inscribedDiameter":14,"sides":6,"orientation":"flatBottom"}]
 ```
 
-For unequal sides, use a closed chain of `line` entities. The average of the corners must be on the route. These steps reproduce a single [Izar](../Examples/README.md#115-izar-radial-diffuser) duct. Its XZ corners average to (36, 0), matching the start of the XY bend.
+For unequal sides, use a closed chain of `line` entities. The average of the corners must be on the route. These steps reproduce a single [Izar](../Examples/collections/flow.md#115-izar-radial-diffuser) duct. Its XZ corners average to (36, 0), matching the start of the XY bend.
 
 ```json
 [
@@ -4424,7 +4424,7 @@ For unequal sides, use a closed chain of `line` entities. The average of the cor
 
 Expect a volume of **3,670.48 mm³**. Set `wallThickness` to 2.75 for **6,888.31 mm³** with the same exterior.
 
-See [Orion](../Examples/README.md#39-orion-heat-exchanger) for a full 16-segment route and two measured tube sizes.
+See [Orion](../Examples/collections/cooling.md#39-orion-heat-exchanger) for a full 16-segment route and two measured tube sizes.
 
 #### Sweep a return bend or a major arc
 
@@ -4459,7 +4459,7 @@ To reverse the turn after applying the plan, retrieve the route sketch from `mac
 
 ### Draft faces before Shell
 
-Open a copy of the [rounded enclosure](../Examples/README.md#taper-the-walls-on-example-04). Read `maccad_get_model` and find the body ID, the **Enclosure Blank** feature ID and the **Open-Top Shell** feature ID.
+Open a copy of the [rounded enclosure](../Examples/collections/start.md#taper-the-walls-on-example-04). Read `maccad_get_model` and find the body ID, the **Enclosure Blank** feature ID and the **Open-Top Shell** feature ID.
 
 1. Call `maccad_get_draft_walls` with `beforeFeatureID` set to the Shell feature and `neutral` set to the blank's `body`, `featureID` and `cap: "start"`. Expect four planar walls and four cylindrical corners.
 2. In `maccad_preview_plan`, use this step after substituting the three IDs. The insertion point belongs on the step. Keep the default continuation so Shell rebuilds on the tapered blank.
@@ -4474,7 +4474,7 @@ For a selection, omit `allWalls` and pass `walls` as distinct reference strings 
 
 ### Loft from a polygon to a circle
 
-Open a copy of [Matar Intake](../Examples/README.md#184-matar-intake). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to increase `wall` from 1.5 mm to 3 mm and apply the ready plan. The hexagonal mouths and round throats narrow while their outside dimensions stay fixed.
+Open a copy of [Matar Intake](../Examples/collections/transport.md#184-matar-intake). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to increase `wall` from 1.5 mm to 3 mm and apply the ready plan. The hexagonal mouths and round throats narrow while their outside dimensions stay fixed.
 
 To build one transition, pass these steps to `maccad_preview_plan` in an empty document. The hexagon measures 24 mm across the flats. The two circles put the outlet 8 mm off center and keep the last 30 mm of the duct straight.
 
@@ -4500,7 +4500,7 @@ Use two to eight ordered sketches on parallel planes. Circles can appear anywher
 
 ### Guide a polygon to a circle
 
-Open a copy of [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to reduce `bow` from 28 mm to 8 mm and apply the ready plan. The guide pulls the bend closer to the centerline while the two ends stay in place.
+Open a copy of [Zaurak Flow Bridge](../Examples/collections/surface.md#185-zaurak-flow-bridge). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to reduce `bow` from 28 mm to 8 mm and apply the ready plan. The guide pulls the bend closer to the centerline while the two ends stay in place.
 
 To try one duct in an empty document, pass these steps to `maccad_preview_plan`. The 30° angle puts a flat on the right of the hexagon. The XZ guide connects the middle of that flat to the rightmost point of the outlet circle. Both spline controls use the same length parameter.
 
@@ -4532,7 +4532,7 @@ To remove the bend, pass the loft's `featureID` and `removeGuide: true` to [`mac
 
 ### Control a polygon-to-circle loft with two guides
 
-Open a copy of [Sabik Venturi](../Examples/README.md#193-sabik-venturi). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to reduce `pinch` from 16 mm to 8 mm. The outside width between the guides at Z = 46 mm grows from **20 mm to 32 mm**. Both ends stay fixed.
+Open a copy of [Sabik Venturi](../Examples/collections/surface.md#193-sabik-venturi). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to reduce `pinch` from 16 mm to 8 mm. The outside width between the guides at Z = 46 mm grows from **20 mm to 32 mm**. Both ends stay fixed.
 
 Put both cubic splines or both connected chains in one sketch and pass its ID as `guideRail`. Use [aligned regular polygons with an even number of sides from 6 to 32](solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides). Connect opposite flat midpoints to the matching ends of a circle diameter at every station. Match the two control heights across each pair. Either rail can run backward. Squares use the [rectangle rules](solid-modeling.md#control-a-sharp-transition-with-paired-guides).
 
@@ -4564,7 +4564,7 @@ Apply the plan and call [`maccad_measure_section`](#measure-section-areas) with 
 
 ### Twist a polygon loft
 
-Open a copy of [Thalassa Twist Column](../Examples/README.md#180-thalassa-twist-column). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `turn` from 18° to 8° and apply the ready plan. Each hexagonal span now turns 8°, leaving the walls straighter between sections.
+Open a copy of [Thalassa Twist Column](../Examples/collections/surface.md#180-thalassa-twist-column). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `turn` from 18° to 8° and apply the ready plan. Each hexagonal span now turns 8°, leaving the walls straighter between sections.
 
 For a smaller example, pass the following steps to `maccad_preview_plan` in an empty document. The three [regular polygons](#clock-a-regular-polygon) measure 24 mm across the flats. Their first vertices sit at 10°, 28° and 46°.
 
@@ -4592,35 +4592,35 @@ Use two to eight ordered sections on parallel planes, all with the same side cou
 
 ### Loft along a guide and shell a solid
 
-Call `maccad_loft` with the document, revision and an ordered `sections` array of two to eight sketch IDs. For one guide, set `guideRail` to a sketch ID containing one cubic spline or a connected chain of cubics. Join the rims of [two to eight circles](solid-modeling.md#guide-a-loft-through-several-circles) in the same radial direction. For [aligned sharp rectangles](solid-modeling.md#guide-a-rectangular-loft) or [matching convex polygons](solid-modeling.md#guide-a-polygon-loft), connect corresponding corners or equal edge fractions. For [two to eight rounded rectangles](solid-modeling.md#guide-a-rounded-loft), use corresponding straight side fractions or matching arc angles. [Mira](../Examples/README.md#51-mira-busbar-bridge) uses YZ profiles and XZ splines. For a [sharp rectangle and a circle](solid-modeling.md#bend-a-rectangular-to-round-transition), match a side midpoint to its arc midpoint as in [Fornax](../Examples/README.md#53-fornax-intake-bank). For a [rounded rectangle and a circle](solid-modeling.md#guide-a-rounded-rectangle-to-a-circle), join the right side midpoint to the rightmost circle point or match a corner radius direction. [Draco](../Examples/README.md#59-draco-bellmouth-array) uses `guideRail` and `wallThickness` with a reversed spline. [Capella](../Examples/README.md#50-capella-acoustic-crown) repeats a hollow, guided hexagon with `maccad_body_pattern`. In [Antares](../Examples/README.md#49-antares-air-manifold), set `rail_bow` to 16 mm and use `maccad_measure_section` at Z = 42 mm to check five duct centers at X = ±12 mm. Omit `wallThickness` for a solid. Use `mode` of `join` or `cut` with one `target` body ID to change an existing body.
+Call `maccad_loft` with the document, revision and an ordered `sections` array of two to eight sketch IDs. For one guide, set `guideRail` to a sketch ID containing one cubic spline or a connected chain of cubics. Join the rims of [two to eight circles](solid-modeling.md#guide-a-loft-through-several-circles) in the same radial direction. For [aligned sharp rectangles](solid-modeling.md#guide-a-rectangular-loft) or [matching convex polygons](solid-modeling.md#guide-a-polygon-loft), connect corresponding corners or equal edge fractions. For [two to eight rounded rectangles](solid-modeling.md#guide-a-rounded-loft), use corresponding straight side fractions or matching arc angles. [Mira](../Examples/collections/cooling.md#51-mira-busbar-bridge) uses YZ profiles and XZ splines. For a [sharp rectangle and a circle](solid-modeling.md#bend-a-rectangular-to-round-transition), match a side midpoint to its arc midpoint as in [Fornax](../Examples/collections/flow.md#53-fornax-intake-bank). For a [rounded rectangle and a circle](solid-modeling.md#guide-a-rounded-rectangle-to-a-circle), join the right side midpoint to the rightmost circle point or match a corner radius direction. [Draco](../Examples/collections/surface.md#59-draco-bellmouth-array) uses `guideRail` and `wallThickness` with a reversed spline. [Capella](../Examples/collections/products.md#50-capella-acoustic-crown) repeats a hollow, guided hexagon with `maccad_body_pattern`. In [Antares](../Examples/collections/flow.md#49-antares-air-manifold), set `rail_bow` to 16 mm and use `maccad_measure_section` at Z = 42 mm to check five duct centers at X = ±12 mm. Omit `wallThickness` for a solid. Use `mode` of `join` or `cut` with one `target` body ID to change an existing body.
 
 ```json
 {"sections":["<inlet sketch ID>","<outlet sketch ID>"],"guideRail":"<spline sketch ID>","wallThickness":1,"preview":true}
 ```
 
-In [Bellatrix](../Examples/README.md#116-bellatrix-return-manifold), **Throat** and **Mouth** each have eight straight edges. Pass their sketch IDs as `sections`, **Outer arch** as `guideRail` and `"duct_wall"` as `wallThickness`. A convex outline with unequal sides accepts one guide. For two guides, use [two parallel flats that cross the perpendicular bisector of the guide chord](solid-modeling.md#guide-a-trapezoid-with-two-splines). The opposite ends can have different slopes. Corresponding edges must be parallel. The two sketches can use opposite winding. Check `maccad_measure_section` at Z = 48 mm. At 1.5 mm thickness, each duct has a wall area of 153.213 mm² and a center 83 mm from the axis. Without the guide the center lies 57.5 mm from the axis.
+In [Bellatrix](../Examples/collections/flow.md#116-bellatrix-return-manifold), **Throat** and **Mouth** each have eight straight edges. Pass their sketch IDs as `sections`, **Outer arch** as `guideRail` and `"duct_wall"` as `wallThickness`. A convex outline with unequal sides accepts one guide. For two guides, use [two parallel flats that cross the perpendicular bisector of the guide chord](solid-modeling.md#guide-a-trapezoid-with-two-splines). The opposite ends can have different slopes. Corresponding edges must be parallel. The two sketches can use opposite winding. Check `maccad_measure_section` at Z = 48 mm. At 1.5 mm thickness, each duct has a wall area of 153.213 mm² and a center 83 mm from the axis. Without the guide the center lies 57.5 mm from the axis.
 
-For the [Caelum](../Examples/README.md#86-caelum-wind-crown) duct, pass the five section IDs in height order and the **Outer path** sketch ID as `guideRail`. Use `wallThickness` of 2. At Z = 60 mm, `maccad_measure_section` reports 87.965 mm² per pipe for `waist` of 8 mm and 188.496 mm² at 16 mm. Changing only the radius would disconnect the rim. The center formula keeps the outer edge on the guide.
+For the [Caelum](../Examples/collections/surface.md#86-caelum-wind-crown) duct, pass the five section IDs in height order and the **Outer path** sketch ID as `guideRail`. Use `wallThickness` of 2. At Z = 60 mm, `maccad_measure_section` reports 87.965 mm² per pipe for `waist` of 8 mm and 188.496 mm² at 16 mm. Changing only the radius would disconnect the rim. The center formula keeps the outer edge on the guide.
 
-For [Volans](../Examples/README.md#87-volans-diverter), pass the **Inlet**, **Forward step**, **Return step** and **Outlet** sketch IDs in that order, with **Outer edge** as `guideRail`. Use `wallThickness` of 2. All four right edge midpoints must lie on the spline. Change `neck` from 12 mm to 36 mm and measure the section at Z = 54 mm. Each wall section grows from 128 to 224 mm².
+For [Volans](../Examples/collections/surface.md#87-volans-diverter), pass the **Inlet**, **Forward step**, **Return step** and **Outlet** sketch IDs in that order, with **Outer edge** as `guideRail`. Use `wallThickness` of 2. All four right edge midpoints must lie on the spline. Change `neck` from 12 mm to 36 mm and measure the section at Z = 54 mm. Each wall section grows from 128 to 224 mm².
 
-In [Reticulum](../Examples/README.md#88-reticulum-ribbon-cooler), use **Left port**, **Rounded entry**, **Rounded exit** and **Right port** as `sections`, with **Arch guide** as `guideRail` and `wallThickness` of 2. Change `ribbon_width` from 16 mm to 34 mm. Section at X = 60 mm and check the five tube centroids remain at Z = 23.25 mm.
+In [Reticulum](../Examples/collections/cooling.md#88-reticulum-ribbon-cooler), use **Left port**, **Rounded entry**, **Rounded exit** and **Right port** as `sections`, with **Arch guide** as `guideRail` and `wallThickness` of 2. Change `ribbon_width` from 16 mm to 34 mm. Section at X = 60 mm and check the five tube centroids remain at Z = 23.25 mm.
 
-For [Mensa](../Examples/README.md#89-mensa-prism-bank), use the **Intake**, **Middle hexagon** and **Outlet** sketch IDs in `sections`, **Vertex guide** as `guideRail` and 1.5 for `wallThickness`. Set `prism_radius` to 14 mm and call `maccad_measure_section` at Z = 45 mm. The first channel’s centroid moves from X = 15 to 8 mm. Its right vertex stays at X = 22 mm.
+For [Mensa](../Examples/collections/studio.md#89-mensa-prism-bank), use the **Intake**, **Middle hexagon** and **Outlet** sketch IDs in `sections`, **Vertex guide** as `guideRail` and 1.5 for `wallThickness`. Set `prism_radius` to 14 mm and call `maccad_measure_section` at Z = 45 mm. The first channel’s centroid moves from X = 15 to 8 mm. Its right vertex stays at X = 22 mm.
 
-In [Sculptor](../Examples/README.md#90-sculptor-jet-ring), pass **Entry**, **Lower vane**, **Upper vane** and **Exit** in order by sketch ID. Set `guideRail` to the **Outer crest** ID and `wallThickness` to 2. Change `vane_width` from 10 to 36 mm and measure at Z = 60 mm. All eight wall sections grow from 88 to 192 mm² while their centers stay 66.25 mm from the Z axis.
+In [Sculptor](../Examples/collections/surface.md#90-sculptor-jet-ring), pass **Entry**, **Lower vane**, **Upper vane** and **Exit** in order by sketch ID. Set `guideRail` to the **Outer crest** ID and `wallThickness` to 2. Change `vane_width` from 10 to 36 mm and measure at Z = 60 mm. All eight wall sections grow from 88 to 192 mm² while their centers stay 66.25 mm from the Z axis.
 
-For [chained guides](solid-modeling.md#join-cubic-guides-at-section-rims), supply all spline segments in the same sketch. Pass its ID as `guideRail` to `maccad_loft` or `maccad_edit_loft`. Each junction must be on a section rim. On [Serpens](../Examples/README.md#106-serpens-recuperator), use **Twin wave rails**, the five section IDs from **Inlet** through **Outlet**, and `wallThickness` of 1.5. At Z = 18 mm, `maccad_measure_section` reports 12 tube sections of approximately 82.467 mm² each. Set `reach` to 56 mm to move their centers from 66 mm to 54 mm off the axis.
+For [chained guides](solid-modeling.md#join-cubic-guides-at-section-rims), supply all spline segments in the same sketch. Pass its ID as `guideRail` to `maccad_loft` or `maccad_edit_loft`. Each junction must be on a section rim. On [Serpens](../Examples/collections/cooling.md#106-serpens-recuperator), use **Twin wave rails**, the five section IDs from **Inlet** through **Outlet**, and `wallThickness` of 1.5. At Z = 18 mm, `maccad_measure_section` reports 12 tube sections of approximately 82.467 mm² each. Set `reach` to 56 mm to move their centers from 66 mm to 54 mm off the axis.
 
-For an [asymmetric duct](solid-modeling.md#guide-a-trapezoid-with-two-splines), pass two cubic splines as one `guideRail` sketch. Join matching points on the left and right ends, keeping the two flats parallel to the line between the guide endpoints. In [Canopus](../Examples/README.md#129-canopus-offset-manifold), set `flare` to −12 mm and call `maccad_measure_section` with `section: {"axis":"z","offset":45}`. Each of the six ducts has an area of 150 mm².
+For an [asymmetric duct](solid-modeling.md#guide-a-trapezoid-with-two-splines), pass two cubic splines as one `guideRail` sketch. Join matching points on the left and right ends, keeping the two flats parallel to the line between the guide endpoints. In [Canopus](../Examples/collections/flow.md#129-canopus-offset-manifold), set `flare` to −12 mm and call `maccad_measure_section` with `section: {"axis":"z","offset":45}`. Each of the six ducts has an area of 150 mm².
 
-On [Alcyone](../Examples/README.md#125-alcyone-jet-crown), use the two hexagon sketches **Inlet** and **Outlet** as `sections`, **Tip rails** as `guideRail` and 1.5 for `wallThickness`. The two splines join opposite tips. Check the twelve walls using `maccad_measure_section` at Z = 40 mm. With `flare` set to 12 mm, each area is 177 mm². At −8 mm each is 87 mm². Their centers stay 66.5 mm from the Z axis.
+On [Alcyone](../Examples/collections/flow.md#125-alcyone-jet-crown), use the two hexagon sketches **Inlet** and **Outlet** as `sections`, **Tip rails** as `guideRail` and 1.5 for `wallThickness`. The two splines join opposite tips. Check the twelve walls using `maccad_measure_section` at Z = 40 mm. With `flare` set to 12 mm, each area is 177 mm². At −8 mm each is 87 mm². Their centers stay 66.5 mm from the Z axis.
 
-For [clipped rectangles](solid-modeling.md#vary-the-width-of-a-clipped-rectangle), construct each section with eight lines, including four matching corner cuts. Pass two splines through opposite flat midpoints in one `guideRail` sketch. In [Nereid](../Examples/README.md#118-nereid-jet-bank), change `waist` from 16 to 52 mm with `maccad_set_parameters`. At the returned revision, call `maccad_measure_section` at Z = 48 mm on **Copper jet**. Expect 283.31 mm² of material, centered at X = 53 mm.
+For [clipped rectangles](solid-modeling.md#vary-the-width-of-a-clipped-rectangle), construct each section with eight lines, including four matching corner cuts. Pass two splines through opposite flat midpoints in one `guideRail` sketch. In [Nereid](../Examples/collections/flow.md#118-nereid-jet-bank), change `waist` from 16 to 52 mm with `maccad_set_parameters`. At the returned revision, call `maccad_measure_section` at Z = 48 mm on **Copper jet**. Expect 283.31 mm² of material, centered at X = 53 mm.
 
-For [paired guides across two to eight sections](solid-modeling.md#carry-two-guides-through-intermediate-sections), pass one `guideRail` ID for a sketch containing both cubic splines. Use opposite rim points on circles or [matching regular polygons](solid-modeling.md#shape-a-polygon-with-two-guides). When [mixing regular polygons and circles](#control-a-polygon-to-circle-loft-with-two-guides), use opposite flat midpoints and matching diameter ends. Alternatively use [two sharp rectangles](solid-modeling.md#vary-a-rectangular-duct-with-paired-guides) or [two rounded rectangles](solid-modeling.md#shape-a-rounded-duct-with-two-guides) with opposite side midpoints as in [Auriga](../Examples/README.md#64-auriga-air-crown). For a [sharp](solid-modeling.md#control-a-sharp-transition-with-paired-guides) or [rounded](solid-modeling.md#control-a-rounded-transition-with-paired-guides) rectangle transitioning to a circle, connect opposite straight-side midpoints to opposite ends of the corresponding diameter. The spline control heights must match. In [Octans](../Examples/README.md#70-octans-thermal-bridge), change `mid_width` to 46 mm and use `maccad_measure_section` at Z = 57 mm. Each tube cuts about 255.40 mm² of material. In [Carillon](../Examples/README.md#63-carillon-flow-bench), use `maccad_measure_section` at Z = 45 mm with the four tube body IDs to check the midpoint areas.
+For [paired guides across two to eight sections](solid-modeling.md#carry-two-guides-through-intermediate-sections), pass one `guideRail` ID for a sketch containing both cubic splines. Use opposite rim points on circles or [matching regular polygons](solid-modeling.md#shape-a-polygon-with-two-guides). When [mixing regular polygons and circles](#control-a-polygon-to-circle-loft-with-two-guides), use opposite flat midpoints and matching diameter ends. Alternatively use [two sharp rectangles](solid-modeling.md#vary-a-rectangular-duct-with-paired-guides) or [two rounded rectangles](solid-modeling.md#shape-a-rounded-duct-with-two-guides) with opposite side midpoints as in [Auriga](../Examples/collections/flow.md#64-auriga-air-crown). For a [sharp](solid-modeling.md#control-a-sharp-transition-with-paired-guides) or [rounded](solid-modeling.md#control-a-rounded-transition-with-paired-guides) rectangle transitioning to a circle, connect opposite straight-side midpoints to opposite ends of the corresponding diameter. The spline control heights must match. In [Octans](../Examples/collections/cooling.md#70-octans-thermal-bridge), change `mid_width` to 46 mm and use `maccad_measure_section` at Z = 57 mm. Each tube cuts about 255.40 mm² of material. In [Carillon](../Examples/collections/flow.md#63-carillon-flow-bench), use `maccad_measure_section` at Z = 45 mm with the four tube body IDs to check the midpoint areas.
 
-On [Pollux](../Examples/README.md#99-pollux-flow-cell), the **Feed** loft uses the four sketch IDs for **Feed inlet**, **Feed lower throat**, **Feed upper throat** and **Feed outlet** in that order. Both splines belong to **Feed guide pair**. The wall is 2 mm. Set `swell` to 12 mm with `maccad_set_parameters` and check **Feed** and **Return** in `maccad_measure_section` at Z = 48 mm. Each contributes 307.876 mm² of wall area.
+On [Pollux](../Examples/collections/surface.md#99-pollux-flow-cell), the **Feed** loft uses the four sketch IDs for **Feed inlet**, **Feed lower throat**, **Feed upper throat** and **Feed outlet** in that order. Both splines belong to **Feed guide pair**. The wall is 2 mm. Set `swell` to 12 mm with `maccad_set_parameters` and check **Feed** and **Return** in `maccad_measure_section` at Z = 48 mm. Each contributes 307.876 mm² of wall area.
 
 ### Edit an existing loft
 
@@ -4630,7 +4630,7 @@ Use `maccad_edit_loft` with the current `document`, `revision` and Loft `feature
 - Pass `guideRail` for a new sketch containing one or two guides, or `removeGuide: true` to remove the existing guide.
 - Set `wallThickness` in millimeters or supply a length expression such as `"wall + 0.5 mm"`. The creation tool accepts the same forms. Use `solid: true` to remove the wall and its binding.
 
-Try [straightening one passage on Pollux](../Examples/README.md#straighten-one-pollux-passage). Get the three feature IDs from `maccad_get_model` and substitute them into this plan step.
+Try [straightening one passage on Pollux](../Examples/collections/surface.md#straighten-one-pollux-passage). Get the three feature IDs from `maccad_get_model` and substitute them into this plan step.
 
 ```json
 {"command":"maccad_edit_loft","arguments":{"featureID":"<Feed duct>","sections":["<Feed inlet>","<Feed outlet>"],"removeGuide":true}}
@@ -4648,13 +4648,13 @@ Both tools accept lengths in millimeters. A direct call with `preview: true` ret
 
 ### Give a polygonal cell a separate floor
 
-With a 3–16 sided convex prism as `$cell`, choose the start or end cap and bind the wall and floor separately. For [Apis](../Examples/README.md#110-apis-honeycomb-cassette), define length parameters `web` and `sole` first.
+With a 3–16 sided convex prism as `$cell`, choose the start or end cap and bind the wall and floor separately. For [Apis](../Examples/collections/panels.md#110-apis-honeycomb-cassette), define length parameters `web` and `sole` first.
 
 ```json
 {"command":"maccad_shell","arguments":{"opening":{"body":"$cell.bodyID","cap":"end"},"method":"enclosure","thickness":1.5,"floorThickness":3,"formulas":{"thickness":"web","floorThickness":"sole"}}}
 ```
 
-To follow a [uniform polygon taper](solid-modeling.md#keep-a-normal-wall-on-a-tapered-polygon), set `draftAngle` on the preceding extrusion. The same shell step works on either cap. In [Pleiades](../Examples/README.md#111-pleiades-optical-array), change the angle parameter `pull` from `-12 deg` to `6 deg` and compare the seven Z = 40 mm sections with `maccad_measure_section`.
+To follow a [uniform polygon taper](solid-modeling.md#keep-a-normal-wall-on-a-tapered-polygon), set `draftAngle` on the preceding extrusion. The same shell step works on either cap. In [Pleiades](../Examples/collections/products.md#111-pleiades-optical-array), change the angle parameter `pull` from `-12 deg` to `6 deg` and compare the seven Z = 40 mm sections with `maccad_measure_section`.
 
 ### Thicken one surface or round an outer shell
 
@@ -4681,7 +4681,7 @@ On the same face, use `thickenTwoSided` to place 1 mm inside and 2 mm outside. T
 
 Both distances must be positive. To drive them from named length parameters, keep both numeric fields on `maccad_shell` and add `"formulas":{"thickness":"liner","outwardThickness":"jacket"}`. For a bore face, the outward direction points into the bore.
 
-For Bézier and B-spline faces, query `maccad_get_topology` with `filter.surface` set to `freeform`. On [Tethys](../Examples/README.md#134-tethys-vane-wheel), take the original vane body ID and the **Vane skin** feature ID from `maccad_get_model`. Add the document handle to this query. The centroid filter selects the bowed face on the original loft.
+For Bézier and B-spline faces, query `maccad_get_topology` with `filter.surface` set to `freeform`. On [Tethys](../Examples/collections/flow.md#134-tethys-vane-wheel), take the original vane body ID and the **Vane skin** feature ID from `maccad_get_model`. Add the document handle to this query. The centroid filter selects the bowed face on the original loft.
 
 ```json
 {"body":"<vane body ID>","kind":"face","space":"authored","beforeFeatureID":"<Vane skin feature ID>","filter":{"surface":"freeform","nearPointMM":[0,-43,21],"withinMM":0.01},"expectedCount":1}
@@ -4704,7 +4704,7 @@ Call `maccad_edit_shell` with the current `document`, `revision` and Shell `feat
 - Choose `enclosure` for one planar opening or `offset` and `outward` for uniform walls. Switching to a uniform method removes a separate floor. Switching to `sealedInward` or `sealedOutward` also clears all openings.
 - Pass `openings` to replace the entire list, including the first opening. Use `maccad_get_topology` on the original body with `beforeFeatureID` set to the Shell ID. Select up to 16 distinct faces for General Offset. Supply a new opening when leaving a sealed method.
 
-Try [keeping the outside taper on Indus](../Examples/README.md#keep-the-outside-taper-on-indus). Look up the **Roller** body and **Open the taper** feature, then request faces with `"filter":{"surface":"cylinder"}` and `"expectedCount":1` before that feature. Use the returned selector in this plan step.
+Try [keeping the outside taper on Indus](../Examples/collections/mechanisms.md#keep-the-outside-taper-on-indus). Look up the **Roller** body and **Open the taper** feature, then request faces with `"filter":{"surface":"cylinder"}` and `"expectedCount":1` before that feature. Use the returned selector in this plan step.
 
 ```json
 {"command":"maccad_edit_shell","arguments":{"featureID":"<Open the taper>","openings":[{"body":"<Roller>","featureID":"<stock feature>","reference":"<bore face>"}]}}
@@ -4714,7 +4714,7 @@ A direct call starts a preview. Poll `maccad_plan_status` until ready and check 
 
 ### Match two enclosure rims
 
-Open a disposable copy of [Rivoli](../Examples/README.md#285-rivoli-tachometer). Find **Instrument case • Lip** and **Dial cover • Groove** in the feature list returned by `maccad_get_model`. To change both rims, preview `maccad_edit_parameter` with `action: "set"`, `name: "lip_width"` and `formula: {"text":"1.8 mm","lengthUnit":"mm"}`. Wait for `maccad_plan_status` to return ready before applying. The case gains 417.98 mm³ and the cover loses 470.23 mm³. The larger change includes the extra groove depth.
+Open a disposable copy of [Rivoli](../Examples/collections/transport.md#285-rivoli-tachometer). Find **Instrument case • Lip** and **Dial cover • Groove** in the feature list returned by `maccad_get_model`. To change both rims, preview `maccad_edit_parameter` with `action: "set"`, `name: "lip_width"` and `formula: {"text":"1.8 mm","lengthUnit":"mm"}`. Wait for `maccad_plan_status` to return ready before applying. The case gains 417.98 mm³ and the cover loses 470.23 mm³. The larger change includes the extra groove depth.
 
 To build the same fit, use the following arguments with `maccad_shell` on the mating caps of two straight extrusions. Set the document and current revision on each request. Define length parameters `lip_width` and `lip_height` at 1.4 and 2.4 mm first.
 
@@ -4742,7 +4742,7 @@ To reproduce the [Errai layout](solid-modeling.md#add-mounting-bosses), include 
 {"mounts":{"columns":3,"rows":2,"pitchX":40,"pitchY":48,"diameter":10,"height":14,"ribLength":4,"pilotDiameter":3.2,"pilotDepth":12}}
 ```
 
-On a copy of [Errai](../Examples/README.md#222-errai-control-housing), find the Shell ID with `maccad_get_model`. Pass the current document and revision with these arguments to `maccad_edit_shell`.
+On a copy of [Errai](../Examples/collections/products.md#222-errai-control-housing), find the Shell ID with `maccad_get_model`. Pass the current document and revision with these arguments to `maccad_edit_shell`.
 
 ```json
 {"featureID":"<Shell ID>","thickness":3,"pitchX":36}
@@ -4766,11 +4766,11 @@ For `maccad_shell` with `method: "offset"` or `method: "outward"`, pass up to 15
 }
 ```
 
-Omit `formulas` for fixed dimensions. For the single-opening `enclosure` method, you can also bind `floorThickness` when a numeric floor thickness is enabled. Inspect [Hydra](../Examples/README.md#56-hydra-flow-straightener) to see patterned through shells. In [Borealis](../Examples/README.md#57-borealis-gauge-carousel), set `jacket` to 3 mm and use `maccad_measure` with `kind: "clearance"` on **Sleeve 1** and **Gauge 1**. The outward walls preserve the 0.25 mm gap.
+Omit `formulas` for fixed dimensions. For the single-opening `enclosure` method, you can also bind `floorThickness` when a numeric floor thickness is enabled. Inspect [Hydra](../Examples/collections/flow.md#56-hydra-flow-straightener) to see patterned through shells. In [Borealis](../Examples/collections/inspection.md#57-borealis-gauge-carousel), set `jacket` to 3 mm and use `maccad_measure` with `kind: "clearance"` on **Sleeve 1** and **Gauge 1**. The outward walls preserve the 0.25 mm gap.
 
 ### Open a cylinder with Shell
 
-Use `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"cylinder"}`. To distinguish concentric surfaces, measure each with `maccad_measure_geometry`, `mode: "diameter"` and a single face selection. For [Eridanus](../Examples/README.md#93-eridanus-bobbin-rack), choose the Ø48 mm selector. Pass it as `opening` to `maccad_shell` with `method: "offset"`, `thickness: 2` and `formulas: {"thickness":"reel_wall"}`. The default `enclosure` method requires a planar opening.
+Use `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"cylinder"}`. To distinguish concentric surfaces, measure each with `maccad_measure_geometry`, `mode: "diameter"` and a single face selection. For [Eridanus](../Examples/collections/hardware.md#93-eridanus-bobbin-rack), choose the Ø48 mm selector. Pass it as `opening` to `maccad_shell` with `method: "offset"`, `thickness: 2` and `formulas: {"thickness":"reel_wall"}`. The default `enclosure` method requires a planar opening.
 
 At Z = 24 mm the wall section measures 113.097 mm². Set `reel_wall` to 6 mm and repeat the measurement. Each of the six sections grows to 414.690 mm².
 
@@ -4778,7 +4778,7 @@ At Z = 24 mm the wall section measures 113.097 mm². Set `reel_wall` to 6 mm and
 
 On tapered stock, call `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"cone"}`. Conical faces now appear as `cone` in place of `other`. Pass the desired item's `selector` as `opening` to `maccad_shell` with `method: "offset"` or `"outward"`. For a single tapered ring with a straight bore, expect one conical face before the operation and two shorter conical faces afterward.
 
-On [Indus](../Examples/README.md#96-indus-tension-rollers), measure a Z section at 30 mm. Each roller contributes 138.230 mm² at `web` = 2 mm and 593.761 mm² at 7 mm. Check the individual roller entries because the section also passes through three pins.
+On [Indus](../Examples/collections/mechanisms.md#96-indus-tension-rollers), measure a Z section at 30 mm. Each roller contributes 138.230 mm² at `web` = 2 mm and 593.761 mm² at 7 mm. Check the individual roller entries because the section also passes through three pins.
 
 ### Thicken a spherical face
 
@@ -4792,19 +4792,19 @@ To edit an existing Shell, find its original spherical face using `beforeFeature
 
 ### Shell a spherical sleeve
 
-For a solid spherical segment with two parallel ends, pass one planar selector as `opening` and the other in `additionalOpenings` to `maccad_shell`. Use `method: "offset"` to hold the outside and `"outward"` to hold the cavity. On [Adhara](../Examples/README.md#127-adhara-spherical-coupling), set `skin` to 5 mm and measure the outer spherical face with `mode: "wallThickness"` at `pointMM: [40,0,0]`. The wall is 5 mm thick and the inner face has diameter 70 mm.
+For a solid spherical segment with two parallel ends, pass one planar selector as `opening` and the other in `additionalOpenings` to `maccad_shell`. Use `method: "offset"` to hold the outside and `"outward"` to hold the cavity. On [Adhara](../Examples/collections/hardware.md#127-adhara-spherical-coupling), set `skin` to 5 mm and measure the outer spherical face with `mode: "wallThickness"` at `pointMM: [40,0,0]`. The wall is 5 mm thick and the inner face has diameter 70 mm.
 
 ### Measure a spherical cap
 
 Use the flat base of a solid dome as `opening` in `maccad_shell`. Choose `method: "offset"` to keep the outside or `"outward"` to keep the cavity. Use `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"sphere"}` on the result. For each face, pass one selection to `maccad_measure_geometry` in `diameter` mode.
 
-On [Polaris](../Examples/README.md#124-polaris-sensor-dome), **Canopy** has spherical faces of diameter 72 and 68 mm. Use `mode: "wallThickness"` and `pointMM: [21.6, 0, 28.8]` on the outside. The reading is 2 mm. Set `skin` to 5 mm, refresh the two selectors and repeat. The inside is now Ø62 mm. Measure from `[18.6, 0, 24.8]` on the inside for the reverse span.
+On [Polaris](../Examples/collections/products.md#124-polaris-sensor-dome), **Canopy** has spherical faces of diameter 72 and 68 mm. Use `mode: "wallThickness"` and `pointMM: [21.6, 0, 28.8]` on the outside. The reading is 2 mm. Set `skin` to 5 mm, refresh the two selectors and repeat. The inside is now Ø62 mm. Measure from `[18.6, 0, 24.8]` on the inside for the reverse span.
 
 ### Open an elbow with Shell
 
 For a single hollow circular bend under 180°, query `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"torus"}`. Before shelling there are two toroidal faces. Use the outer face selector as the sole `opening` of `maccad_shell` with `method: "offset"` to retain the bore. Use the inside face to retain the outside curve. The method `outward` builds beyond the retained surfaces.
 
-In [Zosma](../Examples/README.md#120-zosma-return-coupling), query **Return** after shelling. Four toroidal faces remain, including two short collar bands. Call `maccad_measure_geometry` with `mode: "wallThickness"`, one face selection and `pointMM: [38.183766, 15.816234, 10]`. The two long faces each return 2 mm. A collar ends before that point and reports a trim edge. Set `jacket` to 5 mm, refresh the selectors and repeat with Z = 13 mm. Expect 5 mm.
+In [Zosma](../Examples/collections/hardware.md#120-zosma-return-coupling), query **Return** after shelling. Four toroidal faces remain, including two short collar bands. Call `maccad_measure_geometry` with `mode: "wallThickness"`, one face selection and `pointMM: [38.183766, 15.816234, 10]`. The two long faces each return 2 mm. A collar ends before that point and reports a trim edge. Set `jacket` to 5 mm, refresh the selectors and repeat with Z = 13 mm. Expect 5 mm.
 
 ### Shell a closed solid
 
@@ -4822,7 +4822,7 @@ For a sealed cavity, supply a body ID in `maccad_shell` and omit `opening`, `add
 }
 ```
 
-In [Delphinus](../Examples/README.md#68-delphinus-float-gauge), call `maccad_measure_section` with the **Float chamber** ID in `bodyIDs` and `"section":{"axis":"y","offset":0}`. Changing `skin` from 2 to 5 mm increases the cut material area from 592 to 1,360 mm².
+In [Delphinus](../Examples/collections/inspection.md#68-delphinus-float-gauge), call `maccad_measure_section` with the **Float chamber** ID in `bodyIDs` and `"section":{"axis":"y","offset":0}`. Changing `skin` from 2 to 5 mm increases the cut material area from 592 to 1,360 mm².
 
 ### Revolve and drill holes
 
@@ -4839,7 +4839,7 @@ For Revolve Join, Revolve Cut, or patterned face holes, pass a rectangular `patt
 
 #### Drill seats from a sketch plane
 
-Open a copy of [Sulafat Lens Mount](../Examples/README.md#189-sulafat-lens-mount). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to increase `seat_diameter` from 10 mm to 13 mm. Apply the ready plan. Both entrances widen while the shafts stay at Ø6 mm. The counterbore stays 4 mm deep. The 90° countersink grows from 2 mm to 3.5 mm deep.
+Open a copy of [Sulafat Lens Mount](../Examples/collections/products.md#189-sulafat-lens-mount). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to increase `seat_diameter` from 10 mm to 13 mm. Apply the ready plan. Both entrances widen while the shafts stay at Ø6 mm. The counterbore stays 4 mm deep. The 90° countersink grows from 2 mm to 3.5 mm deep.
 
 For a smaller test, pass these steps to `maccad_preview_plan` in an empty document. Two 6 mm plates sit 3 mm apart. The layout lies on the upper surface at Z = 15 mm. Both tools advance toward −Z.
 
@@ -4952,7 +4952,7 @@ The native `loft` and `hollowLoft` feature records also accept regular polygons 
 
 ### Create and place components
 
-Open a copy of [21 Orion Index Table](../Examples/README.md#21-orion-index-table) and call `maccad_list_components` with the document ID. Each entry gives an `id`, name, root flag, active `bodyIDs`, `translationMM` and `rotationDegrees`. Select **Index arm** by name and pass its `id` as `componentID`.
+Open a copy of [21 Orion Index Table](../Examples/collections/machine-tools.md#21-orion-index-table) and call `maccad_list_components` with the document ID. Each entry gives an `id`, name, root flag, active `bodyIDs`, `translationMM` and `rotationDegrees`. Select **Index arm** by name and pass its `id` as `componentID`.
 
 1. Call `maccad_place_component` with `document`, the listed `revision`, `componentID` and `"rotationDegrees": [0, 0, 90]`. Omitting `translationMM` keeps the arm 19 mm above the origin.
 2. Poll `maccad_plan_status` until ready. Compare the five bodies in the step result with the complete assembly in the plan. The handle center moves from XY (54, 0) to (0, 54) mm. The eight solids in **Fixed table** stay put.
@@ -4977,7 +4977,7 @@ Use `maccad_rename_component` with `componentID` and `name` to rename a componen
 
 Use `maccad_align_component` to position a component from two pieces of geometry. It saves a static placement. For a mechanism that needs to move through a range, see [assembly motion](#check-assembly-travel).
 
-Try a copy of the [Kestrel Rail Vise](../Examples/README.md#22-kestrel-rail-vise). To set the opening to 12 mm, ask your MCP client to follow these steps.
+Try a copy of the [Kestrel Rail Vise](../Examples/collections/machine-tools.md#22-kestrel-rail-vise). To set the opening to 12 mm, ask your MCP client to follow these steps.
 
 1. Call `maccad_list_components` and keep the **Sliding jaw** ID and document revision. Find the body IDs for **Sliding brass liner** and **Fixed brass liner** in `maccad_get_model` under `manifest.bodies`.
 2. Call `maccad_get_topology` on each liner with `kind: "face"`, `space: "assembled"` and `expectedCount: 1`. Use the filter `{"surface":"plane","nearPointMM":[19,0,34],"withinMM":0.001}` for the sliding liner. For the fixed liner, change the point to `[-37,0,34]`.
@@ -5002,7 +5002,7 @@ Use `preview: true` to inspect `insertedBodies` before committing a change. Comp
 
 To start with the [eight Monarch mechanical parts](solid-modeling.md#import-the-monarch-mechanical-parts), call `maccad_preview_library_import` with the absolute path to [Monarch Mechanical Parts.maccadlib](../Examples/Monarch%20Mechanical%20Parts.maccadlib) in `path`. Review the names, then pass `importID` to `maccad_apply_library_import`. Choose **Diamond Knurl** from the returned `parts`. Pass its `id` as `partID` to `maccad_insert_library_part` with a blank document's `document` and `revision`. Apply the ready plan. Set `grip_length` to **24 mm** and check that the active solid's `maximumMM` ends at Z = **31 mm**. To save this variation, use `maccad_save_library_part` with its component ID to retain the consumed tooth arrays.
 
-Use a copy of [26 Vega Roller Carousel](../Examples/README.md#26-vega-roller-carousel) to fill its last socket. The library belongs to the local MacCad installation. Saving a library copy leaves the source document and its revision unchanged.
+Use a copy of [26 Vega Roller Carousel](../Examples/collections/mechanisms.md#26-vega-roller-carousel) to fill its last socket. The library belongs to the local MacCad installation. Saving a library copy leaves the source document and its revision unchanged.
 
 1. Call `maccad_list_components` with the open `document`. Find **Guide roller** and keep its `id` and the response's `revision`.
 2. Call `maccad_save_library_part` with `document`, `revision`, `componentID` set to that ID, and `name` set to `Vega spare`. The returned `id` identifies the library copy. You can find it again with `maccad_list_library_parts` and optional `search`. Names can repeat, so use IDs to distinguish copies.
@@ -5029,7 +5029,7 @@ If a listing reports damage, export the readable copies first. To remove one dam
 
 ### Export a dimensioned assembly
 
-Open a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier). Call `maccad_assembly_drawing` with its `document` and `action` set to `status`. The result includes the current `revision`, whether a layout is `saved` and the complete `layout`.
+Open a copy of [Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier). Call `maccad_assembly_drawing` with its `document` and `action` set to `status`. The result includes the current `revision`, whether a layout is `saved` and the complete `layout`.
 
 1. Copy the returned layout, set `offsets.height` to `4` and append an entry such as `{"code":"D","date":"2026-12-14","author":"QA","change":"Move height dimension for inspection"}` to `revisions`. Keep the saved `detailBodyID`, `additionalSections` and `auxiliary`.
 2. Send `action` set to `save` with the complete replacement `layout` and current `revision`. Check `sheets`, `cutPositionMM` and `cutBodyIDs` in the result. Use `maccad_save_document` to persist the changed model.
@@ -5071,7 +5071,7 @@ To change the view, call `maccad_get_topology` with the body ID, `space` set to 
 
 ### Edit an exploded layout and export a PDF
 
-Open a copy of [27 Vega Exploded Assembly](../Examples/README.md#27-vega-exploded-assembly). Use `maccad_exploded_view` with the open `document` and the following actions.
+Open a copy of [27 Vega Exploded Assembly](../Examples/collections/mechanisms.md#27-vega-exploded-assembly). Use `maccad_exploded_view` with the open `document` and the following actions.
 
 1. **status** returns the current `revision`, saved `groups` and assembled bodies with their display offsets and bounds in millimeters. Use **show** to display the saved offsets and **model** to return to the assembly before editing. The model's solids stay in their assembled positions.
 2. **preview** takes the revision and a complete replacement `groups` array. Copy all nine saved groups and change only `distanceMM` for **Spindle and collar** from 110 to 140. Check the returned `proposedGroups` and the extra 30 mm of Z offset on both bodies.
@@ -5083,7 +5083,7 @@ Each group contains a `name`, distinct active `bodyIDs`, a nonzero XYZ `directio
 
 For a half-open view, pass `action: "show"` with `fraction: 0.5`. Use **play** to continue toward 1, **pause** to hold the current frame and **status** to read `playing`, `fraction` and the interpolated offsets. Playing from 1 starts again at 0. The saved geometry, revision, layout distances and exported PDF stay unchanged.
 
-To reproduce the opening movement in the [Monarch clip](../Examples/videos/monarch-motion.mp4), open a copy of [the lathe](../Examples/README.md#204-monarch-toolroom-lathe). Include its document ID in each request.
+To reproduce the opening movement in the [Monarch clip](../Examples/videos/monarch-motion.mp4), open a copy of [the lathe](../Examples/collections/lathe.md#204-monarch-toolroom-lathe). Include its document ID in each request.
 
 1. Call `maccad_exploded_view` with `action: "show"` and `fraction: 0`. Call `maccad_set_view` with `cameraAngles: {"azimuth": -70, "elevation": 20}` and `fit: "all"`. The frame includes all 15 groups at both ends of their travel.
 2. For frames 0 through 72, call **show** with the frame number divided by 72. After each call, use `maccad_export_image` with `subject: "viewport"`, `resolution: "hd"` and a distinct absolute PNG path. Setting the fraction explicitly keeps the motion independent of export speed.
@@ -5111,7 +5111,7 @@ To give a solid a lasting finish, call `maccad_set_body` with `document`, its cu
 | Ceramic and enamel | `ceramicIvory`, `racingEnamel` (glossy deep green) |
 | Plastics and rubber | `plastic`, `texturedNylon` (graphite), `rubber` |
 
-Try [Kitalpha Regulator](../Examples/README.md#168-kitalpha-regulator) on a copy. Open it with `maccad_open_document`, then pick two visible bodies from `maccad_get_model` under `manifest.bodies`. [Export a Studio image](#render-a-native-studio-image), then substitute the body IDs in these `maccad_preview_plan` steps.
+Try [Kitalpha Regulator](../Examples/collections/clocks.md#168-kitalpha-regulator) on a copy. Open it with `maccad_open_document`, then pick two visible bodies from `maccad_get_model` under `manifest.bodies`. [Export a Studio image](#render-a-native-studio-image), then substitute the body IDs in these `maccad_preview_plan` steps.
 
 ```json
 [
@@ -5122,7 +5122,7 @@ Try [Kitalpha Regulator](../Examples/README.md#168-kitalpha-regulator) on a copy
 
 When the plan is ready, check `results[].appearance` for the proposed finishes. Apply it and export another PNG at the same camera angle and lighting. Compare the green and gold against the first image. Save the document to keep the finishes.
 
-For a custom finish, omit `appearance` and send `customFinish` with an opaque sRGB `hex`, `metallic` from 0 to 1 and `roughness` from 0.01 to 1. This plan step changes the [Pictor selector](../Examples/README.md#95-pictor-sample-dial) to gold. Substitute the body ID for `Selector` from `maccad_get_model`.
+For a custom finish, omit `appearance` and send `customFinish` with an opaque sRGB `hex`, `metallic` from 0 to 1 and `roughness` from 0.01 to 1. This plan step changes the [Pictor selector](../Examples/collections/inspection.md#95-pictor-sample-dial) to gold. Substitute the body ID for `Selector` from `maccad_get_model`.
 
 ```json
 {"command":"maccad_set_body","arguments":{"body":"<selector ID>","customFinish":{"hex":"#FFA811","metallic":0.9,"roughness":0.27}}}
@@ -5144,11 +5144,11 @@ To finish a group in one edit, provide the first `body` and up to 255 distinct `
 {"command":"maccad_set_body","arguments":{"body":"<Sample 01 ID>","additionalBodies":["<Sample 02 ID>","<Sample 03 ID>"],"copyAppearanceFrom":"<Selector ID>"}}
 ```
 
-Use [Pictor](../Examples/README.md#match-the-pictor-samples) and include the remaining nine sample IDs to match the full dial. A repeated or unavailable target rejects the entire edit.
+Use [Pictor](../Examples/collections/inspection.md#match-the-pictor-samples) and include the remaining nine sample IDs to match the full dial. A repeated or unavailable target rejects the entire edit.
 
 ### Automate the Aurelia chronograph
 
-Open a disposable copy of [218 Aurelia Chronograph](../Examples/README.md#218-aurelia-chronograph) with `maccad_open_document`. Supply the returned document ID and current revision for edits and exports. Refresh the revision after each committed change.
+Open a disposable copy of [218 Aurelia Chronograph](../Examples/collections/clocks.md#218-aurelia-chronograph) with `maccad_open_document`. Supply the returned document ID and current revision for edits and exports. Refresh the revision after each committed change.
 
 1. Read `maccad_get_model`. Find the **Engrave** feature in `manifest.features`. Call `maccad_engrave` with its ID as `engravingID`, `text` set to `MC-218` and `preview` set to true. Inspect `removedMM3` and submit again with preview off. A new engraving takes `support` with the body ID and planar face reference from `maccad_get_topology` instead of an engraving ID. Supply a PostScript `font` name, `height`, `depth`, `offsetX`, `offsetY` in mm and `angle` in degrees as needed. The returned sketch and cut IDs survive lettering edits.
 2. Read `maccad_motor` with action `status`. In its drive, find the `rotateTrack` stage for **Balance rim** and change `track.cycles` to 6. Send the complete drive with action `resolve`, then `save`. Use `show` at fraction 0.08333333 for the first maximum and `close` to return. Check 30 samples with action `check`. These are individual poses. A continuous clearance guarantee requires a separate analysis.
@@ -5173,7 +5173,7 @@ Recall **Nocturne** and call `maccad_export_animation` with mode `motor`, 24 fps
 
 ### Share a branded assembly
 
-Use a copy of [Capella Bearing Carrier](../Examples/README.md#217-capella-bearing-carrier). Pass the open document handle to each tool. Use `maccad_saved_view` with action `list`, then action `recall` with the `viewID` for **Capella • North light**. Call `maccad_studio` with action `status`. Check `settings.matchEnvironment`, the linear `environmentGain` multiplier and the top-level `decal`. The status omits the image bytes.
+Use a copy of [Capella Bearing Carrier](../Examples/collections/hardware.md#217-capella-bearing-carrier). Pass the open document handle to each tool. Use `maccad_saved_view` with action `list`, then action `recall` with the `viewID` for **Capella • North light**. Call `maccad_studio` with action `status`. Check `settings.matchEnvironment`, the linear `environmentGain` multiplier and the top-level `decal`. The status omits the image bytes.
 
 For [Capella in Cinema](inspection-and-exchange.md#shoot-capella-in-cinema), call `maccad_studio` after recalling the shot.
 
@@ -5242,23 +5242,23 @@ Call `maccad_studio` with `action: "show"` to open Photo Studio in the chosen do
 }
 ~~~
 
-Set `frameFill` to a fraction from 0.50 through 0.96 to center visible geometry in the 16∶9 frame. A value of 0.88 matches **Fill HD Frame** in [Photo Studio](inspection-and-exchange.md#photo-studio). This enables `framesForHD` and preserves the current angle if you omit `orientation`. Call it again after changing geometry or projection. Save the resulting camera with `maccad_saved_view` to recall the same composition. See [Orion](../Examples/README.md#frame-orion-in-photo-studio).
+Set `frameFill` to a fraction from 0.50 through 0.96 to center visible geometry in the 16∶9 frame. A value of 0.88 matches **Fill HD Frame** in [Photo Studio](inspection-and-exchange.md#photo-studio). This enables `framesForHD` and preserves the current angle if you omit `orientation`. Call it again after changing geometry or projection. Save the resulting camera with `maccad_saved_view` to recall the same composition. See [Orion](../Examples/collections/cooling.md#frame-orion-in-photo-studio).
 
 For product photography, pass `"preset": "gallery"` to `maccad_studio` with `"action": "show"`. To keep the current background and exposure, pass `"settings": {"lightRig": "gallery"}` instead. Adjust `lightRotation` to move the panel reflection across the part.
 
 Presets are `showcase`, `gallery`, `cinema`, `precision`, `workshop` and `classic`. Omit the preset to build on the current lighting. The `settings` object accepts any combination of `lightRig`, `finish`, `backdrop`, `gradientStart`, `gradientEnd`, `gradientAngle`, `keyIntensity`, `fillIntensity`, `rimIntensity`, `keyFilter`, `fillFilter`, `rimFilter`, `lightRotation` (−180 to 180 degrees), `reflections` (0 to 100 percent), `exposure` (−2 to 2 EV), `showsModelEdges`, `showsGroundShadow`, `showsAmbientOcclusion`, `occlusionRadiusMM` (0 to 100), `colorBounce` (0 to 100 percent), `rayTracing`, `reflectionDepth` (1 or 2), `reflectionShadows`, `reflectionQuality` (`mirror`, `standard` or `fine`), `shadowSoftness` (0 to 200 percent), `shadowQuality` (`fast`, `standard` or `fine`), `framesForHD` and `transparentPNG`. Set `framesForHD` to true to compose and save a 16∶9 view that matches HD and UHD output across window sizes. The tool schema lists the exact finish, lighting and backdrop choices. A saved body finish takes precedence over the session finish.
 
-For direct shadows and reflections, check `rayTracingSupported` in the `maccad_studio` result. When true, call the tool again with the same document, `action: "show"` and `settings: {"rayTracing": true, "reflectionDepth": 2}`. Use `1` for a single reflection (the default) or `2` to follow another reflection at the next metallic surface. Set `reflections` above zero. Try recalling the two front views in [Iris](../Examples/README.md#60-iris-reflection-bench). This affects the preview and exported Studio PNG. A new preset turns tracing off unless overridden in the same call. Setting `reflections` to 0 retains the traced shadows. Unsupported Macs reject requests to enable tracing.
+For direct shadows and reflections, check `rayTracingSupported` in the `maccad_studio` result. When true, call the tool again with the same document, `action: "show"` and `settings: {"rayTracing": true, "reflectionDepth": 2}`. Use `1` for a single reflection (the default) or `2` to follow another reflection at the next metallic surface. Set `reflections` above zero. Try recalling the two front views in [Iris](../Examples/collections/studio.md#60-iris-reflection-bench). This affects the preview and exported Studio PNG. A new preset turns tracing off unless overridden in the same call. Setting `reflections` to 0 retains the traced shadows. Unsupported Macs reject requests to enable tracing.
 
-On [Nashira](../Examples/README.md#85-nashira-diffuser), recall **Short reach**, then call `maccad_studio` with `action: "show"` and `settings: {"rayTracing":true,"showsAmbientOcclusion":true,"occlusionRadiusMM":45}`. Export on either side of this change. A positive radius uses nearby model surfaces to shade recesses. At zero or with tracing off, Ambient Occlusion uses the screen-space pass. Turning off `showsAmbientOcclusion` disables both.
+On [Nashira](../Examples/collections/flow.md#85-nashira-diffuser), recall **Short reach**, then call `maccad_studio` with `action: "show"` and `settings: {"rayTracing":true,"showsAmbientOcclusion":true,"occlusionRadiusMM":45}`. Export on either side of this change. A positive radius uses nearby model surfaces to shade recesses. At zero or with tracing off, Ambient Occlusion uses the screen-space pass. Turning off `showsAmbientOcclusion` disables both.
 
-In [Caph](../Examples/README.md#94-caph-light-wells), recall **Direct light**. Export a Studio image, then pass `settings: {"colorBounce":100}` to `maccad_studio` with `action: "show"` and export again. The saved camera uses traced ambient occlusion with a 35 mm radius. Setting `colorBounce` to zero restores the original lighting.
+In [Caph](../Examples/collections/studio.md#94-caph-light-wells), recall **Direct light**. Export a Studio image, then pass `settings: {"colorBounce":100}` to `maccad_studio` with `action: "show"` and export again. The saved camera uses traced ambient occlusion with a 35 mm radius. Setting `colorBounce` to zero restores the original lighting.
 
-To see shadows in a polished surface, use `maccad_saved_view` to recall **Unshaded reflection** on [Mirach](../Examples/README.md#121-mirach-shadow-theater). Pass `action: "show"` and `settings: {"reflectionShadows":true}` to `maccad_studio`. Export a Studio image. The lower mirror now shows the projected letters. This option needs ray tracing and a nonzero reflections level.
+To see shadows in a polished surface, use `maccad_saved_view` to recall **Unshaded reflection** on [Mirach](../Examples/collections/studio.md#121-mirach-shadow-theater). Pass `action: "show"` and `settings: {"reflectionShadows":true}` to `maccad_studio`. Export a Studio image. The lower mirror now shows the projected letters. This option needs ray tracing and a nonzero reflections level.
 
-To compare finishes, recall **Mirror rays** on [Arcturus](../Examples/README.md#81-arcturus-tone-bank) and export a Studio PNG. Call `maccad_studio` with `action: "show"` and `settings: {"reflectionQuality":"fine"}`. Export again to a different file. The copper reflections soften on the brushed plate. The sharp default (`mirror`) uses one ray. Use `standard` for 8 rays or `fine` for 32 per reflecting pixel.
+To compare finishes, recall **Mirror rays** on [Arcturus](../Examples/collections/products.md#81-arcturus-tone-bank) and export a Studio PNG. Call `maccad_studio` with `action: "show"` and `settings: {"reflectionQuality":"fine"}`. Export again to a different file. The copper reflections soften on the brushed plate. The sharp default (`mirror`) uses one ray. Use `standard` for 8 rays or `fine` for 32 per reflecting pixel.
 
-To compare shadows, recall **Hard shadows** on [Solstice](../Examples/README.md#72-solstice-shadow-clock), export the view, then call `maccad_studio` with `action: "show"` and `settings: {"rayTracing":true,"shadowSoftness":175,"shadowQuality":"fine"}`. Export again. Both saved views use the same camera. At 0% each light casts a hard shadow regardless of quality.
+To compare shadows, recall **Hard shadows** on [Solstice](../Examples/collections/clocks.md#72-solstice-shadow-clock), export the view, then call `maccad_studio` with `action: "show"` and `settings: {"rayTracing":true,"shadowSoftness":175,"shadowQuality":"fine"}`. Export again. Both saved views use the same camera. At 0% each light casts a hard shadow regardless of quality.
 
 Call `maccad_export_image` with the same `document`, `subject: "studio"`, `resolution: "hd"` and an absolute local `path` ending in `.png`. Use `viewport` (default), `hd` (1920 × 1080) or `uhd` (3840 × 2160) for resolution. Set `overwrite: true` to replace a file. Other subjects are `viewport` for the current solid view, `selectedPart` for a focused body and `sketch` for a solved sketch. Omit resolution for a sketch.
 
@@ -5266,7 +5266,7 @@ Use `maccad_studio` with only `document` and `action: "status"` to read the sess
 
 ### Inspect zebra stripes
 
-Use zebra stripes to see how a reflection flows across adjacent faces. On a copy of [Merak Fairing](../Examples/README.md#169-merak-fairing), pass these arguments to `maccad_studio`. Reflected light and dark bands replace the surface lighting across all body finishes. The saved materials stay intact.
+Use zebra stripes to see how a reflection flows across adjacent faces. On a copy of [Merak Fairing](../Examples/collections/transport.md#169-merak-fairing), pass these arguments to `maccad_studio`. Reflected light and dark bands replace the surface lighting across all body finishes. The saved materials stay intact.
 
 ```json
 {
@@ -5287,7 +5287,7 @@ The angle ranges from −180° to 180°, with 0° horizontal. Use a whole count 
 
 ### Inspect draft angles
 
-Use Draft Analysis to find shallow walls before changing a taper. Open [Ascella Draft Gauge](../Examples/README.md#170-ascella-draft-gauge) and send these arguments to `maccad_studio`.
+Use Draft Analysis to find shallow walls before changing a taper. Open [Ascella Draft Gauge](../Examples/collections/inspection.md#170-ascella-draft-gauge) and send these arguments to `maccad_studio`.
 
 ```json
 {
@@ -5316,7 +5316,7 @@ The colors are a visual check of local slope. They cannot establish whether a pa
 
 ### Set exact camera angles
 
-Pass these fields with the document ID to `maccad_studio` to match the camera in [Alcyone’s low three-quarter view](../Examples/README.md#aim-the-camera-on-alcyone). Recall the [saved view](#save-and-recall-a-camera) to restore its lighting and backdrop too.
+Pass these fields with the document ID to `maccad_studio` to match the camera in [Alcyone’s low three-quarter view](../Examples/collections/flow.md#aim-the-camera-on-alcyone). Recall the [saved view](#save-and-recall-a-camera) to restore its lighting and backdrop too.
 
 ```json
 {"action":"show","cameraAngles":{"azimuth":-67.5,"elevation":14},"projection":"Perspective","frameFill":0.88}
@@ -5357,7 +5357,7 @@ Use `explodedPercent` from 0 to 100 with a saved exploded layout. Try `foundry`,
 
 ### Set the Studio gradient
 
-Pass these `settings` to `maccad_studio` with `action` set to `show` to match the [Serpens](../Examples/README.md#106-serpens-recuperator) backdrop.
+Pass these `settings` to `maccad_studio` with `action` set to `show` to match the [Serpens](../Examples/collections/cooling.md#106-serpens-recuperator) backdrop.
 
 ```json
 {"backdrop":"customGradient","gradientStart":"#0A1A39","gradientEnd":"#83B7BE","gradientAngle":32}
@@ -5369,9 +5369,9 @@ Colors use six hexadecimal sRGB digits after the #. Set the angle between −180
 
 Pass `softboxShape` in `maccad_studio` settings. Choose `tall` (default), `strip`, `square` or `wide`. The choice affects the reflected key and fill lights, including in ray-traced views. Saved Studio views retain it. Older views use `tall`.
 
-Set `softboxSize` from 25 to 200 percent and `softboxLift` from −45° to 105°. The defaults are 100 and 0. These settings affect the reflection cards without turning the lights. After recalling **Edge highlights** on [Polaris](../Examples/README.md#move-the-reflections-on-polaris), pass `action: "show"` and `settings: {"softboxLift":85,"softboxSize":135}` to `maccad_studio` to match **Crown highlights**. The existing camera, light rotation and backdrop stay in place.
+Set `softboxSize` from 25 to 200 percent and `softboxLift` from −45° to 105°. The defaults are 100 and 0. These settings affect the reflection cards without turning the lights. After recalling **Edge highlights** on [Polaris](../Examples/collections/products.md#move-the-reflections-on-polaris), pass `action: "show"` and `settings: {"softboxLift":85,"softboxSize":135}` to `maccad_studio` to match **Crown highlights**. The existing camera, light rotation and backdrop stay in place.
 
-Recall **Tall softbox** on [Aster](../Examples/README.md#compare-the-softboxes-on-aster). Send the following fields with its document ID to narrow the highlight without moving the camera.
+Recall **Tall softbox** on [Aster](../Examples/collections/machine-tools.md#compare-the-softboxes-on-aster). Send the following fields with its document ID to narrow the highlight without moving the camera.
 
 ```json
 {"action":"show","settings":{"softboxShape":"strip"}}
@@ -5381,7 +5381,7 @@ Recall **Tall softbox** on [Aster](../Examples/README.md#compare-the-softboxes-o
 
 Pass `keyIntensity`, `fillIntensity` and `rimIntensity` in `settings` to `maccad_studio`. Each accepts 0 to 300 percent. Omit the preset to keep current settings for any sources you leave out. A preset restores all three to 100% before applying overrides. Saved views created before these controls use 100% on each source.
 
-Recall **Balanced** on [Sirius](../Examples/README.md#104-sirius-impeller) and supply these arguments along with `document` to match **Edge light**.
+Recall **Balanced** on [Sirius](../Examples/collections/flow.md#104-sirius-impeller) and supply these arguments along with `document` to match **Edge light**.
 
 ```json
 {"action":"show","settings":{"keyIntensity":15,"fillIntensity":55,"rimIntensity":300}}
@@ -5389,7 +5389,7 @@ Recall **Balanced** on [Sirius](../Examples/README.md#104-sirius-impeller) and s
 
 ### Filter Studio lights
 
-Use an sRGB `#RRGGBB` string for each [light filter](inspection-and-exchange.md#filter-each-studio-light). Recall **Balanced** in [Sirius](../Examples/README.md#filter-the-impeller-lights), then pass these arguments with the document ID to `maccad_studio` for **Fire and ice**.
+Use an sRGB `#RRGGBB` string for each [light filter](inspection-and-exchange.md#filter-each-studio-light). Recall **Balanced** in [Sirius](../Examples/collections/flow.md#filter-the-impeller-lights), then pass these arguments with the document ID to `maccad_studio` for **Fire and ice**.
 
 ```json
 {"action":"show","settings":{"keyFilter":"#FFC88C","fillFilter":"#40CAFF","rimFilter":"#FF843C"}}
@@ -5401,7 +5401,7 @@ Omit the preset to change one filter while keeping the others. Set a filter to `
 
 Use `sourceID` and the current `revision` with `maccad_export_image` to export a solved sketch or one active body while leaving the selection and camera alone. With no ID, MacCad uses the current selection. A supplied revision also protects viewport and Studio exports against a stale model.
 
-1. Open [Eclipse Aperture Stack](../Examples/README.md#30-eclipse-aperture-stack). From `maccad_get_model`, read the IDs of the **Upper linked outline** feature and the **Upper aperture plate** body. Select **Base aperture plate** with `maccad_select`.
+1. Open [Eclipse Aperture Stack](../Examples/collections/products.md#30-eclipse-aperture-stack). From `maccad_get_model`, read the IDs of the **Upper linked outline** feature and the **Upper aperture plate** body. Select **Base aperture plate** with `maccad_select`.
 2. Show Studio with the Showcase preset, Isometric orientation and Midnight backdrop. Call `maccad_export_image` with the document handle, revision, `subject: "sketch"`, the sketch feature ID as `sourceID` and an absolute PNG path. Leave out `resolution`. The 1800 × 1320 image shows the projected curves.
 3. Change the path and use `subject: "selectedPart"`, the upper body ID as `sourceID` and `resolution: "hd"`. The isolated silver plate fills its own frame and uses the active lighting. Check the returned `sourceID` and read the model again. The base is still selected.
 
@@ -5413,7 +5413,7 @@ Use `action: "list"` to read `views`. Pass an entry’s `id` as `viewID` to `act
 
 ### Solve a closed mechanism
 
-On a copy of [Rivola](../Examples/README.md#271-rivola-four-bar), call `maccad_assembly_mechanism` with the document ID and current revision. Read the first body ID in the **Crank** group. Pass the same document and revision with these fields, substituting that ID.
+On a copy of [Rivola](../Examples/collections/mechanisms.md#271-rivola-four-bar), call `maccad_assembly_mechanism` with the document ID and current revision. Read the first body ID in the **Crank** group. Pass the same document and revision with these fields, substituting that ID.
 
 ```json
 {"drag":{"body":"CRANK_BODY_ID","point":[-30,12,19],"to":[-66,24,19]},"preview":true}
@@ -5425,7 +5425,7 @@ To replace the graph, supply `mechanism` with `groups` and `constraints`. Each g
 
 ### Optimize Maranello under load
 
-Open a copy of [273 Maranello Grand Prix](../Examples/README.md#273-maranello-grand-prix) with the full, motion or studies catalog. In `maccad_get_model`, find **DRS spar** in `manifest.bodies`. First [run a static case](inspection-and-exchange.md#reproduce-the-load-through-mcp) with `maccad_structural`, also available in inspect. Use `field: "displacement"` and `image: true` for a PNG. The full-load tip displacement should be about **0.347 mm**.
+Open a copy of [273 Maranello Grand Prix](../Examples/collections/transport.md#273-maranello-grand-prix) with the full, motion or studies catalog. In `maccad_get_model`, find **DRS spar** in `manifest.bodies`. First [run a static case](inspection-and-exchange.md#reproduce-the-load-through-mcp) with `maccad_structural`, also available in inspect. Use `field: "displacement"` and `image: true` for a PNG. The full-load tip displacement should be about **0.347 mm**.
 
 Call `maccad_optimize_loads` with `document`, the current `revision`, the spar ID in `body` and these fields.
 
@@ -5449,7 +5449,7 @@ Use one or two different length parameters with 2–9 steps each and one to four
 
 ### Study bump steer through MCP
 
-Open a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension). Use `maccad_suspension` in the full or motion catalog with `document`, the current `revision` and `action: "inspect"`. The response includes study points, settings and body assignments. Use `defaults` for a fresh starting setup.
+Open a copy of [Ascari](../Examples/collections/transport.md#270-ascari-front-suspension). Use `maccad_suspension` in the full or motion catalog with `document`, the current `revision` and `action: "inspect"`. The response includes study points, settings and body assignments. Use `defaults` for a fresh starting setup.
 
 - Use `pose` with `positive: 25`, `negative: -25`, `rack: 20` (mm) and optional `speed` in mm/s. Read both corners and the per-body transforms. To measure an exact posed gap and overlap volume, add `pair` with two active body IDs.
 - Use `show` to preview a pose on the saved study, `play` to cycle opposing travel and `close` to return to neutral. Changes in the inspector should be saved or reverted before remote playback.
@@ -5510,7 +5510,7 @@ MacCad can [find Smart Joints](assembly-motion.md#smart-joints) from two body ID
 2. Copy the chosen `arguments` into `maccad_create_joint` and add `document`, the returned `revision` and a unique `name`. Keep both selectors intact, including any nested `rim` reference, `offsetMM` and `phase` in radians. Use `gearMesh`, `fastener` and `tangent` with their matching proposals. To allow slide on a suggested shaft hinge, set `kind` to `concentric`. For opposed planar faces you can change `fixed` to `coincident`, `parallel` or `distance`.
 3. Wait for the preview plan to be ready and inspect the result. Apply with `maccad_apply_plan` or cancel it. Read `maccad_list_joints` again and check `degreesOfFreedom`, `freeMotions` and any `diagnostic`.
 
-Try this plan step on a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier). Substitute the ID of **Index lift** from `maccad_list_joints`. A distance uses a signed `position` in millimeters. The thin ring’s lower face rises from Z = 10 to Z = 12 mm. The screw heads stay seated.
+Try this plan step on a copy of [Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier). Substitute the ID of **Index lift** from `maccad_list_joints`. A distance uses a signed `position` in millimeters. The thin ring’s lower face rises from Z = 10 to Z = 12 mm. The screw heads stay seated.
 
 ```json
 {"command":"maccad_edit_joint","arguments":{"jointID":"<Index lift>","position":2}}
@@ -5553,11 +5553,11 @@ Use `maccad_list_joints` to read the revision and all saved joints and geometric
 
 **Set independent axes.** Both create and edit accept `axes`. For each supported axis set any of `position`, `minimum` and `maximum`. Omitted fields retain their prior values on the same kind. New axes start at zero with limits of ±π radians or ±10 mm. Read `primaryAxis`, `axes` and `axisUnits` in `maccad_list_joints` or `maccad_list_motions`. Omit `axis` to drive the primary coordinate. For a secondary coordinate pass `spin`, `v`, `pitch` or `roll` to `maccad_set_motion`, `maccad_check_travel` or the `open` action of `maccad_joint_playback`. Use radians for spin, pitch and roll, and millimeters for V. Each request holds the other coordinates fixed.
 
-On [Mirzam](../Examples/README.md#224-mirzam-slotted-crank), read the ID of **Grip lift** with `maccad_list_motions`. Call `maccad_check_travel` with the document, revision, that `motionID`, `axis: "spin"` and `target: 1.5707963267948966`. Check the reported intervals before staging the same arguments with `maccad_set_motion`. The axial position stays at 2 mm. Use `stopAtContact: true` on the motion plan to require a clear path.
+On [Mirzam](../Examples/collections/mechanisms.md#224-mirzam-slotted-crank), read the ID of **Grip lift** with `maccad_list_motions`. Call `maccad_check_travel` with the document, revision, that `motionID`, `axis: "spin"` and `target: 1.5707963267948966`. Check the reported intervals before staging the same arguments with `maccad_set_motion`. The axial position stays at 2 mm. Use `stopAtContact: true` on the motion plan to require a clear path.
 
 For **Crank throw**, use `axis: "spin"` and `target: -0.7853981633974483` (−45°). Expect `clear` for all eight intervals. Preview the guarded move and cancel it. Repeat `maccad_check_travel` with `minimumClearanceMM: 0.01` and the joint’s `parentBodyID` as `clearanceBodyID`. Expect `belowMinimum` with **Throw shoe** and **Slotted crank** in the first sample’s `shortfalls`. The shoe touches the arm throughout the turn.
 
-On [Lacerta](../Examples/README.md#219-lacerta-optical-stage), use the ID of **Traverse slot** in this plan step to slide left 26 mm and square the saddle. Preview and review the pose before applying. [See the axis conventions](assembly-motion.md#move-independent-axes).
+On [Lacerta](../Examples/collections/products.md#219-lacerta-optical-stage), use the ID of **Traverse slot** in this plan step to slide left 26 mm and square the saddle. Preview and review the pose before applying. [See the axis conventions](assembly-motion.md#move-independent-axes).
 
 ```json
 {"command":"maccad_edit_joint","arguments":{"jointID":"<Traverse slot>","position":-13,"axes":{"spin":{"position":0}}}}
@@ -5565,7 +5565,7 @@ On [Lacerta](../Examples/README.md#219-lacerta-optical-stage), use the ID of **T
 
 **Choose the zero orientation.** Call `maccad_get_joint_edges` with `document` and an authored planar `face` selector. The first item is the automatic choice. Each item supplies a persistent `reference`, the displayed `ordinal` and an authored unit `direction`. Pass the references as `parentEdge` and `childEdge` to `maccad_create_joint` or `maccad_edit_joint`. A reference must belong to the outer boundary of its own face. An omitted edge stays attached to an unchanged face. Use `"auto"` to choose again.
 
-On [Hydrus](../Examples/README.md#101-hydrus-vision-head), find **Aim camera** in `maccad_list_joints`. Read its `child` face with `maccad_get_joint_edges`. Use the reference for edge 21, pointing along +Y, in this plan step.
+On [Hydrus](../Examples/collections/products.md#101-hydrus-vision-head), find **Aim camera** in `maccad_list_joints`. Read its `child` face with `maccad_get_joint_edges`. Use the reference for edge 21, pointing along +Y, in this plan step.
 
 ```json
 {"command":"maccad_edit_joint","arguments":{"jointID":"<Aim camera>","childEdge":"<edge 21 reference>"}}
@@ -5573,7 +5573,7 @@ On [Hydrus](../Examples/README.md#101-hydrus-vision-head), find **Aim camera** i
 
 The aperture now reaches **Y = −81.1 mm**. Inspect the affected bodies before applying. After saving and reopening, `maccad_list_joints` returns the selected `childEdge` and unchanged `parentEdge`.
 
-**Try a linked move.** Open a copy of [Lyra Transfer Arm](../Examples/README.md#23-lyra-transfer-arm). In the original package, **Elbow sweep** is the third joint and **Pickup stroke** is the ninth. Confirm their names with `maccad_list_joints` first. Run these steps in one `maccad_preview_plan` using the current revision.
+**Try a linked move.** Open a copy of [Lyra Transfer Arm](../Examples/collections/mechanisms.md#23-lyra-transfer-arm). In the original package, **Elbow sweep** is the third joint and **Pickup stroke** is the ninth. Confirm their names with `maccad_list_joints` first. Run these steps in one `maccad_preview_plan` using the current revision.
 
 ```json
 [
@@ -5609,11 +5609,11 @@ Poll `maccad_plan_status`. The nut starts at a neutral position of 1 mm. A quart
 - **Connect or edit.** Use `maccad_create_screw_drive` with both body IDs and a name. The optional `angle` is absolute in radians and defaults to zero. To rename or turn a saved drive, pass its `id` as `driveID` to `maccad_edit_screw_drive`. To change hardware, list pairs with that `driveID` and pass both replacement IDs together. The drive keeps its ID. Use it as `motionID` for [travel checks](#check-assembly-travel).
 - **Remove or detach.** Use `maccad_remove_screw_drive` with `driveID` and an explicit `keepPose`. Choose `false` to restore the authored positions or `true` to preserve the verified poses as two editable Move / Rotate features. The latter returns `shaftMoveID` and `nutMoveID`.
 
-Each edit is also available individually with `document` and `revision` and opens a reviewable plan. To compare opposite thread hands, open a copy of [Gemini Twin Screws](../Examples/README.md#24-gemini-twin-screws). Set **Left feed** and **Right feed** to `angle: 9.42477796076938` (540°) in one plan. Check the proposed nut positions of 28 mm and 4 mm before applying.
+Each edit is also available individually with `document` and `revision` and opens a reviewable plan. To compare opposite thread hands, open a copy of [Gemini Twin Screws](../Examples/collections/mechanisms.md#24-gemini-twin-screws). Set **Left feed** and **Right feed** to `angle: 9.42477796076938` (540°) in one plan. Check the proposed nut positions of 28 mm and 4 mm before applying.
 
 ### Set configuration rules
 
-On [Mirzam](../Examples/README.md#224-mirzam-slotted-crank), call `maccad_list_configurations` for the revision, existing `rules` and stable parameter IDs in the overrides. Use `maccad_set_configuration_rules` to preview replacing the entire list. These are the two rules in the example.
+On [Mirzam](../Examples/collections/mechanisms.md#224-mirzam-slotted-crank), call `maccad_list_configurations` for the revision, existing `rules` and stable parameter IDs in the overrides. Use `maccad_set_configuration_rules` to preview replacing the entire list. These are the two rules in the example.
 
 ~~~json
 {
@@ -5632,7 +5632,7 @@ Run `maccad_compare_configurations` after editing a variant. A rule failure retu
 
 ### Compare and switch product configurations
 
-Open a copy of [25 Atlas Radial Cooler](../Examples/README.md#25-atlas-radial-cooler). Call `maccad_list_configurations` with `document` to read the current `revision`, saved IDs and parameter overrides.
+Open a copy of [25 Atlas Radial Cooler](../Examples/collections/cooling.md#25-atlas-radial-cooler). Call `maccad_list_configurations` with `document` to read the current `revision`, saved IDs and parameter overrides.
 
 1. Call `maccad_compare_configurations` with `document`, `revision` and `configurationIDs` in Tower, Low profile order. Each of the one to eight distinct IDs gets a row with either assembled bodies or a `diagnostic`. The live model stays unchanged.
 2. Expect 36 bodies for Tower and 20 for Low profile. Compare the blue **Cooling fin** by ID. Its `sizeMM` along Z drops from 36 to 12. The flange stays 116 mm across. Each body also reports `minimumMM`, `maximumMM`, `solidCount` and `volumeMM3`.
@@ -5659,7 +5659,7 @@ To replace a saved set with all current unlocked formulas, pass its `configurati
 
 Both exports rebuild saved configurations without applying them. Include `document`, the current `revision` and an absolute `.zip` destination in `path`. Existing files require `overwrite: true`. The native export shows progress and supports Cancel. A failed rebuild, canceled export or changed document stops publication.
 
-On a copy of [Atlas](../Examples/README.md#25-atlas-radial-cooler), start with Tower active and use the IDs from the comparison above.
+On a copy of [Atlas](../Examples/collections/cooling.md#25-atlas-radial-cooler), start with Tower active and use the IDs from the comparison above.
 
 1. Call `maccad_export_configuration_stl_archive` with `configurationIDs` in Tower, Low profile order. The response gives `stlCount: 56`. The ZIP manifest lists 36 meshes for Tower and 20 for Low profile, including any hidden parts in their assembly positions.
 2. Call `maccad_export_configuration_fabrication_package` with the Low profile `configurationID`, the **Mounting flange** body ID from that row as `drawingBodyID` and a different path. For a single solid, omit `drawingBodyID` to draw it automatically.
@@ -5669,7 +5669,7 @@ On a copy of [Atlas](../Examples/README.md#25-atlas-radial-cooler), start with T
 
 Use `mode:"cinematicCutaway"` on `maccad_export_animation` for a motor-driven section with a camera arc, shifting focus and moving reflections. Add `ghostBodyIDs` with distinct visible body IDs to temporarily render covers as glass in any movie except removal. For a verified installation, use [a removal movie](#make-an-assembly-or-removal-movie) with `sequence:"install"`.
 
-Open a disposable copy of [Monarch Change Gear Train](../Examples/README.md#205-monarch-change-gear-train) with `maccad_open_document`. Use its ID for `document` in each call.
+Open a disposable copy of [Monarch Change Gear Train](../Examples/collections/lathe.md#205-monarch-change-gear-train) with `maccad_open_document`. Use its ID for `document` in each call.
 
 1. Call `maccad_motor` with `action: "status"`. The saved drive makes two turns at 20 RPM. The three `stages` have ratios 1, −⅔ and ½ turns per input turn.
 2. Use `action: "show", fraction: 0.125`. The wheels rotate +90°, −60° and +45°. Use `play`, `pause` and `close` to return to the starting pose. Previewing leaves the revision unchanged.
@@ -5713,7 +5713,7 @@ Use 2–128 keys with strictly increasing fractions from 0 to 1. Start at zero o
 
 ### Turn the Saros crank
 
-Open a disposable copy of [Saros](../Examples/README.md#214-saros-orrery). From the starting pose, send this to `maccad_motor` with the open document ID.
+Open a disposable copy of [Saros](../Examples/collections/clocks.md#214-saros-orrery). From the starting pose, send this to `maccad_motor` with the open document ID.
 
 ```json
 {"document":"DOCUMENT_ID","action":"turn","angleDegrees":-120}
@@ -5725,7 +5725,7 @@ For a compound shaft, put the pinions in the stage’s `followers` and use each 
 
 ### Preview a joint interactively
 
-Open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Use `maccad_list_motions` to read the model revision and the ID of **Crank swing**.
+Open a copy of [Saros Crank](../Examples/collections/clocks.md#215-saros-crank). Use `maccad_list_motions` to read the model revision and the ID of **Crank swing**.
 
 1. Call `maccad_joint_playback` with the `document`, `revision`, `motionID` and `action` set to `open`. Keep the returned `sessionID`.
 2. Send the same document and revision with the session ID and `action` set to `show`. A `target` of 1.5707963267948966 radians turns the crank 90°. Sliders use millimeters.
@@ -5745,7 +5745,7 @@ Call `maccad_list_motions` with the document ID. Choose a saved moving joint or 
 
 Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position using the primary `unit` or the selected secondary axis’s `axisUnits` from `maccad_list_motions`). The check starts at the saved pose by default. Supply an absolute `start` to check a fixed range. Set `unit` to `mm` or `rad` to reject a mismatch. For a proposed design, add the ready `planId` or `studyID` and `index` with an optional `cornerIndex`. The check leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
 
-Optionally set `minimumClearanceMM` to a nonnegative distance, including when the target is an angle. Zero (the default) permits contact. Positive values flag contact and gaps below the threshold for pairs involving a moving body. In [Ara](../Examples/README.md#61-ara-clearance-tower), use `target: 106` and `minimumClearanceMM: 1`. Expect `belowMinimum` near 40.084 mm, with `firstSampledOverlap` null.
+Optionally set `minimumClearanceMM` to a nonnegative distance, including when the target is an angle. Zero (the default) permits contact. Positive values flag contact and gaps below the threshold for pairs involving a moving body. In [Ara](../Examples/collections/inspection.md#61-ara-clearance-tower), use `target: 106` and `minimumClearanceMM: 1`. Expect `belowMinimum` near 40.084 mm, with `firstSampledOverlap` null.
 
 Pass an active `clearanceBodyID` with a positive minimum to restrict the gap test to pairs involving that body and at least one moving part. Every moving pair still participates in volume checks. The result echoes the ID or null for all pairs. For the same Ara stroke, use the **Plinth** ID from `maccad_get_model` to verify a 1 mm gap from the base alone.
 
@@ -5761,37 +5761,37 @@ Check `travelStatus` before accepting motion.
 
 Read `samples` in travel order. Each sample includes a position, `overlaps` with volumes in mm³, `shortfalls` with gaps in mm and any issues that prevented verification. `firstSampledViolation` includes both kinds of failure and is null if neither occurred. `firstSampledOverlap` gives the first position where overlap was observed, or null. `samplesComplete` describes verification of the sampled positions only.
 
-For a slider, Adaptive can check a continuous extrusion along the travel axis against a fixed obstacle. In [Tucana](../Examples/README.md#65-tucana-linear-stage) use `target: 106` and `minimumClearanceMM: 0.1`. Expect five poses and four verified intervals. At 0.11 mm, expect a shortfall at 6 mm. Quick checks the same five starting poses without verifying the intervals.
+For a slider, Adaptive can check a continuous extrusion along the travel axis against a fixed obstacle. In [Tucana](../Examples/collections/machine-tools.md#65-tucana-linear-stage) use `target: 106` and `minimumClearanceMM: 0.1`. Expect five poses and four verified intervals. At 0.11 mm, expect a shortfall at 6 mm. Quick checks the same five starting poses without verifying the intervals.
 
-For a full turn of [Circinus](../Examples/README.md#66-circinus-rotary-dial), set `target` to the maximum from `maccad_list_motions` and `clearanceBodyID` to the Bezel ID. A 0.19 mm threshold clears the turn. A 0.21 mm threshold fails at zero. Both use millimeters for the gap and radians for the returned joint positions.
+For a full turn of [Circinus](../Examples/collections/clocks.md#66-circinus-rotary-dial), set `target` to the maximum from `maccad_list_motions` and `clearanceBodyID` to the Bezel ID. A 0.19 mm threshold clears the turn. A 0.21 mm threshold fails at zero. Both use millimeters for the gap and radians for the returned joint positions.
 
-On [Horologium](../Examples/README.md#71-horologium-pin-indexer), pass the **Stop pin** body ID as `clearanceBodyID` and the maximum position of **Index wheel** as `target`. Run `maccad_check_travel` with `minimumClearanceMM` of 0.24 and then 0.26. The second check returns `belowMinimum` with no overlap. Inspect the sample at 0.65222954 radians (37.37°) for the 0.25 mm gap. The first sampled violation occurs earlier.
+On [Horologium](../Examples/collections/mechanisms.md#71-horologium-pin-indexer), pass the **Stop pin** body ID as `clearanceBodyID` and the maximum position of **Index wheel** as `target`. Run `maccad_check_travel` with `minimumClearanceMM` of 0.24 and then 0.26. The second check returns `belowMinimum` with no overlap. Inspect the sample at 0.65222954 radians (37.37°) for the 0.25 mm gap. The first sampled violation occurs earlier.
 
-In [Sextans](../Examples/README.md#83-sextans-limit-gauge), use **Ground stop** as the clearance target. At a full turn, 0.12 mm clears and 0.13 mm reports `belowMinimum`. Find the sample at 2.15321270 radians (123.37°). Use `maccad_set_motion` and apply the preview at that position. Measure **Orbit pin** to **Ground stop** for a gap of 0.125 mm.
+In [Sextans](../Examples/collections/inspection.md#83-sextans-limit-gauge), use **Ground stop** as the clearance target. At a full turn, 0.12 mm clears and 0.13 mm reports `belowMinimum`. Find the sample at 2.15321270 radians (123.37°). Use `maccad_set_motion` and apply the preview at that position. Measure **Orbit pin** to **Ground stop** for a gap of 0.125 mm.
 
-In the [drilled Sextans](../Examples/README.md#84-sextans-drilled-bezel), use **Plinth** for `clearanceBodyID` in `maccad_check_travel`. At a full turn, `minimumClearanceMM` of 0.24 clears the perforated ring and 0.26 reports a shortfall. Switch the target to **Ground stop** and check 0.12 mm. The closest stop pose is at 112.37° on this version.
+In the [drilled Sextans](../Examples/collections/inspection.md#84-sextans-drilled-bezel), use **Plinth** for `clearanceBodyID` in `maccad_check_travel`. At a full turn, `minimumClearanceMM` of 0.24 clears the perforated ring and 0.26 reports a shortfall. Switch the target to **Ground stop** and check 0.12 mm. The closest stop pose is at 112.37° on this version.
 
-For a tube moving sideways, open [Umbra](../Examples/README.md#122-umbra-bore-gauge). Call `maccad_check_travel` for **Scan** with `target: 62`, `clearanceBodyID` set to the ID of **Hollow probe** and `minimumClearanceMM: 0.2`. The four intervals should all read `clear`. With a 0.21 mm requirement, expect `belowMinimum` at 30 mm without any overlap.
+For a tube moving sideways, open [Umbra](../Examples/collections/inspection.md#122-umbra-bore-gauge). Call `maccad_check_travel` for **Scan** with `target: 62`, `clearanceBodyID` set to the ID of **Hollow probe** and `minimumClearanceMM: 0.2`. The four intervals should all read `clear`. With a 0.21 mm requirement, expect `belowMinimum` at 30 mm without any overlap.
 
 On the same stroke, select **Outboard probe** instead. At `minimumClearanceMM: 0.13`, `adaptive: false` yields five samples with no shortfalls. With Adaptive enabled, expect `belowMinimum` and a first sampled violation around 41.718 mm. The sample at 42.37 mm contains a 0.125 mm gap. Run again with that minimum to confirm `clear`.
 
-For [Acrux](../Examples/README.md#128-acrux-incline-gauge), use **Climb**, `target: 74` and the **Reference bush** ID as `clearanceBodyID`. With `minimumClearanceMM: 0.13`, the five Quick poses miss the shortfall. Adaptive returns `belowMinimum`. Look for the 0.125 mm reading at position 42.37. Repeat at `minimumClearanceMM: 0.125` to verify `clear`. Use `maccad_set_motion` at 42.37 and `maccad_measure` with `kind: "clearance"` on **Travelling sleeve** and **Reference bush** to see both rim points.
+For [Acrux](../Examples/collections/inspection.md#128-acrux-incline-gauge), use **Climb**, `target: 74` and the **Reference bush** ID as `clearanceBodyID`. With `minimumClearanceMM: 0.13`, the five Quick poses miss the shortfall. Adaptive returns `belowMinimum`. Look for the 0.125 mm reading at position 42.37. Repeat at `minimumClearanceMM: 0.125` to verify `clear`. Use `maccad_set_motion` at 42.37 and `maccad_measure` with `kind: "clearance"` on **Travelling sleeve** and **Reference bush** to see both rim points.
 
-For a polygon slide, open [Aludra](../Examples/README.md#114-aludra-precision-slide). Call `maccad_check_travel` for **Traverse** with `target: 125`, the **Datum rail** ID as `clearanceBodyID` and `minimumClearanceMM: 0.125`. Expect `clear` across four intervals. At `0.13` expect `belowMinimum` at 25 mm and no sampled overlap. Use `maccad_measure` with `kind: "clearance"` between **Hex shoe** and **Datum rail** to check the gap at either end.
+For a polygon slide, open [Aludra](../Examples/collections/machine-tools.md#114-aludra-precision-slide). Call `maccad_check_travel` for **Traverse** with `target: 125`, the **Datum rail** ID as `clearanceBodyID` and `minimumClearanceMM: 0.125`. Expect `clear` across four intervals. At `0.13` expect `belowMinimum` at 25 mm and no sampled overlap. Use `maccad_measure` with `kind: "clearance"` between **Hex shoe** and **Datum rail** to check the gap at either end.
 
 To check a tapered shoe, use `maccad_edit_feature` to replace **Hex shoe** with a copy of its feature record with `parameters.draftAngle` set to `0.2792526803190927` (16° in radians). Repeat the travel checks at the new revision. The top narrows while the base still sets the same 0.125 mm gap.
 
-For a sideways pass, open [Centauri](../Examples/README.md#100-centauri-comparator). Call `maccad_check_travel` for **Scan** with `target: 132`, `minimumClearanceMM: 0.21` and the **Gauge shoe** body ID as `clearanceBodyID`. Quick (`adaptive: false`) returns `sampledOnly`. Adaptive returns `belowMinimum` and includes a sample at 62.37 mm. Setting the minimum to 0.19 mm returns `clear`.
+For a sideways pass, open [Centauri](../Examples/collections/inspection.md#100-centauri-comparator). Call `maccad_check_travel` for **Scan** with `target: 132`, `minimumClearanceMM: 0.21` and the **Gauge shoe** body ID as `clearanceBodyID`. Quick (`adaptive: false`) returns `sampledOnly`. Adaptive returns `belowMinimum` and includes a sample at 62.37 mm. Setting the minimum to 0.19 mm returns `clear`.
 
-In [Pyxis](../Examples/README.md#91-pyxis-corner-gauge), use **Radius stop** as the `clearanceBodyID` and turn **Index wheel** through 2π radians with `maccad_check_travel`. The 0.12 mm check includes an extra sample at 1.716880385 radians (98.37°). Apply that pose via `maccad_set_motion` and measure the gap from **Orbit pin** to **Radius stop**. The first shortfall with a 0.13 mm minimum occurs just before the closest approach.
+In [Pyxis](../Examples/collections/inspection.md#91-pyxis-corner-gauge), use **Radius stop** as the `clearanceBodyID` and turn **Index wheel** through 2π radians with `maccad_check_travel`. The 0.12 mm check includes an extra sample at 1.716880385 radians (98.37°). Apply that pose via `maccad_set_motion` and measure the gap from **Orbit pin** to **Radius stop**. The first shortfall with a 0.13 mm minimum occurs just before the closest approach.
 
-For an internal gap, try [Antlia](../Examples/README.md#80-antlia-offset-race) with the **Offset race** ID as `clearanceBodyID` and **Index wheel** at its maximum. With `minimumClearanceMM` of 0.24 the full turn clears. At 0.26 the result is `belowMinimum`. Inspect the additional pose at 2.57209172 radians (147.37°). Use `maccad_measure` between **Orbit pin** and **Offset race** at that position to read the 0.25 mm gap.
+For an internal gap, try [Antlia](../Examples/collections/hardware.md#80-antlia-offset-race) with the **Offset race** ID as `clearanceBodyID` and **Index wheel** at its maximum. With `minimumClearanceMM` of 0.24 the full turn clears. At 0.26 the result is `belowMinimum`. Inspect the additional pose at 2.57209172 radians (147.37°). Use `maccad_measure` between **Orbit pin** and **Offset race** at that position to read the 0.25 mm gap.
 
 Adaptive returns one entry per consecutive pair of samples in `intervals`, with `from`, `to` and `status`. A status of `observedOverlap` means at least one endpoint had an overlap. Other intervals can still be unresolved. Quick sets `sampledOnly` to true and returns an empty interval list. See [assembly motion](solid-modeling.md#connect-bodies-and-check-motion) for the assumptions behind interval verification.
 
 ### Preview and save an assembly position
 
-1. Open a copy of [18 Meridian Screw Lift](../Examples/README.md#try-the-meridian-screw-lift). Find its screw drive with `maccad_list_motions`. The saved angle is −2π radians. Use `target: 0` for one full turn and confirm it falls within the listed limits. The nut should move from 30 mm to 20 mm along the shaft.
+1. Open a copy of [18 Meridian Screw Lift](../Examples/collections/mechanisms.md#try-the-meridian-screw-lift). Find its screw drive with `maccad_list_motions`. The saved angle is −2π radians. Use `target: 0` for one full turn and confirm it falls within the listed limits. The nut should move from 30 mm to 20 mm along the shaft.
 2. Call `maccad_check_travel` with that absolute target. Review the [travel status](#check-assembly-travel) before proceeding. Position previews validate the mechanism’s limits and leave collision checking to this separate tool.
 3. Pass the same `document`, `revision`, `motionID` and `target` to `maccad_set_motion`. Poll `maccad_plan_status` until ready. Compare the proposed pose with the current pose in MacCad. The step reports `previousPosition`, `position`, `unit`, the affected `bodies` including followers, and the screw’s proposed `nutPositionMM`.
 4. Use `maccad_cancel_plan` to discard the move or `maccad_apply_plan` with the matching `planId` to accept it. Call `maccad_save_document` to persist the new position. Reopen the copy and verify it with `maccad_list_motions`.
@@ -5800,7 +5800,7 @@ For linked movements, put several `maccad_set_motion` steps in one `maccad_previ
 
 ### Read a hole table
 
-On [example 16](../Examples/README.md#trace-the-bolt-circle-on-example-16), read the saved layout for the housing. Add this field to that layout and pass it as `settings` to `maccad_shop_drawing` with `document`, `body` and `action: "holeTable"`.
+On [example 16](../Examples/collections/start.md#trace-the-bolt-circle-on-example-16), read the saved layout for the housing. Add this field to that layout and pass it as `settings` to `maccad_shop_drawing` with `document`, `body` and `action: "holeTable"`.
 
 ```json
 {"holeTable":{"view":"top","datum":"center","order":"tag"}}
@@ -5917,7 +5917,7 @@ Each dimension accepts a number or a formula string. Runs and angles may mix bot
 {"width":"2 * span","thickness":2,"insideRadius":3,"kFactor":0.4,"runs":[10,"span","span / 2"],"bendDegrees":["turn","-turn"]}
 ```
 
-Changing `span` from 30 to 40 mm and `turn` from 60° to 90° produces an **81.938 × 80 mm** blank. Export again after editing to get the new bend locations. The [Phoenix example](../Examples/README.md#47-phoenix-folded-heat-sink) uses formulas for all 16 bends.
+Changing `span` from 30 to 40 mm and `turn` from 60° to 90° produces an **81.938 × 80 mm** blank. Export again after editing to get the new bend locations. The [Phoenix example](../Examples/collections/cooling.md#47-phoenix-folded-heat-sink) uses formulas for all 16 bends.
 
 Use `preview: true` to check the shape, `flatLength`, `width`, `allowances` and `bendCenters` before applying. Set `flat` to true for a developed blank. To change a saved form, [preview a sheet edit](#edit-a-saved-sheet) with `flat` set to the desired state.
 
@@ -5925,7 +5925,7 @@ For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad
 
 ### Nest and export sheet blanks
 
-Open the original [Grus tray](../Examples/README.md#221-grus-instrument-tray). Call `maccad_nest_sheet` with the document, current `revision`, sheet metal `featureID` and these arguments in millimeters.
+Open the original [Grus tray](../Examples/collections/products.md#221-grus-instrument-tray). Call `maccad_nest_sheet` with the document, current `revision`, sheet metal `featureID` and these arguments in millimeters.
 
 ```json
 {
@@ -5983,7 +5983,7 @@ Export the Grus sample with `maccad_export_flat_dxf` or `maccad_export_flat_svg`
 
 Pass 180 or −180 in `bendDegrees` to reverse a run. The outside setback for a return equals the inside radius plus thickness. Each return row from `maccad_get_sheet_metal` includes `openHemGap` in mm. A negative `deduction` is valid for an open hem when the implied K-factor lies between zero and one.
 
-For the [Maia rack](../Examples/README.md#126-maia-cassette-rack) before punching, use the following stock with `return_radius` set to 3.5 mm.
+For the [Maia rack](../Examples/collections/fixtures.md#126-maia-cassette-rack) before punching, use the following stock with `return_radius` set to 3.5 mm.
 
 ```json
 {"width":94,"thickness":2,"insideRadius":"return_radius","kFactor":0.5,"runs":[90,90,90,90],"bendDegrees":[180,-180,180]}
@@ -5993,7 +5993,7 @@ Change the parameter to 6 mm. Expect `openHemGap` of 12 mm, `outsideSetback` of 
 
 ### Roll an edge around a shaft
 
-Pass a signed turn with magnitude greater than 180° and at most 359° to `maccad_sheet_metal`. These arguments reproduce the [Calypso hinge](../Examples/README.md#130-calypso-hinge) before punching.
+Pass a signed turn with magnitude greater than 180° and at most 359° to `maccad_sheet_metal`. These arguments reproduce the [Calypso hinge](../Examples/collections/mechanisms.md#130-calypso-hinge) before punching.
 
 ```json
 {"width":108,"thickness":2,"insideRadius":14,"kFactor":0.5,"runs":[80,5],"bendDegrees":[240]}
@@ -6003,7 +6003,7 @@ Use `maccad_edit_sheet_metal` with `bendEdits: [{"bend":1,"degrees":300}]` on th
 
 ### Override bend radii
 
-Use `insideRadius` for the default and optional `bendRadii` for individual overrides. Number bends from 1. Each index can appear once. With a length parameter named `shoulder`, the following arguments reproduce the [Deneb saddle](../Examples/README.md#55-deneb-twin-pipe-saddle) before piercing it.
+Use `insideRadius` for the default and optional `bendRadii` for individual overrides. Number bends from 1. Each index can appear once. With a length parameter named `shoulder`, the following arguments reproduce the [Deneb saddle](../Examples/collections/fixtures.md#55-deneb-twin-pipe-saddle) before piercing it.
 
 ```json
 {
@@ -6018,7 +6018,7 @@ Read `bends[].insideRadius` and `bends[].usesDefaultRadius` with `maccad_get_she
 
 ### Override bend K-factors
 
-Use `kFactor` for the default and `bendKFactors` for exceptions. In [Electra](../Examples/README.md#73-electra-relay-bracket), the two shoulder bends share a unitless parameter.
+Use `kFactor` for the default and `bendKFactors` for exceptions. In [Electra](../Examples/collections/fixtures.md#73-electra-relay-bracket), the two shoulder bends share a unitless parameter.
 
 ```json
 {"kFactor":0.4,"bendKFactors":[{"bend":2,"kFactor":"neutral"},{"bend":3,"kFactor":"neutral"}]}
@@ -6028,7 +6028,7 @@ Set `bendEdits` to `[{"bend":2,"kFactor":0.35},{"bend":3,"useDefaultKFactor":tru
 
 ### Use outside leg dimensions
 
-Set `runBasis` to `outside` in `maccad_sheet_metal` to enter outside leg lengths. The default is `tangent`. These inputs describe the [Lupus wrap](../Examples/README.md#103-lupus-dual-choke) before punches.
+Set `runBasis` to `outside` in `maccad_sheet_metal` to enter outside leg lengths. The default is `tangent`. These inputs describe the [Lupus wrap](../Examples/collections/cooling.md#103-lupus-dual-choke) before punches.
 
 ```json
 {"width":112,"thickness":2,"insideRadius":4,"kFactor":0.42,"runBasis":"outside","runs":[84,70,84],"bendDegrees":[90,90]}
@@ -6048,11 +6048,11 @@ Use `bendDeductions` in `maccad_sheet_metal` for stock measured to outside corne
 
 Read `usesDeduction`, `outsideSetback`, `deduction`, `allowance` and the effective `kFactor` from each bend in `maccad_get_sheet_metal`. Setback and deduction are reported in mm for every bend, including bends driven by K or allowance. The CSV appends `OutsideSetback_mm` and `Deduction_mm`.
 
-On [Fomalhaut](../Examples/README.md#102-fomalhaut-fan-deck), set the shared length parameter `deduct` to 4.5 mm. Both sheet features should return `flatLength` of 254 mm. Use `maccad_edit_sheet_metal` with `"bendEdits":[{"bend":1,"useDefaultKFactor":true}]` on one feature to release its first bend from the parameter.
+On [Fomalhaut](../Examples/collections/cooling.md#102-fomalhaut-fan-deck), set the shared length parameter `deduct` to 4.5 mm. Both sheet features should return `flatLength` of 254 mm. Use `maccad_edit_sheet_metal` with `"bendEdits":[{"bend":1,"useDefaultKFactor":true}]` on one feature to release its first bend from the parameter.
 
 ### Use measured bend allowances
 
-Supply one-based `bendAllowances` in `maccad_sheet_metal` to specify developed lengths for individual bends. In [Alhena](../Examples/README.md#92-alhena-control-pod), the folded and flat features both use these settings.
+Supply one-based `bendAllowances` in `maccad_sheet_metal` to specify developed lengths for individual bends. In [Alhena](../Examples/collections/products.md#92-alhena-control-pod), the folded and flat features both use these settings.
 
 ```json
 {"bendAllowances":[{"bend":2,"allowance":"die_allowance"},{"bend":3,"allowance":"die_allowance"}]}
@@ -6074,9 +6074,9 @@ Add a `punches` array to `maccad_sheet_metal` or its plan step. Each entry uses 
 {"punches":[{"run":1,"along":5,"across":"span","diameter":4},{"run":2,"along":"span / 2","across":15,"diameter":5}]}
 ```
 
-Inspect `punches` with `maccad_get_sheet_metal`. Each entry includes its persistent ID, evaluated dimensions and `flatCenter` as [X, Y] in millimeters. The exported CUT circles use those centers whether the solid is folded or flat. See the [Cygnus example](../Examples/README.md#48-cygnus-vent-bridge).
+Inspect `punches` with `maccad_get_sheet_metal`. Each entry includes its persistent ID, evaluated dimensions and `flatCenter` as [X, Y] in millimeters. The exported CUT circles use those centers whether the solid is folded or flat. See the [Cygnus example](../Examples/collections/panels.md#48-cygnus-vent-bridge).
 
-For a slot, add `kind` of `slotAlong` or `slotAcross` and a positive `centerDistance` between end centers. The existing `diameter` sets the width. Coordinates locate the midpoint. In the [Lynx tray](../Examples/README.md#52-lynx-instrument-tray), punch 25 uses the following definition.
+For a slot, add `kind` of `slotAlong` or `slotAcross` and a positive `centerDistance` between end centers. The existing `diameter` sets the width. Coordinates locate the midpoint. In the [Lynx tray](../Examples/collections/products.md#52-lynx-instrument-tray), punch 25 uses the following definition.
 
 ```json
 {"run":3,"along":6,"across":50,"diameter":"vent_width","kind":"slotAcross","centerDistance":"floor_span"}
@@ -6088,7 +6088,7 @@ For a saved slot, update just `centerDistance` by ID with `maccad_edit_sheet_met
 
 Use `kind: "keyhole"` on a straight run. The `along` and `across` dimensions locate the center of the large opening. Set `diameter` for the head, `neckWidth` for the narrow slot, and `centerDistance` from head center to round end center. At zero rotation the slot points along the run. At 90° it points across the sheet toward +Y.
 
-Try these steps in `maccad_preview_plan` in an empty document, or inspect the [Gacrux Mounting Rail](../Examples/README.md#173-gacrux-mounting-rail).
+Try these steps in `maccad_preview_plan` in an empty document, or inspect the [Gacrux Mounting Rail](../Examples/collections/fixtures.md#173-gacrux-mounting-rail).
 
 ```json
 [
@@ -6116,7 +6116,7 @@ In the punch CSV, `Radius_mm` gives the head radius, `Width_mm` the neck width a
 
 ### Punch rounded windows
 
-Set `kind` to `window`. Give `windowLength` along the run, `windowWidth` across the sheet and `diameter` for the four corner arcs. The first two dimensions include the corners. Omit `centerDistance`. Use `along` and `across` for the center of the opening. The following row matches punch 37 on [Rigel](../Examples/README.md#54-rigel-inverter-shield).
+Set `kind` to `window`. Give `windowLength` along the run, `windowWidth` across the sheet and `diameter` for the four corner arcs. The first two dimensions include the corners. Omit `centerDistance`. Use `along` and `across` for the center of the opening. The following row matches punch 37 on [Rigel](../Examples/collections/panels.md#54-rigel-inverter-shield).
 
 ```json
 {"kind":"window","run":3,"along":46,"across":34,"diameter":"corner_dia","windowLength":"aperture","windowWidth":"port_width"}
@@ -6126,7 +6126,7 @@ Use `maccad_get_sheet_metal` to read the punch ID and flat center. In `maccad_ed
 
 ### Hexagonal sheet punches
 
-For `maccad_sheet_metal` or `maccad_edit_sheet_metal`, set `kind` to `hexagon`. Use `diameter` for the distance across opposite flats and `rotationDegrees` for the angle of a corner relative to the run. Omit window and slot dimensions. [Scorpius](../Examples/README.md#113-scorpius-fan-guard) uses this grid with `vent_flats` set to 16 mm.
+For `maccad_sheet_metal` or `maccad_edit_sheet_metal`, set `kind` to `hexagon`. Use `diameter` for the distance across opposite flats and `rotationDegrees` for the angle of a corner relative to the run. Omit window and slot dimensions. [Scorpius](../Examples/collections/panels.md#113-scorpius-fan-guard) uses this grid with `vent_flats` set to 16 mm.
 
 ```json
 {"run":1,"along":19.5,"across":15.44039956,"kind":"hexagon","diameter":"vent_flats","rotationDegrees":30,"grid":{"columns":7,"rows":8,"alongPitch":18,"acrossPitch":15.58845727,"rowOffset":9}}
@@ -6134,7 +6134,7 @@ For `maccad_sheet_metal` or `maccad_edit_sheet_metal`, set `kind` to `hexagon`. 
 
 ### Square sheet windows
 
-Use `diameter: 0` for [square corners](solid-modeling.md#punch-square-corners) on a `window`. The [Lyric](../Examples/README.md#112-lyric-pad-controller) controller uses the following punch with `corner_dia` set to 0 mm. Set that parameter to 8 mm to round the entire grid. Compare the CUT layer with `maccad_export_flat_dxf`.
+Use `diameter: 0` for [square corners](solid-modeling.md#punch-square-corners) on a `window`. The [Lyric](../Examples/collections/products.md#112-lyric-pad-controller) controller uses the following punch with `corner_dia` set to 0 mm. Set that parameter to 8 mm to round the entire grid. Compare the CUT layer with `maccad_export_flat_dxf`.
 
 ```json
 {"kind":"window","run":1,"along":14,"across":14,"windowLength":15,"windowWidth":15,"diameter":"corner_dia","grid":{"columns":8,"rows":6,"alongPitch":18,"acrossPitch":18}}
@@ -6144,7 +6144,7 @@ Use `diameter: 0` for [square corners](solid-modeling.md#punch-square-corners) o
 
 Use `kind: "notch"` and `across: 0`. Set `diameter` to 0 for square corners, to the corner diameter for a rounded recess, or to `windowLength` for a U-slot. Set `acrossFrom` to `near` or `far`. The opening is centered at `along`. Set its length along the edge with `windowLength` and depth into the sheet with `windowWidth`. Omit rotation. A single unrotated row can have a signed pitch and skipped columns.
 
-For a V-notch set `kind: "vNotch"`, `across: 0` and `diameter: 0`. Use `windowLength` for the mouth and `windowWidth` for depth. The near row in [Regulus](../Examples/README.md#119-regulus-timing-rack) uses the following seed with `notch_depth` set to 7 mm.
+For a V-notch set `kind: "vNotch"`, `across: 0` and `diameter: 0`. Use `windowLength` for the mouth and `windowWidth` for depth. The near row in [Regulus](../Examples/collections/mechanisms.md#119-regulus-timing-rack) uses the following seed with `notch_depth` set to 7 mm.
 
 ```json
 {"run":1,"along":18,"across":0,"kind":"vNotch","diameter":0,"windowLength":14,"windowWidth":"notch_depth","grid":{"columns":11,"rows":1,"alongPitch":18}}
@@ -6152,7 +6152,7 @@ For a V-notch set `kind: "vNotch"`, `across: 0` and `diameter: 0`. Use `windowLe
 
 To notch the two free ends, use `endNotch` or `endVNotch` with `along: 0`. Reference `start` on run 1 or `end` on the last run. The mouth is centered at `across`. Length runs across the sheet and width cuts toward the bend. Use a single column with a signed row pitch, zero grid angle and no stagger. For a V, use diameter zero.
 
-These two seeds form the twelve R5 slots on [Merope](../Examples/README.md#123-merope-roller-cradle). Set `notch_depth` to 15 mm on a three-run sheet 206 mm wide.
+These two seeds form the twelve R5 slots on [Merope](../Examples/collections/hardware.md#123-merope-roller-cradle). Set `notch_depth` to 15 mm on a three-run sheet 206 mm wide.
 
 ```json
 [
@@ -6167,9 +6167,9 @@ Use `cornerClip` to trim a single free corner. Set `along`, `across` and `diamet
 {"action":"add","run":3,"kind":"cornerClip","alongFrom":"end","acrossFrom":"far","along":0,"across":0,"diameter":0,"windowLength":12,"windowWidth":"cutback"}
 ```
 
-The original corner is the clip’s `flatCenter`. The diagonal joins points 12 mm across the sheet and 6 mm along the run from that corner. [Merope](../Examples/README.md#trim-the-corners-on-merope) uses the same parameter at all four corners.
+The original corner is the clip’s `flatCenter`. The diagonal joins points 12 mm across the sheet and 6 mm along the run from that corner. [Merope](../Examples/collections/hardware.md#trim-the-corners-on-merope) uses the same parameter at all four corners.
 
-For the square version of the far edge on [Aurora](../Examples/README.md#117-aurora-cable-comb), use the following punch with `notch_depth` defined as 18 mm.
+For the square version of the far edge on [Aurora](../Examples/collections/fixtures.md#117-aurora-cable-comb), use the following punch with `notch_depth` defined as 18 mm.
 
 ```json
 {"run":1,"along":14,"across":0,"acrossFrom":"far","kind":"notch","diameter":0,"windowLength":12,"windowWidth":"notch_depth","grid":{"columns":8,"rows":1,"alongPitch":20}}
@@ -6181,7 +6181,7 @@ For the square version of the far edge on [Aurora](../Examples/README.md#117-aur
 
 Set `alongFrom` to `start`, `end`, `outsideStart` or `outsideEnd` and `acrossFrom` to `near` or `far` on a punch or a `punchEdits` row. The defaults are `start` and `near`. Changing a reference reinterprets the existing values and formulas for the opening and any ring center. Pitch signs and angles continue to use sheet axes.
 
-This is the far shaft on [Castor](../Examples/README.md#105-castor-twin-dial).
+This is the far shaft on [Castor](../Examples/collections/clocks.md#105-castor-twin-dial).
 
 ```json
 {"run":3,"along":68,"alongFrom":"outsideStart","across":50,"acrossFrom":"far","diameter":22}
@@ -6193,13 +6193,13 @@ In `maccad_get_sheet_metal`, the returned `along`, `across` and ring center desc
 
 Add a `grid` to a punch in `maccad_sheet_metal` or to an add or update row in `maccad_edit_sheet_metal`. Counts include the first opening. Set `alongPitch` for multiple columns and `acrossPitch` for multiple rows. Omit pitch on an axis with count 1. A negative `alongPitch` steps toward the start of the run. A negative `acrossPitch` steps toward Y = 0. Zero is invalid on a repeated axis. All copies must fit the run and the 64-opening sheet limit.
 
-In [Crux](../Examples/README.md#97-crux-signal-panel), the far corner starts at (132, 132) mm on run 3. The last cell is reserved for the dial. At 18 mm pitch the second opening moves from (118, 132) to (114, 132) mm. Read the table in `maccad_get_sheet_metal` to compare IDs before and after.
+In [Crux](../Examples/collections/products.md#97-crux-signal-panel), the far corner starts at (132, 132) mm on run 3. The last cell is reserved for the dial. At 18 mm pitch the second opening moves from (118, 132) to (114, 132) mm. Read the table in `maccad_get_sheet_metal` to compare IDs before and after.
 
 ```json
 {"run":3,"along":132,"across":132,"diameter":11,"grid":{"columns":4,"rows":4,"alongPitch":"-pitch","acrossPitch":"-pitch"},"skip":[16]}
 ```
 
-Set `grid.angleDegrees` to a signed angle or formula. It rotates the grid axes around the first punch, including any stagger. The seed's `rotationDegrees` still controls the direction of slots and windows. In [Lepus](../Examples/README.md#98-lepus-matrix-vent), `bank` starts at 45 degrees.
+Set `grid.angleDegrees` to a signed angle or formula. It rotates the grid axes around the first punch, including any stagger. The seed's `rotationDegrees` still controls the direction of slots and windows. In [Lepus](../Examples/collections/panels.md#98-lepus-matrix-vent), `bank` starts at 45 degrees.
 
 ```json
 {"kind":"slotAlong","run":1,"along":80,"across":23,"diameter":6,"centerDistance":6,"grid":{"columns":7,"rows":7,"alongPitch":13.5,"acrossPitch":13.5,"angleDegrees":"bank"}}
@@ -6207,9 +6207,9 @@ Set `grid.angleDegrees` to a signed angle or formula. It rotates the grid axes a
 
 Use `maccad_get_sheet_metal` to read the effective angle on the first row. A zero angle is omitted. Punch IDs and skipped positions follow grid indices as the angle changes.
 
-For two or more rows, set `rowOffset` to a signed length or formula. It shifts only even-numbered rows along the run. The [Lyra amplifier](../Examples/README.md#62-lyra-amplifier) uses `{"columns":8,"rows":7,"alongPitch":18,"acrossPitch":16,"rowOffset":"stagger"}` with a 9 mm parameter. Set it to 0 mm to align the vents. Replacing the grid without `rowOffset` removes its binding.
+For two or more rows, set `rowOffset` to a signed length or formula. It shifts only even-numbered rows along the run. The [Lyra amplifier](../Examples/collections/products.md#62-lyra-amplifier) uses `{"columns":8,"rows":7,"alongPitch":18,"acrossPitch":16,"rowOffset":"stagger"}` with a 9 mm parameter. Set it to 0 mm to align the vents. Replacing the grid without `rowOffset` removes its binding.
 
-This row drives one side of [Pavo](../Examples/README.md#58-pavo-patch-bay). Define `vent_pitch` as a 7 mm length first.
+This row drives one side of [Pavo](../Examples/collections/products.md#58-pavo-patch-bay). Define `vent_pitch` as a 7 mm length first.
 
 ```json
 {
@@ -6223,14 +6223,14 @@ This row drives one side of [Pavo](../Examples/README.md#58-pavo-patch-bay). Def
 
 Set `rotationDegrees` on a slot or window to [turn it](solid-modeling.md#turn-a-slot-or-window) about its center. Use a signed number from −360 to 360 or an angle expression. This is independent of the ring sweep. When editing a seed, omitted rotation keeps the formula. Set it to zero to remove the turn. Changing the kind to `round` drops the angle and its formula.
 
-For a [circular pattern](solid-modeling.md#repeat-a-punch-in-a-ring), provide `ring` in place of `grid`. The count includes the seed. The following punch makes the outer row on [Selene](../Examples/README.md#67-selene-fan-guard) with `outer_radius` set to 55 mm.
+For a [circular pattern](solid-modeling.md#repeat-a-punch-in-a-ring), provide `ring` in place of `grid`. The count includes the seed. The following punch makes the outer row on [Selene](../Examples/collections/panels.md#67-selene-fan-guard) with `outer_radius` set to 55 mm.
 
 ```json
 {"run":3,"along":"72 mm + outer_radius","across":72,"diameter":10,
  "ring":{"count":24,"centerAlong":72,"centerAcross":72}}
 ```
 
-Set `rotateCopies` to true in `ring` to [turn slots and windows with the sweep](solid-modeling.md#rotate-slots-and-windows-around-a-ring). Omit it for parallel copies. For example, the [Dorado](../Examples/README.md#78-dorado-rotor-screen) screen places this slot on run 3. Define `vent_span` as a length of 12 mm first.
+Set `rotateCopies` to true in `ring` to [turn slots and windows with the sweep](solid-modeling.md#rotate-slots-and-windows-around-a-ring). Omit it for parallel copies. For example, the [Dorado](../Examples/collections/panels.md#78-dorado-rotor-screen) screen places this slot on run 3. Define `vent_span` as a length of 12 mm first.
 
 ```json
 {"run":3,"along":103,"across":72,"kind":"slotAlong","diameter":5.5,"centerDistance":"vent_span",
@@ -6239,13 +6239,13 @@ Set `rotateCopies` to true in `ring` to [turn slots and windows with the sweep](
 
 Inspect `rotationDegrees` on each copy in `maccad_get_sheet_metal`. An omitted angle means zero. The slot above turns 22.5° per copy.
 
-Each ring member has a `seedID` and a one-based `instance`. The seed includes the evaluated `ring`. Use an optional signed `sweepDegrees` in `ring`. Positive rotation runs from along toward across. Omit the field for a full positive turn. Both ±360° space the punches evenly without repeating the first. A nonzero shorter sweep includes both ends. In [Lacerta](../Examples/README.md#69-lacerta-monitor-console), the first dial uses `"ring":{"count":19,"centerAlong":42,"centerAcross":48,"sweepDegrees":"dial_arc"}`. Set the angle parameter to `-270 deg` or `-180 deg` and inspect the 19 flat centers. A new `ring` or `grid` replaces the entire prior pattern. Omit both to keep it. Send `"grid":{"columns":1,"rows":1}` to retain a single opening.
+Each ring member has a `seedID` and a one-based `instance`. The seed includes the evaluated `ring`. Use an optional signed `sweepDegrees` in `ring`. Positive rotation runs from along toward across. Omit the field for a full positive turn. Both ±360° space the punches evenly without repeating the first. A nonzero shorter sweep includes both ends. In [Lacerta](../Examples/collections/products.md#69-lacerta-monitor-console), the first dial uses `"ring":{"count":19,"centerAlong":42,"centerAcross":48,"sweepDegrees":"dial_arc"}`. Set the angle parameter to `-270 deg` or `-180 deg` and inspect the 19 flat centers. A new `ring` or `grid` replaces the entire prior pattern. Omit both to keep it. Send `"grid":{"columns":1,"rows":1}` to retain a single opening.
 
 ### Omit individual punches
 
 Add `skip` to the punch alongside `grid` or `ring`. Positions start at 1 and the first punch is required. For a grid, use `(row - 1) × columns + column`. For a ring, count in sweep order. Supply distinct positions from 2 to the total. Up to 64 positions per pattern and 64 active cuts per sheet are supported.
 
-On [Cursa](../Examples/README.md#82-cursa-control-grille), read `maccad_get_sheet_metal` and find the row with `ring.count` equal to 12. Its `skip` list is `[3,6,9,12]`. To restore those slots, pass the following edit with the current document, revision and feature ID to `maccad_edit_sheet_metal`. Review and apply the plan.
+On [Cursa](../Examples/collections/products.md#82-cursa-control-grille), read `maccad_get_sheet_metal` and find the row with `ring.count` equal to 12. Its `skip` list is `[3,6,9,12]`. To restore those slots, pass the following edit with the current document, revision and feature ID to `maccad_edit_sheet_metal`. Review and apply the plan.
 
 ```json
 {"punchEdits":[{"action":"update","id":"<ring seedID>","skip":[]}]}
@@ -6267,7 +6267,7 @@ Call `maccad_edit_sheet_metal` with the current `document`, `revision`, `feature
 
 Use one-based run and bend numbers and edit each row or punch at most once per call. Query `maccad_plan_status` until the plan is ready. Review the resulting blank, bend positions and punch coordinates before calling `maccad_apply_plan` or `maccad_cancel_plan`. In a longer plan, use a subsequent `maccad_get_sheet_metal` step to inspect the staged result. An independent read always sees the committed model.
 
-Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) on a fresh copy. Inspect **Vent bridge** with `maccad_get_sheet_metal`. Find the punch on run 3 with `along` 24 and `across` 56. Use its ID in this edit.
+Try [Cygnus](../Examples/collections/panels.md#48-cygnus-vent-bridge) on a fresh copy. Inspect **Vent bridge** with `maccad_get_sheet_metal`. Find the punch on run 3 with `along` 24 and `across` 56. Use its ID in this edit.
 
 ```json
 {"punchEdits":[{"action":"update","id":"<punch UUID>","diameter":"vent_diameter + 4 mm"}]}
@@ -6287,7 +6287,7 @@ Pass that revision, document, feature ID and an absolute `.csv` path to `maccad_
 
 Call `maccad_set_view` with a `section` object. Supply its `offset` in mm with either a world `axis` (`x`, `y` or `z`) or a planar `face`. For a face, use a selector from `maccad_get_topology` in assembled space, or identify the start or end cap of an extrusion. The offset runs inward from the face in the current assembly pose. Changing the selection leaves the plane in place.
 
-For [Altair](../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness), substitute the live document and body IDs. This example looks straight at the middle of the tilted plate.
+For [Altair](../Examples/collections/machine-tools.md#inspect-the-tilted-plate-at-mid-thickness), substitute the live document and body IDs. This example looks straight at the middle of the tilted plate.
 
 ```json
 {"document":"<document>","projection":"Orthographic","section":{"face":{"body":"<Index table>","cap":"end"},"offset":2.5},"lookAtSection":true,"fit":"all"}
@@ -6297,7 +6297,7 @@ Read the resulting `section.originMM`, `normal`, `offset` and `keepPositive`. Se
 
 ## Measure assembly mass
 
-Open a copy of [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam). Use `maccad_measure` to weigh all 34 visible bodies at a uniform density of 2,700 kg/m³. Add the optional `revision` from `maccad_get_model` to reject a stale request.
+Open a copy of [Wasat Balance Beam](../Examples/collections/mechanisms.md#176-wasat-balance-beam). Use `maccad_measure` to weigh all 34 visible bodies at a uniform density of 2,700 kg/m³. Add the optional `revision` from `maccad_get_model` to reject a stale request.
 
 ```json
 {"document":"<document>","kind":"mass","visible":true,"densityKgM3":2700}
@@ -6319,7 +6319,7 @@ With uniform density, every scope returns `volumeMM3`, `surfaceAreaMM2`, `centro
 
 ### Measure with saved densities
 
-Balance the [Syrma Trim Rotor](../Examples/README.md#177-syrma-trim-rotor) by changing one insert's density. Open a copy and call `maccad_get_model`. Find **Trim insert** under `manifest.bodies` and check its saved `densityKgM3` of 7800. Call `maccad_measure` with the rotor fully visible.
+Balance the [Syrma Trim Rotor](../Examples/collections/studio.md#177-syrma-trim-rotor) by changing one insert's density. Open a copy and call `maccad_get_model`. Find **Trim insert** under `manifest.bodies` and check its saved `densityKgM3` of 7800. Call `maccad_measure` with the rotor fully visible.
 
 ```json
 {"document":"<document>","kind":"mass","visible":true,"useBodyDensities":true}
@@ -6343,7 +6343,7 @@ Saved-density results include volume and surface area, the mass-weighted center,
 
 Use `maccad_check_clearances` to test one assembled position. Read the current revision and active IDs from `maccad_get_model`. Supply two or more IDs in `bodyIDs` to check every unordered pair. Supply a second list in `againstBodyIDs` to check only pairs across the two groups. Each body can appear once. Explicit IDs include hidden bodies. Split larger jobs into batches of at most 256 pairs.
 
-Try [Fornax](../Examples/README.md#check-all-four-runners). Resolve these names in the manifest to body IDs. Keep the washers and sockets in the same group so their intended contact stays out of the report.
+Try [Fornax](../Examples/collections/flow.md#check-all-four-runners). Resolve these names in the manifest to body IDs. Keep the washers and sockets in the same group so their intended contact stays out of the report.
 
 ```python
 ids = {b["name"]: b["id"] for b in model["manifest"]["bodies"]}
@@ -6384,27 +6384,27 @@ The minimum rises from 2.470 mm to 3.321 mm. Put the check after the last geomet
 
 Call `maccad_measure_section` with the current document and revision. With Section open, omit `section` to read the visible cut. Supply a `section` to measure a different plane without moving the camera or changing the displayed cut. Explicit planes include all active assembled bodies by default, even hidden ones. Pass a distinct list of `bodyIDs` to scope either measurement.
 
-For [Altair](../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness), use the **Index table** body ID twice. Change `offset` to **1**, **2.5** or **4** mm. The area stays **3,712.425 mm²** at each depth.
+For [Altair](../Examples/collections/machine-tools.md#inspect-the-tilted-plate-at-mid-thickness), use the **Index table** body ID twice. Change `offset` to **1**, **2.5** or **4** mm. The area stays **3,712.425 mm²** at each depth.
 
 ```json
 {"document":"<document>","revision":4,"bodyIDs":["<Index table>"],"section":{"face":{"body":"<Index table>","cap":"end"},"offset":2.5}}
 ```
 
-Read `centroidMM` on each item for its area centroid in world [X, Y, Z] millimeters. The top-level `centroidMM` weights these points by cut area and is `null` when there is no cut. Overlapping bodies contribute separately. At 2.5 mm on Altair, expect [0, 5.3, 9.4] for the table alone. [Move a bore in First Plate](../Examples/README.md#find-the-section-centroid-on-example-01) to see how an opening changes the centroid.
+Read `centroidMM` on each item for its area centroid in world [X, Y, Z] millimeters. The top-level `centroidMM` weights these points by cut area and is `null` when there is no cut. Overlapping bodies contribute separately. At 2.5 mm on Altair, expect [0, 5.3, 9.4] for the table alone. [Move a bore in First Plate](../Examples/collections/start.md#find-the-section-centroid-on-example-01) to see how an opening changes the centroid.
 
-Read `secondMomentsMM4` at the top level for the combined cut, or on an item for that body's cut. Both give `minimum` and `maximum` principal moments and their sum `polar`, in mm⁴. The unit vectors `u` and `v` give the in-plane axes in world coordinates. The centroidal tensor entries `uu` and `vv` are moments about those axes. The signed off-diagonal `uv` is −∫xy dA, with x and y measured along u and v from the centroid. Empty or unresolved cuts return `null` for the moments. For [Antares](../Examples/README.md#compare-the-two-layouts-at-mid-height), request `"section":{"axis":"z","offset":42}` before and after reducing `rail_bow` to 16 mm. The combined polar moment falls from 586,812.5 to 314,652.5 mm⁴.
+Read `secondMomentsMM4` at the top level for the combined cut, or on an item for that body's cut. Both give `minimum` and `maximum` principal moments and their sum `polar`, in mm⁴. The unit vectors `u` and `v` give the in-plane axes in world coordinates. The centroidal tensor entries `uu` and `vv` are moments about those axes. The signed off-diagonal `uv` is −∫xy dA, with x and y measured along u and v from the centroid. Empty or unresolved cuts return `null` for the moments. For [Antares](../Examples/collections/flow.md#compare-the-two-layouts-at-mid-height), request `"section":{"axis":"z","offset":42}` before and after reducing `rail_bow` to 16 mm. The combined polar moment falls from 586,812.5 to 314,652.5 mm⁴.
 
-Read `secondMomentsMM4.principalAxes.minimum` and `.maximum` as world-space unit vectors through `centroidMM`. The sign of each vector is arbitrary. When the principal moments are indistinguishable (difference at most 10⁻⁹ of their sum), `principalAxes` is null. Use `maccad_set_view` with `markSectionAxes: true` to show the minimum in solid cyan and maximum in dashed gold on the cut and in viewport PNGs. The axes follow `sectionBody`. See [Antares](../Examples/README.md#watch-the-principal-axes-turn).
+Read `secondMomentsMM4.principalAxes.minimum` and `.maximum` as world-space unit vectors through `centroidMM`. The sign of each vector is arbitrary. When the principal moments are indistinguishable (difference at most 10⁻⁹ of their sum), `principalAxes` is null. Use `maccad_set_view` with `markSectionAxes: true` to show the minimum in solid cyan and maximum in dashed gold on the cut and in viewport PNGs. The axes follow `sectionBody`. See [Antares](../Examples/collections/flow.md#watch-the-principal-axes-turn).
 
 To mark the centroid in the viewport, call `maccad_set_view` with `"markSectionCentroid":true` and an active section. Set `sectionBody` to one visible body’s ID to focus its cut, or pass `null` to mark the combined centroid. The focus affects the display. Use `bodyIDs` to restrict the numerical measurement separately. Export with `maccad_export_image` and `"subject":"viewport"`. Set `markSectionCentroid` to false or close Section to remove the marker.
 
-Read `bodyCount` for the number considered. Each entry in `items` identifies a cut body, its feature version, `areaMM2` and `perimeterMM`. The `sumPerimeterMM` total includes openings and separate pieces. If a boundary cannot be measured, that body’s perimeter and the total length are `null`. See the [flange exercise](../Examples/README.md#measure-the-countersinks-on-example-03). A plane that misses all material returns an empty list and zero. The `sumAreaMM2` total adds each body’s area separately, including any overlaps. In a modeling plan, always pass an explicit plane. Use a prior step’s body ID to measure a proposed solid before Apply.
+Read `bodyCount` for the number considered. Each entry in `items` identifies a cut body, its feature version, `areaMM2` and `perimeterMM`. The `sumPerimeterMM` total includes openings and separate pieces. If a boundary cannot be measured, that body’s perimeter and the total length are `null`. See the [flange exercise](../Examples/collections/start.md#measure-the-countersinks-on-example-03). A plane that misses all material returns an empty list and zero. The `sumAreaMM2` total adds each body’s area separately, including any overlaps. In a modeling plan, always pass an explicit plane. Use a prior step’s body ID to measure a proposed solid before Apply.
 
 ## Move bodies together
 
 Use `maccad_move_bodies` to preview one rigid motion for two or more solids. Read the current `document.bodies` from `maccad_get_model`. For each target, pass its `id` as `body` and its current `featureID`. Check `groupMoveRestrictedIDs` first. For bodies involved in a joint, drive or following fit, edit the placement relationship.
 
-For [Rigel](../Examples/README.md#move-the-sleeve-and-cap-together), use the bushing and cap. Replace the placeholders with their live IDs and pass the document and revision when calling directly.
+For [Rigel](../Examples/collections/fixtures.md#move-the-sleeve-and-cap-together), use the bushing and cap. Replace the placeholders with their live IDs and pass the document and revision when calling directly.
 
 ```json
 {"command":"maccad_move_bodies","as":"lift","arguments":{"targets":[{"body":"<bushing>","featureID":"<bushing version>"},{"body":"<cap>","featureID":"<cap version>"}],"rotationDegrees":[0,0,60],"translationMM":[0,0,30]}}
@@ -6419,7 +6419,7 @@ Use `maccad_align_body` to keep two solids aligned as their upstream geometry ch
 - With `planarFace`, use a planar face selector or a body and extrusion cap. The two centroids align.
 - With `circularEdge`, use `maccad_get_topology` with `kind: "edge"` and `filter: {"curve":"circle"}`. Inspect the center, radius and `normal` before selecting the rims. The two axes align. For earlier stock, pass `beforeFeatureID` and inspect authored coordinates.
 
-Normals are opposed by default. Set `relation: "same"` to match them. The signed `gapMM` and `twistDegrees` follow the fixed normal. Use `formulas.gap` and `formulas.twist` for named dimensions. This plan step aligns the two faces in [Rigel](../Examples/README.md#41-rigel-index-fixture) using prior topology results.
+Normals are opposed by default. Set `relation: "same"` to match them. The signed `gapMM` and `twistDegrees` follow the fixed normal. Use `formulas.gap` and `formulas.twist` for named dimensions. This plan step aligns the two faces in [Rigel](../Examples/collections/fixtures.md#41-rigel-index-fixture) using prior topology results.
 
 ```json
 {"command":"maccad_align_body","arguments":{"kind":"planarFace","moving":"$underside.items.0.selector","fixed":"$seat.items.0.selector","formulas":{"gap":"cap_lift","twist":"clocking"}}}
@@ -6436,7 +6436,7 @@ Use `maccad_move_body` or `maccad_scale_body` with the current document and revi
 
 Use `formulas` for `factor`, `rotationX`, `translationZ` or other active axis fields. A custom pivot enables `pivotX`, `pivotY` and `pivotZ`. To edit a matching feature, supply its ID in `replace`, the complete new operation and the formulas to keep. Use `formulas: {}` to remove existing formulas.
 
-Try the [oversized Vela blank](../Examples/README.md#check-an-oversized-blank-and-move-it-clear). Reuse `pivot: "custom"` and `pivotMM: [50,-12,0]` on both steps. Set `factor: 1.05`, then use `rotationDegrees: [0,90,0]` and `translationMM: [0,0,26]`. The final X bounds should be 33.2 and 60.5 mm.
+Try the [oversized Vela blank](../Examples/collections/hardware.md#check-an-oversized-blank-and-move-it-clear). Reuse `pivot: "custom"` and `pivotMM: [50,-12,0]` on both steps. Set `factor: 1.05`, then use `rotationDegrees: [0,90,0]` and `translationMM: [0,0,26]`. The final X bounds should be 33.2 and 60.5 mm.
 
 ## Place and separate linked instances
 
@@ -6447,15 +6447,15 @@ Try the [oversized Vela blank](../Examples/README.md#check-an-oversized-blank-an
 
 To give one occurrence its own history, call `maccad_make_independent` with the link's `featureID`, document and revision. Inspect `copiedFeatureIDs`, `copiedParameters` and the retained `bodyID` in `maccad_plan_status`. Cancel leaves the relationship intact. Apply creates the independent history as one Undo action. A source with unsupported external dependencies stays linked.
 
-Try [Pulsar's locating pin](../Examples/README.md#turn-one-sleeve-into-a-locating-pin). After detaching **Contact sleeve 6**, use the copied extrusion ID with `maccad_set_extrusion_depth` and `distance: 31`. Rename the body with `maccad_set_body`. Look for five grouped sleeves and one pin in `maccad_parts_list`.
+Try [Pulsar's locating pin](../Examples/collections/fixtures.md#turn-one-sleeve-into-a-locating-pin). After detaching **Contact sleeve 6**, use the copied extrusion ID with `maccad_set_extrusion_depth` and `distance: 31`. Rename the body with `maccad_set_body`. Look for five grouped sleeves and one pin in `maccad_parts_list`.
 
 ## Inspect and export a parts list
 
 Call `maccad_parts_list` with the document handle. Each row groups [linked instances](solid-modeling.md#place-a-linked-instance) and [sketch point pattern copies](#pattern-a-body-at-sketch-points) of one design version. Use `memberIDs` to find the occurrences in the model. The row identifies its source with `sourceBodyID` and `sourceFeatureID`. Hidden bodies contribute to quantity, volume and mass.
 
-On [Pulsar Socket Bank](../Examples/README.md#29-pulsar-socket-bank), expect 26 parts across six rows. Hide **Socket barrel 6** with `maccad_set_body` and `visible: false`, then read the list again. **Socket barrel** shows `quantity: 6` and `hiddenQuantity: 1`.
+On [Pulsar Socket Bank](../Examples/collections/fixtures.md#29-pulsar-socket-bank), expect 26 parts across six rows. Hide **Socket barrel 6** with `maccad_set_body` and `visible: false`, then read the list again. **Socket barrel** shows `quantity: 6` and `hiddenQuantity: 1`.
 
-To check the effect of a heavier sleeve, open a copy of [Zaniah Gauge Set](../Examples/README.md#178-zaniah-gauge-set). Compare `maccad_parts_list` with the [original CSV](../Examples/drawings/zaniah-parts.csv). **Gauge sleeve** groups eight bodies at 2,700 kg/m³. Each weighs about 0.009619 kg, giving a row total of 0.076951 kg.
+To check the effect of a heavier sleeve, open a copy of [Zaniah Gauge Set](../Examples/collections/inspection.md#178-zaniah-gauge-set). Compare `maccad_parts_list` with the [original CSV](../Examples/drawings/zaniah-parts.csv). **Gauge sleeve** groups eight bodies at 2,700 kg/m³. Each weighs about 0.009619 kg, giving a row total of 0.076951 kg.
 
 Find **Sleeve 8** in the `maccad_get_model` response and use these arguments with `maccad_set_body`.
 
@@ -6473,7 +6473,7 @@ To export a complete, nonempty list, send `maccad_export_parts_list_csv` the doc
 
 ## Review manufacturing corrections
 
-Use `maccad_manufacturing_checks` on an open document. The [native checks](solid-modeling.md#run-manufacturing-checks) include hidden solids. Start on a copy of [Nova Inspection Gauge](../Examples/README.md#28-nova-inspection-gauge).
+Use `maccad_manufacturing_checks` on an open document. The [native checks](solid-modeling.md#run-manufacturing-checks) include hidden solids. Start on a copy of [Nova Inspection Gauge](../Examples/collections/inspection.md#28-nova-inspection-gauge).
 
 1. Send `action: "run"` with the current `revision`, `process: "cnc"` and `toolDiameterMM: 9`. Other processes are `fdm` (optional `overhangDegrees`) and `laser`. All accept `minimumWallMM` and `minimumClearanceMM`.
 2. Read `report.scope`, `complete`, `incompleteReasons` and `findings`. A complete check still has limits. For example, through-hole reach needs manual review. Use the units attached to each measurement and threshold. FDM reports overhang area in square millimeters against an angle in degrees.
@@ -6504,7 +6504,7 @@ Read `sampledMinimumMM`, `sampledMaximumMM` and `belowLimit` together with `meas
 
 To save the result outside a plan, call `maccad_export_wall_map` with `document`, `revision`, one face `selector`, the same resolution and threshold, and an absolute `path` ending in `.png` or `.csv`. Use `overwrite: true` to replace an existing file. CSV rows start at the lower left, numbered from one. Coordinates are assembled millimeters. Unmeasured cells leave thickness and exit coordinates blank.
 
-On [Nova Inspection Gauge](../Examples/README.md#28-nova-inspection-gauge), look up the **Left gauge disc** and **Right gauge disc** body IDs. For each, query `kind: "face"` with a `surface: "plane"` filter, `withinMM: 0.001` and `nearPointMM` at [−36, 0, 10] or [36, 0, 10] respectively. Measuring between these two faces gives 8 mm. After reducing the left extrusion to 8 mm, refresh its face at [−36, 0, 8]. The distance becomes 8.246211 mm.
+On [Nova Inspection Gauge](../Examples/collections/inspection.md#28-nova-inspection-gauge), look up the **Left gauge disc** and **Right gauge disc** body IDs. For each, query `kind: "face"` with a `surface: "plane"` filter, `withinMM: 0.001` and `nearPointMM` at [−36, 0, 10] or [36, 0, 10] respectively. Measuring between these two faces gives 8 mm. After reducing the left extrusion to 8 mm, refresh its face at [−36, 0, 8]. The distance becomes 8.246211 mm.
 
 The same tool works inside a [modeling plan](#preview-and-apply-a-modeling-plan). After topology steps named `left` and `right` that each match one face, include this read-only step.
 

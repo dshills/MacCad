@@ -112,7 +112,7 @@ GPU load also matters. A concurrent HD path trace pushed the unbounded Debug ove
 
 ### Benchmark Metal rendering
 
-The offscreen benchmark opens disposable copies of the [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe), [Aurelia chronograph](../Examples/README.md#218-aurelia-chronograph) and [Regent Automatic](../Examples/README.md#247-regent-automatic). Run it with the Mac idle. This command uses a local, testable Release build. Its signing options apply only to the test host.
+The offscreen benchmark opens disposable copies of the [Monarch lathe](../Examples/collections/lathe.md#204-monarch-toolroom-lathe), [Aurelia chronograph](../Examples/collections/clocks.md#218-aurelia-chronograph) and [Regent Automatic](../Examples/collections/clocks.md#247-regent-automatic). Run it with the Mac idle. This command uses a local, testable Release build. Its signing options apply only to the test host.
 
 ```sh
 Scripts/build-occt.sh --ensure
@@ -173,9 +173,9 @@ Renderers reuse immutable pipelines on the same device. An open model can lend i
 
 To measure the cost of opening repeated parts, make ten XY layers at 10 mm intervals. On each layer, extrude a Ø6 mm circle by 4 mm and pattern it into a 10 × 10 grid at 10 mm pitch. Use a running background MCP host per build. Warm each host by opening and closing the saved package once. Alternate five opens per build, timing each `maccad_open_document` request through its response. Verify 1,000 bodies and close the document outside the timed interval.
 
-On an M4 Pro with 64 GB of memory, median warm Debug open time for this fixture went from 1.649 s to 0.453 s with mesh reuse for translated copies. This measures a repeated cylinder pattern. The [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) exercises a different mix of solids, placements and finishes.
+On an M4 Pro with 64 GB of memory, median warm Debug open time for this fixture went from 1.649 s to 0.453 s with mesh reuse for translated copies. This measures a repeated cylinder pattern. The [Monarch lathe](../Examples/collections/lathe.md#204-monarch-toolroom-lathe) exercises a different mix of solids, placements and finishes.
 
-The [Saros Orrery](../Examples/README.md#214-saros-orrery) has 638 copies across 22 circular patterns. MacCad resolves each pattern once and reuses the source triangles when OCCT confirms that all face, edge and vertex ordinals match. In three local Debug opens per build on disposable copies, median model load time fell from 10.89 s to 9.77 s (about 10%). All six opens produced 787 bodies and 175,062 display triangles. These timings exclude drawing the first frame.
+The [Saros Orrery](../Examples/collections/clocks.md#214-saros-orrery) has 638 copies across 22 circular patterns. MacCad resolves each pattern once and reuses the source triangles when OCCT confirms that all face, edge and vertex ordinals match. In three local Debug opens per build on disposable copies, median model load time fell from 10.89 s to 9.77 s (about 10%). All six opens produced 787 bodies and 175,062 display triangles. These timings exclude drawing the first frame.
 
 For joint edits, check the changed branch and a stationary neighbor. MacCad reuses a placed solid only when the original solid and solved placement still match. In a local Debug comparison with 24 sliders and one changed position, the incremental solver reused 23 placements. Across seven alternating pairs after warm-up, median placement time fell from 42.66 ms to 2.13 ms. This comparison isolated placement reuse before the additional optimization for moving meshes. It excludes collision checks, file access and drawing time.
 

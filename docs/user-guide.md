@@ -2,17 +2,17 @@
 
 **Make Beautiful Things** · MacCad 0.40.0 · [Printable guide for 0.39.0 (PDF, 203 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-**Turn a threaded shaft.** Open [Torricelli](../Examples/README.md#339-torricelli), recall **Operator** and choose **Machine Controls**. [Try the handwheels, turn two shoulders and check the tool clearance](toolroom.md).
+**Turn a threaded shaft.** Open [Torricelli](../Examples/collections/machine-tools.md#339-torricelli), recall **Operator** and choose **Machine Controls**. [Try the handwheels, turn two shoulders and check the tool clearance](toolroom.md).
 
-**Fold a camera drone.** Open [Falco](../Examples/README.md#338-falco), [measure the gap between spinning rotors](assembly-motion.md#rotor-clearance) and compare two blade positions with the arms folded. [Repeat the check with MCP](mcp.md#check-a-folding-rotor-assembly).
+**Fold a camera drone.** Open [Falco](../Examples/collections/transport.md#338-falco), [measure the gap between spinning rotors](assembly-motion.md#rotor-clearance) and compare two blade positions with the arms folded. [Repeat the check with MCP](mcp.md#check-a-folding-rotor-assembly).
 
-**Build a mechanical instrument.** [Play Bellagio and change a chord](mechanical-score.md), [tune a steel tine](mechanical-acoustics.md), [measure a flywheel’s coast](dynamic-drive.md) and [keep a moving belt taut](flexible-motion.md). Try the [six editable studies](../Examples/README.md#the-sound-of-mechanics).
+**Build a mechanical instrument.** [Play Bellagio and change a chord](mechanical-score.md), [tune a steel tine](mechanical-acoustics.md), [measure a flywheel’s coast](dynamic-drive.md) and [keep a moving belt taut](flexible-motion.md). Try the [six editable studies](../Examples/collections/music.md#the-sound-of-mechanics).
 
 **Engrave a dial.** [Turn Fiorentina’s crank](rose-engine.md), [follow the power through a gear train](connected-drive.md), [design your own ornament](ornamental-geometry.md) and [try an enamel finish](precision-finishes.md). A [worked example for an MCP client](mcp.md#turn-a-rose-engine) covers the same steps.
 
 **Make a machine write.** Start with [Scrivano’s quill](writing-machine.md) or [design a linkage around a timed path](inverse-design.md). [Turn a crank by hand](drive-playground.md), [plan an axle](construction-planner.md) or [have your AI compare cam designs](mcp.md#invent-a-writing-machine).
 
-**Make something move.** [Draw a path](motion-designer.md) to generate a linkage, [shape a pair of cams](cam-designer.md) or [retime the animals in Fantasia](fantasia.md). Search for **Toymaker** in the [gallery](../Examples/README.md#mechanical-toymaker) to find all eleven exercises.
+**Make something move.** [Draw a path](motion-designer.md) to generate a linkage, [shape a pair of cams](cam-designer.md) or [retime the animals in Fantasia](fantasia.md). Search for **Toymaker** in the [gallery](../Examples/collections/toys.md#mechanical-toymaker) to find all eleven exercises.
 
 [![Argento with its 42 mm lens and raised script](../Examples/screenshots/296-notte.webp)](../Examples/videos/296-cinema.mp4)
 
@@ -27,7 +27,7 @@ Start with a plate and one hole. Widen the plate and the hole follows its center
 - **First project** · [Set up](#set-up-your-workbench) · [Navigate](#find-your-way-around) · [Sketch](#sketch-a-centered-hole) · [Make a solid](#turn-the-sketch-into-a-part) · [Draw it](#make-a-shop-drawing)
 - **Workshop** · [Gussets](skeleton-frames.md#add-a-gusset-plate) · [Tube wraps](skeleton-frames.md#print-a-full-size-tube-wrap) · [Rolled sheet](solid-modeling.md#develop-a-rolled-cylinder-or-cone) · [Hole inspection](shop-drawings.md#check-a-first-article-against-the-hole-table) · [STEP assemblies](inspection-and-exchange.md#keep-components-in-one-step-file) · [All changes](whats-new.md#maccad-0260)
 - **Tool changing** · [Run Stradivari](project-engineering.md#run-the-stradivari-tool-changer) · [Build an array](project-engineering.md#build-a-shared-component-array) · [Check a fit](precision-inspection.md#check-a-spindle-fit) · [See all six updates](whats-new.md#maccad-0280)
-- **Toolroom** · [Run a tool grinder](project-engineering.md#run-the-leonardo-grinder) · [Change its bearings](../Examples/README.md#291-leonardo-wheel-spindle) · [Compare the drawings](shop-drawings.md#compare-revisions-and-share-a-drawing-style) · [More changes](whats-new.md#maccad-0270)
+- **Toolroom** · [Run a tool grinder](project-engineering.md#run-the-leonardo-grinder) · [Change its bearings](../Examples/collections/machine-tools.md#291-leonardo-wheel-spindle) · [Compare the drawings](shop-drawings.md#compare-revisions-and-share-a-drawing-style) · [More changes](whats-new.md#maccad-0270)
 - **Linked projects** · [Index a gear](project-engineering.md) · [Work in context](assembly-motion.md#edit-a-cartridge-in-context) · [Replace a component](assembly-motion.md#repair-lost-solid-references) · [Fully define a sketch](sketching.md#fully-define-a-sketch) · [Simulate a belt drive](drive-engineering.md#simulate-a-belt-driven-spindle) · [Check a project through MCP](mcp.md#review-a-project-with-mcp)
 - **Precision engineering** · [Run the regulator](astronomical-regulator.md) · [Drive a sketch from a shaft](assembly-motion.md#project-a-shaft-into-a-second-design) · [Recognize a bore](reverse-engineering.md#recognize-machining-features) · [Edit a design table](solid-modeling.md#edit-a-design-table) · [Check a vibration mode](inspection-and-exchange.md#see-the-first-vibration-mode)
 - **Shape design** · [Fair a deck](portofino.md) · [Make and match surface panels](professional-surfaces.md) · [Subdivide and deform](sculpt.md) · [Rebuild a scan](reverse-engineering.md)
@@ -180,7 +180,7 @@ Open **02 Counterbored Mounting Plate**. Each hole has a narrow through bore and
 
 ## Reshape a racing wing
 
-Open a copy of [269 Imola Front Wing](../Examples/README.md#269-imola-front-wing). Recall **Grid** in Saved Views and return to Model. Watch the gold line at the front of the wing as you change the first panel.
+Open a copy of [269 Imola Front Wing](../Examples/collections/transport.md#269-imola-front-wing). Recall **Grid** in Saved Views and return to Model. Watch the gold line at the front of the wing as you change the first panel.
 
 ![Four wing elements and the silver stays on the Imola front wing](../Examples/screenshots/269-grid.webp)
 
@@ -270,7 +270,7 @@ Open **215 Saros Crank**. A joint relates two parts while allowing specific move
 
 When the wheels move up over a bump, the steering links can turn them slightly even with the steering wheel held straight. That change in toe is called **bump steer**. Try moving the steering rack to reduce it.
 
-[![Ascari front suspension seen from above, showing the dampers, pushrods and steering rack](../Examples/screenshots/270-parabolica.webp)](../Examples/README.md#270-ascari-front-suspension)
+[![Ascari front suspension seen from above, showing the dampers, pushrods and steering rack](../Examples/screenshots/270-parabolica.webp)](../Examples/collections/transport.md#270-ascari-front-suspension)
 
 1. Duplicate **270 Ascari Front Suspension** in Finder. Open the copy, recall **Parabolica** in Saved Views and return to Model. Choose **Model → Suspension Study**.
 2. Press **Cycle**. Watch the springs move in opposite directions. Pause and reset. Drag one wheel to move just that side.
@@ -284,7 +284,7 @@ Saving the study changes the rack coordinates used in the analysis. The modeled 
 
 ## Lighten Maranello’s rear wing
 
-Open a duplicate of [273 Maranello Grand Prix](../Examples/README.md#273-maranello-grand-prix). Recall **Officina** in Saved Views to separate the bodywork. Find the gold spar across the rear wing. Return to Model to test the spar on its own.
+Open a duplicate of [273 Maranello Grand Prix](../Examples/collections/transport.md#273-maranello-grand-prix). Recall **Officina** in Saved Views to separate the bodywork. Find the gold spar across the rear wing. Return to Model to test the spar on its own.
 
 [![The separated bodywork reveals the chassis and the gold spar at the rear of Maranello](../Examples/screenshots/273-officina.webp)](../Examples/screenshots/273-maranello.webp)
 
@@ -413,4 +413,4 @@ Save the editable document first. In **File → Save or Export…**, choose the 
 
 **Keep a way back.** Before a large edit, choose **File → Design History…**, enter a name and click **Save Snapshot**. Return to compare the saved design with the current one. Save a separate copy before experimenting with a different release.
 
-[Repair references](solid-modeling.md#edit-feature-history-and-repair-references) · [Compare designs](getting-started.md#compare-and-restore-designs) · [Find your next project](../Examples/README.md#find-an-example-by-task)
+[Repair references](solid-modeling.md#edit-feature-history-and-repair-references) · [Compare designs](getting-started.md#compare-and-restore-designs) · [Find your next project](../Examples/by-task.md#find-an-example-by-task)

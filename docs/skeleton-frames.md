@@ -55,7 +55,7 @@ The cut list reports one row per enabled member before any later machining. **Ce
 
 [![Brunel’s beam end and trolley rollers](../Examples/screenshots/287-sections.webp)](../Examples/287%20Brunel%20Shop%20Crane.maccad)
 
-Open [Brunel](../Examples/README.md#287-brunel-shop-crane). Choose **Model → Frame Designer…** and select the **Portal** skeleton.
+Open [Brunel](../Examples/collections/inspection.md#287-brunel-shop-crane). Choose **Model → Frame Designer…** and select the **Portal** skeleton.
 
 1. Click **Runway** in the cut list. The I-beam is **76 mm** wide and **94 mm** high with a **6 mm** web and **9 mm** flanges. The dot in the section preview marks the center of the outside bounds.
 2. Select **Foot 425**. The channel uses a vertical web and two horizontal flanges. Try **Roll** at **180°** and watch the opening reverse. Cancel to keep the original orientation.
@@ -69,7 +69,7 @@ These sections have sharp corners. Verify mill radii and tolerances against the 
 
 [![View under the Brunel crane runway](../Examples/screenshots/287-gusset.webp)](../Examples/287%20Brunel%20Shop%20Crane.maccad)
 
-Recall **Gusset** on [Brunel](../Examples/README.md#287-brunel-shop-crane). Edit **East web plate** in History to inspect the connection. Reduce **Opening Ø** from 42 mm to 30 mm. The minimum distance from the opening to the nearest edge increases by 6 mm. Choose **Export Preview DXF…** to save the flat outline and circle in millimeters, then **Update Plate** to apply the change.
+Recall **Gusset** on [Brunel](../Examples/collections/inspection.md#287-brunel-shop-crane). Edit **East web plate** in History to inspect the connection. Reduce **Opening Ø** from 42 mm to 30 mm. The minimum distance from the opening to the nearest edge increases by 6 mm. Choose **Export Preview DXF…** to save the flat outline and circle in millimeters, then **Update Plate** to apply the change.
 
 To create one from scratch, use **Model → Gusset Plate…** and choose a 3D sketch. The Brunel recipe below recreates a saved plate, so cancel the preview before it duplicates the original.
 
@@ -90,7 +90,7 @@ Drag the diagram to orbit. The plate follows the master stations when they move.
 
 [![The optical cage of Galileo with eight tubular braces](../Examples/screenshots/286-galileo.webp)](../Examples/286%20Galileo%20Reflector.maccad)
 
-On a copy of [Galileo](../Examples/README.md#286-galileo-reflector), compare **Saddles** and **Fishmouth** in Saved Views. Two braces lift off their rails in the second view.
+On a copy of [Galileo](../Examples/collections/products.md#286-galileo-reflector), compare **Saddles** and **Fishmouth** in Saved Views. Two braces lift off their rails in the second view.
 
 1. Open **Model → Frame Designer…**, select **Optical cage** and choose **Brace 1 • -1** in the cut list. Stations 5 and 6 lie on the two rail axes. Both ends of this 14 mm tube use **Saddle**.
 2. For the start, station **1** gives the rail direction. For the end, station **3** gives the other rail direction. Each rail has a **24 mm** outside diameter. The notch follows the outside cylinder, including the slope where the tube meets the rail.

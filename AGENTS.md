@@ -20,7 +20,7 @@ Keep `README.md` short with the project overview, quick start, guide links, and 
 
 ## CAD feature examples
 
-Include a working example with every major CAD feature. Add an editable `.maccad` package under `Examples/` or extend an existing example that clearly demonstrates the feature. In `Examples/README.md`, link the model, show a native MacCad screenshot, and give a short exercise with a specific change and the result users should see. Link to the relevant guide for details. Verify the exercise on a disposable copy in the current build before calling the feature complete.
+Include a working example with every major CAD feature. Add an editable `.maccad` package under `Examples/` or extend an existing example that clearly demonstrates the feature. Update `Examples/catalog.json` and the appropriate guide under `Examples/collections/`. Link the model, show a native MacCad screenshot, and give a short exercise with a specific change and the result users should see. Follow `Examples/CONTRIBUTING.md` to generate the thumbnail and `Examples/README.md` index. Link to the relevant guide for details. Verify the exercise on a disposable copy in the current build before calling the feature complete.
 
 ## Planning documents
 

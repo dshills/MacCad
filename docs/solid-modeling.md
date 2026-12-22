@@ -138,7 +138,7 @@ Through MCP, use `maccad_edit_face` with the document, revision, `operation: "al
 
 ## Engrave a planar face
 
-Put a part number on a plate or sign a dial like [Aurelia](../Examples/README.md#218-aurelia-chronograph). Select one planar face with a persistent reference and choose **Model → Engrave Text…**. Enter a short single-line inscription, choose a typeface and set the cap height and cut depth in millimeters. Adjust the horizontal and vertical offsets from the face centroid along the local sketch axes. A positive angle turns the text counterclockwise in that plane.
+Put a part number on a plate or sign a dial like [Aurelia](../Examples/collections/clocks.md#218-aurelia-chronograph). Select one planar face with a persistent reference and choose **Model → Engrave Text…**. Enter a short single-line inscription, choose a typeface and set the cap height and cut depth in millimeters. Adjust the horizontal and vertical offsets from the face centroid along the local sketch axes. A positive angle turns the text counterclockwise in that plane.
 
 **Check Fit** evaluates the cut and reports the volume removed. If lettering misses the stock, crosses a hole or breaks through, move it or reduce the size or depth. **Engrave** adds a face-supported **Lettering** sketch and an **Engrave** cut in a single undo step. Select either feature and use **Edit Engraving…** to regenerate the text. The stored contours reopen without a font installation. Choose a replacement if the original font is unavailable when editing.
 
@@ -171,7 +171,7 @@ The tool supports up to 128 contours with 1,024 vertices in total. Curved source
 
 ## Program a wrapped pattern
 
-Open [Orfeo](../Examples/README.md#266-orfeo-music-box). Its brass drum carries ten tracks of pins, one for each tine. A single **Wrap** controls all 120 possible pin positions. Fifty are deliberately empty.
+Open [Orfeo](../Examples/collections/music.md#266-orfeo-music-box). Its brass drum carries ten tracks of pins, one for each tine. A single **Wrap** controls all 120 possible pin positions. Fifty are deliberately empty.
 
 1. Select the final **Wrap** and choose **Model → Wrap on Cylinder or Cone… → Pattern**. Change **Copies per row** for the number around the wall and **Rows** for the number along its axis. Their product can be at most 120, including empty cells.
 2. Keep **Full turn** for equal spacing around the wall. Turn it off to set a signed **Pitch** for a partial arc. The first copy stays at the placement angle. The last must fall short of a full turn.
@@ -193,7 +193,7 @@ Keep the complete relief between the rims. Outlines can interlock, but neighbori
 
 ### Drive a mechanism with formulas
 
-In the [Alula Scissor Lift](../Examples/README.md#175-alula-scissor-lift), one angle raises the table and moves the sliding pins. Open **Model → Parameters…** and choose **Functions** (ƒ) for a worked example with selectable expressions. To recreate the lift calculations, add these four parameters in order.
+In the [Alula Scissor Lift](../Examples/collections/mechanisms.md#175-alula-scissor-lift), one angle raises the table and moves the sliding pins. Open **Model → Parameters…** and choose **Functions** (ƒ) for a worked example with selectable expressions. To recreate the lift calculations, add these four parameters in order.
 
 | Name | Kind | Formula | At 24° |
 | --- | --- | --- | --- |
@@ -237,7 +237,7 @@ Use the inspector to edit a linked depth or to set the termination for **Through
 
 ### Check product options
 
-[Mirzam Slotted Crank](../Examples/README.md#224-mirzam-slotted-crank) has a 16 mm grip for a travel case with 19 mm of headroom. Its 22 mm grip fits a deeper case with 25 mm of headroom.
+[Mirzam Slotted Crank](../Examples/collections/mechanisms.md#224-mirzam-slotted-crank) has a 16 mm grip for a travel case with 19 mm of headroom. Its 22 mm grip fits a deeper case with 25 mm of headroom.
 
 1. On a copy, press **Command-K**, open **Product Configurations** and select **Travel case** and **Extended grip**. Choose **Compare**. Preview each row to see the height change.
 2. Open the **Extended grip** row menu, choose **Edit…**, change `shallow_case` from **0** to **1** and choose **Save Changes**. Compare again. The row explains that `long_grip` excludes `shallow_case`. You can keep an incompatible row for repair. MacCad blocks its preview, application and configuration exports. The valid row still works.
@@ -256,7 +256,7 @@ Choose **Apply Rules** to store up to 32 checks together in one undoable edit. R
 
 Parameter renames carry through to saved formulas. Newly added parameters keep their current values when a variant is recalled. After removing a captured parameter or locking it, recapture any affected configuration you want to reuse. A document can store up to 16 configurations.
 
-In [Monarch](../Examples/README.md#204-monarch-toolroom-lathe), compare **32 mm stock** with **40 mm stock**. Both rows should show 567 bodies. MacCad shares unchanged display meshes across the live document and its previews. If rebuilt variants together add more than 250,000 display triangles or 64 MiB of mesh data, compare fewer variants at a time.
+In [Monarch](../Examples/collections/lathe.md#204-monarch-toolroom-lathe), compare **32 mm stock** with **40 mm stock**. Both rows should show 567 bodies. MacCad shares unchanged display meshes across the live document and its previews. If rebuilt variants together add more than 250,000 display triangles or 64 MiB of mesh data, compare fewer variants at a time.
 
 After each selected configuration compares successfully, choose **Export STL Archive…** to save a ZIP. Each variant includes a separate binary STL for every active solid, including hidden bodies, in its modeled position. The manifest records the variant formulas and native and STL measurements in millimeters. Export keeps the current design and comparison available. If a distant part loses too much coordinate precision in STL, move it closer to the origin and compare again, or use STEP for that geometry. Archives are limited to 64 MiB.
 
@@ -268,7 +268,7 @@ Each row can also turn features or components on or off. An empty choice inherit
 
 ### Derive a family of assemblies
 
-Open [Galvani](../Examples/README.md#294-galvani-five-axis-machining-center). Choose **Product Configurations → Design Table…**. Production has a 38 mm gauge. Service inherits that gauge and overrides the guard flag. Large taper inherits the guard and sets its own 40 mm gauge.
+Open [Galvani](../Examples/collections/machine-tools.md#294-galvani-five-axis-machining-center). Choose **Product Configurations → Design Table…**. Production has a 38 mm gauge. Service inherits that gauge and overrides the guard flag. Large taper inherits the guard and sets its own 40 mm gauge.
 
 1. Change Production to **39 mm**. Save the table and compare all three rows. Production and Service now share the new gauge. Large taper remains at **40 mm**. Preview Service to see the entire enclosure branch disappear.
 2. Pick a saved row under **Derived from** to inherit its captured dimensions. Click the link next to a cell to use its own formula, or relink it to follow later parent edits. The Design Table keeps the local formula for when you unlink it. The parent must remain in the document until its children are detached.
@@ -305,11 +305,11 @@ The fabrication package supports up to 64 solids and a 64 MiB ZIP. If the export
 
 All three reports screen authored fitted walls, fit clearances, unmodified extrusion thicknesses, and positive-volume solid interference at the current pose. **Check Incomplete** lists any geometry or limits that prevented full screening. These checks cover the documented geometry and setup assumptions.
 
-On large assemblies the interference check can rule out separated pins, bores and nested rings even when their bounding boxes intersect. MacCad compares conservative radial bounds around a common axis. Any pair it cannot rule out still needs a native solid comparison. The limit of 256 such comparisons remains in effect. A complete check of the [Sirius impeller](../Examples/README.md#104-sirius-impeller) includes all 114 solids.
+On large assemblies the interference check can rule out separated pins, bores and nested rings even when their bounding boxes intersect. MacCad compares conservative radial bounds around a common axis. Any pair it cannot rule out still needs a native solid comparison. The limit of 256 such comparisons remains in effect. A complete check of the [Sirius impeller](../Examples/collections/flow.md#104-sirius-impeller) includes all 114 solids.
 
 ## Solid appearance
 
-To compare finishes, open [Kitalpha Regulator](../Examples/README.md#168-kitalpha-regulator) and recall **Emerald dial**. Return to the model, select **Chapter ring**, then choose **Appearance → Anodized Blue** in the inspector. Recall **Emerald dial** again. The same light now falls on a blue metal ring. The green bridge inlays keep their original finish.
+To compare finishes, open [Kitalpha Regulator](../Examples/collections/clocks.md#168-kitalpha-regulator) and recall **Emerald dial**. Return to the model, select **Chapter ring**, then choose **Appearance → Anodized Blue** in the inspector. Recall **Emerald dial** again. The same light now falls on a blue metal ring. The green bridge inlays keep their original finish.
 
 The swatches show the color and a preview of the highlights. Choose **Default** to restore the original model or imported color. The assigned finish stays with the body after geometry edits and reopening. Use Mass Properties to enter density separately.
 
@@ -323,9 +323,9 @@ The swatches show the color and a preview of the highlights. Choose **Default** 
 | Ceramic and enamel | Ceramic Ivory, Racing Enamel |
 | Polymers | Plastic, Textured Nylon, Rubber |
 
-**Turned Metals** follow axis-aligned shafts, collars and discs. MacCad estimates the spindle axis from the two nearly equal radial dimensions of the body's bounding box and defaults to Z when the result is ambiguous. Look for concentric tool marks on the end faces and fine bands around the sides. In [Photo Studio](inspection-and-exchange.md#photograph-a-part-with-gallery), rotate the lights to sweep paired highlights across the face. Compare the horizontal [Riverton spindle](../Examples/README.md#199-riverton-lathe-spindle) and the vertical [Syrma rotor](../Examples/README.md#177-syrma-trim-rotor).
+**Turned Metals** follow axis-aligned shafts, collars and discs. MacCad estimates the spindle axis from the two nearly equal radial dimensions of the body's bounding box and defaults to Z when the result is ambiguous. Look for concentric tool marks on the end faces and fine bands around the sides. In [Photo Studio](inspection-and-exchange.md#photograph-a-part-with-gallery), rotate the lights to sweep paired highlights across the face. Compare the horizontal [Riverton spindle](../Examples/collections/machine-tools.md#199-riverton-lathe-spindle) and the vertical [Syrma rotor](../Examples/collections/studio.md#177-syrma-trim-rotor).
 
-**Clearcoat Paint** places a glossy transparent layer over the colored base. On the [Merak fairing](../Examples/README.md#169-merak-fairing), watch the light catch the shoulder as you orbit. The clear layer reflects the color of the lights, even over deep blue or red paint. Zoom in to see fine flakes. Lower **Softbox Reflections** to soften the effect.
+**Clearcoat Paint** places a glossy transparent layer over the colored base. On the [Merak fairing](../Examples/collections/transport.md#169-merak-fairing), watch the light catch the shoulder as you orbit. The clear layer reflects the color of the lights, even over deep blue or red paint. Zoom in to see fine flakes. Lower **Softbox Reflections** to soften the effect.
 
 ![MacCad close-up of parallel brush marks on a titanium washer and fine stippling on a nylon washer](screenshots/titanium-nylon.png)
 
@@ -333,13 +333,13 @@ The swatches show the color and a preview of the highlights. Choose **Default** 
 
 Choose **Custom Finish…** to fine-tune a preset or edit an existing custom finish. A custom finish copies the color, metallic value and roughness. Choose a surface to add machining marks or a coating. Choose an opaque color or type a six-digit sRGB value like **#FFA811**. **Metallic** shifts from painted plastic at 0% toward reflective metal at 100%. Low **Roughness** gives sharp highlights. Raise it for a satin or matte finish. The viewport previews each change. Choose **Apply** to keep it in one undo step or **Cancel** to leave the part alone.
 
-Try the [Pictor sample dial](../Examples/README.md#95-pictor-sample-dial) to compare twelve finishes side by side. The color and surface values travel with the document. STEP export retains any original imported colors.
+Try the [Pictor sample dial](../Examples/collections/inspection.md#95-pictor-sample-dial) to compare twelve finishes side by side. The color and surface values travel with the document. STEP export retains any original imported colors.
 
 ### Finish the Ascari chassis
 
-[![Chicane view of the red nose, gold rim and woven suspension links](../Examples/screenshots/270-chicane.webp)](../Examples/README.md#270-ascari-front-suspension)
+[![Chicane view of the red nose, gold rim and woven suspension links](../Examples/screenshots/270-chicane.webp)](../Examples/collections/transport.md#270-ascari-front-suspension)
 
-On a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension), select **Survival cell** and open **Custom Finish…**. Leave **Surface** on **Twill**. Change **Weave angle** from **30°** to **−30°**, then zoom in under a reflection in [Photo Studio](inspection-and-exchange.md#photo-studio). Change **Grain size** to adjust the width of the bundles. **Milled** offers the same controls for the direction and spacing of machining marks.
+On a copy of [Ascari](../Examples/collections/transport.md#270-ascari-front-suspension), select **Survival cell** and open **Custom Finish…**. Leave **Surface** on **Twill**. Change **Weave angle** from **30°** to **−30°**, then zoom in under a reflection in [Photo Studio](inspection-and-exchange.md#photo-studio). Change **Grain size** to adjust the width of the bundles. **Milled** offers the same controls for the direction and spacing of machining marks.
 
 In the **Motorsport** group, compare **Carbon Twill**, **Slick Rubber**, **Anodized Titanium**, **Forged Magnesium**, **Aurora Pearl**, **Milled Aluminum** and **Rosso Metallic**. Finish changes leave mass and the suspension study unchanged.
 
@@ -347,19 +347,19 @@ In the **Motorsport** group, compare **Carbon Twill**, **Slick Rubber**, **Anodi
 
 In **Custom Finish**, change **Surface** from **Smooth** to **Brushed**, **Turned**, **Textured**, **Metallic flake**, **Polished**, **Anodized** or **Oxidized**. Grain size ranges from 0.25× to 8×. The pattern is anchored in part space. A polished finish tightens reflections, anodizing adds a satin film and oxide patches break up the reflection. The texture changes shading only. Stock, geometry and mass stay the same.
 
-For [Antikythera](../Examples/README.md#241-antikythera-precision-gearbox) set **Metallic** to 88% and **Roughness** to 35%. Try **#BF7947** with **Oxidized** at 3.5× on the barrel and **Turned** at 4× on the service flange. Finish the inspection bezel in **#0B6768** with **Anodized** at 3×. Open Photo Studio and choose Gallery.
+For [Antikythera](../Examples/collections/gears.md#241-antikythera-precision-gearbox) set **Metallic** to 88% and **Roughness** to 35%. Try **#BF7947** with **Oxidized** at 3.5× on the barrel and **Turned** at 4× on the service flange. Finish the inspection bezel in **#0B6768** with **Anodized** at 3×. Open Photo Studio and choose Gallery.
 
 ### Match a finish across bodies
 
 Filter the navigator by a body name or component. Scroll down to **Bodies** and open the palette beside the eye. Check the scope and count at the top. A checkmark shows the shared finish. **Mixed finishes** means the bodies have different appearances. Clearing the filter can include **all** bodies, including hidden ones. Choose a preset or **From Document** to reuse a custom finish by its source body. The menu shows one source for each distinct combination of color, metallic, roughness, texture and grain size.
 
-The finish is copied once. You can still adjust any of the bodies independently. **Undo** restores each one's previous finish in a single step. Try [matching all twelve samples on Pictor](../Examples/README.md#match-the-pictor-samples).
+The finish is copied once. You can still adjust any of the bodies independently. **Undo** restores each one's previous finish in a single step. Try [matching all twelve samples on Pictor](../Examples/collections/inspection.md#match-the-pictor-samples).
 
 New **Body Pattern**, **Mirror Body**, **Split Body** and linked instance outputs start with the source body's appearance. Each copy keeps its own setting after that. Editing the source finish later leaves existing copies alone. Temporarily removing a pattern row or hiding a split half preserves its finish for when it returns. **Default** still shows the original model or STEP color.
 
 ## Drill a hole or bolt circle
 
-To move an existing hole or pattern to a different entry face, select its feature in History and choose **Replace Face** (**Replace Entry Face** for a To Face hole). Pick a planar face on stock available before the hole. **Preview Repair** rebuilds the part with the saved dimensions and checks downstream features. Choose **Apply Repair** to keep the change in one Undo step. Use **Back to References** to try another face or **Edit Hole** to adjust placement and dimensions. Try [reversing the counterbores on example 02](../Examples/README.md#reverse-the-counterbores-on-example-02).
+To move an existing hole or pattern to a different entry face, select its feature in History and choose **Replace Face** (**Replace Entry Face** for a To Face hole). Pick a planar face on stock available before the hole. **Preview Repair** rebuilds the part with the saved dimensions and checks downstream features. Choose **Apply Repair** to keep the change in one Undo step. Use **Back to References** to try another face or **Edit Hole** to adjust placement and dimensions. Try [reversing the counterbores on example 02](../Examples/collections/start.md#reverse-the-counterbores-on-example-02).
 
 In the shaded Solid view, select a Hole or a repeated Hole in the feature list. MacCad outlines matching entry rims on the final solid. For a circular pattern, look toward the entry face to see the dashed pitch circle, center and seed marker. The count includes the original seed when its rim survives. Try **Eight crown fixing counterbores** in the Aster example. Use Blueprint to read the drawing callout.
 
@@ -409,7 +409,7 @@ When you edit the Hole, change the depth, dimensions, or stock selection in the 
 
 Editing the source plane or moving its selected centers moves the holes on replay. To repair a missing plane, choose an earlier solved sketch and reselect the centers in **Edit Feature**. For **To Face** depth, start the Hole on a face.
 
-Try [Sulafat Lens Mount](../Examples/README.md#189-sulafat-lens-mount). Change `seat_diameter` from **10 mm** to **13 mm**. The six flat-bottom seats stay **4 mm** deep, and the six 90° seats deepen from **2 mm** to **3.5 mm**. Only the Ø6 mm shafts reach the backplate. See [the MCP walkthrough](mcp.md#drill-seats-from-a-sketch-plane).
+Try [Sulafat Lens Mount](../Examples/collections/products.md#189-sulafat-lens-mount). Change `seat_diameter` from **10 mm** to **13 mm**. The six flat-bottom seats stay **4 mm** deep, and the six 90° seats deepen from **2 mm** to **3.5 mm**. Only the Ø6 mm shafts reach the backplate. See [the MCP walkthrough](mcp.md#drill-seats-from-a-sketch-plane).
 
 ### Use a fastener hole size
 
@@ -419,7 +419,7 @@ Choose **Custom Diameter** to keep the current size as a free dimension, or type
 
 ### Fit a socket head
 
-Try [Marfik Clamp](../Examples/README.md#190-marfik-clamp). Set `lift` to **12 mm** to raise one screw out of its counterbore. The three other screw heads stay flush with the cap.
+Try [Marfik Clamp](../Examples/collections/fixtures.md#190-marfik-clamp). Set `lift` to **12 mm** to raise one screw out of its counterbore. The three other screw heads stay flush with the cap.
 
 1. Choose a planar face or a layout sketch on the surface where the top of the head should sit. Start **Hole** and choose **M6** in **Hole Size**.
 2. Set **Preset Type → Socket Head Clearance**. MacCad gives the head and shank the same radial clearance and uses the catalog head height as the seat depth. For M6, that produces a **Ø6.6 mm** shaft hole and a **Ø10.6 mm** counterbore **6 mm** deep. Both leave **0.30 mm** per side around the matching blank.
@@ -436,7 +436,7 @@ These dimensions describe a nominal fit to [MacCad’s socket-head blank](#inser
 
 ### Seat a fastener
 
-In [Alphecca Sliding Clamp](../Examples/README.md#191-alphecca-sliding-clamp), change `station` from **22 mm** to **38 mm**. The red jaw carries two M6 screws with it. Each screw follows a hole rim, so it needs no separate X or Y parameter.
+In [Alphecca Sliding Clamp](../Examples/collections/fixtures.md#191-alphecca-sliding-clamp), change `station` from **22 mm** to **38 mm**. The red jaw carries two M6 screws with it. Each screw follows a hole rim, so it needs no separate X or Y parameter.
 
 1. For a through hole, select its circular entry edge. For a counterbore, select the small circle where the shaft hole meets the flat floor. Choosing the top lip places the head on top of the plate.
 2. Choose **Model → Socket Head Fastener Blank**. Check **Seat Rim**, then choose the fastener size and length. MacCad centers the shank on the circle and puts the underside of the head on the adjoining flat face.
@@ -462,7 +462,7 @@ For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for 
 3. Enter **Face Width** and a **Bore Diameter**. Use zero for a solid center. A bore must leave at least 0.1 mm between its edge and the tooth roots. Check the calculated diameters, then preview and apply.
 4. To position a pair, use the same module and pressure angle for both. Start with half the sum of their pitch diameters as the center distance. For an even tooth count on the right, rotate the right wheel through half a tooth pitch (180° divided by its tooth count) to put a gap opposite the left gear’s first tooth. Use **Move / Rotate** for placement.
 
-[Mizar Spur Drive](../Examples/README.md#142-mizar-spur-drive) places two module 2 mm gears 52.2 mm apart, with the 32-tooth wheel turned 5.625°. Both widths use the same named parameter. Open the [MCP walkthrough](mcp.md#create-and-edit-a-spur-gear) to automate a gear.
+[Mizar Spur Drive](../Examples/collections/gears.md#142-mizar-spur-drive) places two module 2 mm gears 52.2 mm apart, with the 32-tooth wheel turned 5.625°. Both widths use the same named parameter. Open the [MCP walkthrough](mcp.md#create-and-edit-a-spur-gear) to automate a gear.
 
 The involute flanks use fitted curves with sharp roots. The default profile has zero tooth thinning and no root fillets. Check clearance through the required travel before relying on a fit.
 
@@ -470,7 +470,7 @@ The involute flanks use fitted curves with sharp roots. The default profile has 
 
 The following keyway, hub and spoke tools require MacCad 0.8.0 or later. All three work on external spur, helical and herringbone gears.
 
-Open [Alphard Keyed Gear](../Examples/README.md#211-alphard-keyed-gear) and recall **Keyway** to see how the slot passes straight through the hub while the teeth reverse direction halfway down the face.
+Open [Alphard Keyed Gear](../Examples/collections/gears.md#211-alphard-keyed-gear) and recall **Keyway** to see how the slot passes straight through the hub while the teeth reverse direction halfway down the face.
 
 1. Press **Command-K**, choose **Spur Gear**, expand **Teeth** and select **External**. Under **Hub & Bore**, set a **Bore Diameter** and turn on **Bore Keyway**.
 2. For Alphard’s **22 mm** bore, enter **6 mm** for **Keyway Width** and **3 mm** for **Radial Depth**. The flat of the slot sits 14 mm from the shaft axis, 3 mm beyond the bore radius.
@@ -480,7 +480,7 @@ The slot stays straight on spur, helical and herringbone gears. Width and depth 
 
 ### Extend a gear hub
 
-Use an **Integral Hub** to give a gear more contact with the shaft without widening its teeth. [Thuban Hub Drive](../Examples/README.md#212-thuban-hub-drive) pairs a steel pinion with a brass wheel. The pinion extends on both sides. The wheel sits flush on one side.
+Use an **Integral Hub** to give a gear more contact with the shaft without widening its teeth. [Thuban Hub Drive](../Examples/collections/gears.md#212-thuban-hub-drive) pairs a steel pinion with a brass wheel. The pinion extends on both sides. The wheel sits flush on one side.
 
 1. Press **Command-K**, search for **Integral Hub**, choose **Spur Gear** and select **External**. To match the pinion, enter **22 teeth**, a **2.5 mm** module, a **16 mm** face width, a **24°** helix angle, **0.15 mm** tooth thinning and a **14 mm** bore.
 2. Expand **Hub & Bore** and turn on **Integral Hub**. Enter **26 mm** for **Hub Diameter**, **3 mm** for **Start Extension** and **12 mm** for **End Extension**. The pinion now spans 31 mm from Z = −3 to Z = 28. The teeth still run from Z = 0 to Z = 16.
@@ -490,7 +490,7 @@ Set either extension to zero for a flush face. Each nonzero extension can be 0.1
 
 ### Make a spoked gear
 
-Open [Denebola Spoked Drive](../Examples/README.md#213-denebola-spoked-drive) and recall **Open web**. The brass wheel has six straight spokes. Its rounded windows pass straight through the wheel even though the teeth follow a helix.
+Open [Denebola Spoked Drive](../Examples/collections/gears.md#213-denebola-spoked-drive) and recall **Open web**. The brass wheel has six straight spokes. Its rounded windows pass straight through the wheel even though the teeth follow a helix.
 
 #### Compare six and eight spokes
 
@@ -514,7 +514,7 @@ Choose 3–16 spokes. Allow at least 0.1 mm for spoke width, corner radius, stoc
 
 ### Mesh two helical gears
 
-[Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive) has a brass pinion and a steel wheel on parallel shafts. Change one angle to lean their teeth in opposite directions. The transverse dimensions are measured in the XY plane, so changing that angle leaves the pitch circles and center spacing fixed.
+[Mirzam Helical Drive](../Examples/collections/gears.md#181-mirzam-helical-drive) has a brass pinion and a steel wheel on parallel shafts. Change one angle to lean their teeth in opposite directions. The transverse dimensions are measured in the XY plane, so changing that angle leaves the pitch circles and center spacing fixed.
 
 1. In **Model → Parameters…**, add an angle called `helix` with a value of **20 deg**. Search for **Helical Gear** with Command-K to open **Spur Gear** and choose **External**.
 2. Give the pinion **20 teeth**, a **2 mm** module, **20°** pressure angle, **16 mm** face width and **10 mm** bore. Use **0.14 mm** tooth thinning. Enter `helix` for **Helix Angle** and leave **Phase** at zero.
@@ -527,7 +527,7 @@ Choose 3–16 spokes. Allow at least 0.1 mm for spoke width, corner radius, stoc
 
 ### Make a herringbone gear
 
-[Rotanev Herringbone Drive](../Examples/README.md#182-rotanev-herringbone-drive) pairs a brass center wheel with two steel pinions. Trace one tooth from the front rim. It turns toward the center, then returns to its starting angle at the back rim. The two halves form one solid with no center groove.
+[Rotanev Herringbone Drive](../Examples/collections/gears.md#182-rotanev-herringbone-drive) pairs a brass center wheel with two steel pinions. Trace one tooth from the front rim. It turns toward the center, then returns to its starting angle at the back rim. The two halves form one solid with no center groove.
 
 1. Search for **Herringbone** with Command-K. In **Spur Gear**, choose **External**, turn on **Herringbone** and set **Helix Angle** to **28°**. The small diagram shows the direction of the tooth as if the pitch cylinder had been unrolled.
 2. Set **24 teeth**, a **2 mm** module and **26 mm** face width. **Center Twist** reads about **16.5°** and **Face Twist** is **0°**. The 90° twist limit applies to each half.
@@ -543,7 +543,7 @@ Use **Profile Shift** to fit a smaller pinion into a gear train or change the to
 1. Choose **Spur Gear** in Command Search. With **External** selected, enter **2 mm** for **Module** and **20°** for **Pressure Angle**. Set **Profile Shift** to **0.30**, then set **Teeth** to **12**. The same pinion at zero shift would fail the undercut check.
 2. Read **Shift Distance**. The coefficient has no units. Multiplying 0.30 by the 2 mm module gives a radial shift of 0.60 mm. The pitch diameter stays at 24 mm. Check the tip diameter of 29.2 mm and the root diameter of 20.2 mm.
 3. Pair the pinion with a 36-tooth external wheel of the same module and pressure angle. Give the wheel an equal and opposite shift. With a shared number parameter called `pinion_shift`, use `pinion_shift` on the pinion and `0 - pinion_shift` on the wheel. Start with the axes **48 mm** apart. Set the wheel phase to **5°** so a gap faces the pinion tooth.
-4. Try [Menkent Twin Pinion](../Examples/README.md#165-menkent-twin-pinion). Use **Measure → Interference** on the wheel and each pinion after an edit. A positive gap applies to that pose. Check other positions separately.
+4. Try [Menkent Twin Pinion](../Examples/collections/gears.md#165-menkent-twin-pinion). Use **Measure → Interference** on the wheel and each pinion after an edit. A positive gap applies to that pose. Check other positions separately.
 
 Coefficients range from −0.5 to +0.5. With tooth count `z` and pressure angle `α`, the minimum to avoid undercut is `1 − z × sin²(α) / 2`. If the tips get too narrow, reduce the positive shift or tooth thinning. A negative shift can also reduce the largest bore that fits. [Shift a pinion through MCP](mcp.md#shift-a-pinion-profile)
 
@@ -556,7 +556,7 @@ When pairing a **Spur Gear** with another gear or a **Gear Rack**, give both the
 3. Try values from **14.5° to 25°**. Smaller angles require more teeth or a higher profile shift. At 14.5° use at least **32 teeth** on an unshifted external gear. No supported ring gear fits that angle. At 15° a ring needs at least **59 teeth**.
 4. After a change, use **Measure → Interference** to check the actual gap. Equal base pitches alone cannot confirm clearance.
 
-Try [Hadar Index Drive](../Examples/README.md#159-hadar-index-drive) or [set the angle through MCP](mcp.md#match-the-pressure-angle).
+Try [Hadar Index Drive](../Examples/collections/mechanisms.md#159-hadar-index-drive) or [set the angle through MCP](mcp.md#match-the-pressure-angle).
 
 ### Set tooth clearance and phase
 
@@ -564,7 +564,7 @@ Try [Hadar Index Drive](../Examples/README.md#159-hadar-index-drive) or [set the
 
 **Phase** rotates the teeth by up to one turn either way about +Z. At 0° the first tooth points along +X. For a pair of external gears, multiply the driver’s angle change by the driver’s tooth count divided by the other gear’s tooth count and reverse the sign. Include the starting alignment in the formula.
 
-In [Procyon Satellite Gears](../Examples/README.md#143-procyon-satellite-gears), the 36-tooth sun uses `sun_angle`. Each 18-tooth satellite uses `10 deg - 2 * sun_angle`. A circular Hole pattern on each gear uses the same expression for its seed angle so the pockets follow the teeth. These parameter edits rebuild a pose. They do not check collisions between poses.
+In [Procyon Satellite Gears](../Examples/collections/gears.md#143-procyon-satellite-gears), the 36-tooth sun uses `sun_angle`. Each 18-tooth satellite uses `10 deg - 2 * sun_angle`. A circular Hole pattern on each gear uses the same expression for its seed angle so the pockets follow the teeth. These parameter edits rebuild a pose. They do not check collisions between poses.
 
 ### Build an internal ring gear
 
@@ -574,11 +574,11 @@ For a 54-tooth ring with a 2 mm module, the pitch diameter is 108 mm. The tips l
 
 For a pinion of the same module and pressure angle inside the ring, start with half the **difference** of their pitch diameters as the axis separation. Use **Phase** to face a gap toward a tooth. Check clearances at multiple positions, especially with small tooth counts. The fitted involute flanks and sharp roots describe nominal geometry.
 
-In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), three pinions run on fixed centers between a sun and the ring. See [Internal ring gears through MCP](mcp.md#create-an-internal-ring-gear).
+In [Ankaa Planetary Drive](../Examples/collections/gears.md#157-ankaa-planetary-drive), three pinions run on fixed centers between a sun and the ring. See [Internal ring gears through MCP](mcp.md#create-an-internal-ring-gear).
 
 ### Build a helical ring gear
 
-In [Dabih Planetary Drive](../Examples/README.md#195-dabih-planetary-drive), three steel planets mesh with the blue ring and the brass sun. With all axes pointing along +Z, **the ring and planets use the same signed helix angle**. The sun uses the opposite angle.
+In [Dabih Planetary Drive](../Examples/collections/gears.md#195-dabih-planetary-drive), three steel planets mesh with the blue ring and the brass sun. With all axes pointing along +Z, **the ring and planets use the same signed helix angle**. The sun uses the opposite angle.
 
 1. In **Model → Parameters…**, create an angle named `helix` set to **25 deg**. Choose **Model → Spur Gear** and set **Gear Type** to **Internal**. Set **54 teeth**, **2 mm** module, **20°** pressure angle, **20 mm** face width, **10.5 mm** rim thickness and **0.14 mm** tooth thinning. Enter `helix` for **Helix Angle**.
 2. For one continuous helix leave **Herringbone** off. To match Dabih, enable it on every gear. Align their center planes so the turns reverse at the same height. The outer rim stays cylindrical.
@@ -594,13 +594,13 @@ Change `helix` to **−25°** in Dabih. The teeth reverse their lean between the
 3. Enter **Base Thickness** for the material below the roots. The tooth tips sit one module above the pitch line and the roots sit 1.25 modules below it. **Tooth Thinning** reduces the tooth width at the pitch line.
 4. Enter **Travel** to position the center of the toothed span at Z = 0. A positive value moves it right in Top view. Leave **Helix Angle** at zero for straight teeth. Preview and apply.
 
-Pair a rack with a [spur gear](#build-a-spur-gear) of the same module and [pressure angle](#match-pressure-angles). Place the center of the pinion one pitch radius above the rack’s pitch line. Align a pinion tooth with a rack gap. In [Mintaka Opposed Racks](../Examples/README.md#144-mintaka-opposed-racks) the pinion pitch radius is 24 mm. Its **Phase** formula `stroke / 24 mm * 1 rad` converts a length into a rotation. Both racks use `stroke` as **Travel**, and the rear rack has a 180° placement rotation.
+Pair a rack with a [spur gear](#build-a-spur-gear) of the same module and [pressure angle](#match-pressure-angles). Place the center of the pinion one pitch radius above the rack’s pitch line. Align a pinion tooth with a rack gap. In [Mintaka Opposed Racks](../Examples/collections/gears.md#144-mintaka-opposed-racks) the pinion pitch radius is 24 mm. Its **Phase** formula `stroke / 24 mm * 1 rad` converts a length into a rotation. Both racks use `stroke` as **Travel**, and the rear rack has a 180° placement rotation.
 
 The rack has straight flanks and sharp roots. A parameter edit sets one position. Check for collisions at the positions you need. See the [MCP example](mcp.md#create-and-edit-a-gear-rack) for the same setup with one rack.
 
 ### Mesh a helical rack
 
-In [Kochab Rack Drive](../Examples/README.md#183-kochab-rack-drive), one angle controls the brass rack and both pinions. Open a copy and recall **Chevron** to inspect the V-shaped teeth.
+In [Kochab Rack Drive](../Examples/collections/gears.md#183-kochab-rack-drive), one angle controls the brass rack and both pinions. Open a copy and recall **Chevron** to inspect the V-shaped teeth.
 
 1. Set **Helix Angle** between −45° and 45°. With the pinion on the +Y side and both widths along +Z, give the rack and pinion the **same signed angle**. A positive angle moves a rack tooth toward +X as Z increases. At the bottom of the pinion the tooth moves in the same direction.
 2. For a single helix, **End Shift X** is the face width times the tangent of the angle. For a chevron, select **Herringbone** on both parts and match their widths and starting planes. The tooth reverses at half width and returns to its starting X. At 24° over a 20 mm face, **Center Shift X** is 4.452 mm.
@@ -611,7 +611,7 @@ See [Mesh a helical rack through MCP](mcp.md#mesh-a-helical-rack) for a scripted
 
 ### Extend a gear rack
 
-Leave space for screws without shifting the teeth. In [Rasalas Rack Slide](../Examples/README.md#171-rasalas-rack-slide), the left end holds a round hole and the right end holds a slot.
+Leave space for screws without shifting the teeth. In [Rasalas Rack Slide](../Examples/collections/gears.md#171-rasalas-rack-slide), the left end holds a round hole and the right end holds a slot.
 
 1. Edit **Gear Rack** and find **Mounting Extensions** below **Travel**. Enter **Left Extension** and **Right Extension** independently, from 0 to 1,000 mm. Each adds flat stock below the tooth roots.
 2. Check **Toothed Length** and **Overall Length**. For 16 teeth at module 2, the teeth occupy about 100.531 mm. Extensions of 18 and 26 mm give 144.531 mm overall. With **Travel** at zero, **Left End X** is −68.265 mm and **Right End X** is +76.265 mm.
@@ -627,11 +627,11 @@ Set an extension to zero to remove the extra stock. Check downstream cuts still 
 4. Choose **Hand** and **Phase**. Viewed from +Z, a right-hand coil travels counterclockwise as it rises. Phase rotates the starting point counterclockwise from +X. Set phase to 90° to start on +Y.
 5. Choose **Preview**, then **Apply**. Use **Edit Feature** to change a dimension or bind it to a parameter. Keep the wire at most half the mean diameter. If adjacent turns would touch, increase pitch or decrease wire diameter. A pitch just above the wire diameter can still put the sloping turns in contact.
 
-The ends are cut perpendicular to the wire. The tool models the winding with plain ends. It does not simulate forces or calculate spring rates. In [Capella Spring Press](../Examples/README.md#149-capella-spring-press) the two coils and the moving crosshead share one pitch parameter. See [Helical Coil through MCP](mcp.md#create-and-edit-a-helical-coil) for a fractional-turn example.
+The ends are cut perpendicular to the wire. The tool models the winding with plain ends. It does not simulate forces or calculate spring rates. In [Capella Spring Press](../Examples/collections/mechanisms.md#149-capella-spring-press) the two coils and the moving crosshead share one pitch parameter. See [Helical Coil through MCP](mcp.md#create-and-edit-a-helical-coil) for a fractional-turn example.
 
 ### Wind a rectangular strip
 
-A strip spring can have a wide radial face and closely spaced turns. Try [Hamal Strip Spring](../Examples/README.md#167-hamal-strip-spring) in MacCad 0.6.0.
+A strip spring can have a wide radial face and closely spaced turns. Try [Hamal Strip Spring](../Examples/collections/hardware.md#167-hamal-strip-spring) in MacCad 0.6.0.
 
 1. Choose **Helical Coil → Section → Rectangular Strip**. This section uses a cylindrical winding with constant pitch.
 2. Set **Mean Diameter** to **36 mm**, **Strip Width** to **8 mm** and **Strip Thickness** to **2 mm**. Width runs radially. Thickness runs across the other side of the rectangle, perpendicular to the winding’s centerline. The center opening measures **28 mm** across.
@@ -648,7 +648,7 @@ In **Helical Coil**, choose **Variable** under **Pitch**. **Start Pitch** and **
 2. Swap the two pitch values. The tight turns move to the opposite end while the rise stays fixed. Equal values give evenly spaced turns. Choose **Constant** if you only need one pitch control.
 3. Use **Variable** with either a cylindrical or a tapered winding and with wire or hollow tubing. Both pitch values must fall between **0.25 and 500 mm**. MacCad uses the smaller pitch for a conservative clearance check. If the change is too abrupt, add turns or reduce the pitch difference.
 
-In [Diphda Spring Strut](../Examples/README.md#164-diphda-spring-strut), the end pitch follows `28 mm - start_spacing`. See [Variable pitch through MCP](mcp.md#vary-coil-pitch).
+In [Diphda Spring Strut](../Examples/collections/hardware.md#164-diphda-spring-strut), the end pitch follows `28 mm - start_spacing`. See [Variable pitch through MCP](mcp.md#vary-coil-pitch).
 
 ### Taper a coil
 
@@ -659,7 +659,7 @@ In **Helical Coil**, choose **Tapered** to give a solid wire or hollow tube two 
 3. Compare **Wire Length** or **Tube Length** and **Overall Height**. The length follows the changing centerline. The height accounts for the tilt of both end faces. **Outer Diameter Limit** and **Inner Diameter Limit** bound the winding using the larger and smaller mean diameters plus or minus the section diameter.
 4. Preview and apply. Use **Measure → Interference** to check mating parts at the sizes you need.
 
-In [Almach Twin Helix](../Examples/README.md#163-almach-twin-helix), one named end diameter changes both tubes while the start diameter and pitch stay fixed. See [Taper a coil through MCP](mcp.md#taper-a-coil).
+In [Almach Twin Helix](../Examples/collections/surface.md#163-almach-twin-helix), one named end diameter changes both tubes while the start diameter and pitch stay fixed. See [Taper a coil through MCP](mcp.md#taper-a-coil).
 
 ### Wind a hollow tube
 
@@ -667,7 +667,7 @@ Choose **Hollow Tube** in **Helical Coil**. **Tube Outer Diameter** measures acr
 
 Both ends are open with circular rims. **Tube Inner Diameter** gives the bore. **Coil Inner Diameter** gives the space around the central axis. Changing only the wall thickness keeps the coil envelope fixed. Switch back to **Solid Wire** to fill the bore.
 
-Try [Arcturus Counterflow Coil](../Examples/README.md#150-arcturus-counterflow-coil) to edit the walls of two nested tubes, or [create a tube through MCP](mcp.md#wind-a-hollow-tube).
+Try [Arcturus Counterflow Coil](../Examples/collections/cooling.md#150-arcturus-counterflow-coil) to edit the walls of two nested tubes, or [create a tube through MCP](mcp.md#wind-a-hollow-tube).
 
 ## Build a lead screw and matching nut
 
@@ -714,7 +714,7 @@ Change the bolt circle on a supplier’s part without redrawing its hole layouts
 
 The result is a blank on XY, one layout per drilled face and one Hole feature per group. MacCad places the reconstructed solid back on the source for comparison and rejects any remaining material in either direction. The original stays open. Use a rectangular blank with parallel through or flat-bottom blind holes, optionally with one counterbore or countersink each. Pockets, side holes, rounds or chamfers can prevent a match.
 
-[Try the finished example](../Examples/README.md#233-chertan-fixture-plate), [check the web around the bolt circle](mcp.md#find-a-bolt-circle-that-clears-both-faces) or [build an adapter for a second pattern](mcp.md#design-an-adapter-between-two-bolt-circles).
+[Try the finished example](../Examples/collections/fixtures.md#233-chertan-fixture-plate), [check the web around the bolt circle](mcp.md#find-a-bolt-circle-that-clears-both-faces) or [build an adapter for a second pattern](mcp.md#design-an-adapter-between-two-bolt-circles).
 
 ## Recover a turned part from STEP
 
@@ -727,13 +727,13 @@ Build an editable spindle from a single imported solid. MacCad cuts an axial sec
 
 [![Proxima's axial section in Recover Turning](screenshots/proxima-recovery.png)](screenshots/proxima-recovery.png)
 
-Choose a single solid with a closed half section of 3–64 straight edges. Steps, bores and straight tapers work. Fillets, threads, cross holes and keyways prevent exact recovery. Check the intended fit, material and tolerances separately. See [how to run the same recovery through MCP](mcp.md#recover-an-editable-turning-from-step) or [compare the finished example](../Examples/README.md#231-proxima-spindle).
+Choose a single solid with a closed half section of 3–64 straight edges. Steps, bores and straight tapers work. Fillets, threads, cross holes and keyways prevent exact recovery. Check the intended fit, material and tolerances separately. See [how to run the same recovery through MCP](mcp.md#recover-an-editable-turning-from-step) or [compare the finished example](../Examples/collections/machine-tools.md#231-proxima-spindle).
 
 Have several sizes of one part? [Recover a family through MCP](mcp.md#recover-a-family-from-step-samples) and use [Product Configurations](#compare-product-configurations) to move between them.
 
 ### Review a proposed change to one configuration
 
-Open [Shaula](../Examples/README.md#232-shaula-mandrel-family) and [ask your MCP client to fit Extended to the fixture](mcp.md#repair-one-saved-size). Keep the proposal open. The active model stays on Standard.
+Open [Shaula](../Examples/collections/machine-tools.md#232-shaula-mandrel-family) and [ask your MCP client to fit Extended to the fixture](mcp.md#repair-one-saved-size). Keep the proposal open. The active model stays on Standard.
 
 When **Review Modeling Plan** lists the proposed changes, choose **Compare Size…**. Drag the divider over the two rear seats or switch to **Side by Side**. Check the length, rear diameter and total volume change. Choose **Done** to return to the plan. **Cancel** discards the proposal. **Apply Plan** changes only the saved size. If the MCP client is enforcing additional checks at Apply, have it apply the plan with those checks.
 
@@ -741,7 +741,7 @@ When **Review Modeling Plan** lists the proposed changes, choose **Compare Size�
 
 ### Plan a mill setup
 
-Open [Chertan](../Examples/README.md#233-chertan-fixture-plate) and choose **Model → Recover Plate… → Plan Mill Setup…**. MacCad recognizes rectangular stock with perpendicular circular through or blind cuts, counterbores and countersinks on either broad face. It rebuilds the geometry and checks both solid differences before offering the panel.
+Open [Chertan](../Examples/collections/fixtures.md#233-chertan-fixture-plate) and choose **Model → Recover Plate… → Plan Mill Setup…**. MacCad recognizes rectangular stock with perpendicular circular through or blind cuts, counterbores and countersinks on either broad face. It rebuilds the geometry and checks both solid differences before offering the panel.
 
 1. Enter the travel, rectangular blank, flat end mill, holder, countersink and jaw sizes. Distances are millimeters. The countersink uses its included angle and shares the flute and reach limits. Jaws sit along the two Y edges. Use zero jaw width for an open setup. Name the profile and choose **Profiles → Save profile** to reuse it locally.
 2. Click **Play cuts** or drag the slider. The diagram tracks the stock and finished circular footprints by operation. Dashed circles open from below. Coordinates stay in the top view during the flip. Use the table to inspect depths. A plain through bore can share either setup. A blind pocket or recess fixes the entry face.
@@ -752,7 +752,7 @@ Playback illustrates nominal operations. The checks cover stock, travel, feature
 
 ### Plan a lathe setup
 
-Open [Proxima](../Examples/README.md#231-proxima-spindle) and choose **Model → Recover Turning… → Plan Lathe Setup…**. Check the sample machine and change the stock, insert width, boring bar and reach to match your shop. The orange envelope shows round stock. Select an operation to highlight the corresponding edge on both sides of the axis. Left and right refer to the ends of the section diagram.
+Open [Proxima](../Examples/collections/machine-tools.md#231-proxima-spindle) and choose **Model → Recover Turning… → Plan Lathe Setup…**. Check the sample machine and change the stock, insert width, boring bar and reach to match your shop. The orange envelope shows round stock. Select an operation to highlight the corresponding edge on both sides of the axis. Left and right refer to the ends of the section diagram.
 
 A land must fit within the specified reach from one end. On a bore the bar must also fit through the intervening diameters. A short rectangular groove triggers a warning if the insert is wider. The panel flags excessive swing and stock length separately. It estimates the total removed volume from the difference between the blank and the verified solid. Review tool holders, workholding, allowances and collisions separately.
 
@@ -760,13 +760,13 @@ Choose the diameter, enter a reading and symmetric tolerance, then choose **Reco
 
 ### Simulate stock removal
 
-[Open Proxima](../Examples/README.md#231-proxima-spindle) and choose **Model → Recover Turning… → Plan Lathe Setup… → Simulate…**. Press **Play** or scrub the time bar. The blue section shows the billet after the completed cuts. Amber areas still need material removed. The mint outline shows the intended profile. **Save frame…** exports an 1800 × 900 PNG.
+[Open Proxima](../Examples/collections/machine-tools.md#231-proxima-spindle) and choose **Model → Recover Turning… → Plan Lathe Setup… → Simulate…**. Press **Play** or scrub the time bar. The blue section shows the billet after the completed cuts. Amber areas still need material removed. The mint outline shows the intended profile. **Save frame…** exports an 1800 × 900 PNG.
 
 ![Proxima during turning with the finished profile and remaining stock](screenshots/proxima-stock.png)
 
 - Select a cut in **Operation sequence** to jump halfway through its first station. Move it with the arrows. Facing is automatic on oversize round stock. Check the listed approach before moving an internal cut ahead of a bore closer to the entry.
 - Change **Grip mm** to **70** on Proxima. Select a flagged external cut to see where the insert envelope reaches the chuck. **Reset sequence** restores the original order and grip.
-- For [Chertan](../Examples/README.md#233-chertan-fixture-plate), choose **Model → Recover Plate… → Plan Mill Setup… → Simulate…**. The top view keeps the original part coordinates. The side view looks across the active station with the entry face up. The dashed circle shows the holder. Bottom entries use dashed outlines. A recess needs its pilot first. Squaring must precede the other cuts.
+- For [Chertan](../Examples/collections/fixtures.md#233-chertan-fixture-plate), choose **Model → Recover Plate… → Plan Mill Setup… → Simulate…**. The top view keeps the original part coordinates. The side view looks across the active station with the entry face up. The dashed circle shows the holder. Bottom entries use dashed outlines. A recess needs its pilot first. Squaring must precede the other cuts.
 
 ![Chertan during milling with a top view and active tool section](screenshots/chertan-stock.png)
 
@@ -776,7 +776,7 @@ The displayed profiles model nominal material removal. Each turning pass advance
 
 ### Plan machining and inspection
 
-Turn [Proxima](../Examples/README.md#231-proxima-spindle) into a setup packet. Select the spindle and choose **Model → Recover Turning… → Plan Lathe Setup…**. For [Chertan](../Examples/README.md#233-chertan-fixture-plate), use **Model → Recover Plate… → Plan Mill Setup…**.
+Turn [Proxima](../Examples/collections/machine-tools.md#231-proxima-spindle) into a setup packet. Select the spindle and choose **Model → Recover Turning… → Plan Lathe Setup…**. For [Chertan](../Examples/collections/fixtures.md#233-chertan-fixture-plate), use **Model → Recover Plate… → Plan Mill Setup…**.
 
 1. Choose **Size stock to fit… → Round up to 5 mm**. The lathe adds 2 mm to diameter and 4 mm to length before rounding. The mill adds 2 mm to each edge dimension and 1 mm to thickness. Each dimension rounds independently. You can still type the exact blank on hand.
 2. Record any measurements against the recovered dimensions. **Limit ±** applies a symmetric tolerance. Use the approved drawing for limits. Unmeasured checks stay blank on the inspection plan.
@@ -825,7 +825,7 @@ Use `plan.inspection` to obtain dimension keys, nominal values, datums and sugge
 
 Use **Estimate…** on either setup panel. MacCad suggests tools from the actual diameters, depths and groove widths. Check the steps flagged for travel, approach, interference or flute length. A failed inspection takes priority over the setup screen. A passing screen covers only the modeled conditions.
 
-Start with [Chertan](../Examples/README.md#233-chertan-fixture-plate) and compare a single plate with **10**. Preparation, top and bottom setups each take 15 minutes at the sample rate of 90 per hour. Sharing those setups saves **60.75 per plate**. On [Proxima](../Examples/README.md#231-proxima-spindle), compare the recommended groove width with the selected insert and review the boring approach separately.
+Start with [Chertan](../Examples/collections/fixtures.md#233-chertan-fixture-plate) and compare a single plate with **10**. Preparation, top and bottom setups each take 15 minutes at the sample rate of 90 per hour. Sharing those setups saves **60.75 per plate**. On [Proxima](../Examples/collections/machine-tools.md#231-proxima-spindle), compare the recommended groove width with the selected insert and review the boring approach separately.
 
 Use one currency throughout. Supply your own blank price per cm³, shop rate per hour, minutes per setup, effective removal in cm³/min, station overhead in seconds and fixed batch tooling cost. Each piece consumes a full blank. Cycle time combines the removed volume divided by the removal rate with overhead per cut location. **Save Sheet…** preserves the assumptions and totals alongside operations and readings. Verify workholding, feeds, paths, finishing and scrap independently before preparing a quote.
 
@@ -858,7 +858,7 @@ For a symmetric sweep, changing the sign swaps the start and end faces while kee
 
 **One Direction** starts the sweep at the sketch. In either mode, patterns use the original sketch plane for their center and spacing.
 
-Try [Deneb Segmented Chuck](../Examples/README.md#141-deneb-segmented-chuck). Its six shoes are spaced every 60°. A **Total Angle** of 54° leaves a 6° gap between neighbors.
+Try [Deneb Segmented Chuck](../Examples/collections/machine-tools.md#141-deneb-segmented-chuck). Its six shoes are spaced every 60°. A **Total Angle** of 54° leaves a 6° gap between neighbors.
 
 ### Set independent angles on a revolve
 
@@ -866,7 +866,7 @@ Choose **Two Sides Revolve** in Command Search or set **Direction → Two Sides*
 
 With 130° forward and 50° reverse, the solid runs from −50° to +130°. Changing just the reverse angle to 170° moves the start face to −170°. **Show Inputs** displays the two end outlines. At 360° total, the ends merge and the seam lies on the sketch. Larger totals are rejected.
 
-Try [Dubhe Cutaway Motor](../Examples/README.md#145-dubhe-cutaway-motor). Its sleeve, liner, rim, trim and five cooling fins share one reverse angle so the cutaway opens on one side. See [Two Sides through MCP](mcp.md#set-two-independent-revolve-angles).
+Try [Dubhe Cutaway Motor](../Examples/collections/mechanisms.md#145-dubhe-cutaway-motor). Its sleeve, liner, rim, trim and five cooling fins share one reverse angle so the cutaway opens on one side. See [Two Sides through MCP](mcp.md#set-two-independent-revolve-angles).
 
 ## Revolve a thin wall
 
@@ -878,7 +878,7 @@ Draw one path. MacCad creates the wall on the [chosen side](#choose-which-side-o
 
 For a sleeve, draw a vertical line 12 mm from **Sketch Y**. Revolve it through 360° with a 2 mm wall. The centered wall gives an inside diameter of 22 mm and an outside diameter of 26 mm. Change the wall to 4 mm to obtain diameters of 20 and 28 mm.
 
-Try [Altair Rolled Bellmouth](../Examples/README.md#139-altair-rolled-bellmouth) for a path with tangent arcs. Edit **Bellmouth** to see how one thickness controls the straight neck, flare and curled rim.
+Try [Altair Rolled Bellmouth](../Examples/collections/surface.md#139-altair-rolled-bellmouth) for a path with tangent arcs. Edit **Bellmouth** to see how one thickness controls the straight neck, flare and curled rim.
 
 ## Pattern a revolved cut or join
 
@@ -904,7 +904,7 @@ Changing the source sketch or source machining dimensions updates the copies. Su
 
 ### Angle a linear feature repeat
 
-Use **Repeat Feature** when you already have a hole, pocket or boss in the timeline. On [Acamar Cooling Bridge](../Examples/README.md#198-acamar-cooling-bridge), one joined fin and one cut produce thirteen matching fins with recessed inlays.
+Use **Repeat Feature** when you already have a hole, pocket or boss in the timeline. On [Acamar Cooling Bridge](../Examples/collections/cooling.md#198-acamar-cooling-bridge), one joined fin and one cut produce thirteen matching fins with recessed inlays.
 
 1. Choose the source feature, then **Model → Repeat Feature**. Choose **Linear X** or **Linear Y** to set the starting direction on the source plane.
 2. Set **Spacing** and **Grid Angle**. Positive angles turn the selected direction counterclockwise when looking at the source plane. With **Linear X**, a 30° angle and 20 mm spacing place the next copy 17.32 mm along X and 10 mm along Y. The feature stays parallel to the original.
@@ -914,7 +914,7 @@ The angle can be a value from −360° to 360° or a named parameter. The repeat
 
 ## Rotate a rectangular solid pattern
 
-To put a row of controls on a slope while keeping their markings level, give the openings and the controls the same **Grid Angle**. Try it on [Furud Index Plate](../Examples/README.md#197-furud-index-plate).
+To put a row of controls on a slope while keeping their markings level, give the openings and the controls the same **Grid Angle**. Try it on [Furud Index Plate](../Examples/collections/fixtures.md#197-furud-index-plate).
 
 1. Choose **Rectangular** in **Body Pattern**, **Hole**, **Extrude** or **Revolve**. Set the column and row counts and the signed distances between neighbors. The count includes the seed.
 2. Enter **Grid Angle** from −360° to 360° or use an angle parameter. At 0°, columns follow local X and rows follow local Y. Positive angles turn the column direction toward local Y. The row direction turns with it. A negative step reverses travel along that direction.
@@ -938,7 +938,7 @@ With **New Bodies**, changing the **Source** or switching between **Rectangular*
 3. Use **Keep Orientation** if each copy should stay parallel to the seed as its center follows the helix. Skip positions to leave gaps. All remaining copies keep their original angular and axial positions.
 4. Choose **New Bodies** or **Join Source**. A joined pattern needs enough contact between copies to form one connected solid. Preview the pattern and choose **Apply**.
 
-In [Antares Helical Rotor](../Examples/README.md#151-antares-helical-rotor), change the angular step while the axial step stays fixed. See [helical patterns through MCP](mcp.md#pattern-a-body-along-a-helix) to create or edit a pattern by formula.
+In [Antares Helical Rotor](../Examples/collections/flow.md#151-antares-helical-rotor), change the angular step while the axial step stays fixed. See [helical patterns through MCP](mcp.md#pattern-a-body-along-a-helix) to create or edit a pattern by formula.
 
 ### Skip body copies
 
@@ -946,7 +946,7 @@ In **Body Pattern**, open **Pattern Positions**. Clear the checkboxes for gaps i
 
 A gap keeps its row and column or circular position when you edit the count or pitch. Shrink the pattern past a gap and its checkbox becomes a restore button. Grow it again and the gap returns. Select **Restore All** to clear every gap. With **New Bodies**, restoring a copy brings back its saved identity and appearance. Review downstream features that depend on a skipped copy.
 
-Try [Libra with two vacant sockets](../Examples/README.md#leave-two-sockets-empty).
+Try [Libra with two vacant sockets](../Examples/collections/fixtures.md#leave-two-sockets-empty).
 
 ### Keep circular copies parallel
 
@@ -954,11 +954,11 @@ Choose **Circular → Keep Orientation** to move the center of the source’s wo
 
 Use a datum or a planar support. The option works for a signed partial sweep and a complete circle. Leave it off when the parts should turn with the orbit. Editing the checkbox preserves the existing positions’ body IDs for **New Bodies**.
 
-On [Libra](../Examples/README.md#107-libra-socket-carousel), compare the slots in Top view. They all point the same way with **Keep Orientation** selected. Clear it to see a quarter-turn at the third socket.
+On [Libra](../Examples/collections/fixtures.md#107-libra-socket-carousel), compare the slots in Top view. They all point the same way with **Keep Orientation** selected. Clear it to see a quarter-turn at the third socket.
 
 ## Pattern a body at sketch points
 
-The [Wezen Valve Cover](../Examples/README.md#192-wezen-valve-cover) uses the same sketch to drill 16 holes and place 16 socket-head screws. Increase `spread` from **26 mm** to **32 mm** to move the four innermost screws and their holes together.
+The [Wezen Valve Cover](../Examples/collections/flow.md#192-wezen-valve-cover) uses the same sketch to drill 16 holes and place 16 socket-head screws. Increase `spread` from **26 mm** to **32 mm** to move the four innermost screws and their holes together.
 
 1. Finish a layout sketch with points, circles or arcs. For fasteners, use the layout for [Hole from Sketch Plane](#drill-from-a-sketch-plane) and [seat one fastener](#seat-a-fastener) in the first hole.
 2. Select the solid you want to repeat. Search for **Sketch Point Pattern** with **⌘K** and choose **Layout Sketch**.
@@ -974,7 +974,7 @@ The source stays in place. Each copy moves by the distance and direction from th
 3. Choose **Follow Tangent** to rotate each copy and its offset with the path. Choose **Keep Orientation** to keep the same offset and orientation throughout the pattern. **Reverse Direction** starts at the other end of an open curve or goes clockwise around a circle. The source stays put, so reposition it if you want it centered on the new starting point.
 4. In **Pattern Positions**, skip copies to leave gaps. The preview marks skipped positions with crosses and leaves the spacing unchanged. Use **New Bodies** for individual parts or **Join Source** for copies that touch or overlap to form one solid. Choose **Preview**, then **Apply**.
 
-In [Alhena S-Curve Conveyor](../Examples/README.md#152-alhena-s-curve-conveyor) four patterns share a spline and a count. The outer collars follow the turning slats because their offsets rotate with the tangent. See [Path Pattern through MCP](mcp.md#copy-a-body-along-a-sketch-curve).
+In [Alhena S-Curve Conveyor](../Examples/collections/mechanisms.md#152-alhena-s-curve-conveyor) four patterns share a spline and a count. The outer collars follow the turning slats because their offsets rotate with the tangent. See [Path Pattern through MCP](mcp.md#copy-a-body-along-a-sketch-curve).
 
 ### Follow connected curves
 
@@ -984,7 +984,7 @@ Check **Path Length** and **Spacing on Path** in the editor. Spacing carries thr
 
 MacCad remembers the individual curves when you apply the pattern. After extending a guide, edit the pattern and choose **Retrace** to include the new curves. Preview the new positions before applying.
 
-In [Bellatrix Indexing Loop](../Examples/README.md#153-bellatrix-indexing-loop) the shoes, collars and pivots all follow the same six curves. See [Connected curves through MCP](mcp.md#follow-connected-sketch-curves).
+In [Bellatrix Indexing Loop](../Examples/collections/mechanisms.md#153-bellatrix-indexing-loop) the shoes, collars and pivots all follow the same six curves. See [Connected curves through MCP](mcp.md#follow-connected-sketch-curves).
 
 ### Set a fixed pitch
 
@@ -992,7 +992,7 @@ In **Path Pattern**, choose **Instances**, turn on **Set Pitch** (**Fixed Pitch*
 
 For example, five positions at a pitch of 20 mm occupy 80 mm of the path. On an open path, **Unused Length** measures the distance left at the end. On a loop, **Seam Gap** measures the distance along the path from the last position back to the first. Leave at least 0.001 mm at the seam. This check measures positions, so use the clearance tools to check whether the actual parts fit.
 
-Turn off **Set Pitch** to distribute the same count evenly across the whole path. Try [Electra Contact Rotor](../Examples/README.md#154-electra-contact-rotor) or [set the pitch through MCP](mcp.md#set-a-fixed-pitch).
+Turn off **Set Pitch** to distribute the same count evenly across the whole path. Try [Electra Contact Rotor](../Examples/collections/mechanisms.md#154-electra-contact-rotor) or [set the pitch through MCP](mcp.md#set-a-fixed-pitch).
 
 ### Vary path pattern pitch
 
@@ -1001,7 +1001,7 @@ Use **Vary Pitch** to spread carriers out as they travel along a guide. This opt
 1. In **Path Pattern**, choose at least three **Instances**. Turn on **Set Pitch**, then **Vary Pitch**.
 2. Enter **Start Pitch** for the distance from position 1 to 2, and **End Pitch** for the last interval. MacCad increases or decreases each successive interval by the same amount. With five positions and pitches of 8 and 14 mm, the gaps are 8, 10, 12 and 14 mm. Position 5 is **44 mm** along the route.
 3. Check **Travel** and **Unused Length** before applying. On a closed path, check **Seam Gap** instead. Skipped positions consume their intervals. Keep at least 0.001 mm between positions and across the seam.
-4. To keep both ends in place, keep the count and the sum of the two pitches constant. In [Tarazed Spacing Track](../Examples/README.md#166-tarazed-spacing-track) the first pitch is `entry_pitch` and the last is `pitch_sum - entry_pitch`. Swap the values by changing just `entry_pitch`. **Reverse Direction** instead changes which way MacCad follows the guide.
+4. To keep both ends in place, keep the count and the sum of the two pitches constant. In [Tarazed Spacing Track](../Examples/collections/fixtures.md#166-tarazed-spacing-track) the first pitch is `entry_pitch` and the last is `pitch_sum - entry_pitch`. Swap the values by changing just `entry_pitch`. **Reverse Direction** instead changes which way MacCad follows the guide.
 
 Turn off **Vary Pitch** to use the start pitch throughout. If that pitch no longer fits, reduce it or turn off **Set Pitch** to distribute the positions evenly. [Set variable spacing through MCP](mcp.md#vary-path-pattern-pitch).
 
@@ -1055,19 +1055,19 @@ Use **Fixed Edge** and **Moving Edge** in Assembly Motion to choose the orientat
 
 Choose **Automatic** to let MacCad pick a new direction. Only supported edges on the outer boundary are eligible. For a circular edge the direction points from its center to its start. Use **Preview** to check the whole moving branch before **Apply**. If a later edit removes the chosen edge, select a replacement on the same face.
 
-Try a quarter-turn with the [Hydrus camera](../Examples/README.md#101-hydrus-vision-head). Leave the fixed side on +X and choose a moving edge pointing along +Y. The lens turns from +X toward −Y.
+Try a quarter-turn with the [Hydrus camera](../Examples/collections/products.md#101-hydrus-vision-head). Leave the fixed side on +X and choose a moving edge pointing along +Y. The lens turns from +X toward −Y.
 
 ### Interpret a travel check
 
 **Reading the result.** Quick can miss a close approach between positions. Adaptive reports how many intervals it verified. With zero gap, a clear path rules out positive shared volume within the geometric kernel’s precision and faces can still touch. With a positive gap, a clear result means every interval met that threshold. MacCad checks the threshold without computing the exact smallest gap along the path.
 
-Try [Ara](../Examples/README.md#61-ara-clearance-tower). Change **Lift** from 6 to 106 mm and require a 1 mm gap. Quick misses the brass feeler. Adaptive shows a violation near 40.084 mm even though the solids never overlap. Repeat with 0.3 mm to verify the path.
+Try [Ara](../Examples/collections/inspection.md#61-ara-clearance-tower). Change **Lift** from 6 to 106 mm and require a 1 mm gap. Quick misses the brass feeler. Adaptive shows a violation near 40.084 mm even though the solids never overlap. Repeat with 0.3 mm to verify the path.
 
 Adaptive varies one control with the rest of the draft held fixed. It checks every pair involving a moving body, including its descendants. The bounds assume rigid translation along the slider or screw axis and rotation about a fixed hinge or shaft axis. For a helical joint, they combine rotation with constant axial travel per turn. MacCad checks the solved placements against those motions. It encloses the full swept path, including the bow of a rotating arc. Where those bounds come too close, it can still verify an interval if the native solid separation exceeds the maximum combined displacement plus the requested gap.
 
 For a straight extrusion moving along its axis past a stationary part, Adaptive can extend the end profile through an entire interval and check that swept solid. The profile retains through holes. This works with planar sides parallel to travel and cylindrical walls along that axis.
 
-Try [Tucana](../Examples/README.md#65-tucana-linear-stage) with **Traverse** set to 106 mm. The shuttle slides along a 20 mm spindle inside a 20.2 mm bore. At a 0.1 mm minimum the four intervals clear. At 0.11 mm the gap already falls short in the starting position.
+Try [Tucana](../Examples/collections/machine-tools.md#65-tucana-linear-stage) with **Traverse** set to 106 mm. The shuttle slides along a 20 mm spindle inside a 20.2 mm bore. At a 0.1 mm minimum the four intervals clear. At 0.11 mm the gap already falls short in the starting position.
 
 #### Check a transverse slide
 
@@ -1075,51 +1075,51 @@ A solid convex polygon with 3 to 16 straight sides can slide in any direction pa
 
 For a tapered shoe, wedge or other convex solid with up to 32 flat faces and 90 straight edges, the slide can also run at an angle to all the faces. Adaptive takes the forward faces at the end of travel, keeps the trailing faces at the start and fills in the sides. It checks the enclosed volume against the original volume plus the projected area times travel. If it cannot verify the shape, it falls back to the general checks.
 
-On [Aludra](../Examples/README.md#114-aludra-precision-slide), the orange hexagon rides between two steel rails. Set **Traverse** to **125 mm** and check **Datum rail** at **0.125 mm**. All four intervals clear. At **0.13 mm** the shoe is already too close at the starting position.
+On [Aludra](../Examples/collections/machine-tools.md#114-aludra-precision-slide), the orange hexagon rides between two steel rails. Set **Traverse** to **125 mm** and check **Datum rail** at **0.125 mm**. All four intervals clear. At **0.13 mm** the shoe is already too close at the starting position.
 
 When a solid round pin slides sideways past a parallel extrusion, Adaptive checks where the pin center passes closest to each line, circular arc and corner of the end profile. It also checks crossings of thin walls and through holes. Either the pin or the extrusion can move. The motion must be perpendicular to the pin axis. For diagonal travel, two parallel cylinders have a separate check. Other profiles use the general interval checks.
 
 A round pin or a tube with one concentric through bore can also slide sideways past other stationary solids. The outside sweeps two semicircles joined by straight sides. The part of the bore that stays empty is the overlap of the two end openings. Once the stroke reaches the bore diameter, no open area remains inside the sweep.
 
-Try [Umbra](../Examples/README.md#122-umbra-bore-gauge). The 56 mm opening travels 32 mm around a fixed 23.6 mm hollow probe. Set **Scan** to **62 mm** and **Gap against** to **Hollow probe**. A minimum of **0.20 mm** clears both ways. Set **0.21 mm** to flag the starting position.
+Try [Umbra](../Examples/collections/inspection.md#122-umbra-bore-gauge). The 56 mm opening travels 32 mm around a fixed 23.6 mm hollow probe. Set **Scan** to **62 mm** and **Gap against** to **Hollow probe**. A minimum of **0.20 mm** clears both ways. Set **0.21 mm** to flag the starting position.
 
 For two parallel tubes sliding sideways, Adaptive checks where their axes come closest. If one fits inside the other, the narrowest gap inside the bore occurs at an endpoint. If the smaller tube crosses the larger wall, Adaptive also searches for a position within that wall. These checks include a constant axial separation when the end faces sit at different heights.
 
-On [Umbra’s outboard probe](../Examples/README.md#find-the-tight-spot-between-samples), the ring and the small brass tube have a 0.125 mm outside gap at **Scan 42.37 mm**. The five Quick positions fall on either side of this minimum.
+On [Umbra’s outboard probe](../Examples/collections/inspection.md#find-the-tight-spot-between-samples), the ring and the small brass tube have a 0.125 mm outside gap at **Scan 42.37 mm**. The five Quick positions fall on either side of this minimum.
 
 #### Check a diagonal slide
 
 When a pin or tube travels diagonally past a parallel pin or tube, its radial clearance and the separation of its end faces change together. Adaptive finds the closest position along each interval. It checks the outer walls, the ends and any concentric through bores. A passage through the middle of a bore can be clear even when the rims collide partway through the stroke. The axes must remain parallel.
 
-Open [Acrux](../Examples/README.md#128-acrux-incline-gauge) and check **Climb** to **74 mm** against **Reference bush**. At **42.37 mm** the radial and axial gaps are each about **0.0884 mm**. The straight-line distance between the rims is **0.125 mm**. Quick misses the shortfall at **0.13 mm**.
+Open [Acrux](../Examples/collections/inspection.md#128-acrux-incline-gauge) and check **Climb** to **74 mm** against **Reference bush**. At **42.37 mm** the radial and axial gaps are each about **0.0884 mm**. The straight-line distance between the rims is **0.125 mm**. Quick misses the shortfall at **0.13 mm**.
 
 #### Inspect a rounded stop
 
-On the [Centauri comparator](../Examples/README.md#100-centauri-comparator), set **Scan** to 132 mm and check a 0.21 mm gap against **Gauge shoe**. The five Quick poses miss the rounded nose. In **Sampled Positions**, the first shortfall is near 61.919 mm. The tightest gap occurs a little later, at 62.37 mm.
+On the [Centauri comparator](../Examples/collections/inspection.md#100-centauri-comparator), set **Scan** to 132 mm and check a 0.21 mm gap against **Gauge shoe**. The five Quick poses miss the rounded nose. In **Sampled Positions**, the first shortfall is near 61.919 mm. The tightest gap occurs a little later, at 62.37 mm.
 
 **Concentric rotation.** A turn preserves the gap between a rotating and stationary body if either body is rotationally symmetric around the motion axis. MacCad recognizes centered circular walls, cones, toroidal faces and end planes normal to the axis. A keyway or off-center hole breaks that symmetry. A translating screw nut still needs its own travel check.
 
-Try the [Circinus dial](../Examples/README.md#66-circinus-rotary-dial). Choose **Gap against → Bezel**. The perforated rotor has a constant 0.2 mm radial gap to the smooth bezel even as the holes rotate. The remaining assembly still participates in collision checks.
+Try the [Circinus dial](../Examples/collections/clocks.md#66-circinus-rotary-dial). Choose **Gap against → Bezel**. The perforated rotor has a constant 0.2 mm radial gap to the smooth bezel even as the holes rotate. The remaining assembly still participates in collision checks.
 
 **Perforated rotors and bezels.** A drilled ring can still clear a rotor for the full turn. For parts with planar faces and parallel cylindrical walls, Adaptive can bound how far each body reaches from the hinge. On a straight extrusion it can also find a safe inner radius around an empty center. If the radial ranges stay farther apart than the required gap, the turn clears for that pair. If they overlap or a shape is unsupported, MacCad continues with its other checks.
 
-In [Sextans with a drilled bezel](../Examples/README.md#84-sextans-drilled-bezel), the moving pin reaches a radius of 57 mm and the 24-hole **Plinth** starts at 57.25 mm. Try **Gap against → Plinth** at 0.24 mm and 0.26 mm. Select **Ground stop** instead to check the closer flat face.
+In [Sextans with a drilled bezel](../Examples/collections/inspection.md#84-sextans-drilled-bezel), the moving pin reaches a radius of 57 mm and the 24-hole **Plinth** starts at 57.25 mm. Try **Gap against → Plinth** at 0.24 mm and 0.26 mm. Select **Ground stop** instead to check the closer flat face.
 
 **Orbiting pins.** For two solid circular pins with flat ends and axes parallel to the hinge, the axial spacing stays constant. The pin centers come closest at an endpoint or when their radial directions line up. Adaptive checks those alignments between regular samples. Tilted pin axes and irregular profiles still use general interval checks.
 
-In [Horologium](../Examples/README.md#71-horologium-pin-indexer), set **Index wheel** to 360° and **Gap against** to **Stop pin**. A minimum gap of 0.24 mm clears the full turn. At 0.26 mm, open **Sampled Positions** to see the first shortfall near 37.02°. At the closest approach of 37.37°, the clearance is 0.25 mm. Choosing the moving **Orbit pin** as the gap target would also include its mounting contact.
+In [Horologium](../Examples/collections/mechanisms.md#71-horologium-pin-indexer), set **Index wheel** to 360° and **Gap against** to **Stop pin**. A minimum gap of 0.24 mm clears the full turn. At 0.26 mm, open **Sampled Positions** to see the first shortfall near 37.02°. At the closest approach of 37.37°, the clearance is 0.25 mm. Choosing the moving **Orbit pin** as the gap target would also include its mounting contact.
 
 **Flat stops and corners.** For a solid round pin and a straight-sided stop, Adaptive looks for the closest point on each edge and corner of the stop profile. It also checks where the center path crosses a thin rib. The pin and the stop extrusion must be parallel to the hinge axis. Either can move. The check supports up to 64 faces and 256 edges in the stop, including polygonal through holes.
 
-Try [Sextans](../Examples/README.md#83-sextans-limit-gauge). Set **Index wheel** to 360° and choose **Gap against → Ground stop**. The 54 mm orbit and 3 mm pin radius leave 0.125 mm to the flat face at 123.37°. Check 0.12 mm and 0.13 mm. Only the second requirement falls short.
+Try [Sextans](../Examples/collections/inspection.md#83-sextans-limit-gauge). Set **Index wheel** to 360° and choose **Gap against → Ground stop**. The 54 mm orbit and 3 mm pin radius leave 0.125 mm to the flat face at 123.37°. Check 0.12 mm and 0.13 mm. Only the second requirement falls short.
 
 **Rounded stops and off-center bores.** Adaptive also checks circular arcs, including the curved portion of a fillet and the edge of a through bore. For an axial extrusion, it tests the actual arc between the endpoints and where the pin’s center path crosses the arc. This catches narrow walls even when the pin fits inside the bore at center alignment.
 
-In [Pyxis](../Examples/README.md#91-pyxis-corner-gauge), the 4 mm fillet center is 61.125 mm from the hinge. Subtract the 54 mm orbit radius, the 3 mm pin radius and the fillet radius. The remaining 0.125 mm gap occurs inside the arc at 98.37°. Inspect that pose under **Sampled Positions**.
+In [Pyxis](../Examples/collections/inspection.md#91-pyxis-corner-gauge), the 4 mm fillet center is 61.125 mm from the hinge. Subtract the 54 mm orbit radius, the 3 mm pin radius and the fillet radius. The remaining 0.125 mm gap occurs inside the arc at 98.37°. Inspect that pose under **Sampled Positions**.
 
 **Offset races.** If a rotating pin runs inside a ring, the smallest gap occurs when the pin center gets farthest from the ring center. For flat-ended cylinders and rings parallel to the hinge, Adaptive checks this position between regular samples. If a pin could pass through a thin ring wall, it also checks where the center separation passes through the middle of the overlap range. Concentric rings can sit off the hinge axis. When the bore is offset from the outer cylinder, MacCad checks a solid pin against both circular edges separately.
 
-In [Antlia](../Examples/README.md#80-antlia-offset-race), the pin center follows a 54 mm radius around the hinge. The race center is 3 mm off the hinge axis. At 147.37°, the 3 mm radius pin reaches 60 mm from the race center. The 60.25 mm bore radius leaves a 0.25 mm gap.
+In [Antlia](../Examples/collections/hardware.md#80-antlia-offset-race), the pin center follows a 54 mm radius around the hinge. The race center is 3 mm off the hinge axis. At 147.37°, the 3 mm radius pin reaches 60 mm from the race center. The 60.25 mm bore radius leaves a 0.25 mm gap.
 
 **Flat bearing faces.** During pure rotation, two straight extrusions with end faces perpendicular to the spin axis keep the same axial separation. Adaptive can verify flush contact at a zero minimum gap even when the assembly is tilted. A positive minimum still requires space between the bodies. [Try both checks on Mirzam](assembly-motion.md#move-the-mirzam-crank). Helical motion changes axial separation and needs a separate sweep.
 
@@ -1239,7 +1239,7 @@ Choose a method based on which dimensions need to stay fixed.
 
 ### Fit a lip and groove
 
-The [Rivoli tachometer](../Examples/README.md#285-rivoli-tachometer) has a continuous locating lip around the blue case. The cover seats on the flat shoulders to either side of the lip. Four screw holes line up with the [mounting bosses](#add-mounting-bosses) inside.
+The [Rivoli tachometer](../Examples/collections/transport.md#285-rivoli-tachometer) has a continuous locating lip around the blue case. The cover seats on the flat shoulders to either side of the lip. Four screw holes line up with the [mounting bosses](#add-mounting-bosses) inside.
 
 [![The cover lifts away from the locating lip](../Examples/screenshots/285-locating-lip.webp)](../Examples/285%20Rivoli%20Tachometer.maccad)
 
@@ -1257,7 +1257,7 @@ Use a straight, undrafted solid extrusion with a supported enclosure profile. A 
 
 ### Add mounting bosses
 
-Open a copy of [Errai Control Housing](../Examples/README.md#222-errai-control-housing) and recall **Mounting deck**. Six posts support a board above the engraved floor. Each post has four tapered ribs and a blind pilot hole.
+Open a copy of [Errai Control Housing](../Examples/collections/products.md#222-errai-control-housing) and recall **Mounting deck**. Six posts support a board above the engraved floor. Each post has four tapered ribs and a blind pilot hole.
 
 1. Edit **Shell**. To start from a blank, choose **Model → Shell → Enclosure**, select the opening and enable **Mounting Bosses**.
 2. Set **Columns** and **Rows** for up to 16 posts. X and Y pitch measure center to center in the opening plane. The grid stays centered under the opening. On Errai change **X pitch** from 40 to 36 mm. The two outer columns move 4 mm toward the center column.
@@ -1273,13 +1273,13 @@ Boss height starts at the inner floor. Pilot depth starts at the top of each bos
 
 Choose **Enclosure** on a straight prism with 3 to 16 sides. The outline can have unequal edges. Each corner must turn outward and each inset edge must still be at least 0.001 mm long. Pick either end of the extrusion. On imported STEP stock, choose the planar end face. Use **Wall Thickness** to offset every side inward, then set a separate **Floor Thickness** to control the depth from the opening.
 
-Try [Apis](../Examples/README.md#110-apis-honeycomb-cassette). A 34 mm hexagon with 1.5 mm walls gives a 31 mm opening across the flats. With a height of 32 mm, an 18 mm floor leaves 14 mm of usable depth.
+Try [Apis](../Examples/collections/panels.md#110-apis-honeycomb-cassette). A 34 mm hexagon with 1.5 mm walls gives a 31 mm opening across the flats. With a height of 32 mm, an 18 mm floor leaves 14 mm of usable depth.
 
 ### Keep a normal wall on a tapered polygon
 
 Set **Draft Angle** when extruding a convex polygon. Use **Enclosure** and pick the small or large end. MacCad offsets each sloping face by the wall thickness measured perpendicular to that face. A cross section parallel to the opening shows a slightly larger inset. The floor is measured along the extrusion direction.
 
-Use a single draft angle with 3 to 16 sides. Both ends must retain the same set of straight edges. Check the narrow end of the cavity when increasing the wall or changing draft. In [Pleiades](../Examples/README.md#111-pleiades-optical-array), preview a change from −12° to 6° to reverse the taper on all seven hoods.
+Use a single draft angle with 3 to 16 sides. Both ends must retain the same set of straight edges. Check the narrow end of the cavity when increasing the wall or changing draft. In [Pleiades](../Examples/collections/products.md#111-pleiades-optical-array), preview a change from −12° to 6° to reverse the taper on all seven hoods.
 
 ### Shell a solid with General Offset
 
@@ -1305,25 +1305,25 @@ Select the curved face of a dome, band or sphere and choose **Model → Shell**.
 
 On a complete sphere, a section through the center shows a closed cavity. On a trimmed face, each rim follows the rays from the center to the original edge. The opening angle stays fixed while the rim moves. To keep the opening planes fixed instead, use **General Offset** and select the [flat ends of the band](#open-both-ends-of-a-spherical-sleeve).
 
-Try [Aquila Spherical Rotor](../Examples/README.md#137-aquila-spherical-rotor). Its retainer is centered on a 40 mm radius. Increasing the symmetric thickness from 4 to 16 mm changes the radii from 38 and 42 mm to 32 and 48 mm.
+Try [Aquila Spherical Rotor](../Examples/collections/flow.md#137-aquila-spherical-rotor). Its retainer is centered on a 40 mm radius. Increasing the symmetric thickness from 4 to 16 mm changes the radii from 38 and 42 mm to 32 and 48 mm.
 
 ### Set independent wall distances
 
 Choose **Thicken Face → Two Sides**. Set positive values for **Inward Thickness** and **Outward Thickness**. Their sum is the wall thickness. Inward points into the original material, so on a bore face the outward distance grows into the hole. Switching from **Symmetric** starts each side at half the total.
 
-In [Callisto Seal Cartridge](../Examples/README.md#136-callisto-seal-cartridge), **Independent seal faces** uses a cylinder of radius 38 mm. The inward expression `bore_stock` sets the bore radius to 38 − 2 = 36 mm. The outward expression `rim_stock` sets the outside radius to 38 + 4 = 42 mm. Edit either parameter to adjust one fit while holding the other fixed.
+In [Callisto Seal Cartridge](../Examples/collections/hardware.md#136-callisto-seal-cartridge), **Independent seal faces** uses a cylinder of radius 38 mm. The inward expression `bore_stock` sets the bore radius to 38 − 2 = 36 mm. The outward expression `rim_stock` sets the outside radius to 38 + 4 = 42 mm. Edit either parameter to adjust one fit while holding the other fixed.
 
 ### Center a wall on a surface
 
 Select **Thicken Face → Symmetric** when a sketch or guide describes the middle of a part. A **Total Thickness** of 4 mm places the two skins 2 mm from that reference. On a cylinder with a 20 mm radius, the resulting sleeve has a 36 mm bore and a 44 mm outside diameter. Both offsets must fit the local curvature.
 
-In [Oberon Spring Fixture](../Examples/README.md#135-oberon-spring-fixture), edit **Centered leaf** to see the direction and the expression `leaf_gauge`. Change the parameter to move both skins together. The guide remains in the model history and the resulting solid has no internal dividing face. Use [Section](inspection-and-exchange.md#blueprint-and-section) to compare the area and centroid of each leaf.
+In [Oberon Spring Fixture](../Examples/collections/hardware.md#135-oberon-spring-fixture), edit **Centered leaf** to see the direction and the expression `leaf_gauge`. Change the parameter to move both skins together. The guide remains in the model history and the resulting solid has no internal dividing face. Use [Section](inspection-and-exchange.md#blueprint-and-section) to compare the area and centroid of each leaf.
 
 ### Thicken a freeform face
 
 1. Build a [guided rectangular loft](#guide-a-rectangular-loft) and select one bowed side. Choose **Model → Shell**. MacCad selects **Thicken Face** and labels the surface **Freeform**.
 2. Choose **Inward** to keep the outside skin fixed. Enter the thickness and preview. Use **Section** through a bend to inspect the gap between the two skins. Thickness is measured normal to the face, so the offset can move in several axes.
-3. Apply and pattern the resulting body. In [Tethys Vane Wheel](../Examples/README.md#134-tethys-vane-wheel) one thickness controls all 18 copies, including the original.
+3. Apply and pattern the resulting body. In [Tethys Vane Wheel](../Examples/collections/flow.md#134-tethys-vane-wheel) one thickness controls all 18 copies, including the original.
 
 Freeform thickening handles one face with up to 1,024 smooth patches. MacCad samples curvature on each patch and checks the completed solid for self-interference. Tight bends may fold at large offsets. Reduce the thickness or soften the guide if the preview fails. **General Offset** uses a separate list of eligible openings.
 
@@ -1337,25 +1337,25 @@ Start with a ring. Pick the outside cylinder and choose **Shell → General Offs
 
 A single open cylinder needs a connection between the ends. Start with a through bore or choose a different opening if Preview reports disconnected ends. Leave enough room for both flanges.
 
-Try [Eridanus](../Examples/README.md#93-eridanus-bobbin-rack). The first bobbin starts as a 44 mm long ring, Ø48 mm outside and Ø16 mm inside. **Open outside** removes the cylindrical face at Ø48 mm. A 2 mm wall leaves a Ø20 mm hub between the flanges. Change `reel_wall` to 6 mm. The hub grows to Ø28 mm and the space between the flanges falls from 40 to 32 mm.
+Try [Eridanus](../Examples/collections/hardware.md#93-eridanus-bobbin-rack). The first bobbin starts as a 44 mm long ring, Ø48 mm outside and Ø16 mm inside. **Open outside** removes the cylindrical face at Ø48 mm. A 2 mm wall leaves a Ø20 mm hub between the flanges. Change `reel_wall` to 6 mm. The hub grows to Ø28 mm and the space between the flanges falls from 40 to 32 mm.
 
 ### Open a tapered wall
 
 Select the conical face of a tapered ring and choose **Model → Shell**. MacCad selects **General Offset** and lists the opening as **Cone** with a face number. Choose **Inward** to leave two tapered flanges and a connecting sleeve. To keep the tapered outside instead, choose the bore as the opening. The thickness of a retained cone is measured perpendicular to the slope.
 
-Try [Indus](../Examples/README.md#96-indus-tension-rollers). Each roller starts at Ø64 mm and tapers to Ø40 mm over 48 mm. The Ø20 mm bore stays straight. With **Outward**, each flange extends along the existing taper. Leave room for the smaller end to clear the hub and the pin.
+Try [Indus](../Examples/collections/mechanisms.md#96-indus-tension-rollers). Each roller starts at Ø64 mm and tapers to Ø40 mm over 48 mm. The Ø20 mm bore stays straight. With **Outward**, each flange extends along the existing taper. Leave room for the smaller end to clear the hub and the pin.
 
 ### Open both ends of a spherical sleeve
 
 Revolve a circular arc about a diameter, closing the sketch to the axis at both ends. For **General Offset**, pick the two parallel end planes of the solid. Either selection order works. **Inward** keeps the outside diameter, **Outward** keeps the inside diameter and both rims stay at their original heights. Both spheres must cross each end plane. For an outside radius of 40 mm and planes 24 mm either side of center, the inward wall must be thinner than 16 mm.
 
-Try [Adhara](../Examples/README.md#127-adhara-spherical-coupling). Measure at the equator to check the radial wall. The rings on the cut ends are wider because the surface meets each plane at an angle.
+Try [Adhara](../Examples/collections/hardware.md#127-adhara-spherical-coupling). Measure at the equator to check the radial wall. The rings on the cut ends are wider because the surface meets each plane at an angle.
 
 ### Hollow a spherical cap
 
 Start with a solid dome bounded by one spherical face and a flat base. Select the base and choose **Model → Shell → General Offset**. **Inward** keeps the outer sphere and **Outward** keeps the inner one. The rim stays in the original plane. Both spheres must cross that plane. For example, a spherical cap with radius 10 mm and height 4 mm needs an inward thickness below 4 mm.
 
-Open [Polaris](../Examples/README.md#124-polaris-sensor-dome) and change `skin` from 2 to 5 mm. In **Section**, cut through the center. The shell grows toward the sensor and the outside stays flush with the retaining ring. Use **Measure → Diameter → Face** on the spherical walls. The outside remains Ø72 mm and the inside changes from Ø68 to Ø62 mm. **Wall Thickness** follows the radial line through the pick.
+Open [Polaris](../Examples/collections/products.md#124-polaris-sensor-dome) and change `skin` from 2 to 5 mm. In **Section**, cut through the center. The shell grows toward the sensor and the outside stays flush with the retaining ring. Use **Measure → Diameter → Face** on the spherical walls. The outside remains Ø72 mm and the inside changes from Ø68 to Ø62 mm. **Wall Thickness** follows the radial line through the pick.
 
 ### Open a curved elbow
 
@@ -1363,13 +1363,13 @@ Make a hollow sweep of a circle along a single circular arc that turns less than
 
 - Open the outside to leave a sleeve around the bore with a collar at each end. Open the bore to keep the outside curve instead.
 - Choose **Inward** to remove material from the original wall. Choose **Outward** to grow a jacket around the retained surfaces. Leave room between the collars and keep the bend radius larger than the tube radius.
-- In [Zosma](../Examples/README.md#120-zosma-return-coupling), the tube starts with a 16 mm bore and a 32 mm outside diameter. The outer opening leaves a 2 mm wall. Set `jacket` to 5 mm and section at **Z = 0 mm**. The bore stays fixed and the middle of the elbow grows from 20 to 26 mm across.
+- In [Zosma](../Examples/collections/hardware.md#120-zosma-return-coupling), the tube starts with a 16 mm bore and a 32 mm outside diameter. The outer opening leaves a 2 mm wall. Set `jacket` to 5 mm and section at **Z = 0 mm**. The bore stays fixed and the middle of the elbow grows from 20 to 26 mm across.
 
 ### Make a sealed cavity
 
 Choose **Model → Shell → General Offset**, enable **Sealed cavity**, then enter **Wall Thickness**. **Inward** preserves the exterior and any through bores. **Outward** treats the chosen solid as the enclosed space and builds around it. Use **Add Independent Wall…** to vary up to 16 planes, cylinders, cones or tori. Use **Section** to inspect the result.
 
-Start with one solid without a sealed pocket. The offset must leave one connected cavity with no collapsed walls. If it fails, try a smaller thickness. For example, in [Delphinus](../Examples/README.md#68-delphinus-float-gauge) the center bore stays open while a sealed chamber runs around the guide.
+Start with one solid without a sealed pocket. The offset must leave one connected cavity with no collapsed walls. If it fails, try a smaller thickness. For example, in [Delphinus](../Examples/collections/inspection.md#68-delphinus-float-gauge) the center bore stays open while a sealed chamber runs around the guide.
 
 Try a sealed cavity on a copy of [First Plate](../Examples/01%20First%20Plate.maccad). Set **Inward** and **2 mm**, then give the bottom face an independent thickness of `plate_thickness / 8`. Section the part through the middle. The 1 mm floor leaves a 5 mm void below the 2 mm roof. Edit the shell to **Outward** to keep the original 60 × 40 × 8 mm cavity. Increasing `plate_thickness` to 12 mm now makes a 1.5 mm floor.
 
@@ -1379,7 +1379,7 @@ For MCP, supply `body`, `method: "sealedInward"` or `"sealedOutward"`, `thicknes
 
 Use **General Offset → Direction → Outward** to build a wall around an existing solid. Start with the space you need inside, including clearance for mating parts. Open the top and enter a wall thickness. On a straight prism the floor extends below the original base, while its inner surface stays put. Open both ends to keep the original length.
 
-For example, a 20 × 14 × 8 mm block with both ends open and 2 mm walls becomes a 24 × 18 × 8 mm sleeve with a 20 × 14 mm passage. In [Borealis](../Examples/README.md#57-borealis-gauge-carousel), try thicker walls and measure the gap between a gauge and its sleeve. Check nearby bodies for interference whenever you increase an outside dimension.
+For example, a 20 × 14 × 8 mm block with both ends open and 2 mm walls becomes a 24 × 18 × 8 mm sleeve with a 20 × 14 mm passage. In [Borealis](../Examples/collections/inspection.md#57-borealis-gauge-carousel), try thicker walls and measure the gap between a gauge and its sleeve. Check nearby bodies for interference whenever you increase an outside dimension.
 
 ### Give each wall its own thickness
 
@@ -1405,13 +1405,13 @@ Use **General Offset** to turn a solid prism into a tube. Choose one end in **Op
 
 - To form a U-channel from a block, remove the top and both ends. The two side walls and the bottom share the wall thickness.
 - Select up to 16 distinct planar, cylindrical or conical faces on one solid. Leave enough material to make one connected shell. If Preview fails, reduce thickness or remove an opening. Changing the target clears the extra faces.
-- In [Hydra](../Examples/README.md#56-hydra-flow-straightener), nine two-ended shells drive 61 tubes. Each seed starts as a solid hexagon. The shared `foil` parameter changes the inside dimensions.
+- In [Hydra](../Examples/collections/flow.md#56-hydra-flow-straightener), nine two-ended shells drive 61 tubes. Each seed starts as a solid hexagon. The shared `foil` parameter changes the inside dimensions.
 
 ## Develop a rolled cylinder or cone
 
 [![Volta’s copper lines and steel liner from below](../Examples/screenshots/288-copper.webp)](../Examples/288%20Volta%20Nozzle.maccad)
 
-Open [Volta](../Examples/README.md#288-volta-nozzle) and edit **Expansion liner**. The two stations of **Nozzle axis** are 180 mm apart. The inside diameter tapers from 240 mm to 88 mm, giving a 195.387 mm slant length. **Preview PDF…** shows a dimensioned diagram. Use **Flat DXF…** for full-size arcs and straight edges.
+Open [Volta](../Examples/collections/surface.md#288-volta-nozzle) and edit **Expansion liner**. The two stations of **Nozzle axis** are 180 mm apart. The inside diameter tapers from 240 mm to 88 mm, giving a 195.387 mm slant length. **Preview PDF…** shows a dimensioned diagram. Use **Flat DXF…** for full-size arcs and straight edges.
 
 1. Find **Driving expressions**. The sweep follows `skin_sweep`. Cancel and change the parameter from **275°** to **360°**. The [partial blank](../Examples/drawings/288-liner-275.pdf) covers **106.967°** of a ring. The [closed roll](../Examples/drawings/288-liner-360.pdf) uses **140.030°**. The slant length stays fixed.
 2. Edit the liner again. Increase **K-factor** from **0.45** to **0.5**. Both arc lengths increase as the neutral layer moves away from the inside wall. The solid keeps its original diameters and thickness.
@@ -1435,13 +1435,13 @@ Choose **Model → Sheet Metal**. Select **Strip** for a channel or bracket, or 
 
 You can drive every dimension with a formula. Width, thickness, inside radius and runs take lengths. Bend angles take angle parameters such as `bend_angle` or `-bend_angle`. K-factor takes a unitless number between 0 and 1. Changing K changes the blank and its bend stations while the folded dimensions stay the same.
 
-Try the [Phoenix heat sink](../Examples/README.md#47-phoenix-folded-heat-sink). All eight vertical runs share `fin_wall`. To find the bends that use a parameter, inspect its dependencies. Removing a bend also removes the run immediately after it. The remaining rows keep their formulas.
+Try the [Phoenix heat sink](../Examples/collections/cooling.md#47-phoenix-folded-heat-sink). All eight vertical runs share `fin_wall`. To find the bends that use a parameter, inspect its dependencies. Removing a bend also removes the run immediately after it. The remaining rows keep their formulas.
 
 The strip supports up to 16 parallel bends with a common thickness. The DXF describes this feature alone. Holes, cuts and other operations added later in the history are excluded.
 
 ### Fold an instrument tray
 
-Open a copy of [Grus](../Examples/README.md#221-grus-instrument-tray) and recall **Vent field**. The vent rings, mounting holes and four perforated walls come from one Sheet Metal feature.
+Open a copy of [Grus](../Examples/collections/products.md#221-grus-instrument-tray) and recall **Vent field**. The vent rings, mounting holes and four perforated walls come from one Sheet Metal feature.
 
 1. Edit the feature or choose **Model → Sheet Metal → Edge Flanges**. Set **Base length** to 128 mm, **Width** to 76 mm, **Thickness** to 1.6 mm, **Inside radius** to 2 mm and **K-factor** to 0.42. Measure the base between bend tangencies.
 2. Open **Edges…**. Each selected edge defaults to 90° upward. Set front and back heights to 18 and 26 mm and both sides to 21 mm. Give each edge 1.6 mm of **Relief** at each end. Removing an edge also removes its holes.
@@ -1451,9 +1451,9 @@ Open a copy of [Grus](../Examples/README.md#221-grus-instrument-tray) and recall
 
 ### Angle a partial flange
 
-[![Sonora’s perforated front leg and upright side flanges](../Examples/screenshots/284-sonora.png)](../Examples/README.md#284-sonora-monitor-baffle)
+[![Sonora’s perforated front leg and upright side flanges](../Examples/screenshots/284-sonora.png)](../Examples/collections/products.md#284-sonora-monitor-baffle)
 
-The [Sonora monitor baffle](../Examples/README.md#284-sonora-monitor-baffle) uses a sloping control panel, a rear lip and two side mounts. One sheet carries 60 openings. Blue lines on the [flat blank](../Examples/drawings/284-sonora.svg) bend up and orange lines bend down.
+The [Sonora monitor baffle](../Examples/collections/products.md#284-sonora-monitor-baffle) uses a sloping control panel, a rear lip and two side mounts. One sheet carries 60 openings. Blue lines on the [flat blank](../Examples/drawings/284-sonora.svg) bend up and orange lines bend down.
 
 1. Open a copy, recall **Front panel**, then edit **Sonora • Folded baffle → Edges…**. The angles measure the turn from flat. Enter 1° through 179° for an upward fold or give the angle a minus sign to turn down.
 2. On **Front**, check **Start relief** 7 mm and **End relief** 29 mm. These trim the 180 mm edge to a 144 mm flange. Clear the end override to match the start. Along coordinates still start at the untrimmed corner and run counterclockwise.
@@ -1467,7 +1467,7 @@ The wall check covers the final folded shape. Check tooling clearance and the be
 
 ### Unfold selected bends
 
-Open a single flange to inspect the holes that cross your work surface. For the [Sonora baffle](../Examples/README.md#284-sonora-monitor-baffle), start with the original 55° control panel.
+Open a single flange to inspect the holes that cross your work surface. For the [Sonora baffle](../Examples/collections/products.md#284-sonora-monitor-baffle), start with the original 55° control panel.
 
 1. Edit **Sonora • Folded baffle**. With **Form** set to **Folded**, choose **Unfold… → Front**. The base stays put. The front panel and its eight holes lie flat while the two side walls and rear lip stay formed. The front edge now extends 27.494 mm beyond the base.
 2. Choose a second edge from the same menu to open it too. On strips, choose individual numbered bends. The first run stays fixed. The following runs and their punches move by the developed bend allowance and turn with the remaining bends.
@@ -1476,7 +1476,7 @@ Open a single flange to inspect the holes that cross your work surface. For the 
 
 ### Cut a window across a bend
 
-Open a fresh copy of [Sonora](../Examples/README.md#284-sonora-monitor-baffle). Make a cable opening that reaches from the base through the back bend and onto the rear lip.
+Open a fresh copy of [Sonora](../Examples/collections/products.md#284-sonora-monitor-baffle). Make a cable opening that reaches from the base through the back bend and onto the rear lip.
 
 1. Edit the sheet and open **Edges…**. Under **Back**, choose **Bend Window**. Enter **Along** 57, **Width** 18, **Base** 9 and **Rise** 9 mm. Along measures to the center of the opening from the rear right corner. Width runs parallel to the edge.
 2. Choose **Done**. Inspect the formed opening. Base and Rise each start at a tangent and extend onto a straight face. The cut follows the full curved section between them.
@@ -1487,7 +1487,7 @@ Windows are rectangular with square corners on edge flanges. Keep both ends insi
 
 ### Nest blanks on stock
 
-Make seven [Grus instrument trays](../Examples/README.md#221-grus-instrument-tray) from one 600 × 350 mm sheet. Start with the original 1.6 mm model.
+Make seven [Grus instrument trays](../Examples/collections/products.md#221-grus-instrument-tray) from one 600 × 350 mm sheet. Start with the original 1.6 mm model.
 
 1. Edit **Grus • Folded chassis** and choose **Nest Blanks…** below **Blank Layout…**. The preview develops the current sheet feature even while the model stays folded. Later machining features are excluded.
 2. Set **Width** to 600, **Height** to 350, **Margin** to 10 and **Gap** to 4. All dimensions here use millimeters. Margin can be zero. Leave at least 0.01 mm between blanks.
@@ -1502,7 +1502,7 @@ Enter **180°** or **−180°** in a sheet metal bend row. The next leg returns 
 
 With **Outside** dimensions, measure to the outermost point of the bend. Each adjoining leg includes one outside radius. At 180° the bend allowance is π × (inside radius + K × thickness). When the allowance exceeds twice the outside radius, the deduction is negative. The flat length includes the extra material. Use measured allowances when available for your stock and tooling.
 
-[Maia](../Examples/README.md#126-maia-cassette-rack) alternates two positive returns with one negative return. Change `return_radius` to **6 mm** and switch to **Front**. The three gaps widen to 12 mm.
+[Maia](../Examples/collections/fixtures.md#126-maia-cassette-rack) alternates two positive returns with one negative return. Change `return_radius` to **6 mm** and switch to **Front**. The three gaps widen to 12 mm.
 
 ### Roll a sheet edge into a curl
 
@@ -1510,7 +1510,7 @@ Enter a turn greater than **180°** and up to **359°** in **Sheet Metal**. Use 
 
 In **Blank Layout…**, select the bend. **Open arc** is 360° minus the magnitude of the turn. This angle measures between the two tangent radii. A straight tail extends into that opening. **Inside Ø** is twice the inside radius. For **Outside** dimensions, each leg includes one outside radius, measured to the farthest point of the bend along that leg’s tangent.
 
-Open the [Calypso hinge](../Examples/README.md#130-calypso-hinge) and section it at **Y = 54 mm**. Change `wrap_angle` from 240° to 300°. The leaf wraps farther around the spindle. Its inside diameter stays at 28 mm and its opening changes from 120° to 60°. With a 15 mm neutral radius the extra 60° adds 15.708 mm to the blank.
+Open the [Calypso hinge](../Examples/collections/mechanisms.md#130-calypso-hinge) and section it at **Y = 54 mm**. Change `wrap_angle` from 240° to 300°. The leaf wraps farther around the spindle. Its inside diameter stays at 28 mm and its opening changes from 120° to 60°. With a 15 mm neutral radius the extra 60° adds 15.708 mm to the blank.
 
 ### Dimension outside legs
 
@@ -1518,7 +1518,7 @@ Under **Measure runs**, choose **Tangent** for lengths of straight stock or **Ou
 
 For an outside leg, MacCad subtracts the outside setback at every adjoining bend. The first and last legs each meet one bend. An interior leg meets two. A positive or negative 90° bend consumes the inside radius plus the sheet thickness at each end it touches. For a 180° return or a curl, use the outside radius. At other angles, use the [setback calculation](#use-a-bend-deduction). Each straight segment must retain at least 0.01 mm and enough room for its punches.
 
-Choose a [punch reference](#dimension-a-punch-from-an-edge) separately from the leg dimensions. Older designs can still use formulas with the default reference. In the [Lupus wrap](../Examples/README.md#103-lupus-dual-choke), the top holes use `49 mm - tool_radius` to stay 51 mm from the rear outside face on 2 mm stock.
+Choose a [punch reference](#dimension-a-punch-from-an-edge) separately from the leg dimensions. Older designs can still use formulas with the default reference. In the [Lupus wrap](../Examples/collections/cooling.md#103-lupus-dual-choke), the top holes use `49 mm - tool_radius` to stay 51 mm from the rear outside face on 2 mm stock.
 
 ### Set individual bend radii
 
@@ -1526,7 +1526,7 @@ Choose a [punch reference](#dimension-a-punch-from-an-edge) separately from the 
 
 The **Bend Table…** and exported CSV show the effective inside radius of each bend. In **Blank Layout…**, select a bend to see its radius and allowance. Changing a radius moves its tangencies and the runs that follow. In Tangent mode, adjust straight lengths as needed to keep mounting locations fixed. Outside mode adjusts the straight lengths for you.
 
-In the [Deneb saddle](../Examples/README.md#55-deneb-twin-pipe-saddle), the legs each measure `29 mm - shoulder` and the top measures `106 mm - 2 * shoulder`. Tightening the two shoulder bends lengthens those three runs. The folded envelope remains 160 × 72 × 36 mm.
+In the [Deneb saddle](../Examples/collections/fixtures.md#55-deneb-twin-pipe-saddle), the legs each measure `29 mm - shoulder` and the top measures `106 mm - 2 * shoulder`. Tightening the two shoulder bends lengthens those three runs. The folded envelope remains 160 × 72 × 36 mm.
 
 ### Set a K-factor per bend
 
@@ -1534,7 +1534,7 @@ In the [Deneb saddle](../Examples/README.md#55-deneb-twin-pipe-saddle), the legs
 
 The bend allowance equals the absolute angle in radians times (inside radius + K × thickness). A change moves the bend center by half the allowance change and later stations by the full change. The folded shape stays fixed. Inspect the effective K values in **Bend Table…**, **Blank Layout…** or the CSV.
 
-Try [Electra](../Examples/README.md#73-electra-relay-bracket). Its two shoulder bends share `neutral`, while both mounting bends use the sheet default. Change `neutral` from 0.30 to 0.50 and measure the developed length before and after.
+Try [Electra](../Examples/collections/fixtures.md#73-electra-relay-bracket). Its two shoulder bends share `neutral`, while both mounting bends use the sheet default. Change `neutral` from 0.30 to 0.50 and measure the developed length before and after.
 
 ### Enter measured bend allowances
 
@@ -1544,7 +1544,7 @@ If you have a test coupon, subtract the lengths of both straight runs between th
 2. Inspect **Bend Table…**. The allowance stays fixed as the sheet K-factor changes. The row shows the equivalent K-factor calculated from the actual bend angle, inside radius and thickness. Keep the allowance between the inner and outer arc lengths so this value falls between 0 and 1.
 3. Use **Blank Layout…** to check the bend centers and punches downstream. The folded geometry stays fixed when only the allowance changes.
 
-In the [Alhena control pod](../Examples/README.md#92-alhena-control-pod), bends 2 and 3 use `die_allowance`. Change it from 5.5 mm to 6.5 mm. The two shoulders add 2 mm to the developed sheet. The last mounting holes move 2 mm along the blank while the display and knobs stay put on the folded part.
+In the [Alhena control pod](../Examples/collections/products.md#92-alhena-control-pod), bends 2 and 3 use `die_allowance`. Change it from 5.5 mm to 6.5 mm. The two shoulders add 2 mm to the developed sheet. The last mounting holes move 2 mm along the blank while the display and knobs stay put on the folded part.
 
 ### Use a bend deduction
 
@@ -1554,7 +1554,7 @@ If the shop measures outside legs, add the two outside dimensions of a bent coup
 2. Open **Bend Table…**. Below 180°, **Setback** measures from one outside tangency to the sharp corner. It equals the outside radius times the tangent of half the absolute bend angle. For hems and curls the setback equals the outside radius and the deduction can be negative. The allowance equals twice that setback minus the deduction.
 3. Check that the equivalent K-factor lies between 0 and 1. MacCad rejects deductions that put the neutral axis outside the sheet. Clear the value to restore the sheet default.
 
-On [Fomalhaut](../Examples/README.md#102-fomalhaut-fan-deck) the 3 mm inside radius and 2 mm sheet give a 5 mm outside setback at each 90° bend. Raising the deduction from 3.5 to 4.5 mm reduces the allowance from 6.5 to 5.5 mm on all four bends. The blank shortens by 4 mm.
+On [Fomalhaut](../Examples/collections/cooling.md#102-fomalhaut-fan-deck) the 3 mm inside radius and 2 mm sheet give a 5 mm outside setback at each 90° bend. Raising the deduction from 3.5 to 4.5 mm reduces the allowance from 6.5 to 5.5 mm on all four bends. The blank shortens by 4 mm.
 
 ### Punch holes in a folded sheet
 
@@ -1565,7 +1565,7 @@ Use **Punches… → Add Punch** in Sheet Metal for round holes that belong on t
 - Place up to 64 punches. The minimum diameter is 0.02 mm. Keep 0.01 mm or more between hole edges and clear of sheet edges and bend tangencies. These are model limits. Check actual clearances against your tooling.
 - Move or remove the punches on a run before removing its preceding bend. To remove a single hole, click the minus beside its row. Click **Done**, preview the result and apply the feature.
 
-Both DXF options include these circles on CUT. Holes made by later operations stay outside the blank. Try the [Cygnus Vent Bridge](../Examples/README.md#48-cygnus-vent-bridge) to drive 35 holes from a single diameter.
+Both DXF options include these circles on CUT. Holes made by later operations stay outside the blank. Try the [Cygnus Vent Bridge](../Examples/collections/panels.md#48-cygnus-vent-bridge) to drive 35 holes from a single diameter.
 
 ### Dimension a punch from an edge
 
@@ -1575,7 +1575,7 @@ In **Sheet Metal → Punches…**, open **From** on the punch row. Changing a re
 - For **Across**, choose the near edge (Y = 0) or far edge (Y = sheet width).
 - Ring centers use the same references as their first opening. Grid pitches and rotation signs keep their directions on the blank. Use negative row pitch to step away from the far edge.
 
-On the [Castor deck](../Examples/README.md#105-castor-twin-dial), one shaft hole is 68 mm from the outside start corner and 50 mm from the far edge. With a 5 mm radius and 2 mm stock, its distance from the starting tangent is 61 mm. A 15 mm radius changes that distance to 51 mm. The corner dimension stays at 68 mm. **Punch CSV…** gives the resolved tangent and blank coordinates.
+On the [Castor deck](../Examples/collections/clocks.md#105-castor-twin-dial), one shaft hole is 68 mm from the outside start corner and 50 mm from the far edge. With a 5 mm radius and 2 mm stock, its distance from the starting tangent is 61 mm. A 15 mm radius changes that distance to 51 mm. The corner dimension stays at 68 mm. **Punch CSV…** gives the resolved tangent and blank coordinates.
 
 ### Export punch coordinates
 
@@ -1595,7 +1595,7 @@ In **Sheet Metal → Punches…**, set **Turn (°)** to a signed angle between �
 
 Grid copies keep the same angle. For a ring, use **Rotate copies** to add the angular step to the starting angle. Inspect a copy in **Blank Layout** to see its total turn. The same cutting outline appears in the folded part, blank, DXF and SVG.
 
-In [Alcor](../Examples/README.md#79-alcor-vent-panel), five rows of windows alternate between `vent_angle` and `-vent_angle`. Set the parameter to 60°. The side slots turn 30° from their starting **Slot across** direction because they use `vent_angle / 2`.
+In [Alcor](../Examples/collections/panels.md#79-alcor-vent-panel), five rows of windows alternate between `vent_angle` and `-vent_angle`. Set the parameter to 60°. The side slots turn 30° from their starting **Slot across** direction because they use `vent_angle / 2`.
 
 ### Repeat a punch in a grid
 
@@ -1605,17 +1605,17 @@ Open **Sheet Metal → Punches…** and add a hole, slot or rounded window. Posi
 2. The counts include the first opening. Use one row or one column for a line. Keep all openings on the same straight run. The total shown beside **Add Punch** includes copies, up to 64 across the whole sheet.
 3. Click **Done** and check the individual openings in **Blank Layout**. Adjust the source row to change every copy. **Single** keeps just the first opening. The minus button removes the entire row and its copies.
 
-Negative **Along pitch** steps back toward the start of the run. Negative **Across pitch** steps toward Y = 0. Use both to start at the far corner. Changing a sign keeps position 1 fixed and preserves row and column numbers, including any skipped positions. In the [Crux panel](../Examples/README.md#97-crux-signal-panel), the four corner grids use the same length parameter with different signs.
+Negative **Along pitch** steps back toward the start of the run. Negative **Across pitch** steps toward Y = 0. Use both to start at the far corner. Changing a sign keeps position 1 fixed and preserves row and column numbers, including any skipped positions. In the [Crux panel](../Examples/collections/products.md#97-crux-signal-panel), the four corner grids use the same length parameter with different signs.
 
-**Row offset** shifts rows 2, 4, 6 and so on along the run. A positive distance moves those rows forward, and a negative one moves them back. Leave it blank to align the columns. For a staggered grille like the [Lyra amplifier](../Examples/README.md#62-lyra-amplifier), use 18 mm between columns and a 9 mm offset. If a parameter drives the column pitch, use half that parameter as the offset to keep the vents centered between neighbors.
+**Row offset** shifts rows 2, 4, 6 and so on along the run. A positive distance moves those rows forward, and a negative one moves them back. Leave it blank to align the columns. For a staggered grille like the [Lyra amplifier](../Examples/collections/products.md#62-lyra-amplifier), use 18 mm between columns and a 9 mm offset. If a parameter drives the column pitch, use half that parameter as the offset to keep the vents centered between neighbors.
 
-Try the [Pavo patch bay](../Examples/README.md#58-pavo-patch-bay). The two vent grids share a pitch parameter. Changing it moves the slots on both flanges while the top sockets stay aligned.
+Try the [Pavo patch bay](../Examples/collections/products.md#58-pavo-patch-bay). The two vent grids share a pitch parameter. Changing it moves the slots on both flanges while the top sockets stay aligned.
 
 ### Turn a punch grid
 
 Under **Punches…**, open the pattern and set **Grid angle** between −360° and 360°. The first opening stays put. The column and row directions rotate together in the flat sheet. Positive angles turn from the run toward increasing Y. **Row offset** still shifts alternate rows parallel to the columns. Check edge clearance in **Blank Layout**.
 
-The **Turn** field on a slot or window rotates that opening and its copies around their own centers. Leave it at zero to keep the cuts parallel to the sheet axes, as in [Lepus](../Examples/README.md#98-lepus-matrix-vent). To turn the cuts with the grid, use the same angle parameter for both fields.
+The **Turn** field on a slot or window rotates that opening and its copies around their own centers. Leave it at zero to keep the cuts parallel to the sheet axes, as in [Lepus](../Examples/collections/panels.md#98-lepus-matrix-vent). To turn the cuts with the grid, use the same angle parameter for both fields.
 
 ### Skip punch positions
 
@@ -1627,7 +1627,7 @@ Leave material for a fastener, a dial or another cut without splitting a grid or
 
 A pattern can have 64 positions and the sheet can have 64 active openings. Skipped positions keep their spacing. The folded part, flat blank, punch CSV, SVG and DXF include only active openings. Changing grid width in the editor preserves skipped cells that still exist. Switching between Grid and Ring clears the selection.
 
-On [Cursa](../Examples/README.md#82-cursa-control-grille), the 8 × 8 grid leaves a square of 16 uncut positions for the dial and its ring. Restore the four skipped positions in **Ring 12** to see all twelve slots.
+On [Cursa](../Examples/collections/products.md#82-cursa-control-grille), the 8 × 8 grid leaves a square of 16 uncut positions for the dial and its ring. Restore the four skipped positions in **Ring 12** to see all twelve slots.
 
 ### Repeat a punch in a ring
 
@@ -1635,17 +1635,17 @@ On [Cursa](../Examples/README.md#82-cursa-control-grille), the 8 × 8 grid leave
 2. Choose **Repeat… → Ring**. Set **Center along** from the start of the same run and **Center across** from the sheet edge. Both accept formulas. The first opening defines the starting angle and distance from that center.
 3. Set **Positions** to the total, including the first. **Sweep (°)** accepts a number or angle parameter. A full turn (360° or −360°) closes the ring without duplicating the first opening. Shorter arcs include both ends. Positive angles turn from Along toward Across in the flat blank. Negative angles turn clockwise. Slots and windows stay parallel by default. Select **Rotate copies** to turn each opening with the ring. Check all copies in **Blank Layout**. Use **Single** to keep only the original punch.
 
-The [Selene fan guard](../Examples/README.md#67-selene-fan-guard) has four rings around (72, 72) mm on run 3. The outer ring starts 127 mm along the run and 72 mm across, giving a 55 mm radius. Its 24 openings are 15° apart. All rings and grids together can use up to 64 openings.
+The [Selene fan guard](../Examples/collections/panels.md#67-selene-fan-guard) has four rings around (72, 72) mm on run 3. The outer ring starts 127 mm along the run and 72 mm across, giving a 55 mm radius. Its 24 openings are 15° apart. All rings and grids together can use up to 64 openings.
 
 ### Rotate slots and windows around a ring
 
 In **Punches… → Repeat… → Ring**, select **Rotate copies**. The starting opening keeps its orientation. Each copy turns by its angle around the specified center. This also works on partial and clockwise arcs. At the rightmost point of a ring, choose **Slot along** for radial slots or **Slot across** for tangential slots. Inspect a copy in **Blank Layout** to read the signed rotation. Both SVG and DXF include the rotated outlines.
 
-The [Dorado screen](../Examples/README.md#78-dorado-rotor-screen) has 16 radial slots and 20 tangential windows. The slot centers are on a 31 mm radius. Increase `vent_span` to 30 mm to extend each slot by 9 mm at both ends. Check the spacing near the shaft where the slots come closest.
+The [Dorado screen](../Examples/collections/panels.md#78-dorado-rotor-screen) has 16 radial slots and 20 tangential windows. The slot centers are on a 31 mm radius. Increase `vent_span` to 30 mm to extend each slot by 9 mm at both ends. Check the spacing near the shaft where the slots come closest.
 
 ### Space punches along an arc
 
-In [Lacerta](../Examples/README.md#69-lacerta-monitor-console), each dial has 19 holes around a 33 mm radius. A −270° sweep gives 18 clockwise steps of 15°. Change `dial_arc` to −180° to get 10° steps. The first hole stays fixed. Set a smaller diameter or use fewer copies if adjacent holes overlap.
+In [Lacerta](../Examples/collections/products.md#69-lacerta-monitor-console), each dial has 19 holes around a 33 mm radius. A −270° sweep gives 18 clockwise steps of 15°. Change `dial_arc` to −180° to get 10° steps. The first hole stays fixed. Set a smaller diameter or use fewer copies if adjacent holes overlap.
 
 ### Punch slots in a folded sheet
 
@@ -1653,11 +1653,11 @@ Choose **Punches… → Add Punch**. Set **Shape** to **Slot along** for a slot 
 
 - Keep center distance at least 0.02 mm. Both rounded ends and the straight sides must clear every edge, bend and neighboring punch by at least 0.01 mm.
 - **Add Punch** tries to continue the previous slot with its current dimensions. Switch a row to **Round** to remove its slot length.
-- The [Lynx tray](../Examples/README.md#52-lynx-instrument-tray) uses both directions. Its DXF contains two straight lines and two semicircular arcs per slot on CUT. The SVG represents the same outline with a rounded rectangle.
+- The [Lynx tray](../Examples/collections/products.md#52-lynx-instrument-tray) uses both directions. Its DXF contains two straight lines and two semicircular arcs per slot on CUT. The SVG represents the same outline with a rounded rectangle.
 
 ### Punch a keyhole
 
-Give a folded bracket a quick-release mount like the [Gacrux rail](../Examples/README.md#173-gacrux-mounting-rail). A sheet punch follows its wall as you bend the part and appears in the flat exports. For a machined panel, use a [sketched keyhole](sketching.md#sketch-a-keyhole-slot).
+Give a folded bracket a quick-release mount like the [Gacrux rail](../Examples/collections/fixtures.md#173-gacrux-mounting-rail). A sheet punch follows its wall as you bend the part and appears in the flat exports. For a machined panel, use a [sketched keyhole](sketching.md#sketch-a-keyhole-slot).
 
 1. In **Sheet Metal → Punches… → Add Punch**, choose **Keyhole** under **Shape**. Use **Run**, **Along** and **Across** to place the center of the large round entry.
 2. Enter **13 mm** for **Diameter**, **14 mm** for **Span / Length** and **6 mm** for **Width**. These size the head opening, the distance between centers and the narrow neck. The overall length is 6.5 + 14 + 3 = **23.5 mm**.
@@ -1674,13 +1674,13 @@ Choose **Punches… → Add Punch** and set **Shape** to **Window**. Pick a stra
 - Maintain at least 0.01 mm of material to nearby cuts, edges and bend tangencies. MacCad accounts for the actual rounded corners.
 - **Blank Layout…** shows the developed opening and its radius. The flat DXF writes four lines and four quarter arcs per window on CUT. A full sheet can export up to 532 curves. The sketch importer still accepts at most 180 curves per sketch.
 
-Use the [Rigel shield](../Examples/README.md#54-rigel-inverter-shield) to try a shared length on three windows.
+Use the [Rigel shield](../Examples/collections/panels.md#54-rigel-inverter-shield) to try a shared length on three windows.
 
 ### Punch hexagonal openings
 
 In **Sheet Metal → Punches…**, choose **Hexagon**. Enter the distance across opposite flats in **Diameter**. With **Turn** at zero a corner points along the run. Enter 30° for a flat facing along the run. MacCad checks the six sides against adjacent openings, edges and bend tangencies after rotating each punch.
 
-For a honeycomb grille, set the column pitch to 18 mm, the row pitch to 15.588457 mm and **Row Offset** to 9 mm. Use 16 mm across flats with a 30° turn to leave 2 mm of material between the nearest openings. Compare the [Scorpius fan guard](../Examples/README.md#113-scorpius-fan-guard) with the developed pattern in **Blank Layout…**.
+For a honeycomb grille, set the column pitch to 18 mm, the row pitch to 15.588457 mm and **Row Offset** to 9 mm. Use 16 mm across flats with a 30° turn to leave 2 mm of material between the nearest openings. Compare the [Scorpius fan guard](../Examples/collections/panels.md#113-scorpius-fan-guard) with the developed pattern in **Blank Layout…**.
 
 Each DXF hexagon uses six straight cuts. Punch CSV lists length across opposite corners, width across flats, zero corner radius and the signed rotation.
 
@@ -1688,7 +1688,7 @@ Each DXF hexagon uses six straight cuts. Punch CSV lists length across opposite 
 
 In **Sheet Metal → Punches…**, set **Shape** to **Window** and enter **0** in **Diameter**. Set the overall **Span / Length** and **Width**. The four straight sides can rotate and repeat like a rounded window. Keep 0.01 mm clear at every corner, including near a bend. Round holes and slots still need a positive diameter.
 
-The flat DXF uses four lines per sharp window. The [Lyric controller](../Examples/README.md#112-lyric-pad-controller) uses one diameter parameter for all 48 openings. Change it to 8 mm to add four R4 arcs per opening while keeping each opening 15 × 15 mm.
+The flat DXF uses four lines per sharp window. The [Lyric controller](../Examples/collections/products.md#112-lyric-pad-controller) uses one diameter parameter for all 48 openings. Change it to 8 mm to add four R4 arcs per opening while keeping each opening 15 × 15 mm.
 
 ### Cut edge notches
 
@@ -1700,9 +1700,9 @@ Use **Repeat…** to create one row along the edge. Set a column count and signe
 
 Choose **V-notch** for a triangular cut. Set the mouth length along the edge and the depth perpendicular to it. For a 90° included angle, make the depth half the mouth length. In **Blank Layout…**, select a V-notch to read its angle. Clearance to nearby punches is measured from the sloping sides and tip.
 
-On [Regulus](../Examples/README.md#119-regulus-timing-rack), the two rows of V-notches are staggered by half a pitch. Change `notch_depth` to 16 mm. Select one of the 14 mm mouths to see the angle narrow to about 47.26°. Both flat exports trace the two sides of each V as part of the outside cut.
+On [Regulus](../Examples/collections/mechanisms.md#119-regulus-timing-rack), the two rows of V-notches are staggered by half a pitch. Change `notch_depth` to 16 mm. Select one of the 14 mm mouths to see the angle narrow to about 47.26°. Both flat exports trace the two sides of each V as part of the outside cut.
 
-On [Aurora](../Examples/README.md#117-aurora-cable-comb), the 12 mm mouths straddle the cable jackets. In **Blank Layout…**, select a notch and trace the straight sides and the bottom. Rounded notches retain circular arcs in both flat exports. The SVG and DXF outline follows those same sides. Punch CSV gives the center of the mouth on the edge and records the depth under Width.
+On [Aurora](../Examples/collections/fixtures.md#117-aurora-cable-comb), the 12 mm mouths straddle the cable jackets. In **Blank Layout…**, select a notch and trace the straight sides and the bottom. Rounded notches retain circular arcs in both flat exports. The SVG and DXF outline follows those same sides. Punch CSV gives the center of the mouth on the edge and records the depth under Width.
 
 ### Notch the free ends of a sheet
 
@@ -1710,13 +1710,13 @@ Under **Sheet Metal → Punches…**, choose **End notch** or **End V-notch**. P
 
 **Length** spans the free edge. **Width** sets the depth toward the bend. For a U-slot, match **Diameter** to the length. Use one column and increase **Rows across** to repeat the cut. Keep the grid angle and row offset at zero. Leave at least 0.01 mm between the deepest point and the bend.
 
-On [Merope](../Examples/README.md#123-merope-roller-cradle), open **Blank Layout…** to see six semicircular slots on each end. Change `notch_depth` from 15 to 24 mm. The axles follow the bottoms of the slots, and the developed length stays the same.
+On [Merope](../Examples/collections/hardware.md#123-merope-roller-cradle), open **Blank Layout…** to see six semicircular slots on each end. Change `notch_depth` from 15 to 24 mm. The axles follow the bottoms of the slots, and the developed length stays the same.
 
 ### Clip a sheet corner
 
 Choose **Corner clip** in **Sheet Metal → Punches…**. Select **Start** on the first run or **End** on the last, then choose **Near** or **Far**. Set **Length** across the sheet and **Width** along the straight run. Equal setbacks give a 45° clip. Use one punch for each corner and a shared length parameter to edit them together.
 
-The diagonal replaces the corner in the flat perimeter. Leave 0.01 mm to the bend tangent, neighboring cuts and opposite edge. The clearance check follows the slope, so a hole beside it can fit inside the bounding rectangle of the clip. [Merope](../Examples/README.md#trim-the-corners-on-merope) combines four clips with twelve rounded slots.
+The diagonal replaces the corner in the flat perimeter. Leave 0.01 mm to the bend tangent, neighboring cuts and opposite edge. The clearance check follows the slope, so a hole beside it can fit inside the bounding rectangle of the clip. [Merope](../Examples/collections/hardware.md#trim-the-corners-on-merope) combines four clips with twelve rounded slots.
 
 ### Inspect the blank layout
 
@@ -1724,7 +1724,7 @@ Open **Blank Layout…** from the Sheet Metal editor to inspect the current inpu
 
 Click a hole, slot, window or bend line, or choose its number in **Inspect**. Slots show width and overall length. Punch coordinates start at the lower-left corner of the blank. Bend positions use the same X origin. Click empty space to return to the stock summary.
 
-Choose **Export SVG…** for a full-scale vector file. **Cuts Only…** includes the perimeter with [notches](#cut-edge-notches) and [clipped corners](#clip-a-sheet-corner), plus round holes, slots, [keyholes](#punch-a-keyhole), windows and [hexagonal punches](#punch-hexagonal-openings). **Cuts and Bend Lines…** adds separate BEND_UP and BEND_DOWN groups. Keep these groups out of the cutting operation. The files use millimeters in every display unit. Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) and select punch 22.
+Choose **Export SVG…** for a full-scale vector file. **Cuts Only…** includes the perimeter with [notches](#cut-edge-notches) and [clipped corners](#clip-a-sheet-corner), plus round holes, slots, [keyholes](#punch-a-keyhole), windows and [hexagonal punches](#punch-hexagonal-openings). **Cuts and Bend Lines…** adds separate BEND_UP and BEND_DOWN groups. Keep these groups out of the cutting operation. The files use millimeters in every display unit. Try [Cygnus](../Examples/collections/panels.md#48-cygnus-vent-bridge) and select punch 22.
 
 ### Read a bend table
 
@@ -1806,7 +1806,7 @@ While editing, you can try **To Face**, or **Through All** for a Cut, and return
 
 On polygons the angle applies to every side, perpendicular to its edge. At a depth of 10 mm, a 9° draft moves each side inward by about 1.584 mm. A short chamfer edge can disappear long before the rest of the outline closes. Keep every end edge at least 0.001 mm long.
 
-Compare the gaps between the trapezoidal jaws in [Spica](../Examples/README.md#109-spica-segment-chuck) at 9° and −4°. The same operation works on a single selected polygon for a patterned pocket.
+Compare the gaps between the trapezoidal jaws in [Spica](../Examples/collections/machine-tools.md#109-spica-segment-chuck) at 9° and −4°. The same operation works on a single selected polygon for a patterned pocket.
 
 Open **Blueprint** to see the draft angle on a visible tapered wall during Preview or when the feature is selected. If an input fails, the callout keeps the angle of the preview still on screen.
 
@@ -1829,7 +1829,7 @@ In **Extrude**, **Cut** or **Revolve**, choose **Cross Section → Thin Wall**. 
 
 **Flip Side** swaps the two one-sided choices. With **Cut**, the same settings locate the material to remove. An open path keeps a reference to the curve used for direction. If that curve is deleted, check the replacement arrow before choosing **Use Current Direction**. You can also **Reset to Centered**.
 
-Try [Elara Heat Exchanger](../Examples/README.md#140-elara-heat-exchanger) to compare an open line in Revolve with a closed circle in Extrude.
+Try [Elara Heat Exchanger](../Examples/collections/cooling.md#140-elara-heat-exchanger) to compare an open line in Revolve with a closed circle in Extrude.
 
 ## Match a crossing guide plane
 
@@ -1919,7 +1919,7 @@ Each station sets the fillet radius at a position along the path. Use up to eigh
 2. Set **Position (%)** in increasing order from 1 to 99. The distance includes every tangent line and arc in the path. Each position can use a number parameter and each radius can use a length parameter.
 3. Preview the blend in **Blueprint**. Each interval transitions smoothly between its two radii. **Swap Ends** measures all positions from the opposite end. **Remove Station** deletes that radius and position together. The remaining stations keep their formulas.
 
-Try [Lyra Contour Grip](../Examples/README.md#138-lyra-contour-grip). Each long edge has five stations. Stations 1, 3 and 5 use `grip_radius`. The ends and the two intervening stations stay at 3 mm.
+Try [Lyra Contour Grip](../Examples/collections/surface.md#138-lyra-contour-grip). Each long edge has five stations. Stations 1, 3 and 5 use `grip_radius`. The ends and the two intervening stations stay at 3 mm.
 
 ## Chamfer with two distances or an angle
 
@@ -1959,7 +1959,7 @@ Through MCP, use `maccad_get_draft_walls`, then preview `maccad_draft_faces` wit
 
 ## Sweep a profile along a 3D sketch
 
-In [Lira Spatial Routes](../Examples/README.md#253-lira-spatial-routes), select **Twist vane** in History and choose **Edit Feature**. Change **Twist** to **60°**. Preview the gold vane and check its volume, then apply. The tip is still 65% of the root size.
+In [Lira Spatial Routes](../Examples/collections/surface.md#253-lira-spatial-routes), select **Twist vane** in History and choose **Edit Feature**. Change **Twist** to **60°**. Preview the gold vane and check its volume, then apply. The tip is still 65% of the root size.
 
 [![Lira's copper tube, twisted vane and tilted blue loft](../Examples/screenshots/253-lira.webp)](../Examples/253%20Lira%20Spatial%20Routes.maccad)
 
@@ -1975,13 +1975,13 @@ MacCad samples the route, carries the section frame along it and distributes sca
 
 ### Vary the chord and twist of a blade
 
-Open [Vento](../Examples/README.md#263-vento-impeller). Each blade follows a different path, but all twelve use the same asymmetric **Blade section**. Edit **Blade 01**. Under **Intermediate sections**, reduce **Scale** from **2.15** to **1.45** at fraction **0.26**. Preview. The first blade narrows near the hub, keeping the end section and the other eleven blades unchanged.
+Open [Vento](../Examples/collections/flow.md#263-vento-impeller). Each blade follows a different path, but all twelve use the same asymmetric **Blade section**. Edit **Blade 01**. Under **Intermediate sections**, reduce **Scale** from **2.15** to **1.45** at fraction **0.26**. Preview. The first blade narrows near the hub, keeping the end section and the other eleven blades unchanged.
 
 Use **+** to insert a section halfway through the longest interval. Enter a fraction of the total sampled path length, a positive scale and, for noncircular profiles, an absolute twist in degrees. Use up to 12 intermediate sections in strictly increasing order. A positive twist followed by a negative one reverses the turn. The section dimensions interpolate between the specified values. The smooth skin between sections can overshoot, so inspect the result at tight bends.
 
 ## Loft between tilted sections
 
-Edit **Riser** in [Lira](../Examples/README.md#253-lira-spatial-routes). Its three blue sections tilt away from the horizontal. Two smooth guides steer opposite corners between them.
+Edit **Riser** in [Lira](../Examples/collections/surface.md#253-lira-spatial-routes). Its three blue sections tilt away from the horizontal. Two smooth guides steer opposite corners between them.
 
 1. Draw 2–12 separate 3D sketches. For each one, turn **Smooth** off and **Close loop** on. Keep each loop planar. For manual correspondence use the same corner count, first corner and winding direction for every section.
 2. Choose **Model → Spatial Sweep & Loft… → Loft sections**. Use **Add section or rail** to list the sections in order.
@@ -1994,7 +1994,7 @@ Without rails, **Match corners** aligns the winding and chooses a starting corne
 
 ### Shape a nozzle with cubic spans
 
-Open [Scirocco](../Examples/README.md#268-scirocco-vector-nozzle) and edit **Petal 01**. **Cubic spans** connects each corresponding pair of corners with a cubic curve. It keeps every section and the first derivative on each side of an interior section. Sharp corners around a section stay sharp.
+Open [Scirocco](../Examples/collections/transport.md#268-scirocco-vector-nozzle) and edit **Petal 01**. **Cubic spans** connects each corresponding pair of corners with a cubic curve. It keeps every section and the first derivative on each side of an interior section. Sharp corners around a section stay sharp.
 
 For an unguided loft, set **Start normal** or **End normal** to control how a petal meets its flange. With a positive weight the tangent follows the section normal. The weight multiplies the projected distance to the next section. Try **0.94** instead of **0.48** at the start to keep the skirt straighter for longer. Zero restores the automatic tangent. Keep weights within 0–3 and preview to check for folds.
 
@@ -2008,7 +2008,7 @@ Use **Scale** to size the entire section, then override the height for a noncirc
 
 ## Sculpt a panel from boundary curves
 
-Open [Zephyr Canopy](../Examples/README.md#254-zephyr-canopy) and recall **Contours**. The cobalt top, gold lining and pinstripes follow the same curved profile. Select the first **Surface** in history and choose **Edit Feature**. To start your own panel choose **Model → Surface…**.
+Open [Zephyr Canopy](../Examples/collections/transport.md#254-zephyr-canopy) and recall **Contours**. The cobalt top, gold lining and pinstripes follow the same curved profile. Select the first **Surface** in history and choose **Edit Feature**. To start your own panel choose **Model → Surface…**.
 
 Under **Trim or extend**, change the U start of the enamel from **0.04** to **−0.04**. The edge moves 13.44 mm left, from a 6.72 mm inset to a 6.72 mm overhang. The opposite edge and separate gold lining stay fixed. **Preview** stitches the patches and closes the sides. **Apply** commits one editable solid. Undo to restore the inset.
 
@@ -2022,11 +2022,11 @@ To adjust the shape, reopen the feature and try these controls.
 
 A panel holds up to eight rows and eight columns of bicubic Bézier patches. Each patch has 16 heights over a rectangular grid. The trim limits run from 0 to 1 across the whole panel. You can extend the curve up to half an end span or trim while keeping part of every span. A split that would put an entire patch outside the trim limits requires a smaller trim first.
 
-Try [Ondine Wave Panel](../Examples/README.md#260-ondine-wave-panel) to see how a taper changes the back of a surface. The back follows the front along the negative frame normal. Depth measures that direction, so the thickness measured perpendicular to the skin varies with slope. Turn on **Vary corner depths** for a taper. **Depth** controls the start corner. **U end**, **V end** and **U + V end** control the three remaining corners. MacCad interpolates the four values along both directions. Check the extended corners too. Depth must stay between 0.05 mm and 10,000 mm. Preview stitches both skins and closes the outer edges into one solid. The surface stays editable in feature history.
+Try [Ondine Wave Panel](../Examples/collections/surface.md#260-ondine-wave-panel) to see how a taper changes the back of a surface. The back follows the front along the negative frame normal. Depth measures that direction, so the thickness measured perpendicular to the skin varies with slope. Turn on **Vary corner depths** for a taper. **Depth** controls the start corner. **U end**, **V end** and **U + V end** control the three remaining corners. MacCad interpolates the four values along both directions. Check the extended corners too. Depth must stay between 0.05 mm and 10,000 mm. Preview stitches both skins and closes the outer edges into one solid. The surface stays editable in feature history.
 
 ### Shape a freeform wing
 
-Open a copy of [Imola](../Examples/README.md#269-imola-front-wing) and edit the first **Surface** in History. Choose **Freeform → Plan** to look down on the control cage. U follows the span and V follows the chord.
+Open a copy of [Imola](../Examples/collections/transport.md#269-imola-front-wing) and edit the first **Surface** in History. Choose **Freeform → Plan** to look down on the control cage. U follows the span and V follows the chord.
 
 [See the freeform cage](../Examples/screenshots/269-freeform.png) · [Inspect one patch](../Examples/screenshots/269-fit.png)
 
@@ -2041,13 +2041,13 @@ Compare the two views after [lengthening Stay 01](sketching.md#solve-a-3d-sketch
 |---|---|
 | [![Imola before the edit](../Examples/screenshots/269-before.webp)](../Examples/screenshots/269-before.webp) | [![Imola after reducing the sweep and lengthening the first stay](../Examples/screenshots/269-after.webp)](../Examples/screenshots/269-after.webp) |
 
-Try a precise edit on [Monza](../Examples/README.md#264-monza-aerofoil). On a copy, return to Model and edit the first **Surface → Freeform**. Select patch **U 8 · V 4**, pole **Column 4 · Row 4**. Change **Span U / Chord V / Lift** from **272 / 58 / 3** to **269 / 57 / 4.5 mm**. Preview and apply. The right trailing corner moves inward 3 mm, forward 1 mm and up 1.5 mm. Coordinates are local to the working frame and include the wing deformation.
+Try a precise edit on [Monza](../Examples/collections/transport.md#264-monza-aerofoil). On a copy, return to Model and edit the first **Surface → Freeform**. Select patch **U 8 · V 4**, pole **Column 4 · Row 4**. Change **Span U / Chord V / Lift** from **272 / 58 / 3** to **269 / 57 / 4.5 mm**. Preview and apply. The right trailing corner moves inward 3 mm, forward 1 mm and up 1.5 mm. Coordinates are local to the working frame and include the wing deformation.
 
 MacCad maintains the selected seam continuity across all three coordinates. Use **Split all** for more controls without changing the shape. The panel must remain a single sheet over its working plane. Depth is measured along the frame normal. The curvature map uses the deformed surface derivatives, while the comb shows section curvature over the projected section.
 
 ### Shape an overhanging wing
 
-Open [Mugello](../Examples/README.md#272-mugello-rear-wing) and edit **Overhanging flap**, or choose **Model → Surface… → NURBS cage** for a new wall. The control points can double back over one another in plan. The solid follows the local surface normal around the bend.
+Open [Mugello](../Examples/collections/transport.md#272-mugello-rear-wing) and edit **Overhanging flap**, or choose **Model → Surface… → NURBS cage** for a new wall. The control points can double back over one another in plan. The solid follows the local surface normal around the bend.
 
 ![Zebra stripes and the curvature comb on Mugello's return flap](../Examples/screenshots/272-zebra.png)
 
@@ -2061,7 +2061,7 @@ To recreate the red center strip, edit **Left plane**, set **Other face** to **R
 
 ### Trim a blade at an intersection
 
-Open a copy of [274 Lesmo Aero Cascade](../Examples/README.md#274-lesmo-aero-cascade). Recall **Cascade** to see the three curved blades. Each hidden cutting surface crosses its blade along a gold leading edge.
+Open a copy of [274 Lesmo Aero Cascade](../Examples/collections/transport.md#274-lesmo-aero-cascade). Recall **Cascade** to see the three curved blades. Each hidden cutting surface crosses its blade along a gold leading edge.
 
 [![Three blades with curved gold edges between vented endplates](../Examples/screenshots/274-cascade.webp)](../Examples/screenshots/274-lesmo.webp)
 
@@ -2093,7 +2093,7 @@ For the blend, change the source to **Splitter lip**. Include `"join": {"feature
 
 ### Sculpt a surface and inspect its bends
 
-[Monza](../Examples/README.md#264-monza-aerofoil) uses three curved foils. The main plane has two raised shoulders and a flat mounting edge. Use **Map & Sculpt** in the Surface editor to lower both shoulders with one edit.
+[Monza](../Examples/collections/transport.md#264-monza-aerofoil) uses three curved foils. The main plane has two raised shoulders and a flat mounting edge. Use **Map & Sculpt** in the Surface editor to lower both shoulders with one edit.
 
 1. Edit the first **Surface** in History. Select **Map & Sculpt**. Click or drag on the map to move the probe. U increases to the right, V upwards. The two combs and numeric probe follow that point.
 2. Choose **Bend** to find where the surface turns most sharply. Click **Tightest sampled radius** to move to the sample with the largest absolute principal curvature. **Min** and **Max** locate extrema of the selected map. Choose **Gaussian** to distinguish saddles (cyan) from dome or bowl regions (amber). Near-zero values appear dark. **Inclination** measures the angle from the working frame normal. **Height** measures signed distance from the working plane.
@@ -2104,7 +2104,7 @@ The brush distributes displacement across a smooth cubic spline grid. Spread con
 
 ## Compare curvature across a join
 
-Open [Maris Continuity Study](../Examples/README.md#255-maris-continuity-study). The three ribbons demonstrate different constraints at the same join. Choose the first **Surface** in history and start **Edit Feature**.
+Open [Maris Continuity Study](../Examples/collections/surface.md#255-maris-continuity-study). The three ribbons demonstrate different constraints at the same join. Choose the first **Surface** in history and start **Edit Feature**.
 
 - **G0** (position) keeps the common edge. Look for a corner on the red ribbon.
 - **G1** (tangent) also aligns the tangent planes. The angle drops to zero, but the tips of the cyan comb can still jump.
@@ -2147,7 +2147,7 @@ With a single guide, use two to eight circular sections on parallel planes. The 
 
 Use **Add Section** in **Model → Loft** to insert a circle before the last one. Select one continuous cubic under **Guide Rail**. The spline needs to pass through every rim, including the intermediate ones. MacCad finds each crossing at the actual plane height. The guide stays smooth, but the opposite side can change slope where two tapers meet.
 
-In the [Caelum wind crown](../Examples/README.md#86-caelum-wind-crown), the guide joins (64, 0) and (64, 120) on XZ with controls at (96, 40) and (96, 80). Five parallel circles touch that spline on their right side. Dimensions below are in millimeters. Each center has Y = 0.
+In the [Caelum wind crown](../Examples/collections/surface.md#86-caelum-wind-crown), the guide joins (64, 0) and (64, 120) on XZ with controls at (96, 40) and (96, 80). Five parallel circles touch that spline on their right side. Dimensions below are in millimeters. Each center has Y = 0.
 
 | Z | Center X | Radius | Right edge X |
 | ---: | ---: | ---: | ---: |
@@ -2167,7 +2167,7 @@ Choose **Model → Loft** with three to eight section sketches. Select one sketc
 2. Keep the two controls of each spline strictly between its end planes in travel order. The sketch entities can be drawn in either direction and any order. For a smooth join, line up the incoming and outgoing controls with their shared endpoint.
 3. Use the same rim rules as for a continuous guide. With paired rails, match the control heights across the two curves. For a hollow part, check the wall thickness at the tightest section.
 
-The [Serpens recuperator](../Examples/README.md#106-serpens-recuperator) uses five Ø16 mm circles with centers at X = 52, 80, 43, 80 and 52 mm. The XY planes are 36 mm apart. Two four-segment guides control the inner and outer sides of each bend. At Z = 18 mm the outer radius is 9.5 mm and the bore radius is 8 mm. Changing `reach` to 56 mm draws both outer bends inward without moving the inlet and outlet.
+The [Serpens recuperator](../Examples/collections/cooling.md#106-serpens-recuperator) uses five Ø16 mm circles with centers at X = 52, 80, 43, 80 and 52 mm. The XY planes are 36 mm apart. Two four-segment guides control the inner and outer sides of each bend. At Z = 18 mm the outer radius is 9.5 mm and the bore radius is 8 mm. Changing `reach` to 56 mm draws both outer bends inward without moving the inlet and outlet.
 
 ### Carry two guides through intermediate sections
 
@@ -2177,7 +2177,7 @@ In **Model → Loft**, choose two to eight parallel section sketches in order. U
 - For aligned rectangles, use the midpoints of opposite straight sides. Use sharp corners throughout or rounded corners throughout. You can mix either family with circles by matching the same diameter direction.
 - Check both sides of the narrowest section before increasing **Wall Thickness**. The smallest opening can fall between sketches.
 
-In [Pollux](../Examples/README.md#99-pollux-flow-cell), each duct passes from a rounded rectangle through two circles and back to a rounded rectangle. The `swell` parameter drives the middle diameters and the guide controls together. At **12 mm**, the two circles are Ø48 mm, while a cut halfway between them measures Ø51 mm.
+In [Pollux](../Examples/collections/surface.md#99-pollux-flow-cell), each duct passes from a rounded rectangle through two circles and back to a rounded rectangle. The `swell` parameter drives the middle diameters and the guide controls together. At **12 mm**, the two circles are Ø48 mm, while a cut halfway between them measures Ø51 mm.
 
 ### Vary a round loft with paired guides
 
@@ -2185,17 +2185,17 @@ To control the diameter between two circles, draw **two cubic splines in the sam
 
 The distance between the rails gives the diameter. Their midpoint gives the center. Moving both controls together bends the passage. Moving them apart widens it. **Hollow Loft** maintains the specified radial inset in every parallel section and checks that even the narrowest opening remains clear.
 
-Try one tube from the [Carillon flow bench](../Examples/README.md#63-carillon-flow-bench). Draw circles of radius 16 mm centered at (−81, 0) on XY at Z = 0 and 90 mm. In XZ, join the two leftmost points at X = −97 and the rightmost points at X = −65. Set the left controls at (−79, 30) and (−79, 60), and the right controls at (−71, 30) and (−71, 60). With a 2 mm wall, the midsection at Z = 45 mm has an outside diameter of 14 mm and a 10 mm bore.
+Try one tube from the [Carillon flow bench](../Examples/collections/flow.md#63-carillon-flow-bench). Draw circles of radius 16 mm centered at (−81, 0) on XY at Z = 0 and 90 mm. In XZ, join the two leftmost points at X = −97 and the rightmost points at X = −65. Set the left controls at (−79, 30) and (−79, 60), and the right controls at (−71, 30) and (−71, 60). With a 2 mm wall, the midsection at Z = 45 mm has an outside diameter of 14 mm and a 10 mm bore.
 
 ### Guide a rectangular loft
 
 Use a single cubic spline to route a duct through two to eight aligned rectangles with sharp corners. The spline can run in either direction. Connect corresponding corners or the same fraction along corresponding edges, such as both right edge midpoints. Keep the two controls in order strictly between the section planes. The rectangles stay parallel and their dimensions change linearly with the spline parameter between consecutive sections. **Hollow Loft** measures the inset in each section plane.
 
-To build one duct from [Antares](../Examples/README.md#49-antares-air-manifold), center a 24 × 12 mm rectangle on the XY origin and a 12 × 8 mm rectangle directly above it at Z = 84 mm. On XZ draw a spline from (12, 0) to (6, 84) with controls at (50, 28) and (48, 56). In **Model → Loft** choose the rectangles, select the spline sketch under **Guide Rail** and set a 1.5 mm hollow wall. Halfway up, the outside measures 18 × 10 mm and its center is 30 mm to the right.
+To build one duct from [Antares](../Examples/collections/flow.md#49-antares-air-manifold), center a 24 × 12 mm rectangle on the XY origin and a 12 × 8 mm rectangle directly above it at Z = 84 mm. On XZ draw a spline from (12, 0) to (6, 84) with controls at (50, 28) and (48, 56). In **Model → Loft** choose the rectangles, select the spline sketch under **Guide Rail** and set a 1.5 mm hollow wall. Halfway up, the outside measures 18 × 10 mm and its center is 30 mm to the right.
 
 ### Route an S duct through four sections
 
-In [Volans](../Examples/README.md#87-volans-diverter), the right edge midpoints of four rectangles follow one cubic spline. On XZ, start at (17, 0), place the controls at (80, 36) and (−46, 72), then end at (17, 108). Make all sections 24 mm deep with centers on Y = 0.
+In [Volans](../Examples/collections/surface.md#87-volans-diverter), the right edge midpoints of four rectangles follow one cubic spline. On XZ, start at (17, 0), place the controls at (80, 36) and (−46, 72), then end at (17, 108). Make all sections 24 mm deep with centers on Y = 0.
 
 | Z (mm) | Center X (mm) | Width (mm) |
 | ---: | ---: | ---: |
@@ -2210,23 +2210,23 @@ Choose all four sections in order and set **Guide Rail** to **Outer edge**. Use 
 
 Use two to eight aligned rectangles on parallel planes. Choose sharp corners throughout or rounded corners throughout. Draw two splines in the same sketch. Connect the midpoints of the left sides and then the midpoints of the right sides to drive width. To drive depth instead, connect the front midpoints and the back midpoints. Match the heights of the corresponding controls and keep them between the ends. Pick the sketch under **Guide Rail**. The other dimension changes linearly with the spline parameter.
 
-The [Auriga air crown](../Examples/README.md#64-auriga-air-crown) starts with 30 × 18 mm and 30 × 24 mm profiles centered on X = 66 mm, Y = 0 mm, at Z = 0 and 84 mm. In XZ, both splines have controls at heights 28 and 56 mm. The left spline starts and ends at X = 51 mm with both controls at X = 79 mm. The right spline starts and ends at X = 81 mm with both controls at X = 85 mm. The 2 mm hollow wall leaves an 8 × 17 mm opening halfway up.
+The [Auriga air crown](../Examples/collections/flow.md#64-auriga-air-crown) starts with 30 × 18 mm and 30 × 24 mm profiles centered on X = 66 mm, Y = 0 mm, at Z = 0 and 84 mm. In XZ, both splines have controls at heights 28 and 56 mm. The left spline starts and ends at X = 51 mm with both controls at X = 79 mm. The right spline starts and ends at X = 81 mm with both controls at X = 85 mm. The 2 mm hollow wall leaves an 8 × 17 mm opening halfway up.
 
 ### Shape a rounded duct with two guides
 
 Use two splines through opposite straight-side midpoints. The width or depth between them follows the guide pair. The other dimension and the corner radius interpolate between each adjacent pair of profiles. For a hollow part, each inside corner radius equals the outside radius minus the wall thickness. Leave enough room for a straight edge between the corners throughout the duct.
 
-In [Octans](../Examples/README.md#70-octans-thermal-bridge) each copper duct connects a 30 × 24 mm inlet with 5 mm corners to a 30 × 30 mm outlet with 9 mm corners. At **Z = 57 mm**, the 2 mm wall leaves 5 mm inside corners. Widen `mid_width` from **18 mm** to **46 mm**. The section changes from 18 × 27 mm to 46 × 27 mm while both end connections stay fixed.
+In [Octans](../Examples/collections/cooling.md#70-octans-thermal-bridge) each copper duct connects a 30 × 24 mm inlet with 5 mm corners to a 30 × 30 mm outlet with 9 mm corners. At **Z = 57 mm**, the 2 mm wall leaves 5 mm inside corners. Widen `mid_width` from **18 mm** to **46 mm**. The section changes from 18 × 27 mm to 46 × 27 mm while both end connections stay fixed.
 
 ### Guide a rounded loft
 
 Draw two to eight aligned rounded rectangles on parallel planes. Their dimensions and radii can differ. Connect equal fractions along corresponding straight sides or the same angle on matching corner arcs. Choose the spline sketch under **Guide Rail**. Each corner remains a quarter circle in a section parallel to the ends. For a hollow duct, keep the wall thinner than every corner radius.
 
-To make the outer strap of [Mira](../Examples/README.md#51-mira-busbar-bridge), center two 12 × 6 mm rounded rectangles with 2.4 mm corners on YZ planes at X = 0 and X = 120 mm, both at Y = −36 and Z = 0 mm. In an XZ sketch at Y = −36 mm, join the top midpoints (0, 3) and (120, 3) with a spline. Put its controls at (40, 51) and (80, 51). The center rises 36 mm halfway across the span.
+To make the outer strap of [Mira](../Examples/collections/cooling.md#51-mira-busbar-bridge), center two 12 × 6 mm rounded rectangles with 2.4 mm corners on YZ planes at X = 0 and X = 120 mm, both at Y = −36 and Z = 0 mm. In an XZ sketch at Y = −36 mm, join the top midpoints (0, 3) and (120, 3) with a spline. Put its controls at (40, 51) and (80, 51). The center rises 36 mm halfway across the span.
 
 ### Loft from a polygon to a circle
 
-Make a six-sided intake that fits a round tube. [Matar Intake](../Examples/README.md#184-matar-intake) uses two circular sketches to hold the neck straight before it flares into a hexagon.
+Make a six-sided intake that fits a round tube. [Matar Intake](../Examples/collections/transport.md#184-matar-intake) uses two circular sketches to hold the neck straight before it flares into a hexagon.
 
 1. On XY, draw a **12 mm** radius circle. Make another at **Z = 15 mm** with the same radius and center.
 2. At **Z = 47 mm**, draw a regular hexagon **43 mm** across the flats. Move its center **4 mm** along X to see the transition lean.
@@ -2237,7 +2237,7 @@ For more stations, keep all polygon sections regular, aligned and equal in side 
 
 ### Guide a polygon to a circle
 
-In [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge), eight ducts bow outward to clear the cooling fins. The two ports on each duct stay put when you adjust the guide.
+In [Zaurak Flow Bridge](../Examples/collections/surface.md#185-zaurak-flow-bridge), eight ducts bow outward to clear the cooling fins. The two ports on each duct stay put when you adjust the guide.
 
 1. On XY draw a **24 mm** across-flats hexagon centered at **(46, 0)**. Set **Vertex Angle** to **30°** so the right flat is at X = 58 mm.
 2. Draw a **12 mm** radius circle at the same center on a plane **84 mm** above XY.
@@ -2249,7 +2249,7 @@ Use one spline or a connected chain passing through each intermediate rim. For a
 
 ### Control a polygon-to-circle loft with two guides
 
-The [Sabik Venturi](../Examples/README.md#193-sabik-venturi) has a hexagonal inlet and a circular outlet. Two splines control the passage between them. Change `pinch` from **16 mm** to **8 mm** to widen the throat while leaving the flange openings fixed.
+The [Sabik Venturi](../Examples/collections/surface.md#193-sabik-venturi) has a hexagonal inlet and a circular outlet. Two splines control the passage between them. Change `pinch` from **16 mm** to **8 mm** to widen the throat while leaving the flange openings fixed.
 
 1. Draw a regular hexagon centered at the XY origin, **44 mm** across the flats, with **Vertex Angle** set to **30°**. On a parallel plane at **Z = 92 mm**, draw a concentric circle of radius **22 mm**.
 2. On XZ, draw a cubic spline from **(22, 0)** to **(22, 92)** with controls at **(6, 28)** and **(6, 64)**. In the same sketch, draw the opposite spline using **−22** and **−6** for X. Keep the heights identical.
@@ -2260,7 +2260,7 @@ Use opposite side midpoints on each aligned, even-sided regular polygon and matc
 
 ### Twist a polygon loft
 
-Look down the central tube in [Thalassa Twist Column](../Examples/README.md#180-thalassa-twist-column). Its six hexagons turn a quarter revolution from bottom to top. Each pair of matching corners is joined by a straight line. The walls narrow slightly between the sketches.
+Look down the central tube in [Thalassa Twist Column](../Examples/collections/surface.md#180-thalassa-twist-column). Its six hexagons turn a quarter revolution from bottom to top. Each pair of matching corners is joined by a straight line. The walls narrow slightly between the sketches.
 
 1. In **Model → Parameters…** create an angle named `turn` equal to **18 deg**. Place six [regular hexagons](sketching.md#set-the-first-vertex-angle) on parallel XY planes at **13, 41, 69, 97, 125 and 153 mm**. Use the same center and **64 mm** across the flats.
 2. Set the first **Vertex Angle** to **10°**. Use `10 deg + turn` on the second sketch and `10 deg + 2 * turn` on the third. Continue up to `10 deg + 5 * turn` on the last sketch.
@@ -2273,17 +2273,17 @@ Use 2–8 sections with the same number of sides, from 3 to 16 including squares
 
 Pick two to eight convex polygons on parallel planes. Use 3 to 16 straight sides and keep each side parallel to its match. Side lengths can change independently. Each outline must have the same number of sides, with no notches or crossed edges. Run one cubic spline through corresponding vertices or matching fractions along corresponding sides. Keep both controls between the end planes in order. Pick the spline sketch in **Guide Rail**. Between sections, the side lengths vary linearly with the spline parameter. A hollow wall offsets the flats inward in each section plane.
 
-For [Bellatrix](../Examples/README.md#116-bellatrix-return-manifold), start with a 20 × 24 mm rectangle with 4 mm clipped corners and end with a 32 × 44 mm rectangle with 7 mm clipped corners. Each clipped corner is a straight 45° line. The guide passes through the midpoint of the right side of each octagon. At Z = 48 mm, the guide moves the section center from X = 57.5 to X = 83 mm without changing its area. Set `duct_wall` to 4 mm and measure the metal in one cross-section there. Its area is 375.43 mm².
+For [Bellatrix](../Examples/collections/flow.md#116-bellatrix-return-manifold), start with a 20 × 24 mm rectangle with 4 mm clipped corners and end with a 32 × 44 mm rectangle with 7 mm clipped corners. Each clipped corner is a straight 45° line. The guide passes through the midpoint of the right side of each octagon. At Z = 48 mm, the guide moves the section center from X = 57.5 to X = 83 mm without changing its area. Set `duct_wall` to 4 mm and measure the metal in one cross-section there. Its area is 375.43 mm².
 
-For one horn from [Capella](../Examples/README.md#50-capella-acoustic-crown), use **Vertex right** hexagons of radius 6 and 13 mm. Center them at (30, 0) and (54, 0) on XY planes at Z = 0 and 72 mm. In XZ, join (36, 0) to (67, 72) with controls at (76, 24) and (87, 48). Choose a 1.25 mm wall. The example uses a circular body pattern to repeat this loft twelve times around the Z axis.
+For one horn from [Capella](../Examples/collections/products.md#50-capella-acoustic-crown), use **Vertex right** hexagons of radius 6 and 13 mm. Center them at (30, 0) and (54, 0) on XY planes at Z = 0 and 72 mm. In XZ, join (36, 0) to (67, 72) with controls at (76, 24) and (87, 48). Choose a 1.25 mm wall. The example uses a circular body pattern to repeat this loft twelve times around the Z axis.
 
-In [Mensa](../Examples/README.md#89-mensa-prism-bank), both end hexagons have a 10 mm radius. The XZ spline joins (10, 0) to (10, 90) with controls at (26, 30) and (26, 60). It passes through (22, 45). At Z = 45 mm, set the middle hexagon’s diameter to `2 * prism_radius` and its center X to `22 mm - prism_radius`. The right vertex stays on the guide as the other five move. Choose a wall of 1.5 mm and repeat the duct on a 34 mm grid.
+In [Mensa](../Examples/collections/studio.md#89-mensa-prism-bank), both end hexagons have a 10 mm radius. The XZ spline joins (10, 0) to (10, 90) with controls at (26, 30) and (26, 60). It passes through (22, 45). At Z = 45 mm, set the middle hexagon’s diameter to `2 * prism_radius` and its center X to `22 mm - prism_radius`. The right vertex stays on the guide as the other five move. Choose a wall of 1.5 mm and repeat the duct on a 34 mm grid.
 
 ### Vary the width of a clipped rectangle
 
 Draw eight lines for each rectangle. Give all four corner cuts the same horizontal and vertical setbacks. A 6 × 3 mm clip works as well as a 4 × 4 mm clip. Keep the sides parallel to their matches. The cuts can change size from one section to the next. Draw two splines in one sketch through opposite straight-side midpoints, with each pair of controls at the same height. Pick that sketch under **Guide Rail**. The rails set the width and center. The depth and corner cuts interpolate between the sections. Leave enough space for a flat between the inside corners, including at the narrowest point between sketches.
 
-In [Nereid](../Examples/README.md#118-nereid-jet-bank), the inlet measures 20 × 24 mm with 4 mm cuts. The mouth measures 32 × 32 mm with 6 mm cuts. At Z = 48 mm, set `waist` to 52 mm. The outside section measures 52 × 28 mm with 5 mm cuts and a 2 mm wall. A loft made entirely of regular octagons follows the regular polygon rule below.
+In [Nereid](../Examples/collections/flow.md#118-nereid-jet-bank), the inlet measures 20 × 24 mm with 4 mm cuts. The mouth measures 32 × 32 mm with 6 mm cuts. At Z = 48 mm, set `waist` to 52 mm. The outside section measures 52 × 28 mm with 5 mm cuts and a 2 mm wall. A loft made entirely of regular octagons follows the regular polygon rule below.
 
 ### Guide a trapezoid with two splines
 
@@ -2291,7 +2291,7 @@ Start with two to eight convex sections of 4 to 16 sides. Give each section two 
 
 In one sketch, draw a guide through each end. Connect matching vertices or the same fraction along matching end edges. In each section, the line from one guide to the other must run parallel to the two flats. A perpendicular through its midpoint must cut both flats and the inset flats of a hollow duct. Match control heights and keep the corresponding corners on the same side of that midpoint at each station.
 
-The guides stretch the two flats as the duct turns. Leave room for both flats on the inside throughout the bend. In [Canopus](../Examples/README.md#129-canopus-offset-manifold), the mouth has a vertical side opposite a 3–4–5 slope. Change `flare` to narrow the middle without moving either mouth.
+The guides stretch the two flats as the duct turns. Leave room for both flats on the inside throughout the bend. In [Canopus](../Examples/collections/flow.md#129-canopus-offset-manifold), the mouth has a vertical side opposite a 3–4–5 slope. Change `flare` to narrow the middle without moving either mouth.
 
 ### Stretch a pointed hexagon with two guides
 
@@ -2299,39 +2299,39 @@ Use two to eight convex sections with 6 to 16 sides. Make each outline symmetric
 
 The two guides move the ends of each section independently. Only the two flats between the ends stretch. The slopes and offsets at each end still follow the sections. For a hollow loft, leave enough room for both inside flats, including at the narrowest point between stations.
 
-In [Alcyone](../Examples/README.md#125-alcyone-jet-crown), cut at **Z = 40 mm**. Set `flare` to **−8 mm**. Each opening narrows along its radial axis and keeps the same 12 mm outside depth.
+In [Alcyone](../Examples/collections/flow.md#125-alcyone-jet-crown), cut at **Z = 40 mm**. Set `flare` to **−8 mm**. Each opening narrows along its radial axis and keeps the same 12 mm outside depth.
 
 ### Shape a polygon with two guides
 
 For a variable section, draw two cubic splines in one sketch. At each end, the line between the two endpoints must cross the polygon center. Keep that direction constant and match the two control heights at each station. Select this sketch as **Guide Rail**. The loft varies the size of the whole regular polygon and offsets each inside flat by the requested wall thickness. Aligned squares follow the rectangle rules. [Twisted squares](#twist-a-polygon-loft) follow the regular polygon rules.
 
-Try the pentagons in [Atria](../Examples/README.md#74-atria-lantern). One spline meets a vertex, the other the midpoint of the opposite flat. The vertex is farther from the center. Change `waist` to set the center-to-flat distance at mid-height. At 15 mm, the inner flat sits 13.5 mm from the center.
+Try the pentagons in [Atria](../Examples/collections/products.md#74-atria-lantern). One spline meets a vertex, the other the midpoint of the opposite flat. The vertex is farther from the center. Change `waist` to set the center-to-flat distance at mid-height. At 15 mm, the inner flat sits 13.5 mm from the center.
 
 ### Bend a rectangular to round transition
 
 Choose two to eight parallel sections in order. Mix circles with sharp rectangles and keep the rectangles aligned. Pick one spline sketch under **Guide Rail**. The easiest connection runs from a side midpoint to the corresponding point on the circle. For example, match the right edge midpoint to the rightmost point of the circle. Each side maps to a 90° arc centered on its outward normal. For an off-center connection use the same fraction of the rectangle side and the arc’s straight chord, then project outward to the rim.
 
-Recreate a [Fornax](../Examples/README.md#53-fornax-intake-bank) runner with a 48 × 34 mm rectangle centered at the XY origin and a Ø30 mm circle centered at (36, 0) mm on a parallel plane 90 mm above it. On XZ, join (24, 0) to (51, 90) using controls (57, 30) and (18, 60). Select **Hollow Loft** and enter 1.5 mm. MacCad insets both end profiles and blends the inner wall along the same route. Inspect the changing wall in Section.
+Recreate a [Fornax](../Examples/collections/flow.md#53-fornax-intake-bank) runner with a 48 × 34 mm rectangle centered at the XY origin and a Ø30 mm circle centered at (36, 0) mm on a parallel plane 90 mm above it. On XZ, join (24, 0) to (51, 90) using controls (57, 30) and (18, 60). Select **Hollow Loft** and enter 1.5 mm. MacCad insets both end profiles and blends the inner wall along the same route. Inspect the changing wall in Section.
 
-For the [Sculptor Jet Ring](../Examples/README.md#90-sculptor-jet-ring), begin and end at Ø24 mm circles centered on X = 42 mm, Y = 0 at Z = 0 and 120 mm. Insert two 16 mm × `vane_width` rectangles centered at (64, 0) on Z = 40 and 80 mm. In XZ draw a cubic spline from (54, 0) to (54, 120), with controls at (81, 40) and (81, 80). It meets both right edge midpoints at X = 72 mm. Use a 2 mm wall and repeat the hollow vane eight times around Z.
+For the [Sculptor Jet Ring](../Examples/collections/surface.md#90-sculptor-jet-ring), begin and end at Ø24 mm circles centered on X = 42 mm, Y = 0 at Z = 0 and 120 mm. Insert two 16 mm × `vane_width` rectangles centered at (64, 0) on Z = 40 and 80 mm. In XZ draw a cubic spline from (54, 0) to (54, 120), with controls at (81, 40) and (81, 80). It meets both right edge midpoints at X = 72 mm. Use a 2 mm wall and repeat the hollow vane eight times around Z.
 
 ### Control a sharp transition with paired guides
 
 Draw two splines connecting the opposite side midpoints of a sharp rectangle to the ends of the corresponding circle diameter. Use one guide sketch, matching control heights and parallel section planes. The separation of the splines controls the outside span. MacCad blends the other axis from the flat sides to circular quarters. With **Hollow Loft**, the opening is inset at both ends and follows the varying span. Inspect the blended wall between the ends in Section.
 
-In [Hadar](../Examples/README.md#76-hadar-air-scoop), a 108 × 42 mm rectangular intake feeds a Ø40 mm outlet. Change `mid_width` to widen the middle from 44 to 100 mm. Both edges move 28 mm from their original positions. The section stays centered at X = 18 mm.
+In [Hadar](../Examples/collections/surface.md#76-hadar-air-scoop), a 108 × 42 mm rectangular intake feeds a Ø40 mm outlet. Change `mid_width` to widen the middle from 44 to 100 mm. Both edges move 28 mm from their original positions. The section stays centered at X = 18 mm.
 
 ### Guide a rounded rectangle to a circle
 
 Use **Model → Loft** with two parallel sections in either order. For a simple guide, join the midpoint of a straight side of the rounded rectangle to the circle point facing the same direction. For a corner guide, use a point on a rounded corner and the point at the same angle on the circle. The four straight sides taper to points. Every intermediate section parallel to the ends retains four circular corner arcs.
 
-To try one [Draco](../Examples/README.md#59-draco-bellmouth-array) duct, draw a Ø18 mm circle centered at (52, 0) on XY. At Z = 84 mm center a 30 × 22 mm rounded rectangle with 6 mm corner radii at (74, 0). On XZ, draw a cubic spline from (61, 0) to (89, 84) with controls near (94.333, 28) and (103.667, 56). Select that sketch as **Guide Rail**. Set **Hollow Loft** to 2 mm. The XY section at Z = 42 mm has a 24 × 20 mm outside profile with 7.5 mm corner radii.
+To try one [Draco](../Examples/collections/surface.md#59-draco-bellmouth-array) duct, draw a Ø18 mm circle centered at (52, 0) on XY. At Z = 84 mm center a 30 × 22 mm rounded rectangle with 6 mm corner radii at (74, 0). On XZ, draw a cubic spline from (61, 0) to (89, 84) with controls near (94.333, 28) and (103.667, 56). Select that sketch as **Guide Rail**. Set **Hollow Loft** to 2 mm. The XY section at Z = 42 mm has a 24 × 20 mm outside profile with 7.5 mm corner radii.
 
 ### Flatten a duct between round ports
 
 One guide can carry a hollow passage through two to eight rounded rectangles and circles. Use aligned profiles. Connect the straight side midpoints to the corresponding circle points or follow matching angles on the corner arcs.
 
-In [Reticulum](../Examples/README.md#88-reticulum-ribbon-cooler), each end is a 24 mm diameter circle centered at the origin of its YZ sketch. Put the ends at X = 0 and 120 mm. Add the following two rounded rectangles, centered at Y = 0. All dimensions are in millimeters.
+In [Reticulum](../Examples/collections/cooling.md#88-reticulum-ribbon-cooler), each end is a 24 mm diameter circle centered at the origin of its YZ sketch. Put the ends at X = 0 and 120 mm. Add the following two rounded rectangles, centered at Y = 0. All dimensions are in millimeters.
 
 | X | Center Z | Width | Height | Corner radius |
 | ---: | ---: | ---: | ---: | ---: |
@@ -2344,7 +2344,7 @@ Draw the upper guide on XZ through (0, 12) and (120, 12), with controls at (40, 
 
 Join opposite straight-side midpoints to the matching ends of a circle diameter. Draw both splines in one sketch and match the heights of their controls. The distance between the guides controls the section width or depth. The perpendicular dimension and corner radius interpolate between the ends. Leave room for the straight sides until they shrink to points at the circle.
 
-In [Cetus](../Examples/README.md#75-cetus-twin-intake), the 40 × 48 mm ports have 7 mm corners. The outlet diameter is 34 mm. Halfway up, the outside depth is 41 mm and the outside corners have a 12 mm radius. Changing `mid_width` changes only the width there. Try a **64 mm** width, then inspect the inside corners at **Z = 48 mm**. Their radius stays at 10 mm.
+In [Cetus](../Examples/collections/flow.md#75-cetus-twin-intake), the 40 × 48 mm ports have 7 mm corners. The outlet diameter is 34 mm. Halfway up, the outside depth is 41 mm and the outside corners have a 12 mm radius. Changing `mid_width` changes only the width there. Try a **64 mm** width, then inspect the inside corners at **Z = 48 mm**. Their radius stays at 10 mm.
 
 ### Straight transitions and hollow sections
 
@@ -2369,7 +2369,7 @@ Sketch a single arc for the entire bend. Use a 180° turn for a U-shaped return 
 
 Keep the outside of the section clear of the center of curvature. On a long bend, also check that the outlet clears the inlet and that the end faces stay distinct along the inside wall. For an open tube, turn on **Hollow tube** in Sweep. The separate [Shell](#open-a-curved-elbow) operation for opening the side of an existing hollow bend still requires a turn under 180°.
 
-In [Elnath Cooling Plate](../Examples/README.md#155-elnath-cooling-plate) each pipe follows one 300° arc. Its section starts partway along the path, so moving the starting position trims the inlet while leaving the far end in place. See [Sweep through MCP](mcp.md#sweep-a-section-along-a-route).
+In [Elnath Cooling Plate](../Examples/collections/cooling.md#155-elnath-cooling-plate) each pipe follows one 300° arc. Its section starts partway along the path, so moving the starting position trims the inlet while leaving the far end in place. See [Sweep through MCP](mcp.md#sweep-a-section-along-a-route).
 
 ### Choose which side of the sweep section grows
 
@@ -2383,17 +2383,17 @@ Turn on **Hollow tube** or **Hollow duct**, enter the total thickness, and choos
 
 Inward is the default for existing sweeps. The same choices apply to rectangular, rounded and convex polygonal ducts. Check the live inside and outside dimensions or shortest polygon edges. Preview the entire route, since a wider tube may run out of room around a bend.
 
-[Aries Return Bend](../Examples/README.md#146-aries-return-bend) uses all three placements along concentric return paths. Change one wall thickness to see the two gaps narrow together. The [MCP guide](mcp.md#sweep-a-section-along-a-route) covers the same wall settings.
+[Aries Return Bend](../Examples/collections/surface.md#146-aries-return-bend) uses all three placements along concentric return paths. Change one wall thickness to see the two gaps narrow together. The [MCP guide](mcp.md#sweep-a-section-along-a-route) covers the same wall settings.
 
 ### Sweep a polygonal tube
 
 Draw one convex loop of 3 to 16 straight sides. Every corner must turn outward. Place the average of the corner coordinates on the path endpoint. For a trapezoid, put the midpoint between its two parallel edge centers on the path. An inward wall offsets each side toward the center by the wall thickness. Leave at least 0.001 mm on every inside edge.
 
-In [Izar](../Examples/README.md#115-izar-radial-diffuser) the trapezoid has parallel sides 21 and 11 mm tall, spaced 10 mm apart. Its inclined roof follows a 75° arc. Increasing `duct_wall` from 1.25 to 2.75 mm narrows the passage between the upright walls from 7.5 to 4.5 mm.
+In [Izar](../Examples/collections/flow.md#115-izar-radial-diffuser) the trapezoid has parallel sides 21 and 11 mm tall, spaced 10 mm apart. Its inclined roof follows a 75° arc. Increasing `duct_wall` from 1.25 to 2.75 mm narrows the passage between the upright walls from 7.5 to 4.5 mm.
 
 For equal sides, use **Regular Polygon**. The orientation of the flats comes from the sketch. For a hollow duct, MacCad measures the wall at right angles to each flat. With an inward wall, an even-sided polygon loses twice the wall thickness across opposing flats. Keep the inward offset below the center-to-flat distance and allow enough room for the widest outside corner on a bend.
 
-Try [Corona](../Examples/README.md#108-corona-tube-bank). Change `tube_wall` to 3 mm and use **Front** to compare the hexagonal and octagonal openings. The outside still measures 14 mm across the flats. The opening measures 8 mm.
+Try [Corona](../Examples/collections/cooling.md#108-corona-tube-bank). Change `tube_wall` to 3 mm and use **Front** to compare the hexagonal and octagonal openings. The outside still measures 14 mm across the flats. The opening measures 8 mm.
 
 If a section loses its endpoint, select it in the navigator and choose **Replace Reference**. Pick another earlier path segment, then use **Open Sketch** and **Finish Sketch** to keep the existing section geometry on the new plane.
 

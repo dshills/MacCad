@@ -12,15 +12,15 @@ For joints, open **Model → Assembly Motion…**. Each joint moves a body and t
 
 | Relationship | Motion | Example |
 | --- | --- | --- |
-| Fixed | Keep two faces aligned as their parent moves | [Lyra Transfer Arm](../Examples/README.md#23-lyra-transfer-arm) |
-| Hinge | Rotate around the fixed face normal | [Circinus Rotary Dial](../Examples/README.md#66-circinus-rotary-dial) |
-| Slider | Translate along the fixed face normal | [Acrux Incline Gauge](../Examples/README.md#128-acrux-incline-gauge) |
+| Fixed | Keep two faces aligned as their parent moves | [Lyra Transfer Arm](../Examples/collections/mechanisms.md#23-lyra-transfer-arm) |
+| Hinge | Rotate around the fixed face normal | [Circinus Rotary Dial](../Examples/collections/clocks.md#66-circinus-rotary-dial) |
+| Slider | Translate along the fixed face normal | [Acrux Incline Gauge](../Examples/collections/inspection.md#128-acrux-incline-gauge) |
 | Helical | Rotate and advance the same body together | [Carina Helical Dial](../Examples/132%20Carina%20Helical%20Dial.maccad) |
 | Cylindrical | Slide and spin independently around one axis | [Lacerta focus barrel](#move-independent-axes) |
 | Pin-Slot | Travel along a straight slot and spin about its pin | [Lacerta saddle](#move-independent-axes) |
 | Planar | Slide in two directions and rotate in the plane | [Lacerta carriage](#move-independent-axes) |
 | Ball | Aim a body about a single pivot with yaw, pitch and roll | [Lacerta objective](#move-independent-axes) |
-| Screw Drive | Rotate a modeled lead screw while its matching nut translates | [Meridian Screw Lift](../Examples/README.md#try-the-meridian-screw-lift) |
+| Screw Drive | Rotate a modeled lead screw while its matching nut translates | [Meridian Screw Lift](../Examples/collections/mechanisms.md#try-the-meridian-screw-lift) |
 
 ## Build a subassembly
 
@@ -41,7 +41,7 @@ For automation, read `maccad_list_components`, then preview `maccad_nest_compone
 
 ## Link dimensions between designs
 
-Use [Kraz](../Examples/README.md#234-kraz-adapter) with [Chertan](../Examples/README.md#233-chertan-fixture-plate) to try a supplier change. Open a duplicate of each package. Kraz follows three dimensions on the front face. The back pattern and the two sets of fixed inspection pins remain independent.
+Use [Kraz](../Examples/collections/hardware.md#234-kraz-adapter) with [Chertan](../Examples/collections/fixtures.md#233-chertan-fixture-plate) to try a supplier change. Open a duplicate of each package. Kraz follows three dimensions on the front face. The back pattern and the two sets of fixed inspection pins remain independent.
 
 1. In Chertan, change **Model → Parameters… → pitch_diameter_1** from **78** to **78.2 mm** and apply.
 2. In Kraz, choose **Model → Linked Dimensions…** and select **front_pitch**. Check the current and proposed sizes. Choose **Refresh All from Source** to preview the three links together. Apply the plan in the workspace.
@@ -57,7 +57,7 @@ Updates require a refresh. Opening a model uses the last accepted values and nev
 
 Use the shaft centers of a gearbox to set the width of a fixture plate. Keep 30 mm of plate beyond the centers at each end. The fixture can follow the gears even when the gear train has no named dimension for the full shaft spacing.
 
-1. Open disposable copies of [205 Monarch Change Gear Train](../Examples/README.md#205-monarch-change-gear-train) and [233 Chertan Fixture Plate](../Examples/README.md#233-chertan-fixture-plate).
+1. Open disposable copies of [205 Monarch Change Gear Train](../Examples/collections/lathe.md#205-monarch-change-gear-train) and [233 Chertan Fixture Plate](../Examples/collections/fixtures.md#233-chertan-fixture-plate).
 2. In Chertan, choose **Model → Linked Dimensions… → blank_width**. Select Monarch as the source design and choose **Assembly geometry**.
 3. Choose **Center spacing in plane**, normal **Z**, then **Input shaft** and **Output shaft**. The projected center spacing is **120 mm**. Enter **60** in **Then add**, preview and apply the link. The plate stays **180 mm** wide.
 4. In Monarch, change `gear_module` from **2 mm** to **2.5 mm**. In Chertan, reopen the link. The measurement is now **150 mm** and the proposed width is **210 mm**. Choose **Refresh All from Source** and inspect the preview. Apply to accept all changes in one undo step.
@@ -82,7 +82,7 @@ The link remembers body IDs, so a rename will not break it. If a body disappears
 
 Make a clearance profile for Monarch’s output shaft. The sketch follows both the position and diameter of the shaft. Your machining allowance stays local.
 
-1. In a fresh copy of [205 Monarch Change Gear Train](../Examples/README.md#205-monarch-change-gear-train), select **Output shaft**. Create a blank design and choose **Model → Linked Dimensions… → Project profile**.
+1. In a fresh copy of [205 Monarch Change Gear Train](../Examples/collections/lathe.md#205-monarch-change-gear-train), select **Output shaft**. Create a blank design and choose **Model → Linked Dimensions… → Project profile**.
 2. Choose Monarch and **Output shaft**. Select **Shaft circle**, **XY**, offset **−1 mm**, prefix `pilot` and **0.5 mm** clearance per side. Preview and apply. Extrude the new profile **4 mm** as a separate body.
 3. In Monarch, change `gear_module` from **2 mm** to **2.5 mm**. In the new design, open **Linked Dimensions** and select `pilot_diameter`. Choose **Refresh All from Source**, preview and apply. The extrusion moves from **X = 60 mm** to **75 mm** and grows from **Ø12 mm** to **Ø14.75 mm**.
 4. Change `pilot_clearance` in **Parameters** to **0.25 mm**. The diameter drops to **14.25 mm** at the new center. Save both designs. Reopening the destination alone retains the accepted profile.
@@ -130,7 +130,7 @@ To compare with the shaft exercise, choose the **Output gear** edge at **5.6 mm*
 
 Change a journal and see which bearing seats and drawings need attention. The sidebar scans after edits even if the document has no saved checks. Click the advisory line to review nominal fits, thin stock, rebuild issues and associated drawings. The switch pauses automatic checks in all windows. You can still run **Model → Design Checks** manually.
 
-Try [Atlas Bearing Cartridge](../Examples/README.md#236-atlas-bearing-cartridge) on a copy. Save an assembly drawing, edit the first sketch and change the spindle’s outer radius from 20 to 17.5 mm. Two 40 mm bearings now surround a 35 mm spindle. A 6207 has a matching bore, but a different outside diameter, width and load rating. Check the housing and application before substituting it. Open **Review design** and select a journal diameter. On Atlas, preview 40 mm nominal or trial diameters of 39.98 and 39.96 mm. Cancel before trying the next one. MacCad rechecks the journal and saved requirements before accepting the preview. Use **Undo** to restore the cartridge after the exercise.
+Try [Atlas Bearing Cartridge](../Examples/collections/hardware.md#236-atlas-bearing-cartridge) on a copy. Save an assembly drawing, edit the first sketch and change the spindle’s outer radius from 20 to 17.5 mm. Two 40 mm bearings now surround a 35 mm spindle. A 6207 has a matching bore, but a different outside diameter, width and load rating. Check the housing and application before substituting it. Open **Review design** and select a journal diameter. On Atlas, preview 40 mm nominal or trial diameters of 39.98 and 39.96 mm. Cancel before trying the next one. MacCad rechecks the journal and saved requirements before accepting the preview. Use **Undo** to restore the cartridge after the exercise.
 
 Suggestions require one identifiable extruded circle with a directly editable radius and matching measured seats. Formula-driven radii, projected edges and ambiguous profiles need manual review. The clearance trials illustrate the screening range. Establish application-specific fit and manufacturing tolerances independently.
 
@@ -140,7 +140,7 @@ The advisory screen checks labeled catalog bores on coaxial cylindrical journals
 
 ## Review design checks
 
-Before changing a part, see which fits and motions the model needs to preserve. Open a copy of [Janus](../Examples/README.md#230-janus-captive-slide) and choose **Model → Design Checks…**. MacCad runs the checks saved in the document. The left side counts a check as passed only when the nominal design and every tested limit pass.
+Before changing a part, see which fits and motions the model needs to preserve. Open a copy of [Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide) and choose **Model → Design Checks…**. MacCad runs the checks saved in the document. The left side counts a check as passed only when the nominal design and every tested limit pass.
 
 [![Janus removal steps and selectable key widths in Design Checks](screenshots/janus-design-checks.png)](screenshots/janus-design-checks.png)
 
@@ -157,7 +157,7 @@ For an assembly without saved checks, the same command checks all active bodies 
 
 ## Move independent axes
 
-Open [Lacerta Optical Stage](../Examples/README.md#219-lacerta-optical-stage) and choose **Model → Assembly Motion…**. Select **Traverse slot**, change **U travel** from **13 mm** to **−13 mm** and choose **Preview**. The brass saddle and lens move 26 mm along the blue guide. Change **Spin** to **0°** to square the saddle without affecting its location. Choose **Apply** to save both changes as one edit.
+Open [Lacerta Optical Stage](../Examples/collections/products.md#219-lacerta-optical-stage) and choose **Model → Assembly Motion…**. Select **Traverse slot**, change **U travel** from **13 mm** to **−13 mm** and choose **Preview**. The brass saddle and lens move 26 mm along the blue guide. Change **Spin** to **0°** to square the saddle without affecting its location. Choose **Apply** to save both changes as one edit.
 
 For a new joint, choose **Add Joint**, pick the fixed and moving faces and choose **Fixed Edge** to orient the joint. At zero the face centers coincide, the normals oppose and the edge directions align. U follows the fixed edge. V lies 90° counterclockwise from U as seen from outside the fixed face.
 
@@ -183,7 +183,7 @@ On the original example, choose **Adaptive** with **Minimum gap** at **0 mm**. T
 
 ### Drive a cam follower
 
-Give the red sleeve of [Mirzam](../Examples/README.md#224-mirzam-slotted-crank) a 4.8 mm lift. A harmonic cam brings the sleeve to rest at both ends. A linear spring pulls it back toward its neutral position.
+Give the red sleeve of [Mirzam](../Examples/collections/mechanisms.md#224-mirzam-slotted-crank) a 4.8 mm lift. A harmonic cam brings the sleeve to rest at both ends. A linear spring pulls it back toward its neutral position.
 
 [![Mirzam’s sleeve at the 6 mm stop with a live cam trace, −24 N spring force and 0.0576 J stored energy](../Examples/screenshots/224-mirzam-follower.webp)](../Examples/screenshots/224-mirzam-follower.webp)
 
@@ -200,7 +200,7 @@ Choose **Model → Assembly Constraints** to connect rigid groups, including clo
 
 ### Measure bump steer on Ascari
 
-Open a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension) in Model. Choose **Model → Suspension Study**. Look down the length of the car and press **Cycle**. The front wheels travel in opposite directions. The wishbones rotate, the steering links follow the uprights and the pushrods turn the rockers. **Pause** freezes the pose. **Reset** returns to ride height with straight steering.
+Open a copy of [Ascari](../Examples/collections/transport.md#270-ascari-front-suspension) in Model. Choose **Model → Suspension Study**. Look down the length of the car and press **Cycle**. The front wheels travel in opposite directions. The wishbones rotate, the steering links follow the uprights and the pushrods turn the rockers. **Pause** freezes the pose. **Reset** returns to ride height with straight steering.
 
 [![Ascari in the Paddock exploded view](../Examples/screenshots/270-paddock.webp)](../Examples/screenshots/270-paddock.webp)
 
@@ -215,7 +215,7 @@ Open a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension) in Mo
 
 ### Read roll center, wheel rate and anti-dive
 
-Open a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension), choose **Model → Suspension Study** and reset to straight steering. Use **Trails** in front view. The dashed lines run from the tire contact patches to a white roll center marker. The vertical arrows show relative wheel forces. The larger absolute force fills one tire radius, so read **Wheel N** for the actual magnitudes.
+Open a copy of [Ascari](../Examples/collections/transport.md#270-ascari-front-suspension), choose **Model → Suspension Study** and reset to straight steering. Use **Trails** in front view. The dashed lines run from the tire contact patches to a white roll center marker. The vertical arrows show relative wheel forces. The larger absolute force fills one tire radius, so read **Wheel N** for the actual magnitudes.
 
 - Drag the heave graph from zero to **+25 mm**. Roll center height falls from **74.34 to 38.04 mm** above the line joining the tire patches. Move one wheel by itself to see lateral migration. Each patch sits at the bottom of the wheel’s center circle. For each side, slice both wishbone planes through the patch in front view. Draw a line from the patch through the intersection of these two projected arms. Where the left and right lines meet is the geometric roll center.
 - Graph **Camber gain** to see the local change in degrees per mm of bump at a fixed rack. At ride height the gain is **−0.0204°/mm**. **Wheel rate** rises from **23.69 to 26.58 N/mm** in the same stroke. This is the spring rate times the squared motion ratio while the spring carries load. It excludes damping, tire compliance and the geometric stiffness from varying leverage under preload.
@@ -225,7 +225,7 @@ Through [MCP](mcp.md#study-bump-steer-through-mcp), call `maccad_suspension` wit
 
 ### Check the gap between suspension poses
 
-On [Ascari](../Examples/README.md#270-ascari-front-suspension), choose **Model → Suspension Study**. Reset, expand **Measure solids at this pose** and select **R · racing slick** and the second **Carbon endplate** (right front wing). Under **Continuous clearance**, enter **25 mm** as the threshold. Keep travel at **±25 mm**, steering centered and **21 keys**. Click **Check full travel**. Expect **Clear throughout**. Try **300 mm** to see a shortfall. **Show threshold pose** moves to the observed shortfall with tire **Stop** turned off.
+On [Ascari](../Examples/collections/transport.md#270-ascari-front-suspension), choose **Model → Suspension Study**. Reset, expand **Measure solids at this pose** and select **R · racing slick** and the second **Carbon endplate** (right front wing). Under **Continuous clearance**, enter **25 mm** as the threshold. Keep travel at **±25 mm**, steering centered and **21 keys**. Click **Check full travel**. Expect **Clear throughout**. Try **300 mm** to see a shortfall. **Show threshold pose** moves to the observed shortfall with tire **Stop** turned off.
 
 The continuous check covers one selected pair on a prescribed heave path. It solves equal wheel heights at the keys and moves both lower arms linearly in angle between adjacent keys. At every probe the linkage closes and MacCad measures the actual rigid solids. An interval is clear only when the gap exceeds the requested clearance plus bounds on how far both solids can move. Otherwise the interval is subdivided. Near grazing, a toggle or a tight gap, increase the probe budget or narrow the travel. **Unresolved** leaves part of the path unchecked. Changing the key count changes the path slightly. This check is independent of tire **Stop**, which still checks sampled poses against an envelope.
 
@@ -233,7 +233,7 @@ Use `maccad_suspension` with `action: "continuous"`, the document and revision, 
 
 ### Close a four-bar linkage
 
-Open a copy of [Rivola](../Examples/README.md#271-rivola-four-bar), recall **Rivola** and return to Model. Choose **Assembly Constraints…**. The diagram shows the two grounded pivots as squares and the three moving groups as numbered links. Each group can contain several bodies. Motion keeps the group's collars, pins and inlays together.
+Open a copy of [Rivola](../Examples/collections/mechanisms.md#271-rivola-four-bar), recall **Rivola** and return to Model. Choose **Assembly Constraints…**. The diagram shows the two grounded pivots as squares and the three moving groups as numbered links. Each group can contain several bodies. Motion keeps the group's collars, pins and inlays together.
 
 ![Four hinged joints and three moving rigid groups](../Examples/screenshots/271-linkage.png)
 
@@ -249,7 +249,7 @@ The solver works on all the links together. A drag requests a reachable position
 
 ## Move a joint by hand
 
-Open a copy of [215 Saros Crank](../Examples/README.md#215-saros-crank). Turn the red grip through a quarter circle. The grip, its post and the crank move together around the small bore while the gear stack stays put.
+Open a copy of [215 Saros Crank](../Examples/collections/clocks.md#215-saros-crank). Turn the red grip through a quarter circle. The grip, its post and the crank move together around the small bore while the gear stack stays put.
 
 [![The Saros crank after a quarter turn, with Move Joint controls in the inspector](../Examples/screenshots/215-saros-move-joint.webp)](../Examples/screenshots/215-saros-move-joint.webp)
 
@@ -260,15 +260,15 @@ Open a copy of [215 Saros Crank](../Examples/README.md#215-saros-crank). Turn th
 
 | Try this mechanism | What moves |
 | --- | --- |
-| [Acrux incline gauge](../Examples/README.md#128-acrux-incline-gauge) | Drag the arrow along the incline. **Climb** stops at 24 and 74 mm. |
-| [Carina helical dial](../Examples/README.md#132-carina-helical-dial) | Turn from 90° to 180°. The dial rotates a quarter turn and rises 3 mm. |
-| [Meridian screw lift](../Examples/README.md#try-the-meridian-screw-lift) | Drag the nut or turn the handwheel. Going from −360° to 0° moves the nut, guard and carriage 10 mm along the shaft. |
+| [Acrux incline gauge](../Examples/collections/inspection.md#128-acrux-incline-gauge) | Drag the arrow along the incline. **Climb** stops at 24 and 74 mm. |
+| [Carina helical dial](../Examples/collections/clocks.md#132-carina-helical-dial) | Turn from 90° to 180°. The dial rotates a quarter turn and rises 3 mm. |
+| [Meridian screw lift](../Examples/collections/mechanisms.md#try-the-meridian-screw-lift) | Drag the nut or turn the handwheel. Going from −360° to 0° moves the nut, guard and carriage 10 mm along the shaft. |
 
 Move Joint previews one saved motion at a time. Switching joints drops the uncommitted pose. For a moving branch with dependent alignment constraints, use **Assembly Motion…** to solve each position. Use [Motor Drive](#run-a-motor-drive) to play a transmission.
 
 ### Stop at contact
 
-Open [Saros Contact Stop](../Examples/README.md#220-saros-contact-stop), choose **Model → Move Joint** and enable **Stop at contact**. Enter **180°**. The grip should stop at the trip pin even though it would clear the pin at 180°. Drag back toward the white start mark to release it. Try **Cycle** for the same stop during playback.
+Open [Saros Contact Stop](../Examples/collections/clocks.md#220-saros-contact-stop), choose **Model → Move Joint** and enable **Stop at contact**. Enter **180°**. The grip should stop at the trip pin even though it would clear the pin at 180°. Drag back toward the white start mark to release it. Try **Cycle** for the same stop during playback.
 
 Toggling the option restores the saved position. The first move in each direction checks the path to that travel limit, including hidden solids. The preview waits for this check, then reuses the verified range for dragging, typed targets and cycling. An orange contact stop identifies the limiting bodies and, when measurable, their gap at the retained position. An unresolved interval also stops motion, without claiming a collision. **Apply** stores the retained position and **Cancel** restores the original pose.
 
@@ -276,7 +276,7 @@ With contact stops off, releasing the mouse checks only the stopped pose. Use [C
 
 ## Smart joints
 
-Open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Recall **Crank travel** and open **Model → Assembly Motion…**. Choose **Crank swing** and expand **Suggested joints**. The shaft passes through a bore offset from the center of the arm. Change **Angle** to **90°** and preview to see the grip follow the arm around that bore.
+Open a copy of [Saros Crank](../Examples/collections/clocks.md#215-saros-crank). Recall **Crank travel** and open **Model → Assembly Motion…**. Choose **Crank swing** and expand **Suggested joints**. The shaft passes through a bore offset from the center of the arm. Change **Angle** to **90°** and preview to see the grip follow the arm around that bore.
 
 [![The Saros crank inspector shows two 9 mm rims, their seat coordinates and the one remaining rotation](screenshots/saros-smart-joint.png)](screenshots/saros-smart-joint.png)
 
@@ -293,9 +293,9 @@ Use a disposable copy and the original dimensions. In **Assembly Motion**, choos
 
 | Example and joint to remove | Fixed Body | Moving Body | Match to choose |
 | --- | --- | --- | --- |
-| [Saros Crank](../Examples/README.md#215-saros-crank) · Crank swing | Crank spindle | Pierced crank | Ø9 mm hinge at −4.6 mm axial offset |
-| [Alhena](../Examples/README.md#216-alhena-gear-cluster) · Mesh · Output wheel | Center wheel | Output wheel | Gear Mesh at 72 mm centers |
-| [Capella](../Examples/README.md#217-capella-bearing-carrier) · Socket B | Carrier | East screw | Fastener at (30, 0, 10) mm |
+| [Saros Crank](../Examples/collections/clocks.md#215-saros-crank) · Crank swing | Crank spindle | Pierced crank | Ø9 mm hinge at −4.6 mm axial offset |
+| [Alhena](../Examples/collections/gears.md#216-alhena-gear-cluster) · Mesh · Output wheel | Center wheel | Output wheel | Gear Mesh at 72 mm centers |
+| [Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier) · Socket B | Carrier | East screw | Fastener at (30, 0, 10) mm |
 
 The moving part returns to its original location. In Capella, **Socket A** still occupies the west seat, so only the east seat should appear for the screw.
 
@@ -313,9 +313,9 @@ The six marks count independent motions relative to the fixed body. **U** and **
 | Gear Mesh | Center the face widths, set pitch distance and turn a tooth into a gap. | None independent of the driver |
 | Fastener | Center a socket screw in a hole and seat the underside of the head. | None |
 
-**Gears.** Start with two native gears near the desired line of centers. Choose the driver first. Match module, pressure angle, tooth style and absolute helix angle. External gears need opposite hands. A ring and pinion need the same hand. Automatic spacing requires zero profile shift. Try changing [Alhena](../Examples/README.md#216-alhena-gear-cluster) from 28 to 34 output teeth and inspect the 78 mm center distance. For timed playback use [Motor Drive](#run-a-motor-drive).
+**Gears.** Start with two native gears near the desired line of centers. Choose the driver first. Match module, pressure angle, tooth style and absolute helix angle. External gears need opposite hands. A ring and pinion need the same hand. Automatic spacing requires zero profile shift. Try changing [Alhena](../Examples/collections/gears.md#216-alhena-gear-cluster) from 28 to 34 output teeth and inspect the 78 mm center distance. For timed playback use [Motor Drive](#run-a-motor-drive).
 
-**Bearings and screws.** Use parallel ends with complete circular boundaries. In [Capella](../Examples/README.md#217-capella-bearing-carrier), compare the fixed sleeve with the concentric spindle. For a socket screw, choose the plate first and the screw second. MacCad skips occupied seats and recalculates shank depth when length changes. Check the surrounding solids and the far side of the hole in Preview.
+**Bearings and screws.** Use parallel ends with complete circular boundaries. In [Capella](../Examples/collections/hardware.md#217-capella-bearing-carrier), compare the fixed sleeve with the concentric spindle. For a socket screw, choose the plate first and the screw second. MacCad skips occupied seats and recalculates shank depth when length changes. Check the surrounding solids and the far side of the hole in Preview.
 
 **Conflicts.** Each moving body takes one placement relationship. Edit its existing joint to change how it moves. To break a cycle, choose a reference outside the moving body’s followers. If two screw joints name the same seat, choose a different hole for one screw. A shaft larger than its bore requires a dimension change. Review a failed joint before moving its followers.
 
@@ -326,7 +326,7 @@ The six marks count independent motions relative to the fixed body. **U** and **
 Use **Assembly Motion** when you want to move existing parts through a range and check the space they sweep. Use **Model → Parameters…** when changing the mechanism also changes its geometry.
 
 - **Turn and lift one part.** In [Carina](#turn-and-lift-the-carina-dial), a helical joint turns the rotor and lifts it along the same axis. Change **Lead** to change the distance traveled per revolution.
-- **Turn one part to move another.** In [Meridian](../Examples/README.md#try-the-meridian-screw-lift), preview **Screw Angle** from −360° to 0°. The screw rotates while the nut and carriage drop 10 mm. See [how to connect a screw drive](solid-modeling.md#drive-a-lead-screw-and-nut).
+- **Turn one part to move another.** In [Meridian](../Examples/collections/mechanisms.md#try-the-meridian-screw-lift), preview **Screw Angle** from −360° to 0°. The screw rotates while the nut and carriage drop 10 mm. See [how to connect a screw drive](solid-modeling.md#drive-a-lead-screw-and-nut).
 - **Rebuild a gear train at a chosen angle.** In [Ankaa](whats-new.md#check-a-planetary-drive), `sun_angle` drives tooth phases through formulas. Use [Check Groups](inspection-and-exchange.md#compare-groups-of-bodies) at each position of interest. Changing a parameter does not run a travel check between positions.
 
 For a physical winding, use [Helical Coil](solid-modeling.md#wind-a-helical-coil). To place successive copies of a part around an axis at different heights, use [Helical Body Pattern](solid-modeling.md#pattern-bodies-along-a-helix).
@@ -370,13 +370,13 @@ To define the relationship, use [joint face selectors](mcp.md#define-and-edit-as
 
 [Atlas](mechanical-design.md#try-the-mechanism) shows the new **Worm wheel** stage. Drive an external gear from a native lead screw on a perpendicular, offset axis. The screw’s hand, starts and the gear’s tooth count determine the signed ratio. The relationship drives motion without validating tooth contact.
 
-Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive) and click **Play Drive**. At **30 RPM** the spindle makes three turns in six seconds and the carriage advances **24 mm**. In 0.7.0, use the slider and **Close** in the Motor Drive panel. In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), the model fills the window.
+Open a copy of [Monarch Open Drive](../Examples/collections/lathe.md#209-monarch-open-drive) and click **Play Drive**. At **30 RPM** the spindle makes three turns in six seconds and the carriage advances **24 mm**. In 0.7.0, use the slider and **Close** in the Motor Drive panel. In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), the model fills the window.
 
 [Measure clearance during a drive](mcp.md#check-a-running-gear-mesh) through MCP. Choose two bodies and a time range, or check one tooth pitch on a saved gear pair. Use the returned motor position to inspect the closest sampled gap.
 
 ### Find a tight spot during a turn
 
-Open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge). Its steel pin passes a rounded corner less than a quarter millimeter away.
+Open [Pyxis Corner Gauge](../Examples/collections/inspection.md#91-pyxis-corner-gauge). Its steel pin passes a rounded corner less than a quarter millimeter away.
 
 1. Choose **Motion → Edit Motor Drive → Clearance**. Pyxis recalls **Orbit pin** and **Radius stop** from the saved full-turn check. The 0.10 mm minimum clears.
 2. Enter **0.13** in **Min mm** and choose **Check Full Drive**. The motor pauses near 98.44° with a measured gap of about 0.12532 mm. This misses the requested minimum while still leaving space between the parts.
@@ -388,13 +388,13 @@ The graph shows measured gaps across the selected travel. Dashed lines mark your
 
 **Stages → Check for Collisions** offers [sampled and continuous checks](#check-for-collisions) across the assembly. **Clearance** follows one pair between positions and treats contact as a failure. Select a moving part or a follower, then any other body, including a hidden one. Leave **Max mm** blank to check just the lower limit. Use **Save Check** to keep a full-drive result as a requirement or [set the same limits through MCP](mcp.md#check-clearance-between-motor-positions).
 
-For a check that covers a complete orbit, open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive) and choose **Motion → Edit Motor Drive → Clearance**. The first planet can spin and orbit without moving along Z. Its bottom face stays **4 mm** above the back plate. MacCad uses that separation to verify the **3.9 mm** minimum between the two measured endpoints. The separation sets a lower bound. A maximum gap can still require more measurements.
+For a check that covers a complete orbit, open [Hyperion](../Examples/collections/gears.md#229-hyperion-planetary-drive) and choose **Motion → Edit Motor Drive → Clearance**. The first planet can spin and orbit without moving along Z. Its bottom face stays **4 mm** above the back plate. MacCad uses that separation to verify the **3.9 mm** minimum between the two measured endpoints. The separation sets a lower bound. A maximum gap can still require more measurements.
 
 ![Hyperion’s fixed Z separation during one orbit](screenshots/hyperion-plate-gap.png)
 
 ### Check a spindle journal through two turns
 
-Open a copy of [Achernar Spindle](../Examples/README.md#225-achernar-spindle) and choose **Motion → Edit Motor Drive → Clearance**. The journal has a 40 mm outside diameter and turns in a 40.06 mm bronze liner. Half the diameter difference gives **0.030 mm** radial clearance.
+Open a copy of [Achernar Spindle](../Examples/collections/machine-tools.md#225-achernar-spindle) and choose **Motion → Edit Motor Drive → Clearance**. The journal has a 40 mm outside diameter and turns in a 40.06 mm bronze liner. Half the diameter difference gives **0.030 mm** radial clearance.
 
 ![The measured gap inside the green band between 0.015 and 0.045 mm](screenshots/achernar-running-gap.png)
 
@@ -432,7 +432,7 @@ On a copy of Hyperion, add a second check to cover the carrier.
 
 ### Export a drive clearance PDF
 
-On [Achernar](../Examples/README.md#225-achernar-spindle) choose **Motion → Edit Motor Drive → Clearance**. Wait for the full-drive check, enter **Achernar / Running journal** in the name field, then choose **Export PDF…**. The name sets the title on this export. Close without updating the saved check to leave the model unchanged.
+On [Achernar](../Examples/collections/machine-tools.md#225-achernar-spindle) choose **Motion → Edit Motor Drive → Clearance**. Wait for the full-drive check, enter **Achernar / Running journal** in the name field, then choose **Export PDF…**. The name sets the title on this export. Close without updating the saved check to leave the model unchanged.
 
 [Open the verified Achernar sheet](../Examples/drawings/225-achernar-clearance.pdf) · [Compare a Pyxis shortfall at 98.4375°](../Examples/drawings/91-pyxis-clearance.pdf)
 
@@ -442,7 +442,7 @@ The dots show measurements, and the strip below the graph shows which intervals 
 
 ### Check how much space the drive needs
 
-Open a copy of [Mintaka Travel Case](../Examples/README.md#240-mintaka-travel-case). Choose **Motion → Edit Motor Drive → Space**. MacCad recalls the case and gap from the first simple full-drive check. The blue trail shows intermediate positions, gold shows the end pose, and the dashed outline includes the gap.
+Open a copy of [Mintaka Travel Case](../Examples/collections/products.md#240-mintaka-travel-case). Choose **Motion → Edit Motor Drive → Space**. MacCad recalls the case and gap from the first simple full-drive check. The blue trail shows intermediate positions, gold shows the end pose, and the dashed outline includes the gap.
 
 ![Mintaka's rack travel and the six spare margins in the Space tab](screenshots/mintaka-motor-space.png)
 
@@ -490,7 +490,7 @@ On Monarch the 20-tooth input drives a 30-tooth idler and a 40-tooth output. Thr
 
 ### Turn the crank on Saros
 
-Open [Saros Orrery](../Examples/README.md#214-saros-orrery). One crank turns four pinions stacked on a common shaft. Each pinion drives its own wheel and a nested shaft carrying a planet. A separate orbit stage moves the Moon around Earth. The planetary speeds approximate their relative periods. The Moon follows a prescribed motion of 13.37 turns per Earth year.
+Open [Saros Orrery](../Examples/collections/clocks.md#214-saros-orrery). One crank turns four pinions stacked on a common shaft. Each pinion drives its own wheel and a nested shaft carrying a planet. A separate orbit stage moves the Moon around Earth. The planetary speeds approximate their relative periods. The Moon follows a prescribed motion of 13.37 turns per Earth year.
 
 1. Choose **Play Drive**, then **Hand Crank** beside the camera menu. This pauses playback. Choose **Time machine** or the overhead **Celestial** view. If the shaft is edge-on, turn the camera until you can see the ring.
 2. Press **Rewind** and drag anywhere on the cyan ring clockwise. The dot follows the handle. At **−120°** the timeline reads **2 s** and Earth has moved 90°. Drag backward to retrace the motion. The crank stops at either end of the study.
@@ -509,10 +509,10 @@ In this view, another 24° of clockwise travel has moved the timeline from **2 s
 
 | Link | Result for one turn of its driver |
 | --- | --- |
-| [Gear mate](../Examples/README.md#205-monarch-change-gear-train) | Driving pitch diameter divided by driven pitch diameter, in turns. Two external gears turn in opposite directions. A pinion and an internal ring turn together. |
-| [Open belt or Crossed belt](../Examples/README.md#174-algedi-belt-drive) | The same diameter ratio. An open belt preserves direction and a crossed belt reverses it. |
-| [Rack and pinion](../Examples/README.md#144-mintaka-opposed-racks) | Travel equals π times the pinion pitch diameter along a perpendicular axis. Reverse one rack on an opposed pair. |
-| [Linear feed](../Examples/README.md#204-monarch-toolroom-lathe) | The distance entered in **mm / turn** along the chosen travel axis. |
+| [Gear mate](../Examples/collections/lathe.md#205-monarch-change-gear-train) | Driving pitch diameter divided by driven pitch diameter, in turns. Two external gears turn in opposite directions. A pinion and an internal ring turn together. |
+| [Open belt or Crossed belt](../Examples/collections/gears.md#174-algedi-belt-drive) | The same diameter ratio. An open belt preserves direction and a crossed belt reverses it. |
+| [Rack and pinion](../Examples/collections/gears.md#144-mintaka-opposed-racks) | Travel equals π times the pinion pitch diameter along a perpendicular axis. Reverse one rack on an opposed pair. |
+| [Linear feed](../Examples/collections/lathe.md#204-monarch-toolroom-lathe) | The distance entered in **mm / turn** along the chosen travel axis. |
 | [Planet carrier](#drive-a-planet-carrier) | Sun tooth count divided by the sum of sun and ring tooth counts, with the ring stationary. |
 | [Planet gear](#drive-a-planet-carrier) | One orbit and a spin of 1 minus the ring tooth count divided by the planet tooth count, in turns. |
 | [Orbit](#turn-the-crank-on-saros) | The selected center travels around the **Carrier** once. **Spin turns** sets the body's own rotation against the fixed model. |
@@ -525,7 +525,7 @@ Use parallel axes for wheels and matching modules for meshing teeth. MacCad appl
 
 [![Hyperion’s five planets and fixed ring](../Examples/screenshots/229-hyperion.png)](../Examples/videos/229-hyperion.mp4)
 
-Open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive). Select **Satellite 1 · 20T** and choose **Motion → Edit Motor Drive**. The editor opens on that gear. Select its carrier under **Stage** to see which parts set its speed. Selecting a follower opens the stage it rides with.
+Open [Hyperion](../Examples/collections/gears.md#229-hyperion-planetary-drive). Select **Satellite 1 · 20T** and choose **Motion → Edit Motor Drive**. The editor opens on that gear. Select its carrier under **Stage** to see which parts set its speed. Selecting a follower opens the stage it rides with.
 
 | Carrier | Planet |
 | --- | --- |
@@ -542,7 +542,7 @@ The links derive motion from the gear sizes and positions. They leave the starti
 
 ### Shift a planetary drive
 
-Try [Antikythera](../Examples/README.md#241-antikythera-precision-gearbox) in **Motion → Edit Motor Drive**. Select a carrier and change **Link**. In **Planet carrier** the ring is fixed. In **Carrier · Direct drive** the ring brake is released and the ring, carrier and sun rotate together. The planets keep their angular orientation relative to the carrier. Only the kinematic state changes. Save to keep the selection, or use Undo to reverse it.
+Try [Antikythera](../Examples/collections/gears.md#241-antikythera-precision-gearbox) in **Motion → Edit Motor Drive**. Select a carrier and change **Link**. In **Planet carrier** the ring is fixed. In **Carrier · Direct drive** the ring brake is released and the ring, carrier and sun rotate together. The planets keep their angular orientation relative to the carrier. Only the kinematic state changes. Save to keep the selection, or use Undo to reverse it.
 
 | Input carrier | Output carrier | Output at 90 rpm input |
 | --- | --- | ---: |
@@ -557,7 +557,7 @@ Through MCP, use `maccad_motor` with `action: "status"`. Change the selected car
 
 [![Aurelia’s balance rim and pallet fork under the seconds hand](../Examples/screenshots/218-aurelia-escapement.webp)](../Examples/videos/218-aurelia.mp4)
 
-Open [Aurelia](../Examples/README.md#218-aurelia-chronograph), recall **Escapement** and press **Play Drive**. The wheel train runs continuously. The balance swings through 104° and back twice a second while the pallet fork alternates between two held positions. At the end of the six-second study, the elapsed counter advances one index.
+Open [Aurelia](../Examples/collections/clocks.md#218-aurelia-chronograph), recall **Escapement** and press **Play Drive**. The wheel train runs continuously. The balance swings through 104° and back twice a second while the pallet fork alternates between two held positions. At the end of the six-second study, the elapsed counter advances one index.
 
 Give a balance wheel its own rhythm while the gears run continuously. Open **Edit Motor Drive**, use **+** to add a stage, select the wheel and choose **Rotation track** under **Link**. Choose the axis and set **Custom center (mm)** if the wheel is off center. Use **Move together** for the spokes, hand or other parts fixed to this wheel.
 
@@ -580,11 +580,11 @@ With **Continuous**, enter a **Running gap (mm)** and press **Check for Collisio
 
 [![The steel orbit pin reaches its running gap limit at the rounded stop](../Examples/screenshots/91-pyxis-sweep.webp)](../Examples/screenshots/91-pyxis-sweep.webp)
 
-Try [Pyxis](../Examples/README.md#91-pyxis-corner-gauge) with **Watch → Orbit pin**. A **0.10 mm** running gap clears the full turn. Raise it to **0.13 mm** to catch the first shortfall about **1.635 seconds** into the drive. The pin still has space to turn. The gap is smaller than requested. [Run the continuous check through MCP](mcp.md#check-a-continuous-drive).
+Try [Pyxis](../Examples/collections/inspection.md#91-pyxis-corner-gauge) with **Watch → Orbit pin**. A **0.10 mm** running gap clears the full turn. Raise it to **0.13 mm** to catch the first shortfall about **1.635 seconds** into the drive. The pin still has space to turn. The gap is smaller than requested. [Run the continuous check through MCP](mcp.md#check-a-continuous-drive).
 
 ### Repeat the Antikythera motion checks
 
-[Check the saved results](../Examples/studies/241-antikythera-motion.json) against the SHA-256 of the [gearbox](../Examples/README.md#241-antikythera-precision-gearbox) manifest. From the repository root run `python3 Scripts/verify-antikythera.py /Applications/MacCad.app/Contents/MacOS/MacCad` with a build that supports locked carriers. It uses an independent copy. For [background verification](development.md#build-and-test) on a current source build, run all four sweeps and compare the result with the saved report.
+[Check the saved results](../Examples/studies/241-antikythera-motion.json) against the SHA-256 of the [gearbox](../Examples/collections/gears.md#241-antikythera-precision-gearbox) manifest. From the repository root run `python3 Scripts/verify-antikythera.py /Applications/MacCad.app/Contents/MacOS/MacCad` with a build that supports locked carriers. It uses an independent copy. For [background verification](development.md#build-and-test) on a current source build, run all four sweeps and compare the result with the saved report.
 
 ```sh
 MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
@@ -618,7 +618,7 @@ For captioned installation steps, choose **Model → Assembly Lens → Assembly 
 
 ## Run the Tourbillon
 
-[Open example 244](../Examples/README.md#244-tourbillon) in MacCad 0.14.0 or later. It has 325 bodies and 649 editable features. In **Motion → Play Drive**, pause at five seconds. The escape pinion has traveled from X = 12 mm to X = −12 mm and spun through 360°. The carriage has turned 180°. Continue to ten seconds for a complete revolution.
+[Open example 244](../Examples/collections/clocks.md#244-tourbillon) in MacCad 0.14.0 or later. It has 325 bodies and 649 editable features. In **Motion → Play Drive**, pause at five seconds. The escape pinion has traveled from X = 12 mm to X = −12 mm and spun through 360°. The carriage has turned 180°. Continue to ten seconds for a complete revolution.
 
 The ten stages move 131 bodies. A 60-tooth great wheel turns the cage at 6 rpm and meshes with four surrounding wheels. An orbit stage carries the pinion around a fixed sun. The balance and fork follow synchronized tracks. The minute and hour hands advance 6° and 0.5° during the demonstration. These are accelerated display timings. The split rings suggest a hairspring. This kinematic model does not solve escapement contact, spring flexure or timekeeping accuracy.
 
@@ -644,7 +644,7 @@ Through MCP, call `maccad_saved_view` with action `list`, then `recall` with the
 
 ## Link all six Imperial cartridges
 
-Open copies of [Imperial Turret](../Examples/README.md#245-imperial-turret) and [Imperial Cartridge](../Examples/README.md#246-imperial-cartridge) in the same MacCad session. The turret has six stations, each with its own placement and the same source. Use MacCad 0.16.0 or later. Copy both packages from the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip).
+Open copies of [Imperial Turret](../Examples/collections/machine-tools.md#245-imperial-turret) and [Imperial Cartridge](../Examples/collections/machine-tools.md#246-imperial-cartridge) in the same MacCad session. The turret has six stations, each with its own placement and the same source. Use MacCad 0.16.0 or later. Copy both packages from the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip).
 
 [![Imperial with six lifted cartridges, the slotted Geneva wheel and the reduction gear](../Examples/screenshots/245-imperial-exploded.webp)](../Examples/screenshots/245-imperial-exploded.webp)
 
@@ -794,7 +794,7 @@ In Regent the 6 rpm drive takes **10.047 seconds** including spin-up. At half ti
 
 ### Tune a spring follower
 
-Open [Vesta](../Examples/README.md#252-vesta-spring-bench). Choose **Motion → Edit Motor Drive → Stages**, then **Load carriage**. Its slide keys command an anchor. **Spring follower** integrates the resulting carriage movement with mass, stiffness, viscous damping, dry friction, signed gravity and two inelastic travel stops. Use a single cycle lasting at most 600 seconds. Gravity is a signed acceleration along the travel direction, for example −9.81 m/s² on an upward Z slide.
+Open [Vesta](../Examples/collections/hardware.md#252-vesta-spring-bench). Choose **Motion → Edit Motor Drive → Stages**, then **Load carriage**. Its slide keys command an anchor. **Spring follower** integrates the resulting carriage movement with mass, stiffness, viscous damping, dry friction, signed gravity and two inelastic travel stops. Use a single cycle lasting at most 600 seconds. Gravity is a signed acceleration along the travel direction, for example −9.81 m/s² on an upward Z slide.
 
 [![Vesta spring force and stop response](../Examples/screenshots/252-vesta-load.webp)](../Examples/screenshots/252-vesta-load.webp)
 

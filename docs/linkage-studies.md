@@ -2,7 +2,7 @@
 
 [MacCad](../README.md) · [Assembly constraints](assembly-motion.md#close-a-four-bar-linkage) · [MCP](mcp.md#solve-a-closed-mechanism)
 
-Turn the crank on [Rivola](../Examples/README.md#271-rivola-four-bar) and follow the left bridge pin. A 2 kg weight pulls against your hand as it rises, then helps turn the crank on the way down. The torque plot crosses zero at the top.
+Turn the crank on [Rivola](../Examples/collections/mechanisms.md#271-rivola-four-bar) and follow the left bridge pin. A 2 kg weight pulls against your hand as it rises, then helps turn the crank on the way down. The torque plot crosses zero at the top.
 
 | Start · +0.72 N·m | Quarter turn · −0.96 N·m |
 | --- | --- |

@@ -9,11 +9,11 @@ extension MacCadMCP {
               "document": string, "image": boolean, "page": choice(["welcome", "help", "gallery", "tours"]), "showOnLaunch": boolean], requiring: ["action"])
 
     static let examplesTool = Tool("maccad_examples", """
-        List bundled examples with optional query, tag, difficulty and zero-based offset (default 20 per page).
+        List bundled examples with optional query, tag, difficulty, collection ID and zero-based offset (default 20 per page).
         Read one by numeric example ID with optional image:true, show its gallery page, open an untitled copy, teach its exercise,
         or copy the whole project to a new subfolder in an absolute directory. open and teach return model.id and status.
         """, ["action": choice(["list", "read", "show", "open", "teach", "copy"]), "example": integer, "query": string,
-              "difficulty": choice(LearningGallery.difficulties), "tag": string, "offset": integer,
+              "difficulty": choice(LearningGallery.difficulties), "tag": string, "collection": string, "offset": integer,
               "limit": intRange(1...100), "directory": string, "image": boolean], requiring: ["action"])
 
     static let tourTool = Tool("maccad_tour", """
@@ -93,11 +93,16 @@ extension MacCadMCP {
     func examplesCall(_ args: Arguments, pngs: inout [Data]) async throws -> Object {
         let action: String = try args.required("action"), gallery = LearningGallery.shared
         if action == "list" {
-            let hits = try gallery.search(args.optional("query") ?? "", difficulty: args.optional("difficulty"), tag: args.optional("tag"))
+            let collection: String? = try args.optional("collection")
+            if let collection, !gallery.collections.contains(where: { $0.id == collection }) {
+                throw MCPFailure("Unknown collection. Use list without a collection to see the available IDs.")
+            }
+            let hits = try gallery.search(args.optional("query") ?? "", difficulty: args.optional("difficulty"), tag: args.optional("tag"), collection: collection)
             let offset: Int = try args.optional("offset") ?? 0, limit: Int = try args.optional("limit") ?? 20
             guard offset >= 0, (1...100).contains(limit) else { throw MCPFailure("Use a nonnegative offset and limit 1–100.") }
-            return ["examples": hits.dropFirst(offset).prefix(limit).map { ["id": $0.id, "title": $0.title, "difficulty": $0.difficulty, "tags": $0.tags, "bodyCount": $0.bodyCount] as Object },
-                    "total": hits.count, "tags": gallery.tags, "offset": offset, "featured": LearningGallery.featured.filter { id in hits.contains { $0.id == id } }]
+            return ["examples": hits.dropFirst(offset).prefix(limit).map { ["id": $0.id, "title": $0.title, "difficulty": $0.difficulty, "tags": $0.tags, "collection": $0.collection, "bodyCount": $0.bodyCount] as Object },
+                    "collections": gallery.collections.map { ["id": $0.id, "title": $0.title] },
+                    "total": hits.count, "tags": gallery.tags, "offset": offset, "featured": gallery.featured.filter { id in hits.contains { $0.id == id } }]
         }
         guard let item = gallery.example(try args.required("example")) else { throw MCPFailure("Unknown example number.") }
         switch action {

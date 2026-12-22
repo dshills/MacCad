@@ -4,7 +4,7 @@
 
 ## Resize the Atlas servo
 
-[Atlas Rotary Indexer](../Examples/README.md#238-atlas-rotary-indexer) packages a single-start worm, 60-tooth wheel, hollow spindle and opposed bearings inside a split housing. The inspection window exposes the worm. The encoder is underneath the slotted table. The motor, adapter and coupling pull apart in the saved exploded view.
+[Atlas Rotary Indexer](../Examples/collections/machine-tools.md#238-atlas-rotary-indexer) packages a single-start worm, 60-tooth wheel, hollow spindle and opposed bearings inside a split housing. The inspection window exposes the worm. The encoder is underneath the slotted table. The motor, adapter and coupling pull apart in the saved exploded view.
 
 [![Servo side of the Atlas Rotary Indexer](../Examples/screenshots/238-atlas-servo.webp)](../Examples/drawings/238-atlas-exploded.pdf)
 
@@ -48,7 +48,7 @@ python3 Scripts/with-maccad-scratch.py python3 Scripts/atlas-servo.py "$APP" --o
 
 ## Build an enclosure around a motion
 
-Open [Pyxis Motion Enclosure](../Examples/README.md#239-pyxis-motion-enclosure) to see a wheel and stop inside an open-top guard. To generate it, start with a copy of [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge).
+Open [Pyxis Motion Enclosure](../Examples/collections/products.md#239-pyxis-motion-enclosure) to see a wheel and stop inside an open-top guard. To generate it, start with a copy of [Pyxis Corner Gauge](../Examples/collections/inspection.md#91-pyxis-corner-gauge).
 
 1. Call `maccad_list_motions` and read **Index wheel**’s `motionID`.
 2. Call `maccad_design_motion_enclosure` with the document, revision, motion ID, `start:0`, `target:6.283185307179586`, `unit:"rad"`, `clearanceMM:3` and `wallMM:2`. Read `interiorMM` (164 × 164 × 44.8) and `exteriorMM` (168 × 168 × 46.8). The calculation includes the chosen branch’s swept bounds and all solids at the saved pose, including hidden parts.
@@ -57,7 +57,7 @@ Open [Pyxis Motion Enclosure](../Examples/README.md#239-pyxis-motion-enclosure) 
 
 ### Size a case around a motor drive
 
-[Mintaka Travel Case](../Examples/README.md#240-mintaka-travel-case) houses two racks, a drive pinion and its followers. A check of the seven moving bodies covers both ends of travel and the positions in between.
+[Mintaka Travel Case](../Examples/collections/products.md#240-mintaka-travel-case) houses two racks, a drive pinion and its followers. A check of the seven moving bodies covers both ends of travel and the positions in between.
 
 [![Mintaka in its ribbed travel case](../Examples/screenshots/240-mintaka.webp)](../Examples/240%20Mintaka%20Travel%20Case.maccad)
 
@@ -65,7 +65,7 @@ To inspect the finished case, use [Motion → Edit Motor Drive → Space](assemb
 
 #### Build the case in MacCad
 
-1. Open a copy of [Mintaka Opposed Racks](../Examples/README.md#144-mintaka-opposed-racks). In **Motion → Edit Motor Drive → Space** select **Space needed only**, set **Gap** to **1 mm** and choose **Measure**.
+1. Open a copy of [Mintaka Opposed Racks](../Examples/collections/gears.md#144-mintaka-opposed-racks). In **Motion → Edit Motor Drive → Space** select **Space needed only**, set **Gap** to **1 mm** and choose **Measure**.
 2. Leave **Wall** at **4 mm**. The racks and pinion need 165.363 × 71 × 25 mm. The case also accommodates the stationary supports, including any hidden bodies. Its outside dimensions are **173.363 × 96 × 35 mm**. Changing the wall thickness grows both sides and the floor. The top stays open.
 3. Leave **Keep fit check** on and click **Preview Case**. Inspect the new body. **Cancel** discards the plan. **Apply Plan** adds the cobalt shell, five editable dimensions and a check linked to the new body. Undo once to remove all three.
 4. Choose **Model → Design Checks…**. Both ends and the top meet the 1 mm requirement exactly. Set `guard_width` in **Model → Parameters…** to **167 mm** to give each rack another 0.819 mm at its travel limit. The case keeps the dimensions you choose. Rerun its check when the mechanism changes.
@@ -99,7 +99,7 @@ A slide uses its full stroke, including intermediate keys. For a turned part tha
 
 ### Plot the path of a planet gear
 
-Open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive). Read the last planet stage with `maccad_motor` using `action: "status"`. Send the stage’s body ID and its three follower IDs as `bodyIDs` to `maccad_drive_envelope` with the document, revision, `clearanceMM: 1`, `projection: "xy"` and `includeImage: true`. The gear spins while its center follows the carrier. Blue silhouettes show intermediate positions. The last position in gold covers the starting position in this example.
+Open [Hyperion](../Examples/collections/gears.md#229-hyperion-planetary-drive). Read the last planet stage with `maccad_motor` using `action: "status"`. Send the stage’s body ID and its three follower IDs as `bodyIDs` to `maccad_drive_envelope` with the document, revision, `clearanceMM: 1`, `projection: "xy"` and `includeImage: true`. The gear spins while its center follows the carrier. Blue silhouettes show intermediate positions. The last position in gold covers the starting position in this example.
 
 [![One brass gear orbiting Hyperion’s sun, traced in blue](../Examples/screenshots/229-hyperion-travel.webp)](../Examples/screenshots/229-hyperion-travel.webp)
 
@@ -107,18 +107,18 @@ Choose `xy`, `xz` or `yz`, or omit the projection to include the limiting axis a
 
 ## See inside an assembly
 
-Open [Dione](../Examples/README.md#237-dione-linear-stage). Choose **Model → Assembly Lens → Dependencies**, then **lift**. Ten bodies turn cyan. The rails, belt and screw shafts stay in outline. Use the curved arrows to turn the view and **Copy Image** to share the projection. The view includes hidden bodies and leaves the document unchanged.
+Open [Dione](../Examples/collections/fixtures.md#237-dione-linear-stage). Choose **Model → Assembly Lens → Dependencies**, then **lift**. Ten bodies turn cyan. The rails, belt and screw shafts stay in outline. Use the curved arrows to turn the view and **Copy Image** to share the projection. The view includes hidden bodies and leaves the document unchanged.
 
 ![The ten moving Dione bodies](screenshots/assembly-lens.png)
 
 | View | Try it |
 | --- | --- |
-| X-ray | In [Atlas](../Examples/README.md#236-atlas-bearing-cartridge), clear the selection and select the spindle and inner races to show them through the carriers. |
-| Clearance | Select **Stepped coupling** in [Atlas Input](../Examples/README.md#235-atlas-input-coupling). Enter 0.05 mm. Both journals have 0.03 mm radial gaps. The color represents each body's nearest gap to the reference. Red denotes positive overlap volume. |
-| Power flow | Open [Alrescha](../Examples/README.md#228-alrescha-reduction-drive). Follow the animated pulses along the saved motor links. Followers share a color. Pulses indicate transmission order, independent of speed. Reduce Motion disables animation. |
+| X-ray | In [Atlas](../Examples/collections/hardware.md#236-atlas-bearing-cartridge), clear the selection and select the spindle and inner races to show them through the carriers. |
+| Clearance | Select **Stepped coupling** in [Atlas Input](../Examples/collections/hardware.md#235-atlas-input-coupling). Enter 0.05 mm. Both journals have 0.03 mm radial gaps. The color represents each body's nearest gap to the reference. Red denotes positive overlap volume. |
+| Power flow | Open [Alrescha](../Examples/collections/gears.md#228-alrescha-reduction-drive). Follow the animated pulses along the saved motor links. Followers share a color. Pulses indicate transmission order, independent of speed. Reduce Motion disables animation. |
 | Dependencies | Choose a named dimension to highlight its downstream bodies. The list includes the last dependency in each path. |
 | Shaft stress | Select a turned solid to [map its nominal bending and torsional stresses](#read-a-shaft-stress-map). |
-| Assembly order | Select **Captive slide** in [Janus](../Examples/README.md#230-janus-captive-slide). Right-click **Foot** and **Lapped bed** to keep them fixed. Follow the reverse of a verified removal path. Choose **Export Installation…** for an annotated movie when the sequence is clear. Steps assume other loose parts are set aside. The search may miss paths requiring rotation or more than three discovered blockers. |
+| Assembly order | Select **Captive slide** in [Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide). Right-click **Foot** and **Lapped bed** to keep them fixed. Follow the reverse of a verified removal path. Choose **Export Installation…** for an annotated movie when the sequence is clear. Steps assume other loose parts are set aside. The search may miss paths requiring rotation or more than three discovered blockers. |
 
 Through MCP, call `maccad_assembly_lens` with `document`, `revision` and one of the following argument sets. The response includes body IDs, a caption, rows and a native PNG. Add `includeImage:false` for data alone or a ready `planId` to compare a proposal. For live travel use [motion checks](mcp.md#check-assembly-travel).
 
@@ -219,7 +219,7 @@ For fit and stack-up calculations use `maccad_iso_fit`, `maccad_shaft_fit` and `
 
 ## Lay out a belt drive
 
-Open [Dione Linear Stage](../Examples/README.md#237-dione-linear-stage) and recall **Drive**. To rebuild the top transmission in a blank design, call `maccad_insert_mechanical_part` three times with the document, current revision, `part:"detailed"` and `preview:true`. Apply each ready plan before requesting the next.
+Open [Dione Linear Stage](../Examples/collections/fixtures.md#237-dione-linear-stage) and recall **Drive**. To rebuild the top transmission in a blank design, call `maccad_insert_mechanical_part` three times with the document, current revision, `part:"detailed"` and `preview:true`. Apply each ready plan before requesting the next.
 
 | Code | centerMM | Result |
 | --- | --- | --- |
@@ -245,7 +245,7 @@ These are MacCad layout parts. Nut bores are smooth. The rail runs along local Y
 
 ## Build a bearing cartridge
 
-[Atlas Bearing Cartridge](../Examples/README.md#236-atlas-bearing-cartridge) carries a hollow spindle on two opposed bearings. Open a copy, recall **Front bearing** and change `front_wall` from 7 to 8 mm. The larger carrier cuts into its neighbors. Run the assembly interference check to locate six intersections. Undo to restore the original fit.
+[Atlas Bearing Cartridge](../Examples/collections/hardware.md#236-atlas-bearing-cartridge) carries a hollow spindle on two opposed bearings. Open a copy, recall **Front bearing** and change `front_wall` from 7 to 8 mm. The larger carrier cuts into its neighbors. Run the assembly interference check to locate six intersections. Undo to restore the original fit.
 
 [![Native Atlas cartridge](../Examples/screenshots/236-atlas-cartridge.webp)](../Examples/236%20Atlas%20Bearing%20Cartridge.maccad)
 
@@ -275,7 +275,7 @@ NSK nominal bore × outside diameter × width in mm. Each record also returns mi
 
 ## Simulate a motor start
 
-Open [Porrima](../Examples/README.md#226-porrima-inertia-wheel). In **Model → Mechanical Design… → Calculations → Motor spin-up**, click **X** to measure the visible wheel’s inertia about its center of mass. Show only the rigid load and assign a physical density to every visible component before measuring. The input is a snapshot. Measure again after edits.
+Open [Porrima](../Examples/collections/hardware.md#226-porrima-inertia-wheel). In **Model → Mechanical Design… → Calculations → Motor spin-up**, click **X** to measure the visible wheel’s inertia about its center of mass. Show only the rigid load and assign a physical density to every visible component before measuring. The input is a snapshot. Measure again after edits.
 
 ![Porrima motor speed rising in the native spin-up calculator](screenshots/porrima-spin-up.png)
 
@@ -287,7 +287,7 @@ This analytical model starts from rest with a linear motor torque–speed curve.
 
 ## Inspect a loaded transmission
 
-See how a gear load bends a shaft and uses up clearance inside a warm sleeve. Open a copy of [Achernar Spindle](../Examples/README.md#225-achernar-spindle) and choose **Model → Mechanical Design… → Calculations → Loaded transmission**. The example supplies a journal and a liner. The two spur meshes, support span, load and temperatures below are illustrative inputs for a proposed drive.
+See how a gear load bends a shaft and uses up clearance inside a warm sleeve. Open a copy of [Achernar Spindle](../Examples/collections/machine-tools.md#225-achernar-spindle) and choose **Model → Mechanical Design… → Calculations → Loaded transmission**. The example supplies a journal and a liner. The two spur meshes, support span, load and temperatures below are illustrative inputs for a proposed drive.
 
 [![Native shaft diagram with bearing reactions, torque, deflection and remaining radial clearance](../Examples/screenshots/225-achernar-transmission.webp)](../Examples/screenshots/225-achernar-transmission.webp)
 
