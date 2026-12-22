@@ -104,6 +104,8 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
     public var joints: [Joint]
     public var writingBank: WritingBank?
     public var roseEngine: RoseEngine?
+    public var flexibleMotion: FlexibleMotion?
+    public var mechanicalScore: MechanicalScore?
     public var machine: FiveAxisMachine?
     public init(joints: [Joint]) { self.joints = joints }
 
@@ -162,6 +164,14 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             }
         }
         try writingBank?.validate(self)
+        if flexibleMotion != nil || mechanicalScore != nil {
+            guard roseEngine == nil, writingBank == nil, machine == nil, !hasAlmanac,
+                  flexibleMotion == nil || mechanicalScore == nil else {
+                throw ModelInputError("Use a single specialized drive on this assembly.")
+            }
+        }
+        try flexibleMotion?.validate(self)
+        try mechanicalScore?.validate(self)
         try roseEngine?.validate(self)
         try machine?.validate(joints)
         guard !assigned.isEmpty else { throw ModelInputError("Attach a body to the motion study.") }
@@ -222,6 +232,8 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
                 } else { result[id] = motion }
             }
         }
+        flexibleMotion?.apply(input.x, to:self, poses:&result)
+        mechanicalScore?.apply(input.x, poses:&result)
         return result
     }
 }

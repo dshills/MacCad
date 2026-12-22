@@ -1,0 +1,78 @@
+import XCTest
+import MacCadCore
+import MacCadSketch
+import simd
+@testable import MacCad
+
+final class MechanicalScoreTests: XCTestCase {
+    // MOD-86. Check pin contact on the rim independently of beat scheduling.
+    func testContactAndFreeFall() throws {
+        for voice in MechanicalScore.Voice.allCases {
+            var p=InstrumentBuilder.study(voice)
+            p.bpm=135
+            try p.validate()
+            for n in p.notes {
+                let t=p.contact(n)
+                let d=simd_distance(p.pinPoint(n,radius:30,time:t),[p.x(n.pitch),-32,p.axisZ])
+                XCTAssertEqual(d,3,accuracy:1e-8)
+                XCTAssertEqual(p.strike(n),p.beat(n),accuracy:1e-8)
+                if voice == .marble {
+                    XCTAssertEqual(p.ball(n,time:p.beat(n)).z,80,accuracy:1e-6)
+                    let apex=p.ball(n,time:p.beat(n)+p.rebound/2)
+                    XCTAssertEqual(apex.z-80,p.restitution*p.restitution*p.dropMM,accuracy:1e-6)
+                    XCTAssertLessThan(simd_distance(p.ball(n,time:0),p.ball(n,time:p.seconds)),1e-7)
+                }
+            }
+        }
+    }
+
+    // MOD-88. Running status, malformed data and cyclic reset.
+    func testMidiAndPinSpacing() throws {
+        var p=InstrumentBuilder.study(.marble)
+        let file=try BarrelMIDI.write(p)
+        let back=try BarrelMIDI.read(file,voice:.marble)
+        XCTAssertEqual(back.notes,p.notes)
+        XCTAssertEqual(back.steps,p.steps)
+        XCTAssertThrowsError(try BarrelMIDI.read(file.dropLast(),voice:.comb))
+        let bytes:[UInt8]=[77,84,104,100,0,0,0,6,0,0,0,1,0,96,77,84,114,107,0,0,0,11,0,144,60,100,48,64,100,0,255,47,0]
+        XCTAssertEqual(try BarrelMIDI.read(Data(bytes),voice:.comb).notes.map(\.pitch),[60,64])
+        p.notes.removeLast() // isolate the gap across the cylinder seam
+        p.notes.append(.init(step:31,pitch:60))
+        XCTAssertNoThrow(try p.validate()) // 250 ms, just over the reset time
+        p.bpm=140
+        XCTAssertThrowsError(try p.validate())
+        p.notes.removeLast()
+        p.notes.append(p.notes[0])
+        XCTAssertThrowsError(try p.validate())
+    }
+
+    // MOD-89. The discrete events and PCM samples share a timebase.
+    func testWaveMatchesRenderedBeats() throws {
+        var p=InstrumentBuilder.study(.hammer)
+        p.notes=[p.notes[4]]
+        let wav=try InstrumentBuilder.audio(p,seconds:4)
+        let at=Int(p.beat(p.notes[0])/p.seconds*4*48000)*2+44
+        XCTAssertTrue(wav[44..<at].allSatisfy{$0==0})
+        XCTAssertTrue(wav[at..<at+500].contains{$0 != 0})
+    }
+
+    @MainActor func testCartridgeEdit() async throws {
+        let doc=try makeDocument()
+        defer {doc.cancelOperations()}
+        var p=InstrumentBuilder.study()
+        p.notes=Array(p.notes.prefix(4));p.pitches=[60,64,67,72]
+        let rev=doc.part.package.manifest.revision
+        let a=try await InstrumentBuilder.install(p,in:doc,revision:rev,preview:false)
+        let rig=try XCTUnwrap(doc.part.package.manifest.compoundMotion)
+        XCTAssertEqual(doc.part.visibleBodies.count,18)
+        let t=p.strike(p.notes[0])
+        let pos=try XCTUnwrap(rig.pose([t*360/p.seconds,0,0])[a.balls[0]])
+        XCTAssertEqual(pos.translation.z+p.ball(p.notes[0],time:0).z,80,accuracy:1e-6)
+        p.notes.removeLast()
+        let b=try await InstrumentBuilder.install(p,in:doc,revision:doc.part.package.manifest.revision,preview:false)
+        XCTAssertEqual(b.keys,a.keys)
+        XCTAssertEqual(b.pins,Array(a.pins.dropLast()))
+        XCTAssertEqual(doc.part.visibleBodies.count,16)
+        XCTAssertEqual(try JSONDecoder().decode(CompoundMotion.self,from:JSONEncoder().encode(rig)),rig)
+    }
+}

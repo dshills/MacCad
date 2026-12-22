@@ -302,7 +302,7 @@ struct MacCadMCP {
     private static let primaryTools: [Tool] = [
         driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, fiveAxisTool, stackAnalysisTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
-        sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, motionDesignerTool, camDesignerTool, motionSequenceTool, drivePlaygroundTool, constructionPlannerTool, roseEngineTool, ornamentalGeometryTool, connectedDriveTool, writingMachineTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
+        sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, motionDesignerTool, camDesignerTool, motionSequenceTool, drivePlaygroundTool, constructionPlannerTool, roseEngineTool, dynamicDriveTool, acousticsTool, flexibleMotionTool, mechanicalScoreTool, ornamentalGeometryTool, connectedDriveTool, writingMachineTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry. includePresentation:true reports the launch mode and preview visibility.", ["compact": boolean, "includePresentation": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
               ["template": choice(PartTemplate.self)]),
@@ -991,6 +991,10 @@ struct MacCadMCP {
         case "maccad_writing_machine": return try await writingMachine(args, in: doc)
         case "maccad_rose_engine": return withPNGs(try await roseEngine(args, in: doc), into: &pngs)
         case "maccad_ornamental_geometry": return try await ornamentalGeometry(args, in: doc)
+        case "maccad_dynamic_drive": return try await dynamicDrive(args, in: doc)
+        case "maccad_acoustics": return try await acoustics(args, in: window)
+        case "maccad_flexible_motion": return try await flexibleMotion(args, in: doc)
+        case "maccad_mechanical_score": return try await mechanicalScore(args, in: window)
         case "maccad_connected_drive": return try await connectedDrive(args, in: doc)
         case "maccad_synthesize_linkage": return try await synthesizeLinkage(args, in: doc)
         case "maccad_assembly_mechanism": return try await mechanism(args, in: doc)

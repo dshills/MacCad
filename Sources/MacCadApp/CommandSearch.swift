@@ -48,7 +48,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case frameDesigner, rolledSheet, gussetPlate, flexibleComponents, linkageStudy, motionDesigner, camDesigner, motionSequence, drivePlayground, constructionPlanner, connectedDrive, ornamentalGeometry, roseEngine, writingMachine, synthesis, rightAngleDrive, driveEngineering, precisionInspection, compoundMotion
+        case frameDesigner, rolledSheet, gussetPlate, flexibleComponents, linkageStudy, motionDesigner, camDesigner, motionSequence, drivePlayground, constructionPlanner, connectedDrive, ornamentalGeometry, acoustics, flexibleMotion, mechanicalScore, roseEngine, writingMachine, synthesis, rightAngleDrive, driveEngineering, precisionInspection, compoundMotion
         case vertexPlaneSketch, explodedView, assemblyMotion, mechanism, suspension, structural, loadOptimization, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
@@ -169,6 +169,9 @@ struct CommandSearch: View {
             case .drivePlayground: Spec("Drive Playground", "crank spring contact cam ratchet clutch escapement", { $0.canOpenCompound ? nil : "Open a model with a saved motion rig" }) { $0.openDrivePlayground() }
             case .constructionPlanner: Spec("Construction Planner", "hardware assembly shaft spacer sleeve bearing fasteners") { $0.constructionPlannerOpen = true }
             case .writingMachine: Spec("Writing Machine", "ink calligraphy handwriting pen svg Scrivano") { $0.writingMachineOpen = true }
+            case .acoustics: Spec("Mechanical Acoustics", "tune tine bell pitch material audition") { $0.acousticEditorOpen = true }
+            case .flexibleMotion: Spec("Flexible Motion", "belt tensioner chain links spring bend") { $0.flexibleMotionOpen = true }
+            case .mechanicalScore: Spec("Mechanical Score", "pins instrument pattern tune MIDI Bellagio") { $0.mechanicalScoreOpen = true }
             case .roseEngine: Spec("Rose Engine", "Fiorentina lathe rose engine engraving guilloche design compare dial stock") { $0.roseEngineOpen = true }
             case .ornamentalGeometry: Spec("Ornamental Geometry", "rosette guilloche relief pierced lace knurl") { $0.ornamentalGeometryOpen = true }
             case .connectedDrive: Spec("Connected Drive", "shaft backlash torque load efficiency", { $0.canOpenCompound ? nil : "Open a saved drive" }) { $0.openConnectedDrive() }
@@ -303,6 +306,9 @@ struct CommandSearch: View {
             case .drivePlayground: "hand.draw"
             case .constructionPlanner: "wrench.and.screwdriver"
             case .writingMachine: "pencil.and.scribble"
+            case .acoustics: "waveform"
+            case .flexibleMotion: "link"
+            case .mechanicalScore: "music.note.list"
             case .roseEngine: "dial.medium"
             case .ornamentalGeometry: "seal"
             case .connectedDrive: "gearshape.2"
@@ -381,7 +387,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .playDrive, .playExplosion, .explodedView,
-                       .frameDesigner, .rolledSheet, .gussetPlate, .flexibleComponents, .linkageStudy, .motionDesigner, .camDesigner, .motionSequence, .drivePlayground, .constructionPlanner, .connectedDrive, .ornamentalGeometry, .roseEngine, .writingMachine, .synthesis, .rightAngleDrive, .driveEngineering, .precisionInspection, .compoundMotion,
+                       .frameDesigner, .rolledSheet, .gussetPlate, .flexibleComponents, .linkageStudy, .motionDesigner, .camDesigner, .motionSequence, .drivePlayground, .constructionPlanner, .connectedDrive, .ornamentalGeometry, .acoustics, .flexibleMotion, .mechanicalScore, .roseEngine, .writingMachine, .synthesis, .rightAngleDrive, .driveEngineering, .precisionInspection, .compoundMotion,
                        .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .printStudio, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []

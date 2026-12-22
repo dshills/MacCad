@@ -1,4 +1,5 @@
 import Combine
+import AVFAudio
 import Darwin
 import Foundation
 import MacCadCore
@@ -491,6 +492,9 @@ final class SceneDocument: ObservableObject {
     @Published var camDesignerOpen = false
     @Published var constructionPlannerOpen = false
     @Published var writingMachineOpen = false
+    @Published var acousticEditorOpen = false
+    @Published var flexibleMotionOpen = false
+    @Published var mechanicalScoreOpen = false
     @Published var roseEngineOpen = false
     @Published var ornamentalGeometryOpen = false
     @Published var connectedStudy: ConnectedDrive.Session?
@@ -505,6 +509,7 @@ final class SceneDocument: ObservableObject {
     @Published var sequenceStudy: MotionSequence.Study?
     @Published var sequenceBox = true
     @Published var compoundState: CompoundControls?
+    var scorePlayer: AVAudioPlayer?
     var compoundTask: Task<Void, Never>?
     var compoundPose: [CADID: MotorDrive.Motion] = [:]
     @Published var suspensionOpen = false
@@ -4442,6 +4447,7 @@ final class SceneDocument: ObservableObject {
     var studioBatchJob: StudioBatchJob?
 
     func cancelOperations() {
+        scorePlayer?.stop(); scorePlayer=nil
         assemblyEditingContext?.task?.cancel(); assemblyEditingContext = nil
         closeLinkage(); closeCompound(); designStudy?.cancel(); studioBatchJob?.task?.cancel(); closeMotor()
         movieTicket?.stop(.closed); movieTask?.cancel(); stopExplosion(); timelineBuildStory.reset()

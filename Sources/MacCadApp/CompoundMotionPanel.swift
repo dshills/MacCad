@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFAudio
 import MacCadCore
 import MacCadSketch
 import simd
@@ -6,6 +7,7 @@ import simd
 struct CompoundControls {
     var angle = 0.0, steering = 0.0, pitch = 0.0, rpm = 6.0
     var playing = false
+    var audible = false
     var axes: FiveAxisMachine.Position?
     mutating func index(to station: Int, divisions: Int) throws {
         guard (2...3600).contains(divisions), (0...divisions).contains(station) else {
@@ -36,6 +38,20 @@ extension SceneDocument {
 
     func showCompound(_ controls: CompoundControls) {
         guard let rig = sequenceDraft ?? part.package.manifest.compoundMotion, compoundState != nil || canOpenCompound else { return }
+        var controls=controls
+        if let score=rig.mechanicalScore, sequenceDraft==nil {
+            let p=score.program
+            controls.rpm=60/p.seconds
+            if !controls.playing || !controls.audible {scorePlayer?.stop();scorePlayer=nil}
+            else if scorePlayer==nil {
+                do {
+                    let audio=try AVAudioPlayer(data:InstrumentBuilder.audio(p,seconds:p.seconds))
+                    audio.numberOfLoops = -1
+                    audio.currentTime=p.wrap(controls.angle/360*p.seconds)
+                    if audio.play() {scorePlayer=audio} else {controls.audible=false}
+                } catch {controls.audible=false; report(error)}
+            }
+        }
         compoundPose = rig.pose(controls.channels, axes: controls.axes)
         compoundState = controls
         if !controls.playing {
@@ -48,7 +64,9 @@ extension SceneDocument {
                     do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
                     guard let self, var state = self.compoundState, state.playing else { return }
                     let now = ProcessInfo.processInfo.systemUptime
-                    state.angle += (now - last) * state.rpm * 6
+                    if let player=self.scorePlayer, player.isPlaying, player.duration>0 {
+                        state.angle=360*player.currentTime/player.duration
+                    } else {state.angle += (now - last) * state.rpm * 6}
                     if rig.roseEngine != nil && abs(state.angle) >= 360 {
                         state.angle = state.angle < 0 ? -360 : 360
                         state.playing = false
@@ -64,7 +82,7 @@ extension SceneDocument {
         }
     }
 
-    func closeCompound() { compoundTask?.cancel(); compoundTask = nil; compoundPose = [:]; compoundState = nil; connectedStudy = nil; driveStudy = nil; sequenceDraft = nil; sequenceStudy = nil; sequenceBox = true }
+    func closeCompound() { scorePlayer?.stop();scorePlayer=nil;compoundTask?.cancel(); compoundTask = nil; compoundPose = [:]; compoundState = nil; connectedStudy = nil; driveStudy = nil; sequenceDraft = nil; sequenceStudy = nil; sequenceBox = true }
 }
 
 struct CompoundMotionPanel: View {
@@ -178,7 +196,12 @@ struct CompoundMotionPanel: View {
                     } label: {
                         Label(current.playing ? "Pause" : "Play", systemImage: current.playing ? "pause.fill" : "play.fill")
                     }.buttonStyle(.borderedProminent)
-                    control("Speed", \.rpm, -30...30, suffix: " rpm")
+                    if let score=document.part.package.manifest.compoundMotion?.mechanicalScore {
+                        Button(current.audible ? "Mute":"Sound", systemImage:current.audible ? "speaker.wave.2":"speaker.slash") {
+                            var next=current;next.audible.toggle();document.showCompound(next)
+                        }
+                        Text(String(format:"%.1f bpm",score.program.bpm)).monospacedDigit()
+                    } else {control("Speed", \.rpm, -30...30, suffix: " rpm")}
                     if gearWheels.count > 1 {
                         Button("Check Gears", systemImage:"gearshape.2") { showsGears = true }
                             .popover(isPresented:$showsGears) {

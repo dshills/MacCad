@@ -55,6 +55,10 @@ extension MacCadMCP {
             var package = doc.part.package
             let preview: Bool = try args.optional("preview") ?? false
             var rig: CompoundMotion? = action == "clear" ? nil : CompoundMotion(joints: try args.required("joints"))
+            if action == "save", let installed=package.manifest.compoundMotion,
+               installed.mechanicalScore != nil || installed.flexibleMotion != nil {
+                throw MCPFailure("Use the installed instrument or flexible motion editor to change this rig, or explicitly clear it first.")
+            }
             if action == "save", package.manifest.compoundMotion?.roseEngine != nil {
                 throw MCPFailure("Use Rose Engine to update this drive, or clear the rig before replacing it.")
             }
@@ -81,7 +85,7 @@ extension MacCadMCP {
                 throw MCPFailure("Use ±180° steering, −65° to +45° pitch, ±30 rpm and up to one billion degrees of drive travel.")
             }
             if action != "pause" { state.axes = nil }
-            state.playing = action == "play"; doc.showCompound(state)
+            state.playing = action == "play"; state.audible=false; doc.showCompound(state)
         case "close": doc.closeCompound()
         case "inspect": break
         default: throw MCPFailure("Unknown compound motion action.")
