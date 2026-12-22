@@ -44,7 +44,7 @@ enum ConnectedDrive {
         /// Build a rooted tree in increasing path length. Parallel branches share
         /// their parent's torque budget. A second path to a shaft is indeterminate.
         static func read(_ rig: CompoundMotion, wheels: [CompoundGearCheck.Wheel], declared: Bool) throws -> Network {
-            guard rig.machine == nil, rig.writingBank == nil, !rig.hasAlmanac,
+            guard rig.flexibleMotion == nil, rig.machine == nil, rig.writingBank == nil, !rig.hasAlmanac,
                   rig.joints.allSatisfy({ $0.pickup == nil && $0.stepDegrees == nil }) else {
                 throw MCPFailure("Choose a continuous drive without indexing, calendar, writing or machine controls.")
             }
@@ -157,6 +157,8 @@ enum ConnectedDrive {
         private let gains: [Double]
         let overload: String?
         var frame: Frame
+        var dynamics: DynamicDrive?
+        var elapsed = 0.0
         var playing = false
         var reverse = false
         var slow = false
@@ -270,6 +272,11 @@ enum ConnectedDrive {
         }
 
         mutating func tick(seconds: Double) {
+            if let dynamics {
+                seek(elapsed + seconds / (slow ? 8 : 1))
+                playing = elapsed < dynamics.setup.duration
+                return
+            }
             let delta = seconds*settings.rpm*6/(slow ? 8:1)
             let target = frame.reachedDegrees + (reverse ? -delta : delta)
             move(max(-36000,min(36000,target)))
@@ -317,6 +324,13 @@ extension SceneDocument {
     func openConnectedDrive() {
         guard canOpenCompound else { return }
         do { displayConnected(try connectedSession(initialDriveSettings)) }
+        catch { report(error) }
+    }
+
+    func openSteadyDrive(_ study: ConnectedDrive.Session) {
+        var setup = initialDriveSettings
+        setup.declared = study.settings.declared
+        do { displayConnected(try connectedSession(setup)) }
         catch { report(error) }
     }
 
@@ -378,6 +392,9 @@ extension MacCadMCP {
         guard revision == doc.part.package.manifest.revision, !doc.saving,
               !doc.editing || doc.connectedStudy != nil else {
             throw MCPFailure("Read the current revision and close other edits or playback.")
+        }
+        guard doc.connectedStudy?.dynamics == nil || action == "analyze" else {
+            throw MCPFailure("Use dynamic_drive to control or close this timed study.")
         }
         var session: ConnectedDrive.Session
         let detail = try args.optional("detail") ?? false
@@ -450,6 +467,7 @@ struct ConnectedDrivePanel: View {
     let study: ConnectedDrive.Session
     @CurrentWorkspaceStyle private var style
     @State private var tuning = false
+    @State private var timing = false
     private func control(_ key:WritableKeyPath<ConnectedDrive.Session,Bool>) -> Binding<Bool> {
         Binding(get:{ study[keyPath:key] },set:{ value in
             guard var session = document.connectedStudy else { return }
@@ -472,19 +490,42 @@ struct ConnectedDrivePanel: View {
     private var header: some View {
         HStack {
             action(study.playing ? "Pause":"Play",study.playing ? "pause.fill":"play.fill") {
-                control(\.playing).wrappedValue.toggle()
+                if let drive = study.dynamics, study.elapsed >= drive.setup.duration {
+                    var replay = study
+                    replay.seek(0)
+                    replay.playing = true
+                    document.displayConnected(replay)
+                } else { control(\.playing).wrappedValue.toggle() }
             }
-            action("Reverse","arrow.left.arrow.right") { control(\.reverse).wrappedValue.toggle() }
-            Text(study.reverse ? "Reverse":"Forward")
+            if study.dynamics == nil {
+                action("Reverse","arrow.left.arrow.right") { control(\.reverse).wrappedValue.toggle() }
+                Text(study.reverse ? "Reverse":"Forward")
+            }
             Toggle("Slow",isOn:control(\.slow))
             Divider().frame(height:14)
             Text(study.network.geometry ? "Spur mesh":"Declared ratios").foregroundStyle(.secondary)
             Spacer()
-            Button("Setup",systemImage:"slider.horizontal.3") { control(\.playing).wrappedValue = false; tuning = true }
-                .popover(isPresented:$tuning) {
-                    ConnectedSettings(document:document, study:study, settings:study.settings, shown:$tuning)
+            Button("Dynamics",systemImage:"waveform.path.ecg") { control(\.playing).wrappedValue = false; timing = true }
+                .popover(isPresented:$timing) {
+                    DriveDynamicsSetup(document:document,study:study,
+                        setup:study.dynamics?.setup ?? .init(declared:study.settings.declared),shown:$timing)
                 }
+            if study.dynamics != nil {
+                Button("Static") { document.openSteadyDrive(study) }
+            } else {
+                Button("Setup",systemImage:"slider.horizontal.3") { control(\.playing).wrappedValue = false; tuning = true }
+                    .popover(isPresented:$tuning) {
+                        ConnectedSettings(document:document, study:study, settings:study.settings, shown:$tuning)
+                    }
+            }
             action("Rewind","backward.end.fill") {
+                if study.dynamics != nil {
+                    var reset = study
+                    reset.playing = false
+                    reset.seek(0)
+                    document.displayConnected(reset)
+                    return
+                }
                 if let fresh = try? ConnectedDrive.Session(study.network,study.settings) { document.displayConnected(fresh) }
             }
             Button("Done") { document.closeCompound() }
@@ -493,7 +534,7 @@ struct ConnectedDrivePanel: View {
 
     private func gauge(_ i: Int) -> some View {
         let shaft = study.network.shafts[i], r = study.frame.shafts[i]
-        let overloaded = r.demandNM > (r.torqueLimitNM ?? .infinity)
+        let overloaded = study.dynamics == nil && r.demandNM > (r.torqueLimitNM ?? .infinity)
         let tint: Color = overloaded ? .orange : r.takingUp ? .secondary : (i == 0 ? .cyan : .mint)
         return HStack(spacing:8) {
             ZStack {
@@ -512,7 +553,9 @@ struct ConnectedDrivePanel: View {
         .frame(width:178,alignment:.leading).padding(8)
         .background(tint.opacity(0.08),in:RoundedRectangle(cornerRadius:10))
         .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(tint.opacity(0.25)))
-        .help(String(format:"Joint %d · %.3f° free play · %.3f Nm engaged",r.joint,r.backlashDegrees,r.demandNM))
+        .help(study.dynamics.map { String(format:"%.3g kg · %.4g kg·m² · %d bodies use default density",
+            $0.shafts[i].massKg, $0.shafts[i].inertiaKgM2, $0.shafts[i].fallbackBodies) }
+            ?? String(format:"Joint %d · %.3f° free play · %.3f Nm engaged",r.joint,r.backlashDegrees,r.demandNM))
     }
 
     private var power: some View {
@@ -549,9 +592,19 @@ struct ConnectedDrivePanel: View {
                     }
                 }
             }
-            power
-            Slider(value:Binding(get:{ study.frame.reachedDegrees },set:{ move($0) }),in:range)
-                .accessibilityLabel("Input shaft degrees")
+            if let drive = study.dynamics {
+                DynamicDriveTrace(drive:drive,time:study.elapsed)
+                Slider(value:Binding(get:{study.elapsed},set:{ time in
+                    var session = study
+                    session.playing = false
+                    session.seek(time)
+                    document.displayConnected(session)
+                }),in:0...drive.setup.duration).accessibilityLabel("Time in seconds")
+            } else {
+                power
+                Slider(value:Binding(get:{ study.frame.reachedDegrees },set:{ move($0) }),in:range)
+                    .accessibilityLabel("Input shaft degrees")
+            }
         }.padding(12).background(style.ledger).tint(style.controlTint).font(.callout)
     }
 }
