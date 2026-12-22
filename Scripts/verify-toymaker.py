@@ -96,4 +96,3 @@ if __name__=="__main__":
             assert model==json.loads(json.dumps(build(n)))
             with DocSession.open_copy(client,path,folder) as doc:
                 exercise(doc,model,n,args.renders)
-

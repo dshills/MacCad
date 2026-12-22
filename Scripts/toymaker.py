@@ -516,4 +516,3 @@ if __name__=="__main__":
     args=parser.parse_args()
     for number in args.models:
         write(args.directory,number)
-
