@@ -61,6 +61,22 @@ final class RobotRoutingTests: XCTestCase {
         XCTAssertThrowsError(try Line.sweep([lines[0],installed[1]]))
     }
 
+    func testMovingClampsCanCoincideAndRecoverWithoutAbortingSweep() throws {
+        let home = Line(anchors:[.zero,[50,0,0],[120,0,0]])
+        let contact = Line(anchors:[.zero,.zero,[120,0,0]])
+        let collapsed = Line(anchors:[.zero,.zero,.zero])
+        XCTAssertThrowsError(try contact.solve())
+        let result = try Line.sweep([home,contact,collapsed,home])
+        XCTAssertEqual(result.firstFailure, 1)
+        XCTAssertEqual(result.reports.map(\.feasible), [true,false,false,true])
+        XCTAssertEqual(result.recommendedLengthMM, 120)
+        XCTAssertEqual(result.reports[1].requiredMM, 120)
+        XCTAssertEqual(result.reports[2].requiredMM, 0)
+        XCTAssertTrue(try contact.solvePose().warnings.joined().contains("Anchors 1 and 2 coincide"))
+        XCTAssertNoThrow(try JSONEncoder().encode(collapsed.solvePose()))
+        XCTAssertThrowsError(try Line(anchors:[.zero,[.infinity,0,0]]).solvePose())
+    }
+
     func testClearanceBetweenAnchorsAndInvalidInputs() throws {
         let input = #"{"anchors":[[0,0,0],[120,0,0]]}"#
         var line = try JSONDecoder().decode(Line.self, from: Data(input.utf8))

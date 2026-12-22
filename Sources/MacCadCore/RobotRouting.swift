@@ -67,7 +67,14 @@ public struct RobotRouting: Codable, Equatable, Sendable {
     }
 
     public func solve() throws -> Report {
-        let path = try layout()
+        let path = try layout(moving: false)
+        return report(path, installed: lengthMM ?? (path.length + slackMM))
+    }
+
+    /// A joint can bring distinct supports together at an intermediate pose.
+    /// Flag the unusable span at that time and let the next pose recover.
+    public func solvePose() throws -> Report {
+        let path = try layout(moving: true)
         return report(path, installed: lengthMM ?? (path.length + slackMM))
     }
 
@@ -79,7 +86,7 @@ public struct RobotRouting: Codable, Equatable, Sendable {
             $0.radiusMM == first.radiusMM && $0.bendRadiusMM == first.bendRadiusMM &&
             $0.lengthMM == first.lengthMM
         }) else { throw ModelInputError("Provide 1–256 poses of the same line, clamp count and installed length.") }
-        let paths = try poses.map { try $0.layout() }
+        let paths = try poses.map { try $0.layout(moving: true) }
         let required = zip(poses, paths).map { $0.slackMM + $1.length }.max() ?? 0
         let reports = zip(poses, paths).map { $0.report($1, installed: first.lengthMM ?? required) }
         let failure = reports.firstIndex { !$0.feasible }
@@ -206,9 +213,8 @@ private extension RobotRouting {
         var length: Double { pieces.reduce(0) { $0 + $1.length } }
     }
 
-    func layout() throws -> Path {
+    func layout(moving: Bool) throws -> Path {
         guard (2...32).contains(anchors.count), anchors.allSatisfy({ simd_length($0) <= 1e6 }),
-              zip(anchors, anchors.dropFirst()).allSatisfy({ simd_distance($0, $1) > Self.tolerance }),
               (0.001...1e4).contains(radiusMM), bendRadiusMM > radiusMM, bendRadiusMM <= 1e5,
               (0...1e5).contains(clearanceMM), (0...1e6).contains(slackMM),
               lengthMM.map({ $0 > 0 && $0 <= 1e8 }) ?? true else {
@@ -220,13 +226,25 @@ private extension RobotRouting {
         }) else { throw ModelInputError("Use up to 64 named obstacles with ordered, finite box coordinates.") }
         var nodes = [Node(point: anchors[0], clamp: true)]
         var path = Path(), budget = 32
-        for (a, b) in zip(anchors, anchors.dropFirst()) {
+        var a = anchors[0]
+        for i in 1..<anchors.count {
+            let b = anchors[i]
+            if simd_distance(a,b) <= Self.tolerance {
+                guard moving else { throw ModelInputError("Separate anchors \(i) and \(i+1) before saving the route.") }
+                path.warnings.append("Anchors \(i) and \(i+1) coincide at this pose. Separate the supports.")
+                continue
+            }
             if let detours = route(a, b, budget: &budget) {
                 nodes += detours.map { Node(point: $0, clamp: false) }
             } else {
-                path.warnings.append("No clear bypass found between anchors \(nodes.filter(\.clamp).count) and \(nodes.filter(\.clamp).count+1). Move a support or obstacle.")
+                path.warnings.append("No clear bypass found between anchors \(i) and \(i+1). Move a support or obstacle.")
             }
             nodes.append(Node(point: b, clamp: true))
+            a = b
+        }
+        if nodes.count == 1 {
+            path.pieces = [.line(anchors[0],anchors[0])]
+            return path
         }
         // A rounded corner normally misses its construction vertex. Move the
         // virtual vertices until every through-clamp lies on its arc midpoint.

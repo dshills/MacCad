@@ -210,47 +210,51 @@ struct RobotSetupEditor: View {
     @ViewBuilder private func inspector(_ i: Int) -> some View {
         switch page {
         case .arm:
-            let joint = $cell.arm.joints.safeItem(i)
-            TextField("Joint name",text:joint.name).font(.headline)
-            Picker("Joint type", selection:joint.kind) {
-                Text("Revolute").tag(RobotKinematics.Kind.revolute)
-                Text("Prismatic").tag(RobotKinematics.Kind.prismatic)
-            }.pickerStyle(.segmented)
-            vector("Pivot", joint.pivot)
-            vector("Axis", joint.axis)
-            limits(joint.lower, joint.upper, joint.wrappedValue.kind == .revolute ? "°" : "mm")
-            field("Link radius",joint.radius,"mm")
-            bodies($cell.links.safeItem(i))
-            Divider()
-            vector("Tool tip", $cell.arm.toolTip)
-            Text("The tool point follows the final joint. Link radii define the space to check around each link.")
-                .font(.caption).foregroundStyle(style.secondary)
-        case .slides:
-            let slide = $cell.slides.safeItem(i)
-            let joints = names(.arm)
-            TextField("Slide name",text:slide.name).font(.headline)
-            Picker("Mounted on", selection:slide.parent) {
-                Text("Ground").tag(Int?.none)
-                ForEach(joints.indices,id:\.self) { j in Text(joints[j]).tag(Optional(j)) }
+            if let joint = $cell.arm.joints.safeItem(i), let ids = $cell.links.safeItem(i) {
+                TextField("Joint name",text:joint.name).font(.headline)
+                Picker("Joint type", selection:joint.kind) {
+                    Text("Revolute").tag(RobotKinematics.Kind.revolute)
+                    Text("Prismatic").tag(RobotKinematics.Kind.prismatic)
+                }.pickerStyle(.segmented)
+                vector("Pivot", joint.pivot)
+                vector("Axis", joint.axis)
+                limits(joint.lower, joint.upper, joint.wrappedValue.kind == .revolute ? "°" : "mm")
+                field("Link radius",joint.radius,"mm")
+                bodies(ids)
+                Divider()
+                vector("Tool tip", $cell.arm.toolTip)
+                Text("The tool point follows the final joint. Link radii define the space to check around each link.")
+                    .font(.caption).foregroundStyle(style.secondary)
             }
-            vector("Axis",slide.axis)
-            limits(slide.lower,slide.upper,"mm")
-            bodies(slide.bodies)
+        case .slides:
+            if let slide = $cell.slides.safeItem(i) {
+                let joints = names(.arm)
+                TextField("Slide name",text:slide.name).font(.headline)
+                Picker("Mounted on", selection:slide.parent) {
+                    Text("Ground").tag(Int?.none)
+                    ForEach(joints.indices,id:\.self) { j in Text(joints[j]).tag(Optional(j)) }
+                }
+                vector("Axis",slide.axis)
+                limits(slide.lower,slide.upper,"mm")
+                bodies(slide.bodies)
+            }
         case .loads:
-            let load = $cell.loads.safeItem(i)
-            TextField("Workpiece name",text:load.name).font(.headline)
-            vector("Center",load.center)
-            optionalField("Check tool pickup within",load.pickupTolerance,defaultValue:2)
-            bodies(load.bodies)
-        case .steps: stepEditor($cell.steps.safeItem(i))
-        case .lines: lineEditor($cell.routes.safeItem(i))
+            if let load = $cell.loads.safeItem(i) {
+                TextField("Workpiece name",text:load.name).font(.headline)
+                vector("Center",load.center)
+                optionalField("Check tool pickup within",load.pickupTolerance,defaultValue:2)
+                bodies(load.bodies)
+            }
+        case .steps: if let step = $cell.steps.safeItem(i) { stepEditor(step) }
+        case .lines: if let line = $cell.routes.safeItem(i) { lineEditor(line) }
         case .obstacles:
-            let box = $cell.obstacles.safeItem(i)
-            TextField("Keepout name",text:box.name).font(.headline)
-            vector("Minimum",box.minimum)
-            vector("Maximum",box.maximum)
-            Text("Axis-aligned bounds in the home position. Each line can also have its own keepouts.")
-                .font(.callout).foregroundStyle(style.secondary)
+            if let box = $cell.obstacles.safeItem(i) {
+                TextField("Keepout name",text:box.name).font(.headline)
+                vector("Minimum",box.minimum)
+                vector("Maximum",box.maximum)
+                Text("Axis-aligned bounds in the home position. Each line can also have its own keepouts.")
+                    .font(.callout).foregroundStyle(style.secondary)
+            }
         }
     }
 
@@ -339,10 +343,12 @@ struct RobotSetupEditor: View {
         let arm = cell.arm.joints
         let slides = cell.slides
         ForEach(arm.indices,id:\.self) { i in
-            field(arm[i].name, step.values.safeItem(i), arm[i].kind == .revolute ? "°" : "mm")
+            if let position = step.values.safeItem(i) {
+                field(arm[i].name, position, arm[i].kind == .revolute ? "°" : "mm")
+            }
         }
         ForEach(slides.indices,id:\.self) { i in
-            field(slides[i].name,step.slides.safeItem(i),"mm")
+            if let travel = step.slides.safeItem(i) { field(slides[i].name,travel,"mm") }
         }
     }
 
@@ -375,25 +381,29 @@ struct RobotSetupEditor: View {
         let points = route.wrappedValue.anchors
         ForEach(points.indices,id:\.self) { i in
             let end = i == points.count-1
-            HStack {
-                carrier(i == 0 ? "Start" : end ? "End" : "Clamp \(i)",line.parents.safeItem(i))
-                if !end {
-                    Button("Insert clamp", systemImage:"plus") {
-                        var updated = line.wrappedValue
-                        updated.route.anchors.insert((points[i]+points[i+1])/2, at:i+1)
-                        updated.parents.insert(-1,at:i+1)
-                        line.wrappedValue = updated
-                    }.disabled(points.count >= 32)
+            if let parent = line.parents.safeItem(i), let point = route.anchors.safeItem(i) {
+                HStack {
+                    carrier(i == 0 ? "Start" : end ? "End" : "Clamp \(i)",parent)
+                    if !end {
+                        Button("Insert clamp", systemImage:"plus") {
+                            var updated = line.wrappedValue
+                            guard updated.route.anchors == points, updated.parents.count == points.count else { return }
+                            updated.route.anchors.insert((points[i]+points[i+1])/2, at:i+1)
+                            updated.parents.insert(-1,at:i+1)
+                            line.wrappedValue = updated
+                        }.disabled(points.count >= 32)
+                    }
+                    if i > 0 && !end {
+                        Button("Remove clamp",systemImage:"minus.circle") {
+                            var updated = line.wrappedValue
+                            guard updated.route.anchors == points, updated.parents.count == points.count else { return }
+                            updated.route.anchors.remove(at:i); updated.parents.remove(at:i)
+                            line.wrappedValue = updated
+                        }.labelStyle(.iconOnly)
+                    }
                 }
-                if i > 0 && !end {
-                    Button("Remove clamp",systemImage:"minus.circle") {
-                        var updated = line.wrappedValue
-                        updated.route.anchors.remove(at:i); updated.parents.remove(at:i)
-                        line.wrappedValue = updated
-                    }.labelStyle(.iconOnly)
-                }
+                vector("Position",point)
             }
-            vector("Position",route.anchors.safeItem(i))
         }
         Divider()
         DisclosureGroup("Line keepouts (\(route.wrappedValue.obstacles.count))") {
@@ -423,13 +433,16 @@ struct RobotSetupEditor: View {
             }.fixedSize().disabled(boxes.wrappedValue.count >= 64)
         }
         ForEach(boxes.wrappedValue.indices,id:\.self) { i in
-            let box = boxes.safeItem(i)
-            HStack {
-                TextField("Name",text:box.name)
-                Button("Remove box",systemImage:"minus.circle") { boxes.wrappedValue.remove(at:i) }.labelStyle(.iconOnly)
+            if let box = boxes.safeItem(i) {
+                HStack {
+                    TextField("Name",text:box.name)
+                    Button("Remove box",systemImage:"minus.circle") {
+                        if boxes.wrappedValue.indices.contains(i) { boxes.wrappedValue.remove(at:i) }
+                    }.labelStyle(.iconOnly)
+                }
+                vector("Minimum",box.minimum)
+                vector("Maximum",box.maximum)
             }
-            vector("Minimum",box.minimum)
-            vector("Maximum",box.maximum)
         }
     }
 
@@ -483,6 +496,7 @@ struct RobotSetupEditor: View {
 
     private func moveStep(_ delta: Int) {
         let i = index
+        guard cell.steps.indices.contains(i), cell.steps.indices.contains(i+delta) else { return }
         cell.steps.swapAt(i,i+delta)
         selections[page] = i+delta
     }
@@ -502,6 +516,7 @@ struct RobotSetupEditor: View {
 
     private func removeItem() {
         let i = index
+        guard names(page).indices.contains(i), page != .arm || cell.links.count > 1 else { return }
         switch page {
         case .arm, .slides:
             let c = page == .arm ? i : cell.links.count+i
@@ -538,12 +553,15 @@ struct RobotSetupEditor: View {
 
 private extension Binding {
     /// AppKit may read the old field once more when a selected item is removed.
-    func safeItem<Element: Sendable>(_ index: Int) -> Binding<Element> where Value == [Element] {
-        let old = wrappedValue[index]
+    func safeItem<Element: Sendable>(_ index: Int) -> Binding<Element>? where Value == [Element] {
+        let current = wrappedValue
+        guard current.indices.contains(index) else { return nil }
+        let old = current[index], count = current.count
         return Binding<Element>(get:{
-            wrappedValue.indices.contains(index) ? wrappedValue[index] : old
+            let items = wrappedValue
+            return items.count == count ? items[index] : old
         },set:{ newValue in
-            if wrappedValue.indices.contains(index) { wrappedValue[index] = newValue }
+            if wrappedValue.count == count { wrappedValue[index] = newValue }
         })
     }
 }
@@ -610,7 +628,9 @@ private struct RobotDiagram: View {
         let line = (try? route?.solve())?.points ?? route?.anchors
         let path = line ?? armPoints
         let marks = line == nil ? armPoints : route?.anchors ?? []
-        let flat = (0..<3).first { axis in path.allSatisfy { abs($0[axis] - path[0][axis]) < 1e-6 } }
+        let flat = path.first.flatMap { origin in
+            (0..<3).first { axis in path.allSatisfy { abs($0[axis] - origin[axis]) < 1e-6 } }
+        }
         let label = route != nil ? "Line at home" : step != nil && preview != nil ? "End pose" : "Home pose"
         VStack(alignment:.leading,spacing:4) {
             Text(label.uppercased()).font(.caption2.bold()).tracking(1.4).foregroundStyle(style.secondary)
@@ -623,7 +643,8 @@ private struct RobotDiagram: View {
                     default: [p.x - p.y*0.53, -p.z + p.x*0.19 + p.y*0.37]
                     }
                 }
-                var lo = project(path[0]), hi = lo
+                guard let origin = path.first else { return }
+                var lo = project(origin), hi = lo
                 for p in path {
                     lo = simd_min(lo,project(p)); hi = simd_max(hi,project(p))
                 }
@@ -638,7 +659,7 @@ private struct RobotDiagram: View {
                     }
                 }
                 if let flat, let route {
-                    for box in route.obstacles where box.minimum[flat] <= path[0][flat] && box.maximum[flat] >= path[0][flat] {
+                    for box in route.obstacles where box.minimum[flat] <= origin[flat] && box.maximum[flat] >= origin[flat] {
                         let a = screen(box.minimum), b = screen(box.maximum)
                         let rect = CGRect(x:min(a.x,b.x), y:min(a.y,b.y), width:abs(b.x-a.x), height:abs(b.y-a.y))
                         context.fill(Path(rect), with:.color(style.invalid.opacity(0.12)))
