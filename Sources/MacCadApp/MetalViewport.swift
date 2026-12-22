@@ -246,6 +246,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     private var studioOcclusionCamera: Camera?, pendingStudioOcclusion: Task<Void, Never>?
+    private var deferredRig: StudioSettings?
+    private var deferredSize = CGSize.zero
+    private var tracingFrame = false, redrawAfterTrace = false
     private static let signposts = OSSignposter(subsystem: "org.maccad.app", category: "performance")
 
     private var drawableAspect: Float? {
@@ -612,6 +615,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                         || document.command?.kind == .repeatFeature))
                 let modelTargets = showingRoles ? document.modelTargetVersions : []
                 let modelOperands = showingRoles ? document.modelOperandVersions : []
+                func focusedIndices() -> IndexSet {
+                    // Resolve the selected feature once, even when it produces many bodies.
+                    let focused = Set(document.focusedBodies.map(\.id))
+                    return focused.isEmpty ? [] : indices { focused.contains($0.id) }
+                }
                 let selection: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.first } }
                     else if showingRoles { indices { modelTargets.contains($0.version) } }
                     else if holeSelectionGuide || measureSubshapes || document.confirmation != nil || document.showsUncommittedGeometry
@@ -619,9 +627,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                 || document.angledPlane != nil || document.vertexPlane != nil || document.assemblyMotionEditorID != nil
                                 || document.manufacturingChecksEditorID != nil || document.editingGear != nil || document.motorEditorID != nil { IndexSet() }
                     else if document.showsComponentSelection { indices { document.componentOwner(ofBody: $0.id) == document.activeComponentID } }
-                    else {
-                        indices { Set(document.focusedBodies.map(\.id)).contains($0.id) }
-                    }
+                    else { focusedIndices() }
                 let tools: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.second } }
                     else if showingRoles { indices { modelOperands.contains($0.version) } }
                     else { IndexSet() }
@@ -697,13 +703,17 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             displayedBodyTranslations = bodyOffsets.isEmpty ? [] : displayedBodies.map { bodyOffsets[$0.id] ?? .zero }
             displayedBodyOffsets = bodyOffsets
         }
-        let bodyRotations: [Int: ViewportRenderer.BodyRotation] = Dictionary(uniqueKeysWithValues: displayedBodies.enumerated().compactMap { index, body in
-            if !motionByBody.isEmpty {
-                guard let pose = motionByBody[body.id], pose.angle != 0 else { return nil }
-                return (index, .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle))
+        var bodyRotations: [Int: ViewportRenderer.BodyRotation] = [:]
+        if !motionByBody.isEmpty {
+            for (index, body) in displayedBodies.enumerated() {
+                guard let pose = motionByBody[body.id], pose.angle != 0 else { continue }
+                bodyRotations[index] = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle)
             }
-            return rotation.flatMap { rotatedBodies.contains(body.id) ? (index, $0) : nil }
-        })
+        } else if let rotation {
+            for (index, body) in displayedBodies.enumerated() where rotatedBodies.contains(body.id) {
+                bodyRotations[index] = rotation
+            }
+        }
         renderer.flexibleScene = FlexibleScene(document.part)
         renderer.setBodyTransforms(offsets: displayedBodyTranslations, rotations: bodyRotations)
         if renderer.bodyAppearance.showsTangentEdges != document.viewportShowsTangentEdges {
@@ -914,6 +924,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     func draw(in view: MTKView) {
+        // Don't wait for a drawable or queue obsolete camera poses behind a
+        // long ray pass. The next draw reads the most recent document state.
+        if tracingFrame { redrawAfterTrace = true; return }
         guard let document, let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
               let command = renderer.queue.makeCommandBuffer(), let aspect = drawableAspect else { return }
         if !renderingFailed && orbit == nil {
@@ -940,7 +953,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             tracker.track(drawable, command: command, generation: generation)
         }
         let settled = studioSettled(studio, camera: camera)
-        var preview = settled ? studio : studio?.movingPreview
+        var preview = settled ? studio : studio?.movingPreview(visibleBodies: displayedBodies.count)
         if preview?.decal == nil, let displayedInk { preview?.decal = displayedInk }
         let samples = settled && blueprintSplit == nil && preview?.rayTracing == true &&
             preview?.inspectingSurface == false ? (preview?.pathSamples ?? 0) : 0
@@ -979,21 +992,36 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 }
             }
         }
+        if settled && deferredRig != nil {
+            tracingFrame = true
+            command.addCompletedHandler { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.tracingFrame = false
+                    if self.redrawAfterTrace { self.redrawAfterTrace = false; self.needsDisplay = true }
+                }
+            }
+        }
         lastDrawnPose = (displayedGeneration, camera, displayedBodyOffsets, displayedMotion, displayedInk)
         command.present(drawable); command.commit()
     }
 
     private func studioSettled(_ studio: StudioSettings?, camera: Camera) -> Bool {
+        let deferTrace = studio?.defersTracing(visibleBodies: displayedBodies.count) == true
+        let newShot = deferTrace && (deferredRig != studio || deferredSize != drawableSize ||
+            lastDrawnPose?.generation != displayedGeneration)
+        deferredRig = deferTrace ? studio : nil
+        deferredSize = drawableSize
         guard studio?.showsAmbientOcclusion == true || studio?.rayTracing == true, studio?.inspectingSurface != true else {
             pendingStudioOcclusion?.cancel(); pendingStudioOcclusion = nil; studioOcclusionCamera = nil; return false
         }
         // A paused mechanism keeps its nonempty transform map. Defer expensive lighting
         // while its pose changes, then allow the final pose to refine like an ordinary model.
-        if let previous = studioOcclusionCamera, previous != camera ||
-            lastDrawnPose?.motions != displayedMotion || lastDrawnPose?.offsets != displayedBodyOffsets {
+        if newShot || (studioOcclusionCamera != nil && (studioOcclusionCamera != camera ||
+            lastDrawnPose?.motions != displayedMotion || lastDrawnPose?.offsets != displayedBodyOffsets)) {
             pendingStudioOcclusion?.cancel()
             pendingStudioOcclusion = Task { [weak self] in
-                guard (try? await Task.sleep(for: .milliseconds(120))) != nil else { return }
+                guard (try? await Task.sleep(for: .milliseconds(deferTrace ? 240 : 120))) != nil else { return }
                 self?.pendingStudioOcclusion = nil; self?.needsDisplay = true
             }
         }

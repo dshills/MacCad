@@ -77,15 +77,20 @@ final class StudioRenderTests: XCTestCase {
         var studio = StudioSettings.Preset.interactive.settings
         XCTAssertEqual(studio.rayTracing, StudioSettings.rayTracingSupported)
         studio.rayTracing = true
-        let saved = try studio.snapshot(), quick = studio.movingPreview
+        let saved = try studio.snapshot(), quick = studio.movingPreview(visibleBodies: 1)
         XCTAssertTrue(quick.rayTracing); XCTAssertEqual(quick.lighting.shadowSamples, 1)
         XCTAssertEqual(quick.lighting.reflectionSamples, 1); XCTAssertEqual(quick.reflectionDepth, 1)
         XCTAssertFalse(quick.reflectionShadows); XCTAssertFalse(quick.showsAmbientOcclusion)
+        let dense = studio.movingPreview(visibleBodies: 1_749)
+        XCTAssertFalse(dense.rayTracing || dense.showsAmbientOcclusion)
+        XCTAssertEqual(dense.focalLengthMM, studio.focalLengthMM)
+        XCTAssertEqual(dense.lightRig, studio.lightRig)
+        XCTAssertEqual(dense.environment, studio.environment)
         XCTAssertEqual(studio, StudioSettings(saved: saved)); XCTAssertEqual(studio.reflectionDepth, 2)
         XCTAssertGreaterThan(studio.lighting.reflectionSamples, 1)
         let real = try XCTUnwrap(ModelLighting.realism.settings(light: false, edges: false))
         XCTAssertEqual(real.pathSamples, StudioSettings.rayTracingSupported ? 12 : 0)
-        XCTAssertFalse(real.movingPreview.rayTracing)
+        XCTAssertFalse(real.movingPreview(visibleBodies: 1).rayTracing)
         XCTAssertEqual(real.rayTracing, StudioSettings.rayTracingSupported)
         let plate = StudioSettings.Preset.illustration.settings
         XCTAssertEqual(try StudioSettings(saved: plate.snapshot()), plate); XCTAssertTrue(plate.showsModelEdges)

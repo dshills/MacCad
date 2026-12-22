@@ -2256,7 +2256,10 @@ final class SceneDocument: ObservableObject {
         return part.drawingHoleParameters(for: feature) != nil
     }
 
-    var selectedRecord: Feature? { authoringPart.package.manifest.features.first { $0.id == selectedFeature } }
+    var selectedRecord: Feature? {
+        guard let selectedFeature else { return nil }
+        return authoringPart.package.manifest.features.first { $0.id == selectedFeature }
+    }
     var canSketchOnFace: Bool { planarSupport != nil }
     func report(_ failure: Error) { error = failure.localizedDescription }
 

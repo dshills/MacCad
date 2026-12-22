@@ -95,7 +95,8 @@ final class StudioWorkspaceTests: XCTestCase {
         XCTAssertEqual(dark, ModelLighting.midnight.settings(light: true, edges: false))
         XCTAssertNil(doc.viewportLighting(light: false, increasedContrast: true))
         XCTAssertTrue(dark.showsAmbientOcclusion && dark.showsGroundShadow)
-        XCTAssertFalse(dark.movingPreview.showsAmbientOcclusion || dark.movingPreview.showsGroundShadow)
+        let moving = dark.movingPreview(visibleBodies: 1)
+        XCTAssertFalse(moving.showsAmbientOcclusion || moving.showsGroundShadow)
         XCTAssertFalse(dark.rayTracing)
         XCTAssertEqual(camera.studioLens(dark), camera)
         doc.modelLighting = .amber

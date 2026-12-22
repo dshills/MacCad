@@ -255,9 +255,13 @@ struct StudioSettings: Equatable, Sendable {
     var showsGroundShadow: Bool
     var showsAmbientOcclusion: Bool
 
-    // During orbit keep direct ray shadows and mirror reflections. Full shading
-    // returns on the idle redraw. Never downgrade saved views or image exports.
-    var movingPreview: StudioSettings {
+    // Even a single reflection per pixel is expensive in a dense assembly.
+    // This only changes the interactive preview, never a saved rig or export.
+    func defersTracing(visibleBodies: Int) -> Bool {
+        rayTracing && !inspectingSurface && visibleBodies >= 512
+    }
+
+    func movingPreview(visibleBodies: Int) -> StudioSettings {
         if forModel {
             var quick = self
             quick.rayTracing = false
@@ -267,6 +271,7 @@ struct StudioSettings: Equatable, Sendable {
         }
         guard rayTracing, !inspectingSurface else { return self }
         var quick = self
+        if defersTracing(visibleBodies: visibleBodies) { quick.rayTracing = false }
         quick.reflectionQuality = .mirror; quick.shadowSoftness = 0
         quick.reflectionDepth = 1; quick.reflectionShadows = false; quick.showsAmbientOcclusion = false
         return quick

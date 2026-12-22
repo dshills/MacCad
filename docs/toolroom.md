@@ -6,6 +6,8 @@
 
 Open **Help → Example Gallery** and search for **339 Torricelli**. In **Model**, choose **Machine Controls** above the canvas or **Model → Compound Motion…**. **Done** closes the rehearsal and restores the saved assembly. **Reset** stays in the controls and returns every selector, slide and jaw to its starting position.
 
+Try switching from **Toolroom** to **Insert** in Photo Studio. On Macs with ray tracing, the lathe appears first with a fast lighting preview. Pause to see the reflections and contact shadows settle. You can keep orbiting or choose another view before the lighting finishes. PNG exports use the saved lighting even during preview.
+
 ## Read the headstock
 
 Recall **Gearbox** to see the three levers. The top left changes spindle range, the top right selects feed and the bottom lever selects the thread. Read the plate from top to bottom for each selector. **R** is the spindle ratio, **F** is feed in mm per revolution, **M** is metric pitch in mm and **TPI** is threads per inch. The plate shows the original settings. After changing **Setup**, use the controls for the current values.

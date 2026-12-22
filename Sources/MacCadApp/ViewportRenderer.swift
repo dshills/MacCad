@@ -1787,14 +1787,19 @@ final class ViewportRenderer {
                           cameraOffset: SIMD4(SIMD3<Float>(camera.center - geometry.origin), 0))
     }
 
-    private func prepareDrawIndices(camera: Camera, projection: simd_float4x4, pixels: Int, split: Bool) {
+    private func prepareDrawIndices(camera: Camera, projection: simd_float4x4, pixels: Int,
+                                    left: Double = -1, right: Double = 1) {
         drawIndices.removeAll(keepingCapacity: true)
-        guard activeBodies.count >= 8, pixels > 0, !split || camera.perspectiveAmount == 0 else {
+        guard activeBodies.count >= 8, pixels > 0 else {
             drawIndices.append(contentsOf: activeBodies.indices); return
         }
         let transform = ViewportClip.preciseTransform(projection).transpose
+        // Clip in the pane's own projection. Allow four pixels for strokes,
+        // antialiasing and bodies which straddle the divider.
         let planes = ViewportClip.frustum.prefix(4).map { plane -> SIMD4<Double> in
-            var padded = plane; padded.w += 8 / Double(pixels)
+            var padded = plane
+            if plane.x != 0 { padded.w = plane.x > 0 ? -left : right }
+            padded.w += 8 / Double(pixels)
             let local = transform * padded
             return local / simd_length(SIMD3(local.x, local.y, local.z))
         }
@@ -1909,8 +1914,9 @@ final class ViewportRenderer {
             return framing?.transform(matrix) ?? matrix
         }
         let shadedProjection = projectionMatrix(), inspecting = studio?.inspectingSurface == true
-        prepareDrawIndices(camera: camera, projection: shadedProjection,
-                           pixels: min(colorTexture?.width ?? 0, colorTexture?.height ?? 0), split: divider != nil)
+        let pixels = min(colorTexture?.width ?? 0, colorTexture?.height ?? 0)
+        let splitX = divider.map { 2 * Double($0) / Double(max(1, colorTexture?.width ?? 0)) - 1 }
+        prepareDrawIndices(camera: camera, projection: shadedProjection, pixels: pixels, right: splitX ?? 1)
         transparentStart = nil
         if studio != nil, !inspecting, bodyAppearance.presets.values.contains(where: \.translucent) {
             // Keep opaque order. Sort only the glass, calculating each depth once.
@@ -2002,9 +2008,12 @@ final class ViewportRenderer {
         setOrigins(on: encoder)
         setProjection(on: encoder, usesStudioLighting: studio != nil)
         encoder.setFragmentTexture(probe, index: 1)
-        if let texture = colorTexture, let divider {
+        if let texture = colorTexture, let divider, let splitX {
             encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: divider, height: texture.height))
             draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, studio: studio)
+            // Blueprint is always orthographic, even with a perspective model.
+            transparentStart = nil
+            prepareDrawIndices(camera: camera, projection: projectionMatrix(.orthographic), pixels: pixels, left: splitX)
             let scissor = MTLScissorRect(x: divider, y: 0, width: texture.width - divider, height: texture.height)
             let paper: SIMD4<Float> = light ? SIMD4(0.88, 0.92, 0.97, 1) : SIMD4(0.08, 0.14, 0.20, 1)
             let ink: SIMD4<Float> = light ? SIMD4(0.13, 0.31, 0.53, 1) : SIMD4(0.48, 0.75, 0.90, 1)

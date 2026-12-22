@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import CryptoKit
 import Foundation
 import Metal
@@ -112,6 +112,10 @@ final class AssemblyGPU: XCTestCase {
     // Opt in with TEST_RUNNER_MACCAD_GPU_REPORT set to an absolute output file.
     // Timings include Metal completion and image readback. No displays or PNG encoding.
     @MainActor func testAssemblyRenderBenchmark() async throws {
+        if let path = ProcessInfo.processInfo.environment["MACCAD_LATHE_REPORT"] {
+            try await latheReport(at: path)
+            return
+        }
         if let path = ProcessInfo.processInfo.environment["MACCAD_ORBIT_REPORT"] {
             try await orbitReport(at: path)
             return
@@ -324,6 +328,33 @@ final class AssemblyGPU: XCTestCase {
         XCTAssertEqual(renderer.gpuAnchorPassCount, 4)
     }
 
+    // UI-10. The model and print panes can see different solids at the same
+    // pixel. Compare against a small scene that bypasses visibility rejection.
+    @MainActor func testBlueprintCullingMatchesUnculledPerspectiveAndOrthographicViews() async throws {
+        let service = geometry
+        let mesh = try await service.scene(for: service.box(width: 6, depth: 4, height: 5)).mesh
+        let renderer = try ViewportRenderer()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.projection = .perspective
+        camera.fit(minimum: SIMD3(-18, -12, -10), maximum: SIMD3(18, 12, 10))
+        let visible: [SIMD3<Double>] = [SIMD3(-18, -2, -8), SIMD3(-3, -2, 2), SIMD3(12, -2, 9)]
+        let outside = (1...12).map { SIMD3(Double($0 * 100), 0, 0) }
+        func capture(_ offsets: [SIMD3<Double>], split: Double) async throws -> Data {
+            try renderer.setMeshes(Array(repeating: mesh, count: offsets.count))
+            renderer.setBodyOffsets(offsets)
+            let image = try await renderer.captureViewport(width: 513, height: 361, camera: camera,
+                framing: nil, blueprintSplit: split, section: nil, clearColor: ViewportRenderer.background, contourWidth: 2)
+            return try XCTUnwrap(image.dataProvider?.data) as Data
+        }
+        for split in [0.3, 0.5, 0.75] {
+            let reference = try await capture(visible, split: split)
+            let actual = try await capture(visible + outside, split: split)
+            XCTAssertTrue(reference == actual)
+            XCTAssertLessThanOrEqual(renderer.submittedBodyCount, visible.count)
+        }
+    }
+
     @MainActor func testAssemblyBatchPreservesMaterialsMotionAndFallbacks() async throws {
         let service = geometry
         let mesh = try await service.scene(for: service.box(width: 72, depth: 48, height: 12)).mesh
@@ -403,6 +434,95 @@ final class AssemblyGPU: XCTestCase {
 extension AssemblyGPU {
     // Alternate cold-order bias on every camera step. GPU completion and pixel
     // readback are inside the elapsed time. The comparison itself is outside.
+    // UI-10, UI-34. TEST_RUNNER_MACCAD_LATHE_REPORT opts into Torricelli.
+    // Compare the small-assembly direct ray pass with the dense scene preview
+    // using the very same cameras, materials, geometry and drawable dimensions.
+    @MainActor private func latheReport(at path: String) async throws {
+        let doc = try await openDocument(at: copyExample("339 Torricelli"))
+        defer { doc.cancelOperations() }
+        let bodies = doc.visibleGeometry, records = MacCadMCP.bodyRecords(in: doc.part)
+        let meshes = bodies.map(\.scene.mesh)
+        let renderer = try ViewportRenderer()
+        let upload = ContinuousClock.now
+        try renderer.setMeshes(meshes)
+        let uploadMS = milliseconds(upload.duration(to: .now))
+        renderer.bodyAppearance.presets = Dictionary(uniqueKeysWithValues: bodies.enumerated().map { ($0.offset, records[$0.element.id]?.appearance ?? .default) })
+        var result = "bodies \(bodies.count), meshes \(renderer.meshBuildCount), triangles \(meshes.reduce(0) { $0 + $1.indices.count/3 }), upload \(uploadMS) ms\n"
+        let viewport = try DrawableViewport(document: doc)
+        viewport.frame.size = CGSize(width: 1920, height: 1080)
+        let setup = ContinuousClock.now
+        viewport.update(increasedContrast: false, light: false)
+        result += "initial update \(milliseconds(setup.duration(to: .now)))\n"
+        for split: Double? in [nil, 0.5] {
+            var values = [Double]()
+            for _ in 0..<10 {
+                let start = ContinuousClock.now
+                doc.camera.angles.x += 0.002
+                viewport.update(increasedContrast: false, light: false, blueprintSplit: split)
+                values.append(milliseconds(start.duration(to: .now)))
+            }
+            result += "update \(values.sorted()[5])\n"
+        }
+        let model = doc.viewportLighting(light: false, increasedContrast: false)
+        result += "view mode bodies digest medianMS firstMS\n"
+        for view in doc.part.package.manifest.savedCameraViews {
+            let name = view.name
+            let rig = StudioSettings(saved: try XCTUnwrap(view.pose.studio))
+            let modes = ["Torricelli", "Chuck", "Insert", "Readout"].contains(name) ? ["model", "blueprint", "studio"] : []
+            let previews = StudioSettings.rayTracingSupported ? ["direct", "moving"] : []
+            for mode in modes + previews {
+                let studio: StudioSettings? = switch mode {
+                case "studio": doc.studioSettings
+                case "model": model
+                case "direct": rig.movingPreview(visibleBodies: 1)
+                case "moving": rig.movingPreview(visibleBodies: bodies.count)
+                default: nil
+                }
+                var camera = Camera(savedPose: view.pose)
+                var times = [Double]()
+                for i in 0..<10 {
+                    camera.angles.x += 0.003
+                    let start = ContinuousClock.now
+                    let image = try await renderer.captureViewport(width: 1920, height: 1080, camera: camera,
+                        framing: nil, blueprintSplit: mode == "blueprint" ? 0.5 : nil, section: nil,
+                        clearColor: ViewportRenderer.background, contourWidth: 1, studio: studio)
+                    times.append(milliseconds(start.duration(to: .now)))
+                    if i == 9 {
+                        let data = try XCTUnwrap(image.dataProvider?.data) as Data
+                        result += "\(name) \(mode) \(renderer.submittedBodyCount) \(Data(SHA256.hash(data: data)).base64EncodedString()) \(times.dropFirst().sorted()[4]) \(times[0])\n"
+                        if name == "Chuck" && mode == "moving" {
+                            try writePNG(image, toPath: path + ".png")
+                        }
+                    }
+                }
+            }
+        }
+        try result.write(toFile: path, atomically: true, encoding: .utf8)
+        guard StudioSettings.rayTracingSupported else { return }
+        // Exercise the drawable's idle transition and a camera change while a
+        // trace is pending. Keep this separate from the timed captures above.
+        let rect = NSRect(x: -23000, y: -23000, width: 320, height: 180)
+        let panel = NSPanel(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.contentView = viewport
+        panel.setFrameOrigin(rect.origin)
+        panel.orderBack(nil)
+        defer { panel.close() }
+        viewport.drawableSize = rect.size
+        for view in doc.part.package.manifest.savedCameraViews.prefix(2) {
+            doc.recallCameraView(view.id)
+            doc.studioSettings.pathSamples = 2
+            viewport.update(increasedContrast: false, light: false)
+            viewport.draw()
+            XCTAssertEqual(viewport.completedSamples, 0)
+            try await waitUntil(iterations: 150, interval: .milliseconds(20)) {
+                if viewport.completedSamples < 2 { viewport.draw() }
+                return viewport.completedSamples >= 2
+            }
+            XCTAssertEqual(viewport.completedSamples, 2)
+        }
+    }
+
     @MainActor private func orbitReport(at path: String) async throws {
         var reports = [[String: Any]]()
         func orbit(_ title: String, _ meshes: [DisplayMesh], _ offsets: [SIMD3<Double>], _ camera: Camera,
