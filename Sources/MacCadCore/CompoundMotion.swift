@@ -107,6 +107,8 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
     public var flexibleMotion: FlexibleMotion?
     public var mechanicalScore: MechanicalScore?
     public var machine: FiveAxisMachine?
+    public var toolroom: ToolroomDrive?
+    public var turning: ToolroomTurning?
     public init(joints: [Joint]) { self.joints = joints }
 
     public func validate(members: Set<CADID>) throws {
@@ -162,6 +164,20 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
                     throw ModelInputError("Use an existing body in just one motion joint. Check \(joint.name).")
                 }
             }
+        }
+        if let toolroom {
+            guard machine == nil, writingBank == nil, roseEngine == nil, flexibleMotion == nil,
+                  mechanicalScore == nil, !hasAlmanac else {
+                throw ModelInputError("Use a dedicated joint tree for the toolroom drive.")
+            }
+            try toolroom.validate(joints)
+            let covers = toolroom.covers ?? []
+            guard members.isSuperset(of: covers), Set(covers).count == covers.count else {
+                throw ModelInputError("Use each existing cover body only once.")
+            }
+            try turning?.validate(members: members)
+        } else if turning != nil {
+            throw ModelInputError("Attach the transmission before saving a turning program.")
         }
         try writingBank?.validate(self)
         if flexibleMotion != nil || mechanicalScore != nil {
