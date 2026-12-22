@@ -71,7 +71,13 @@ def verify(client, folder, index, out):
     spec = problem(index)
     with DocSession.new(client) as s:
         before = s.revision
+        preset = "fibonacci" if index else "galileo"
+        default = s.edit("motion_designer", preset=preset)["candidates"][0]
+        assert default["markTrace"] and default["linkCount"] == spec["harmonicArms"]
+        expect_error(lambda:s.edit("motion_designer", preset=preset, **spec))
+        expect_error(lambda:s.edit("motion_designer"))
         fit = s.edit("motion_designer", **spec, detailRank=1)["candidates"][0]
+        assert abs(default["maxErrorMM"] - fit["maxErrorMM"]) < .001
         assert fit["maxErrorMM"] < (.75 if index else .001), fit["maxErrorMM"]
         assert fit["linkCount"] == spec["harmonicArms"]
         print(model, "peak", fit["maxErrorMM"], "RMS", fit["rmsErrorMM"], "pin", fit["pinDiameterMM"])

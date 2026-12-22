@@ -37,7 +37,7 @@ Without explicit timing, the three conventional families compare paths by distan
 
 ## Reproduce a timed stroke over MCP
 
-Use the `motion` group. On an empty document send `maccad_motion_designer` the following request, substituting the current document and revision.
+Use the `motion` group. Pick one of the built-in targets with `preset` (`leaf`, `stroke`, `ellipse`, `galileo` or `fibonacci`). Alternatively supply an explicit `path`. On an empty document send `maccad_motion_designer` the following request, substituting the current document and revision.
 
 ```json
 {

@@ -3,21 +3,53 @@ import MacCadSketch
 import SwiftUI
 import simd
 
+extension MotionSynthesis {
+    enum Preset: String, CaseIterable, Codable {
+        case leaf, stroke, ellipse, galileo, fibonacci
+
+        var title: String {
+            switch self {
+            case .leaf: "Leaf"
+            case .stroke: "Straight stroke"
+            case .ellipse: "Ellipse"
+            case .galileo: "Galileo harmonograph"
+            case .fibonacci: "Fibonacci spiral"
+            }
+        }
+
+        var request: Request {
+            switch self {
+            case .leaf: return Request()
+            case .stroke: return Request(path:[P(-35,0), P(35,0)])
+            case .ellipse:
+                let path = (0..<48).map { i -> P in
+                    let a = Double(i) * .pi / 24
+                    return P(36*cos(a),18*sin(a))
+                }
+                return Request(path:path)
+            case .galileo,.fibonacci: return .harmonograph(spiral:self == .fibonacci)
+            }
+        }
+    }
+}
+
 extension MacCadMCP {
     static let motionDesignerTool = tool("motion_designer", """
-        Fit a closed planar pen path in mm or a line out and back (two points). Points are ordered and
+        Supply path (ordered planar points in mm, two for an out-and-back stroke) or preset.
+        The galileo and fibonacci presets include timed targets and coordinated rotors. Points are
         matched by distance unless phasesDegrees specifies one increasing crank phase per point,
         starting at 0 and ending below 360. Duplicate positions for a dwell. The harmonic family
         uses uniformly timed arclength by default. Request it explicitly for coordinated serial arms.
         markTrace adds sampled gold tip marks to a harmonic dial. Timed peak error also checks
-        each arrival angle between output frames. minPinMM screens journal diameters. fabrication ranks by RMS, stock, moving link count and
-        pin diameter. Stock and span cover centerlines, excluding bases. Harmonic uses ideal driven
+        each arrival angle between output frames. minPinMM screens journal diameters. The fabrication
+        objective ranks by RMS, stock, moving link count and pin diameter. Stock and span cover centerlines, excluding bases. Harmonic uses ideal driven
         hinges. Passive angle and leverage are inapplicable there. No rank
         searches only. Repeat the inputs with buildRank (one-based) in an empty part. preview:true
         dry-runs the geometry. Pass maxErrorMM to block a build outside the peak tolerance. detailRank
         includes every sample and rod pose for that candidate. Bounds cover sampled link centerlines,
         advantage is ideal velocity ratio, not a load rating. Use linkage to replay a built design.
         """, ["revision": integer, "path": array(xy, min: 2, max: 512),
+              "preset": choice(MotionSynthesis.Preset.self),
               "plane": choice(DatumPlane.self), "objective": choice(MotionSynthesis.Objective.self),
               "families": array(choice(MotionSynthesis.Family.self), min: 1, max: 4, unique: true),
               "phasesDegrees": array(range(0...360), min:2,max:512),
@@ -25,17 +57,19 @@ extension MacCadMCP {
               "rpm": range(0.1...6000), "samples": integer, "maxSpanMM": range(1...10000),
               "minTransmissionDegrees": range(1...85), "maxErrorMM": range(0...100000),
               "detailRank": integer, "buildRank": integer, "preview": boolean],
-        requiring: ["revision", "path"])
+        requiring: ["revision"])
 
     func motionDesigner(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         try requireRevision(args, in: doc)
         let revision = doc.part.package.manifest.revision
-        var input = MotionSynthesis.Request()
-        input.path = try args.required("path")
-        input.phasesDegrees = try args.optional("phasesDegrees")
+        guard args.has("path") != args.has("preset") else { throw MCPFailure("Provide either path or preset.") }
+        let preset: MotionSynthesis.Preset? = try args.optional("preset")
+        var input = preset?.request ?? MotionSynthesis.Request()
+        if preset == nil { input.path = try args.required("path") }
+        if args.has("phasesDegrees") { input.phasesDegrees = try args.required("phasesDegrees") }
         input.minPinMM = try args.optional("minPinMM") ?? 0
         input.harmonicArms = try args.optional("harmonicArms") ?? input.harmonicArms
-        input.markTrace = try args.optional("markTrace") ?? false
+        input.markTrace = try args.optional("markTrace") ?? input.markTrace
         input.plane = try args.optional("plane") ?? input.plane
         input.rpm = try args.optional("rpm") ?? input.rpm
         input.samples = try args.optional("samples") ?? input.samples
@@ -198,15 +232,15 @@ struct MotionDesigner: View {
             HStack {
                 Button("Draw", systemImage: "pencil.tip") { editing = true; playing = false; sketch = [] }
                 Menu("Presets") {
-                    Button("Leaf") { target(Solver.Request().path) }
-                    Button("Straight stroke") { target([P(-35,0), P(35,0)]) }
-                    Button("Galileo harmonograph") { input = .harmonograph(spiral:false); station = 1; editing = false }
-                    Button("Fibonacci spiral") { input = .harmonograph(spiral:true); station = 1; editing = false }
-                    Button("Ellipse") {
-                        target((0..<48).map { i in
-                            let a = Double(i) * .pi / 24
-                            return P(36*cos(a), 18*sin(a))
-                        })
+                    ForEach(Solver.Preset.allCases, id:\.self) { preset in
+                        Button(preset.title) {
+                            let request = preset.request
+                            if request.phasesDegrees != nil {
+                                input = request
+                                station = 1
+                                editing = false
+                            } else { target(request.path) }
+                        }
                     }
                 }
             }
