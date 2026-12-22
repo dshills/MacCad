@@ -4461,9 +4461,10 @@ private extension Data {
 
 extension DisplayMesh {
     /// Transient playback stock. Never participates in feature references or selection.
-    init(stock vertices: [Vertex], indices: [UInt32], edges: [Edge], wire: [SIMD3<Double>]) {
+    init(stock vertices: [Vertex], indices: [UInt32], edges: [Edge], wire: [SIMD3<Double>],
+         origin: SIMD3<Double> = [0, -56, 100]) {
         bufferID = id
-        origin = [0, -56, 100]
+        self.origin = origin
         self.vertices = vertices
         self.indices = indices
         faceKeys = Array(repeating: 1, count: indices.count/3)
