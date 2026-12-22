@@ -23,15 +23,43 @@ extension FlexibleMotion {
         }
         switch s.shape {
         case .sheave:
-            let r = s.size-(kind == .chain ? pitchMM*0.26 : 1.6)
-            return .init(edges:[.circle(center:s.center,radius:r),.circle(center:s.center,radius:3.2)],
-                         base:0,depth:7,finish:index == 0 ? .turnedBrass : .satinSteel)
-        case .belt: return strip(2,0,7,index % 12 == 4 ? .turnedBrass : .rubber,gap:0.18)
-        case .link: return strip(0.46*pitchMM,index%4 == 0 ? 0 : 3,2.8,index%4 == 0 ? .turnedBrass : .turnedSteel)
-        case .pin: return .init(edges:[.circle(center:s.center,radius:s.size)],base:-0.4,depth:6.8,finish:.polishedSteel)
-        case .fold: return strip(1.2,-3,2.5,.turnedBrass)
-        case .blade: return strip(1.5,0,7,.satinSteel)
-        case .anchor: return .init(edges:[.circle(center:s.center,radius:7)],base:-3.5,depth:5,finish:.satinSteel)
+            var rim = [Curve]()
+            if kind == .chain {
+                // Pitch polygon with roller clearance. The teeth are illustrative,
+                // not a sprocket standard. Pins pass between alternating plates.
+                let tooth = 2 * Double.pi / Double(teeth)
+                var points = [P]()
+                for k in 0..<teeth {
+                    let a = Double(k)*tooth - .pi/2
+                    for (offset,h) in [(-0.25,-0.23),(0.25,-0.23),(0.35,0.04),(0.65,0.04)] {
+                        let angle = a + offset*tooth
+                        points.append(s.center+P(cos(angle),sin(angle))*(s.size+h*pitchMM))
+                    }
+                }
+                rim = points.indices.map { .line(points[$0],points[($0+1)%points.count]) }
+            } else {
+                rim = [.circle(center:s.center,radius:s.size-1.6)]
+            }
+            let arbor = min(3.2,s.size*0.26)
+            rim.append(.circle(center:s.center,radius:arbor))
+            rim.append(.circle(center:s.center+P(s.size*0.57,0),radius:s.size*0.075))
+            return .init(edges:rim,base:0,depth:7,finish:index == 0 ? .turnedBrass : .satinSteel)
+        case .belt: return strip(2,0,7,index % 12 == 4 ? .turnedBrass : .rubber,gap:0.35)
+        case .link:
+            let u = P(cos(s.angle),sin(s.angle))
+            let a = s.center-u*(s.size/2), b = s.center+u*(s.size/2)
+            let r = pitchMM*0.24, d = P(-u.y,u.x)*r
+            let edges: [Curve] = [
+                .line(a-d,b-d),.arc(center:b,radius:r,startAngle:s.angle - .pi/2,sweep:.pi),
+                .line(b+d,a+d),.arc(center:a,radius:r,startAngle:s.angle + .pi/2,sweep:.pi),
+                .circle(center:a,radius:pitchMM*0.18),.circle(center:b,radius:pitchMM*0.18)
+            ]
+            return .init(edges:edges,base:index%4 == 0 ? 7.1 : 8.5,depth:1.3,
+                         finish:index%4 == 0 ? .turnedBrass : .turnedSteel)
+        case .pin: return .init(edges:[.circle(center:s.center,radius:s.size)],base:0.2,depth:10.1,finish:.polishedSteel)
+        case .fold: return strip(1.2,index%2 == 0 ? -3 : -1.7,1.2,.turnedBrass)
+        case .blade: return strip(1.5,0,7,.satinSteel,gap:0.035)
+        case .anchor: return .init(edges:[.circle(center:s.center,radius:7)],base:-5,depth:2,finish:.satinSteel)
         case .carriage:
             let top = s.center.y+s.size
             let points = [P(-6,s.center.y-6),P(6,s.center.y-6),P(6,top),P(-6,top)]
@@ -233,10 +261,24 @@ struct FlexibleMotionEditor: View {
 
     private func draw(_ f: FlexibleMotion.Frame) -> some View {
         Canvas { context, size in
-            let radius = max(40, f.stations.map { max(abs($0.center.x),abs($0.center.y))+$0.size }.max() ?? 1)
-            let scale = min(size.width,size.height)/(2*radius)
-            let x = design.kind == .tine ? design.lengthMM/2 : 0
+            let x = design.kind == .tine ? design.lengthMM/2 : 0.0
             let y: Double = design.kind == .belt ? (design.liftMM+design.idlerMM+50-design.driverMM)/2 : (design.kind == .spring ? 25 : 0)
+            let w,h: Double
+            switch design.kind {
+            case .belt:
+                w = design.spacingMM/2 + max(design.driverMM,design.drivenMM+design.travelMM)+2
+                h = max(design.driverMM,design.drivenMM)+y+7
+            case .chain:
+                h = f.stations[0].size+design.pitchMM/3
+                w = abs(f.stations[0].center.x)+h
+            case .spring:
+                w = 10
+                h = 32+design.travelMM
+            case .tine:
+                w = x
+                h = design.travelMM+2
+            }
+            let scale = min(size.width/(2.25*w),size.height/(2.25*h))
             context.translateBy(x:size.width/2-x*scale,y:size.height/2+y*scale)
             context.scaleBy(x:scale,y:-scale)
             for (i,s) in f.stations.enumerated() {
