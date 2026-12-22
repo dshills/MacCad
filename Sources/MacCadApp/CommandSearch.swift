@@ -48,7 +48,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case frameDesigner, rolledSheet, gussetPlate, flexibleComponents, linkageStudy, motionDesigner, synthesis, rightAngleDrive, driveEngineering, precisionInspection, compoundMotion
+        case frameDesigner, rolledSheet, gussetPlate, flexibleComponents, linkageStudy, motionDesigner, camDesigner, synthesis, rightAngleDrive, driveEngineering, precisionInspection, compoundMotion
         case vertexPlaneSketch, explodedView, assemblyMotion, mechanism, suspension, structural, loadOptimization, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
@@ -164,6 +164,7 @@ struct CommandSearch: View {
             case .flexibleComponents: Spec("Flexible Components", "spring belt pulley cable membrane linen") { $0.flexibleOpen = true }
             case .linkageStudy: Spec("Linkage Study", "leonardo crank torque reactions dynamics sweep cam lift follower", { $0.canRunLinkage ? nil : "Define assembly constraints and close other edits" }) { $0.linkageOpen = true }
             case .motionDesigner: Spec("Motion Designer", "path trace six-bar four-bar crank slider trajectory") { $0.motionDesignerOpen = true }
+            case .camDesigner: Spec("Cam Designer", "roller follower groove rise dwell pressure") { $0.camDesignerOpen = true }
             case .synthesis: Spec("Synthesize Linkage", "inverse rocker stroke design crank") { $0.synthesisOpen = true }
             case .mechanism: Spec("Assembly Constraints", "closed loop linkage solver degree freedom spherical universal", needActive) { $0.mechanismOpen = true }
             case .rightAngleDrive: Spec("Right-Angle Drive", "bevel pair differential worm set spiral", { $0.part.package.manifest.features.isEmpty ? nil : "Open a blank part first" }) { $0.studyAfterCommandSearch = #selector(Application.rightAngleDrive) }
@@ -290,6 +291,7 @@ struct CommandSearch: View {
             case .flexibleComponents: "waveform.path"
             case .linkageStudy: "waveform.path.ecg"
             case .motionDesigner: "point.topleft.down.to.point.bottomright.curvepath"
+            case .camDesigner: "gearshape"
             case .synthesis: "compass.drawing"
             case .mechanism: "point.3.connected.trianglepath.dotted"
             case .rightAngleDrive, .assemblyMotion: "gearshape.2"
@@ -365,7 +367,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .playDrive, .playExplosion, .explodedView,
-                       .frameDesigner, .rolledSheet, .gussetPlate, .flexibleComponents, .linkageStudy, .motionDesigner, .synthesis, .rightAngleDrive, .driveEngineering, .precisionInspection, .compoundMotion,
+                       .frameDesigner, .rolledSheet, .gussetPlate, .flexibleComponents, .linkageStudy, .motionDesigner, .camDesigner, .synthesis, .rightAngleDrive, .driveEngineering, .precisionInspection, .compoundMotion,
                        .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .printStudio, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []

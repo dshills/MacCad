@@ -712,17 +712,7 @@ struct WorkspaceView: View {
                 AccessibilityNotification.Announcement("Preview ready. " + action).post()
             }
         }
-        .sheet(item: $document.meshInspection) { MeshReferencePanel(request: $0, document: document) }
-        .sheet(item: $document.localFaceEditor) { LocalFaceEditor(document: document, item: $0) }
-        .sheet(isPresented: $document.printStudioOpen) { PrintStudioSheet(document: document) }
-        .sheet(isPresented: $document.shapeStudyOpen) { ShapeStudyPanel(document: document) }
-        .sheet(item: $document.sculptEditor) { SculptEditor(document: document, item: $0) }
-        .sheet(item: $document.surfaceEditor) { SurfaceEditor(document: document, item: $0) }
-        .sheet(isPresented: $document.flexibleOpen) { FlexibleEditor(document: document) }
-        .sheet(isPresented: $document.linkageOpen) { LinkageEditor(document: document) }
-        .sheet(isPresented: $document.motionDesignerOpen) { MotionDesigner(document: document) }
-        .sheet(isPresented: $document.synthesisOpen) { SynthesisEditor(document: document) }
-        .sheet(isPresented: $document.mechanismOpen) { AssemblyMechanismEditor(document: document) }
+        .modifier(ModelingSheets(document: document))
         .sheet(item: $document.spatialEditor) { item in
             if case .loft(let loft) = item.value { SpatialLoftEditor(document: document, edit: item, loft: loft) }
             else if case .rolled(let sheet) = item.value { RolledSheetPanel(document:document,edit:item,sheet:sheet) }
@@ -8026,5 +8016,24 @@ private struct FilletRadiusGraph: View {
             }.frame(height:96).accessibilityHidden(true)
             Text("Drag up for radius or sideways for station position.").font(.caption).foregroundStyle(.secondary)
         }
+    }
+}
+
+private struct ModelingSheets: ViewModifier {
+    @ObservedObject var document: SceneDocument
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $document.meshInspection) { MeshReferencePanel(request: $0, document: document) }
+            .sheet(item: $document.localFaceEditor) { LocalFaceEditor(document: document, item: $0) }
+            .sheet(isPresented: $document.printStudioOpen) { PrintStudioSheet(document: document) }
+            .sheet(isPresented: $document.shapeStudyOpen) { ShapeStudyPanel(document: document) }
+            .sheet(item: $document.sculptEditor) { SculptEditor(document: document, item: $0) }
+            .sheet(item: $document.surfaceEditor) { SurfaceEditor(document: document, item: $0) }
+            .sheet(isPresented: $document.flexibleOpen) { FlexibleEditor(document: document) }
+            .sheet(isPresented: $document.linkageOpen) { LinkageEditor(document: document) }
+            .sheet(isPresented: $document.motionDesignerOpen) { MotionDesigner(document: document) }
+            .sheet(isPresented: $document.camDesignerOpen) { CamDesignerEditor(document: document) }
+            .sheet(isPresented: $document.synthesisOpen) { SynthesisEditor(document: document) }
+            .sheet(isPresented: $document.mechanismOpen) { AssemblyMechanismEditor(document: document) }
     }
 }
