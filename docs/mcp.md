@@ -1585,7 +1585,7 @@ Use `travel` separately to check physical interference. Both types of motion req
 
 ### Rehearse a robot cell
 
-In a 0.42.0 source build, use the full catalog or the `motion` tool group. In the full catalog, list `maccad_examples` with `action:"list", collection:"robotics"` and open an editable copy with `action:"open", example:346`. For the motion group, open a disposable copy by path. Read the document ID and current revision before calling `maccad_robot_cell`. Every action requires both.
+In MacCad 0.42.0 and later, use the full catalog or the `motion` tool group. In the full catalog, list `maccad_examples` with `action:"list", collection:"robotics"` and open an editable copy with `action:"open", example:346`. For the motion group, open a disposable copy by path. Read the document ID and current revision before calling `maccad_robot_cell`. Every action requires both.
 
 Try this request with [Volta](robot-cell.md).
 

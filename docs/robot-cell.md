@@ -2,7 +2,7 @@
 
 [MacCad](../README.md) · [Seven editable examples](../Examples/collections/robotics.md) · [Control through MCP](mcp.md#rehearse-a-robot-cell)
 
-Follow a billet from the feed conveyor, through the machine door and on to the inspection station. Then change the motion and see where the arm runs out of room. Robot Cell is included in the 0.42.0 source build.
+Follow a billet from the feed conveyor, through the machine door and on to the inspection station. Then change the motion and see where the arm runs out of room. Robot Cell is available in MacCad 0.42.0 and later.
 
 [![Volta six-axis robot, conveyor, machine and inspection station](../Examples/screenshots/346-volta-industrial-robotics-cell.png)](../Examples/346%20Volta%20Industrial%20Robotics%20Cell.maccad)
 
