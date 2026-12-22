@@ -3836,6 +3836,14 @@ public struct BodyFinish: Hashable, Codable, Sendable {
     public enum Texture: String, Codable, CaseIterable, Sendable {
         case brushed, turned, textured, oxidized, anodized, polished, metallicFlake, twill, milled, pearl
         case leather, wood, rubber, enamel, ceramic
+        case satin, hairline, guilloche, glaze, lacquer
+
+        public var directional: Bool {
+            switch self {
+            case .twill, .milled, .wood, .satin, .hairline, .lacquer: true
+            default: false
+            }
+        }
     }
     public let texture: Texture?
     public let grainScale, grainAngleDegrees, opacity, reflectivity: Double?
@@ -3849,8 +3857,8 @@ public struct BodyFinish: Hashable, Codable, Sendable {
         }
         self.opacity = opacity
         self.reflectivity = reflectivity
-        if let angle = grainAngleDegrees, !(texture == .twill || texture == .milled || texture == .wood) || !(-180...180).contains(angle) {
-            throw SketchError.invalid("Use a grain direction from −180° to 180° for wood, twill or milled surfaces.")
+        if let angle = grainAngleDegrees, texture?.directional != true || !(-180...180).contains(angle) {
+            throw SketchError.invalid("Use a grain direction from −180° to 180° for directional textures.")
         }
         if let grainScale, texture == nil || !(0.25...8).contains(grainScale) {
             throw SketchError.invalid("Choose a surface texture and a grain scale from 0.25 to 8.")
@@ -3887,6 +3895,7 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
     case carbonTwill, slickRubber, anodizedTitanium, forgedMagnesium, auroraPearl, milledAluminum, rossoMetallic
     case walnut, oak, agedBrass, leather, wovenLinen
     case mahogany, marineVarnish, polishedChrome, stitchedLeather, brushedBronze, blackLeather
+    case satinSteel, hairlineSilver, engineTurnedGold, emeraldGlaze, midnightGlaze, pianoWalnut
     case custom(BodyFinish)
 
     // Keep the existing strings for the fixed palette. Custom finishes
@@ -3900,7 +3909,8 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
         .oilFilm, .wornSteel, .flyCutAluminum, .engravedBrass,
         .carbonTwill, .slickRubber, .anodizedTitanium, .forgedMagnesium, .auroraPearl, .milledAluminum, .rossoMetallic,
         .walnut, .oak, .agedBrass, .leather, .wovenLinen,
-        .mahogany, .marineVarnish, .polishedChrome, .stitchedLeather, .brushedBronze, .blackLeather
+        .mahogany, .marineVarnish, .polishedChrome, .stitchedLeather, .brushedBronze, .blackLeather,
+        .satinSteel, .hairlineSilver, .engineTurnedGold, .emeraldGlaze, .midnightGlaze, .pianoWalnut
     ]
 
         public var rawValue: String {
@@ -3921,6 +3931,8 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
             case .milledAluminum: "milledAluminum"; case .rossoMetallic: "rossoMetallic"; case .mahogany: "mahogany"
             case .marineVarnish: "marineVarnish"; case .polishedChrome: "polishedChrome"; case .stitchedLeather: "stitchedLeather"
             case .blackLeather: "blackLeather"; case .brushedBronze: "brushedBronze"; case .walnut: "walnut"; case .oak: "oak"
+            case .satinSteel: "satinSteel"; case .hairlineSilver: "hairlineSilver"; case .engineTurnedGold: "engineTurnedGold"
+            case .emeraldGlaze: "emeraldGlaze"; case .midnightGlaze: "midnightGlaze"; case .pianoWalnut: "pianoWalnut"
             case .agedBrass: "agedBrass"; case .leather: "leather"; case .wovenLinen: "wovenLinen"; case .custom: "custom"
             }
         }

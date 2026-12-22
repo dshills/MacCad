@@ -911,7 +911,15 @@ final class StudioRenderPartBTests: XCTestCase {
                                             studio: StudioSettings.Preset.showcase.settings)
             return try await Array(Raster(ViewportPNG.image(shot, resolution: .viewport)).bytes)
         }
-        for detail in [BodyFinish.Texture.twill, .milled] {
+        // MOD-82. Direction survives every supported custom finish, including the
+        // largest representable angle just short of an entire half-turn.
+        for detail in BodyFinish.Texture.allCases where detail.directional {
+            let atEnd = try BodyFinish(hex: "#224455", metallic: 0.8, roughness: 0.3,
+                                        texture: detail, grainAngleDegrees: 179.999999)
+            let start = try BodyFinish(hex: "#224455", metallic: 0.8, roughness: 0.3, texture: detail, grainAngleDegrees: 0)
+            let code = try XCTUnwrap(BodyAppearancePreset.custom(atEnd).studioMaterial).detail
+            let base = try XCTUnwrap(BodyAppearancePreset.custom(start).studioMaterial).detail
+            XCTAssertEqual(floor(code), base)
             let along = try await sample(detail, 0), angled = try await sample(detail, 45)
             let opposite = try await sample(detail, -135)
             XCTAssertTrue(angled == opposite)
@@ -950,6 +958,9 @@ final class StudioRenderPartBTests: XCTestCase {
         XCTAssertNotEqual(pixels[.flyCutAluminum], pixels[.brushedAluminum])
         XCTAssertNotEqual(pixels[.engravedBrass], pixels[.brass])
         XCTAssertNotEqual(pixels[.steel], pixels[.polishedSteel])
+        XCTAssertNotEqual(pixels[.engineTurnedGold], pixels[.polishedGold])
+        XCTAssertNotEqual(pixels[.midnightGlaze], pixels[.emeraldGlaze])
+        XCTAssertNotEqual(pixels[.pianoWalnut], pixels[.walnut])
         XCTAssertNotEqual(pixels[.aluminum], pixels[.brushedAluminum])
         let gold = try XCTUnwrap(pixels[.polishedGold]), bronze = try XCTUnwrap(pixels[.satinBronze])
         let enamel = try XCTUnwrap(pixels[.racingEnamel]), ruby = try XCTUnwrap(pixels[.anodizedRed])

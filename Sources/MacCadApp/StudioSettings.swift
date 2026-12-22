@@ -587,15 +587,25 @@ extension BodyAppearancePreset {
         case .leather: return b(104, 42, 24, 0.02, 0.64, 34)
         case .wovenLinen: return b(240, 214, 160, 0, 0.88, 35)
         case .rossoMetallic: return b(209, 17, 27, 0.57, 0.31, 5)
+        case .satinSteel: return b(164, 182, 198, 0.93, 0.34, 43)
+        case .hairlineSilver: return b(225, 222, 216, 0.97, 0.21, 44)
+        case .engineTurnedGold: return b(254, 185, 79, 0.95, 0.25, 45)
+        case .emeraldGlaze: return b(11, 124, 95, 0.48, 0.26, 46)
+        case .midnightGlaze: return b(19, 61, 151, 0.53, 0.24, 46)
+        case .pianoWalnut: return b(129, 57, 25, 0.04, 0.29, 47)
         case .custom(let finish):
             // The integral part selects the finish, the fractional part encodes a half turn (180°).
+            func oriented(_ code: Float) -> Float {
+                let angle = (finish.grainAngleDegrees ?? (finish.texture == .twill ? 45 : 0)) + 180
+                // Never round to the next detail ID even with a nearly complete turn.
+                return min((code + 1).nextDown, code + Float(angle.truncatingRemainder(dividingBy: 180) / 180))
+            }
             let detail: Float = switch finish.texture {
             case .brushed: 2; case .textured: 3; case .turned: 4; case .metallicFlake: 5; case .pearl: 29
             case .leather: 39; case .rubber: 26; case .enamel: 41; case .ceramic: 42
-            case .twill, .milled, .wood:
-                (finish.texture == .twill ? Float(24) : (finish.texture == .wood ? Float(40) : Float(30)))
-                    + min(Float(0.999998), Float(((finish.grainAngleDegrees ?? (finish.texture == .twill ? 45 : 0)) + 180)
-                        .truncatingRemainder(dividingBy: 180) / 180))
+            case .twill: oriented(24); case .milled: oriented(30); case .wood: oriented(40)
+            case .satin: oriented(43); case .hairline: oriented(44); case .guilloche: 45
+            case .glaze: 46; case .lacquer: oriented(47)
             case .oxidized: 14; case .anodized: 15; case .polished: 16; case nil: 0
             }
             return (finish.rgb, Float(finish.metallic), Float(finish.roughness), detail, Float(finish.grainScale ?? 1))

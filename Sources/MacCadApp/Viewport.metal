@@ -129,7 +129,15 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float4 res
     const uint detail = uint(response.w);
     const float grazing = 1.0 - saturate(dot(normal, eye));
     float3 base = linearFromSRGB(saturate(color));
-    if (detail == 29u || detail == 27u) {
+    if (detail == 46u) {
+        // A double transit through pigmented enamel, calibrated at
+        // normal incidence. The longer paths attenuate more at grazing.
+        const float viewCos = saturate(dot(normal, eye));
+        const float keyCos = saturate(dot(normal, lighting.keyDirection.xyz));
+        const float path = 0.5 * (rsqrt(0.56 + 0.44 * viewCos * viewCos)
+                                + rsqrt(0.56 + 0.44 * keyCos * keyCos));
+        base = powr(base, float3(path));
+    } else if (detail == 29u || detail == 27u) {
         const float rim = smoothstep(0.06, 0.93, grazing);
         const float3 shift = detail == 29u ? float3(0.32, 0.025, 0.48) : float3(0.22, 0.48, 0.51);
         base = mix(base, shift * max(0.15, max3(base.r, base.g, base.b)) * 2.1, rim * 0.88);
@@ -335,6 +343,49 @@ static float3 turnedReflection(float3 radiance, float3 color, float3 point, floa
     return mix(radiance, turned, weight * lighting.reflections * (1.0 - coverage));
 }
 
+// MOD-82. A groove spreads the highlight across the tool marks, rather
+// than uniformly around the reflection vector. Reconstruct its tangent in
+// the same space as the lights from the two screenspace differentials.
+static float precisionLobe(float3 halfway, float3 n, float3 t, float width, float4 lamp) {
+    const float along = dot(halfway, t) / width;
+    const float across = dot(halfway, cross(n, t)) / (width + 0.45);
+    return exp(-along * along - across * across) * saturate(dot(n, lamp.xyz) * 1.45);
+}
+
+static float3 satinReflection(float3 p, float coordinate, float3 n, float3 eye, float roughness,
+                              constant StudioLighting &lighting, float4 visibility) {
+    float3 t = dfdx(p) * dfdy(coordinate) - dfdy(p) * dfdx(coordinate);
+    t -= n * dot(t, n);
+    t *= rsqrt(max(1.0e-25, dot(t, t)));
+    const float width = 0.047 + roughness * 0.24;
+    const float3 k = eye + lighting.keyDirection.xyz;
+    const float3 f = eye + lighting.fillDirection.xyz;
+    const float3 r = eye + lighting.rimDirection.xyz;
+    return (0.19 / width) * (
+          visibility.x * lighting.keyTint.rgb * precisionLobe(k, n, t, width, lighting.keyDirection)
+        + visibility.y * lighting.fillTint.rgb * precisionLobe(f, n, t, width, lighting.fillDirection)
+        + visibility.z * lighting.rimTint.rgb * precisionLobe(r, n, t, width, lighting.rimDirection));
+}
+
+// Varnish and kiln-fired enamel catch a second, neutral reflection.
+// Use the smooth outer normal for this layer, even on an engraved base.
+static float3 precisionCoat(float3 undercoat, float3 n, float3 eye, float reflectivity, float mmPerPixel,
+                            constant StudioLighting &lighting, float4 visibility, float4 scene) {
+    const float3 ray = reflect(-eye, n);
+    const float grazing = 1.0 - saturate(dot(n, eye));
+    const float edge = 0.044 + 0.956 * powr(grazing, 5.0);
+    const float closeUp = 1.0 - smoothstep(0.03, 0.22, mmPerPixel);
+    const float feather = mix(0.07, 0.018, closeUp);
+    const float key = studioSoftbox(ray, lighting.keyDirection.xyz, lighting.softboxExtents.xy, lighting.softboxDirection, feather);
+    const float fill = studioSoftbox(ray, lighting.fillDirection.xyz, lighting.softboxExtents.zw, lighting.softboxDirection, feather);
+    const float strip = studioSoftbox(ray, lighting.rimDirection.xyz, float2(0.045, 1.1), lighting.softboxDirection, 0.028);
+    float3 specular = visibility.w * studioMetalRoom(ray, 0.09, lighting)
+                    + 4.0 * key * visibility.x * lighting.keyTint.rgb
+                    + 3.2 * fill * visibility.y * lighting.fillTint.rgb
+                    + 6.0 * strip * closeUp * visibility.z * lighting.rimTint.rgb;
+    return mix(undercoat, mix(specular, scene.rgb, scene.a), reflectivity * lighting.reflections * edge);
+}
+
 static float volumeGrain(float3 coordinate) {
     const float3 footprint = fwidth(coordinate);
     const float fade = 1.0 - smoothstep(0.32, 0.95, max3(footprint.x, footprint.y, footprint.z));
@@ -479,6 +530,8 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         return float4(zebraColor(normal, normalize(eye.xyz - v.cameraRelative * eye.w), lighting.zebra), v.color.a);
     }
 
+    const float3 substrateNormal = normal;
+    float groove = 0;
     float2 surface = style.response.xy;
     const uint detail = uint(style.response.w);
     if (detail != 0u) {
@@ -709,9 +762,62 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
             color *= 1 + 0.078 * weaveHeight + 0.07 * volumeGrain(grainPoint * 0.61);
             break;
         }
+        case 43u: case 44u: {
+            const float a = fract(style.response.w) * M_PI_F;
+            const float2 p = dominantPlane(grainPoint);
+            const float2 axis = float2(cos(a), sin(a));
+            const float along = dot(p, axis);
+            groove = dot(p, float2(-axis.y, axis.x));
+            const float spacing = detail == 43u ? 9.0 : 17.0;
+            const float across = groove * spacing;
+            const float pixel = fwidth(across);
+            const float striae = brushedGrain(across, pixel) + 0.54 * brushedGrain(2.7 * across, 2.7 * pixel);
+            // Sparse hairlines break up into short runs. Suppress them before
+            // the individual edges become narrower than the pixel footprint.
+            const float s = across + 0.18 * along;
+            const float width = fwidth(s);
+            const float cut = 1.0 - smoothstep(0.02, 0.10 + width, abs(fract(s) - 0.5));
+            const float stop = smoothstep(0.32, 0.7, brushedGrain(along * 0.39 + 61 * floor(s), 0.05));
+            const float scratch = cut * stop * (1 - smoothstep(0.09, 0.32, width));
+            normal = relief(v.cameraRelative, normal, (0.0010 * striae - 0.0036 * scratch) / frequency);
+            color *= 1 + 0.052 * striae - 0.12 * scratch;
+            surface.y += 0.04 * striae + 0.16 * scratch;
+            break;
+        }
+        case 45u: case 46u: {
+            // Interleaved sinusoidal rings on the dial. The optical surface
+            // of the glaze remains smooth while the backing catches light.
+            const float2 p = dominantPlane(grainPoint);
+            const float r = length(p);
+            const float pixel = length(fwidth(p));
+            const float fade = smoothstep(pixel, 7.0 * pixel + 1e-5, r);
+            const float phi = atan2(p.y, p.x + 1e-6);
+            const float wave = sin(12.0 * phi) * min(1.0, 0.067 * r);
+            const float2 phase = r * 10.5 + float2(4.8, -4.8) * wave;
+            const float2 waves = sin(phase) * (1.0 - smoothstep(0.6, 2.8, fwidth(phase)));
+            const float corrugation = fade * (waves.x + waves.y);
+            normal = relief(v.cameraRelative, normal, 0.011 * corrugation / frequency);
+            surface.y += 0.026 * corrugation;
+            color *= 1.0 + 0.054 * corrugation;
+            break;
+        }
+        case 47u: {
+            const float a = fract(style.response.w) * M_PI_F;
+            float3 p = grainPoint;
+            p.xy = float2(dot(p.xy, float2(cos(a), sin(a))), dot(p.xy, float2(-sin(a), cos(a))));
+            const float figure = volumeGrain(p * float3(0.023, 0.067, 0.089));
+            const float ring = length(p.yz + float2(19, 35)) * 2.6 + 5.2 * figure;
+            const float grain = sin(ring) * (1 - smoothstep(0.6, 2.7, fwidth(ring)));
+            const float pore = volumeGrain(p * float3(0.25, 4.8, 4.8))
+                             * (1 - smoothstep(0.08, 0.28, length(fwidth(p))));
+            color *= 1.0 + float3(0.24, 0.38, 0.5) * figure + 0.16 * grain + 0.17 * pore;
+            surface.y += 0.04 * pore;
+            break;
+        }
         default: break;
         }
-        if (style.response.z > 0) surface.y = clamp(surface.y, 0.01, 1.0);
+        if (detail >= 43u) surface.y = clamp(surface.y, 0.01, 1.0);
+        else if (style.response.z > 0) surface.y = clamp(surface.y, 0.01, 1.0);
     }
 
     const float4 ink = decalInk(v.color.rgb, style, logo, lighting.printResponse.y);
@@ -733,6 +839,14 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         if (detail == 4u || detail == 6u || detail == 7u) {
             radiance = turnedReflection(radiance, color, v.color.rgb, normal, towardEye, surface.y,
                                         lighting, visibility, reflectedScene.a, detail);
+        }
+        if (detail == 43u || detail == 44u) {
+            const float3 shimmer = satinReflection(v.cameraRelative, groove, normal, towardEye, surface.y, lighting, visibility);
+            const float k = style.optical.y * lighting.reflections * surface.x * (1 - reflectedScene.a);
+            radiance = mix(radiance, 0.57 * radiance + linearFromSRGB(saturate(color)) * shimmer, k);
+        } else if (detail == 46u || detail == 47u) {
+            radiance = precisionCoat(radiance, substrateNormal, towardEye, style.optical.y,
+                                     length(fwidth(v.cameraRelative)), lighting, visibility, reflectedScene);
         }
         const float finish = lighting.printResponse.z;
         if (ink.a > 0 && finish > 0) {

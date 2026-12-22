@@ -3026,6 +3026,7 @@ enum BodyFinishPalette {
         Family(id: "Transparent", presets: [.glass, .acrylic, .frostedGlass, .amberGrease]),
         Family(id: "Clearcoat Paint", presets: [.cobaltMetallic, .garnetMetallic, .pearlWhite]),
         Family(id: "Marine", presets: [.mahogany, .marineVarnish, .polishedChrome, .stitchedLeather, .brushedBronze]),
+        Family(id: "Precision", presets: [.satinSteel, .hairlineSilver, .engineTurnedGold, .emeraldGlaze, .midnightGlaze, .pianoWalnut]),
         Family(id: "Workshop", presets: [.walnut, .oak, .agedBrass, .leather, .blackLeather, .wovenLinen]),
         Family(id: "Motorsport", presets: [.carbonTwill, .slickRubber, .anodizedTitanium, .forgedMagnesium, .auroraPearl, .milledAluminum, .rossoMetallic]),
         Family(id: "Anodized", presets: [.anodizedBlack, .anodizedBlue, .anodizedRed]),
@@ -3186,7 +3187,7 @@ private struct BodyFinishInspector: View {
     private var finish: BodyFinish? {
         try? BodyFinish(hex: hex.trimmingCharacters(in: .whitespacesAndNewlines), metallic: metallic, roughness: roughness,
                         texture: texture, grainScale: texture == nil ? nil : grainScale,
-                        grainAngleDegrees: texture == .twill || texture == .milled || texture == .wood ? grainAngle : nil,
+                        grainAngleDegrees: texture?.directional == true ? grainAngle : nil,
                         opacity: opacity == 1 ? nil : opacity, reflectivity: reflectivity == 1 ? nil : reflectivity)
     }
 
@@ -3211,6 +3212,11 @@ private struct BodyFinishInspector: View {
             grainScale = 1
             grainAngle = current == .carbonTwill ? 45 : 0
             texture = switch current {
+            case .satinSteel: .satin
+            case .hairlineSilver: .hairline
+            case .engineTurnedGold: .guilloche
+            case .emeraldGlaze, .midnightGlaze: .glaze
+            case .pianoWalnut: .lacquer
             case .blackLeather, .leather, .stitchedLeather: .leather
             case .walnut, .oak, .mahogany, .marineVarnish: .wood
             case .ceramicIvory: .ceramic
@@ -3299,7 +3305,7 @@ private struct BodyFinishInspector: View {
                             Text(pattern == .metallicFlake ? "Metallic flake" : pattern.rawValue.capitalized).tag(Optional(pattern))
                         }
                     }
-                    if texture == .twill || texture == .milled || texture == .wood {
+                    if texture?.directional == true {
                         slider(texture == .twill ? "Weave angle" : "Grain direction", $grainAngle, range: -180...180, step: 1,
                                display: String(format: "%.0f°", grainAngle), accessibility: "Grain direction")
                     }
