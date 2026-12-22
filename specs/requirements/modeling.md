@@ -171,3 +171,15 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-89.** Expose these workflows through MCP with revision checks. Compare tempos without edits. Support tracing, opt-in live audio and synchronized scored Compound Motion and Showreel movies. Verify the instrument on Bellagio.
 
 **MOD-90.** From Compound Motion and MCP, measure the full-turn cylindrical envelopes of selected parallel rigid shafts on fixed mounts or parallel single hinges. Report signed pair separations and a uniform radial margin. Bound steering travel toward the first clearance limit, explicitly identifying unresolved intervals. At one parked pose check selected shaft solids against other groups and the fixed assembly, including hidden bodies. Exclude pairs internal to one shaft. Keep inspection independent of model edits and playback.
+
+**MOD-91.** A saved toolroom drive binds compound joints to selectable gear, feed and screw ratios. Switching gear, direction, clutch or engagement changes subsequent motion without replaying the previous turns. Show spindle and shaft travel and support metric and TPI pitches.
+
+**MOD-92.** Switch among authored scroll, independent four-jaw and collet assemblies. Separate radial offset from diameter, move synchronized jaws together, and allow individual jaw adjustment on an independent chuck.
+
+**MOD-93.** Track backlash through direction reversals, respect travel limits and interlock powered axes. Provide graduated handwheels and independent readout zeros without altering the part.
+
+**MOD-94.** Offer direct operation of bound machine controls, paused or live drive playback, and removable covers. Expose setup, inspection and operation through MCP. Closing a preview restores the original assembly.
+
+**MOD-95.** Show reversible 3D turning on a cylindrical blank with a moving tool, stepped cuts, optional thread and remaining profile readings. The preview does not change the source solid or produce controller instructions.
+
+**MOD-96.** Check tool and holder against selected workholding and machine obstacles along the programmed move. Identify sampled contacts and incomplete checks. Report the scope and do not infer continuous clearance from samples.
