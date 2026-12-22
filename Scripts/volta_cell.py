@@ -323,7 +323,9 @@ class Volta(Torricelli):
     def conveyor(self,x,alone):
         self.fixed("Conveyor",FRONT,175)
         # Infeed points along -X. The first stop is the transfer position.
-        start, end = x-(162 if alone else 310), x+644
+        # The 168 mm pallet travels 210 mm. Its leading edge must still sit
+        # inside the rails at full stroke, including on the standalone conveyor.
+        start, end = x-310, x+644
         mid = (start+end)/2
         for u in (start+65,end-65):
             for y in (-102,102):
@@ -343,7 +345,7 @@ class Volta(Torricelli):
             self.discs("Return pulley",(u,0,440),Y,[(-151,-134,15,black),(-134,134,22,steel),(134,150,15,black)])
             self.bolt((u,-151,440),FRONT,6)
         for i in range(20 if alone else 23):
-            u=start+22+i*40
+            u=start+22+i*(47 if alone else 40)
             self.ring("Drive roller",-91,91,17,chrome,axis=Y,base=(u,0,443))
             self.ring("Roller stud",-136,-132,5,TITANIUM,axis=Y,base=(u,0,443))
         self.discs("Motor",(end,126,440),Y,[(0,18,49,black),(18,120,42,PEARL),(120,144,42,ORANGE),(144,151,40,black)])
@@ -358,7 +360,7 @@ class Volta(Torricelli):
 
     def indexer(self):
         self.conveyor(0,True)
-        self.shot("Index",(218,0,257),459,-54,26)
+        self.shot("Index",(174,0,245),510,-54,26)
         self.shot("Rollers",(173,4,448),230,-52,34)
         self.shot("Stop",(0,-70,467),117,-58,24)
 
