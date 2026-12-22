@@ -199,7 +199,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var displayedRefinements: [UUID: UUID] = [:], displayedExplodedView = false
     private var displayedBodyOffsets: [CADID: SIMD3<Double>] = [:], displayedBodyTranslations: [SIMD3<Double>] = []
     private var displayedMotion: [CADID: MotorDrive.Motion] = [:]
-    private var lastDrawnPose: (generation: UUID?, camera: Camera, offsets: [CADID: SIMD3<Double>], motions: [CADID: MotorDrive.Motion])?
+    private var inkPhase: Double?, displayedInk: StudioDecal?
+    private var lastDrawnPose: (generation: UUID?, camera: Camera, offsets: [CADID: SIMD3<Double>],
+                                motions: [CADID: MotorDrive.Motion], ink: StudioDecal?)?
     private(set) var meshUploadCount = 0
     var highlightedBodyIndices: IndexSet { renderer.bodyAppearance.selectedBodies }
     var displayedFinishes: [Int: BodyAppearancePreset] { renderer.bodyAppearance.presets }
@@ -308,7 +310,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             throw SketchError.invalid("Wait for the current viewport to finish updating before exporting.")
         }
         let scale = max(1, Int(convertToBacking(NSSize(width: 1, height: 1)).width.rounded()))
-        let studio = document.viewportLighting(light: outputLight, increasedContrast: increasedContrast)
+        var studio = document.viewportLighting(light: outputLight, increasedContrast: increasedContrast)
         let faceFinishes = document.viewportFaceFinishes
         let presets = document.viewportAppearancePresets
         // Offscreen hosts can have an old initial drawable but no presentation
@@ -317,6 +319,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             ? lastDrawnPose : nil
         let motions = frozen?.motions ?? (freezePose ? displayedMotion : document.viewportMotion)
         let offsets = frozen?.offsets ?? displayedBodyOffsets
+        if studio?.decal == nil, document.effectiveStudioSettings != nil {
+            if let frozen { studio?.decal = frozen.ink }
+            else if freezePose { studio?.decal = displayedInk }
+            else if let angle = document.compoundState?.angle, let bank = document.part.package.manifest.compoundMotion?.writingBank {
+                studio?.decal = .writingInk(bank, through: angle, on: displayedBodies)
+            }
+        }
         func imageBody(_ body: EvaluatedBody, offset: SIMD3<Double>) -> ViewportPNG.Body {
             let rgb = body.rgba.flatMap { values in
                 values.count >= 3 ? SIMD3(Float(values[0]), Float(values[1]), Float(values[2])) : nil
@@ -657,6 +666,14 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         let motionByBody = document.viewportMotion
         displayedMotion = motionByBody
+        if let angle = document.compoundState?.angle, let studio = document.effectiveStudioSettings, studio.decal == nil,
+           let bank = document.part.package.manifest.compoundMotion?.writingBank {
+            let phase = max(-360, min(angle, 360))
+            if rebuild || phase != inkPhase {
+                displayedInk = .writingInk(bank, through: phase, on: displayedBodies)
+                inkPhase = phase
+            }
+        } else { displayedInk = nil; inkPhase = nil }
         for (id, motion) in motionByBody where motion.translation != .zero { bodyOffsets[id, default: .zero] += motion.translation }
         if rebuild || bodyOffsets != displayedBodyOffsets {
             displayedBodyTranslations = bodyOffsets.isEmpty ? [] : displayedBodies.map { bodyOffsets[$0.id] ?? .zero }
@@ -906,6 +923,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         let settled = studioSettled(studio, camera: camera)
         var preview = settled ? studio : studio?.movingPreview
+        if preview?.decal == nil, let displayedInk { preview?.decal = displayedInk }
         let samples = settled && blueprintSplit == nil && preview?.rayTracing == true &&
             preview?.inspectingSurface == false ? (preview?.pathSamples ?? 0) : 0
         if lastDrawnPose?.camera != camera || samples == 0 { interruptRefinement() }
@@ -943,7 +961,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 }
             }
         }
-        lastDrawnPose = (displayedGeneration, camera, displayedBodyOffsets, displayedMotion)
+        lastDrawnPose = (displayedGeneration, camera, displayedBodyOffsets, displayedMotion, displayedInk)
         command.present(drawable); command.commit()
     }
 

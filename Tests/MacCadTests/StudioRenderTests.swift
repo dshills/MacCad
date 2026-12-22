@@ -11,6 +11,36 @@ import XCTest
 private typealias Raster = TestRaster
 
 final class StudioRenderTests: XCTestCase {
+    // MOD-74/77. A pen-up traverse must stay clear, even in reverse. Sample the
+    // shader's address for physical points on the sheet to catch inverted UVs.
+    @MainActor func testWritingBankRegistrationAndProgressiveInk() async throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        let paths: PenArtwork.Lines = [[[-24,8],[24,8]],[[24,-8],[-24,-8]]]
+        let design = try XCTUnwrap(WritingMachine.solve(.init(lines: paths, samples: 120)).first)
+        try await WritingMachine.install(design, in: doc, revision: doc.part.package.manifest.revision, preview: false)
+        let bank = try XCTUnwrap(doc.part.package.manifest.compoundMotion?.writingBank)
+        let bodies = doc.part.assembledBodies
+        XCTAssertNil(StudioDecal.writingInk(bank, through: 0, on: bodies))
+        XCTAssertNil(StudioDecal.writingInk(bank, through: 360, on: []))
+        for angle in [180.0, -180, 720] {
+            let decal = try XCTUnwrap(StudioDecal.writingInk(bank, through: angle, on: bodies))
+            let mesh = try XCTUnwrap(bodies.first(where: { $0.id == decal.body })?.scene.mesh)
+            let placement = try XCTUnwrap(StudioDecalPlacement(decal, mesh: mesh))
+            func printed(_ x: Double, _ y: Double) -> Bool {
+                let world = SIMD3<Double>(x, y - 102, WritingBank.paperZ)
+                let p = SIMD4<Float>(SIMD3<Float>(world - mesh.origin), 1)
+                let i = Int(dot(placement.u, p) * Float(decal.width))
+                let j = Int(dot(placement.v, p) * Float(decal.height))
+                guard (0..<decal.width).contains(i), (0..<decal.height).contains(j) else { return false }
+                return decal.pixels[(j * decal.width + i) * 4 + 3] > 128
+            }
+            XCTAssertEqual(printed(0, 8), angle > 0)
+            XCTAssertEqual(printed(0, -8), angle != 180)
+            XCTAssertFalse(printed(24, 0))
+        }
+    }
+
     // UI-34. Exercise the actual live drawable pipeline, including a new first pass after an orbit.
     @MainActor func testLiveRefinementAveragesLinearLightAndRestartsOnPassOne() throws {
         try XCTSkipUnless(StudioSettings.rayTracingSupported)

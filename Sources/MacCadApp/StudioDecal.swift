@@ -39,6 +39,53 @@ extension SavedCameraView.Studio.Decal {
     }
 }
 
+/// MOD-74/77. Draw the actual cam trace on the paper, before Studio lighting,
+/// depth testing and lens effects. Never attach this temporary print to a saved view.
+extension SavedCameraView.Studio.Decal {
+    static func writingInk(_ bank: WritingBank, through degrees: Double, on bodies: [EvaluatedBody]) -> Self? {
+        guard degrees.isFinite, degrees != 0, let paper = bodies.first(where: { body in
+            // Match the sheet by its physical registration, even if renamed.
+            let box = body.scene.properties
+            return simd_distance(box.minimum, [-53, -135, 15]) < 0.001
+                && simd_distance(box.maximum, [53, -69, WritingBank.paperZ]) < 0.001
+        }) else { return nil }
+        let mesh = paper.scene.mesh
+        guard let top = mesh.faceKeys.indices.first(where: { i in
+            mesh.vertices[Int(mesh.indices[i * 3])].normal.z > 0.9999 && mesh.planarFaceKeys.contains(mesh.faceKeys[i])
+        }), let reference = mesh.faceReferences[mesh.faceKeys[top]] else { return nil }
+        let strokes = WritingMachine.ink(bank, through: min(360, max(-360, degrees)))
+        guard !strokes.isEmpty else { return nil }
+
+        // The decal sampler uses top-left rows with a transparent one-pixel gutter.
+        let width = 512, height = 322, widthMM = 106.0
+        let scale = Double(width - 2) / widthMM
+        var pixels = Data(count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: bytes.baseAddress, width: width, height: height,
+                    bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return false }
+            context.translateBy(x: Double(width) / 2, y: Double(height) / 2)
+            context.scaleBy(x: scale, y: scale)
+            context.translateBy(x: -WritingBank.restTip.x, y: -WritingBank.restTip.y)
+            context.setStrokeColor(red: 0.035, green: 0.085, blue: 0.20, alpha: 1)
+            context.setLineWidth(0.9)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            for path in strokes {
+                context.addLines(between: path.map { CGPoint(x: $0.x, y: $0.y) })
+            }
+            context.strokePath()
+            return true
+        }
+        guard drawn, var result = try? Self(body: paper.id, reference: reference, width: width, height: height,
+                                           pixels: pixels, widthMM: widthMM) else { return nil }
+        result.finish = .matte
+        return result
+    }
+}
+
 /// Same face clipping, physical size and top-left texture coordinates for Metal and both review formats.
 struct StudioDecalPlacement {
     let face: UInt32

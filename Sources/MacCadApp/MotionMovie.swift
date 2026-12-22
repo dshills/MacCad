@@ -362,6 +362,9 @@ struct MotionMovie {
         if mode == .cinematic || mode == .cinematicCutaway { (view, lighting) = cinematicPose(position) }
         // The progressive still budget belongs to PNG exports, not every movie frame.
         lighting?.pathSamples = 0
+        if mode == .compound || mode == .showreel, let bank = compound?.writingBank, lighting?.decal == nil {
+            lighting?.decal = .writingInk(bank, through: 360 * driveTurns * position, on: visible)
+        }
         let plane = mode.sections ? sweepPlane(position) : timeline?.cut(at: sample?.section ?? 0, in: bodies)
         if let plane {
             try renderer.setSection(try await caps(plane, visible: visible, translations: translations, motions: motions))
