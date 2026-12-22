@@ -155,3 +155,28 @@ extension SceneDocument {
         }
     }
 }
+
+extension SceneDocument {
+    /// The setup editor and MCP replace a setup on the same joint tree. Validate
+    /// the full path, including returns that are invisible at the final frame.
+    func saveToolroom(_ rig: CompoundMotion, at revision: UInt64, preview: Bool = false) async throws {
+        var package = part.package
+        guard compoundState == nil, package.manifest.revision == revision,
+              package.manifest.compoundMotion?.joints == rig.joints else {
+            throw MCPFailure("Close Machine Controls and reopen the setup on the current machine.")
+        }
+        let bodies = part.assembledBodies
+        try rig.validate(members: Set(bodies.map(\.id)))
+        if let job = rig.turning {
+            guard let blank = bodies.first(where: { $0.id == job.stock }) else { throw MCPFailure("Restore the billet.") }
+            try job.verifyStock(blank)
+            let profile = try ToolroomSession().profile(rig)
+            for fraction in try profile.sampleFractions(through:1,samples:1) {
+                _ = try ToolroomCut.state(profile, fraction:fraction, program:rig)
+            }
+        }
+        guard package.manifest.compoundMotion != rig else { return }
+        package.manifest.compoundMotion = rig
+        _ = try await evaluateMCPModel(at:revision,preview:preview) { try await $0.prepare(package) }
+    }
+}

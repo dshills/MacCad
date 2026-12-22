@@ -58,7 +58,7 @@ extension MacCadMCP {
 
     func toolroom(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         let revision: UInt64 = try args.required("revision"), action: String = try args.required("action")
-        var package = doc.part.package
+        let package = doc.part.package
         guard package.manifest.revision == revision, !doc.saving, var rig = package.manifest.compoundMotion else {
             throw MCPFailure("Read the current revision and choose a saved compound joint tree.")
         }
@@ -81,15 +81,7 @@ extension MacCadMCP {
             rig.toolroom = action == "save" ? try args.required("setup") : nil
             rig.turning = try args.optional("turning")
             rig.readout = try args.optional("readout")
-            let bodies = doc.part.assembledBodies
-            try rig.validate(members: Set(bodies.map(\.id)))
-            if let profile = rig.turning, let blank = bodies.first(where: { $0.id == profile.stock }) {
-                try profile.verifyStock(blank)
-            }
-            if package.manifest.compoundMotion != rig {
-                package.manifest.compoundMotion = rig
-                _ = try await doc.evaluateMCPModel(at:revision,preview:preview) { try await $0.prepare(package) }
-            }
+            try await doc.saveToolroom(rig, at:revision, preview:preview)
             result["preview"] = preview
         }
         result["revision"] = doc.part.package.manifest.revision
@@ -100,7 +92,7 @@ extension MacCadMCP {
         }
         let active = doc.toolroomSession
         var state = active ?? ToolroomSession()
-        state.message = nil
+        if action != "inspect" { state.message = nil }
         if let value: Bool = try args.optional("cutaway") { state.cutaway = value }
         if let rpm: Double = try args.optional("rpm") { state.rpm = rpm }
         switch action {
@@ -149,6 +141,7 @@ extension MacCadMCP {
         } else if active == nil || action == "close" { try state.prepare(rig) }
         result["active"] = doc.toolroomSession != nil
         result["playing"] = state.playing
+        if let problem = state.message { result["stopReason"] = problem }
         result["rpm"] = state.rpm
         result["seconds"] = state.cutSeconds
         result["cutaway"] = state.cutaway

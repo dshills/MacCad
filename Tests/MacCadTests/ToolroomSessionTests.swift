@@ -60,5 +60,32 @@ final class ToolroomSessionTests: XCTestCase {
         XCTAssertTrue(doc.compoundPose.isEmpty)
         XCTAssertEqual(original, Set(doc.visibleGeometry.map(\.id)))
         XCTAssertEqual(revision, doc.part.package.manifest.revision)
+
+        // Setup edits use the same preflight as MCP, including the start of
+        // the cut where the carriage must reach the free end of the billet.
+        if let path = ProcessInfo.processInfo.environment["MACCAD_TOOLROOM_CAPTURE"] {
+            let setup = ToolroomSetup(document:doc, original:rig, revision:revision, drive:drive, profile:rig.turning)
+            try await captureHiddenPanel(setup.background(Color(nsColor:.windowBackgroundColor)), toPath:path + ".setup.png")
+        }
+        var changed = rig
+        changed.turning?.steps[1].radius = 13
+        changed.turning?.threadLength = 0
+        var unreachable = changed
+        let index = try XCTUnwrap(drive.axes.firstIndex { $0.axis == .carriage })
+        unreachable.toolroom?.axes[index].minimum = -20
+        do {
+            try await doc.saveToolroom(unreachable, at:revision)
+            XCTFail("Expected a rejected approach")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("travel")) }
+        try await doc.saveToolroom(changed, at:revision, preview:true)
+        XCTAssertEqual(doc.part.package.manifest.compoundMotion,rig)
+        try await doc.saveToolroom(changed, at:revision)
+        doc.updateToolroom { next, _ in next.position = 1 }
+        let edited = try XCTUnwrap(doc.toolroomSession?.frame?.reading)
+        XCTAssertEqual(edited.threadLengthMM,0)
+        XCTAssertEqual(edited.diameterMM,26)
+        doc.closeCompound()
+        doc.undo()
+        XCTAssertEqual(doc.part.package.manifest.compoundMotion,rig)
     }
 }

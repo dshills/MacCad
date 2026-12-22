@@ -241,3 +241,131 @@ private struct ToolroomCheckPanel: View {
         }
     }
 }
+
+/// Edit the dimensions of an existing rig. Component assignment stays on the
+/// original joint tree. Only Apply records a history step.
+struct ToolroomSetup: View {
+    @ObservedObject var document: SceneDocument
+    let original: CompoundMotion
+    let revision: UInt64
+    @State var drive: ToolroomDrive
+    @State var profile: ToolroomTurning?
+    @State private var page = 0
+    @State private var error: String?
+    @State private var saving = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment:.leading, spacing:12) {
+            Label("Machine setup",systemImage:"slider.horizontal.3").font(.headline)
+            Picker("Setup",selection:$page) {
+                Text("Transmission").tag(0)
+                Text("Slides").tag(1)
+                if profile != nil { Text("Turning passes").tag(2) }
+            }.labelsHidden().pickerStyle(.segmented)
+            ScrollView {
+                VStack(alignment:.leading, spacing:10) {
+                    switch page {
+                    case 0:
+                        Text("Spindle revolutions per input revolution").foregroundStyle(.secondary)
+                        ForEach($drive.gears, id:\.name) { gear in
+                            HStack { Text(gear.wrappedValue.name); Spacer(); field("Ratio",gear.ratio) }
+                        }
+                        Divider()
+                        HStack {
+                            Text("Screw pitch"); field("Screw pitch", $drive.screwPitch)
+                            Text("Feed rod"); field("Feed pitch", $drive.feedPitch); Text("mm")
+                        }
+                        pitches("Feeds", rows:$drive.feeds)
+                        pitches("Threads", rows:$drive.threads)
+                    case 1:
+                        Text("Travel limits and play in mm. Pitch is mm per wheel turn.").foregroundStyle(.secondary)
+                        Grid(alignment:.trailing, horizontalSpacing:6, verticalSpacing:8) {
+                            GridRow { Text("Axis"); Text("Min"); Text("Max"); Text("Pitch"); Text("Play"); Text("Div.") }
+                            ForEach($drive.axes,id:\.axis) { slide in
+                                GridRow {
+                                    Text(slide.wrappedValue.axis.rawValue.capitalized)
+                                    field("Minimum",slide.minimum); field("Maximum",slide.maximum)
+                                    field("Pitch",slide.pitch); field("Play",slide.backlash)
+                                    TextField("Divisions", value:slide.divisions, format:.number).frame(width:54)
+                                }
+                            }
+                        }
+                    default:
+                        if let job = Binding($profile) { passes(job) }
+                    }
+                }.padding(3)
+            }.frame(height:225).monospacedDigit().disabled(saving)
+            if let error {
+                Text(error).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
+            }
+            HStack {
+                Text("Applies to this model. Use Undo to restore.").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") { apply() }.keyboardShortcut(.defaultAction)
+            }.disabled(saving)
+        }.padding(16).frame(width:494)
+    }
+
+    private func field(_ title:String, _ value:Binding<Double>) -> some View {
+        TextField(title, value:value, format:.number).frame(width:69).accessibilityLabel(title)
+    }
+
+    @ViewBuilder private func pitches(_ title:String, rows:Binding<[ToolroomDrive.Pitch]>) -> some View {
+        Text(title).font(.headline)
+        ForEach(rows.wrappedValue.indices,id:\.self) { index in
+            let row = rows[index]
+            HStack {
+                TextField("Name",text:row.name)
+                if let tpi = Binding(row.tpi) {
+                    field("Threads per inch",tpi); Text("TPI")
+                } else if let mm = Binding(row.mmPerTurn) {
+                    field("Millimeters per turn",mm); Text("mm/rev")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func passes(_ job: Binding<ToolroomTurning>) -> some View {
+        Text("Measure length from the free end. Each pass must be shorter and smaller in diameter.").foregroundStyle(.secondary)
+        ForEach(job.wrappedValue.steps.indices, id:\.self) { i in
+            HStack {
+                Text("Pass \(i + 1)"); Spacer()
+                Text("Length"); field("Length", job.steps[i].end)
+                Text("Ø"); field("Diameter", Binding(get:{ job.steps[i].wrappedValue.radius * 2 },
+                                                   set:{ job.steps[i].wrappedValue.radius = $0 / 2 }))
+                Text("mm")
+            }
+        }
+        HStack {
+            Button("Add pass",systemImage:"plus") {
+                guard let last = job.wrappedValue.steps.last else { return }
+                job.wrappedValue.steps.append(.init(end:last.end * 0.8, radius:last.radius * 0.9))
+            }.disabled(job.wrappedValue.steps.count >= 16)
+            Button("Remove last",systemImage:"minus") { job.wrappedValue.steps.removeLast() }
+                .disabled(job.wrappedValue.steps.count <= 1)
+        }
+        Divider()
+        HStack {
+            Text("Thread length"); field("Thread length",job.threadLength); Text("mm")
+            Text("Use 0 for a plain shaft.").foregroundStyle(.secondary)
+        }
+    }
+
+    private func apply() {
+        var rig = original
+        rig.toolroom = drive
+        rig.turning = profile
+        saving = true
+        Task {
+            do {
+                try await document.saveToolroom(rig, at:revision)
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
+                saving = false
+            }
+        }
+    }
+}

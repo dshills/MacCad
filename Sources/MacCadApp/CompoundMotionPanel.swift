@@ -92,6 +92,7 @@ struct CompoundMotionPanel: View {
     @ObservedObject var document: SceneDocument
     @State private var divisions = 37
     @State private var showsTravel = false
+    @State private var showsSetup = false
     @State private var showsRotors = false
     @State private var showsGears = false
     @State private var gearWheels: [CompoundGearCheck.Wheel] = []
@@ -300,6 +301,15 @@ struct CompoundMotionPanel: View {
                     Button("Preview Turning", systemImage: "play.fill") {
                         document.updateToolroom { state, _ in state.position = 0; state.playing = true }
                     }
+                }
+                if let rig = document.part.package.manifest.compoundMotion, let drive = rig.toolroom {
+                    Button("Setup…", systemImage: "slider.horizontal.3") { showsSetup = true }
+                        .popover(isPresented:$showsSetup) {
+                            ToolroomSetup(document:document, original:rig,
+                                          revision:document.part.package.manifest.revision,
+                                          drive:drive, profile:rig.turning)
+                                .id(document.part.evaluationID)
+                        }
                 }
                 Text("Select a feed or turn a handwheel on the machine.")
                     .lineLimit(1).foregroundStyle(style.secondary)
