@@ -12,6 +12,10 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What shipped in each release | [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
+## Now
+
+[0.35 · The Mechanical Toymaker](specs/proposals/v0.35.0-mechanical-toymaker.md) · Fit mechanisms to paths, design physical cams and time an animated forest. Verify native and MCP workflows on editable examples.
+
 ## Open items
 
 - [ ] **Check [Live Preview](docs/mcp.md#live-preview) on a visible desktop.** Try ambiguous parts and broad regions with a live AI client. Check keyboard access, VoiceOver and Reduce Motion. See the [verification catalog](specs/verification.md#modeling-workspace).

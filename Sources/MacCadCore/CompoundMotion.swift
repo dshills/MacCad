@@ -70,7 +70,25 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         public var track: [Key]? = nil
         public var pickup: Pickup? = nil
 
-        fileprivate func displacement(at phase: Double) -> Double? {
+        public init(name: String, parent: Int? = nil, axis: SIMD3<Double>, pivot: SIMD3<Double>,
+                    ratios: SIMD3<Double>, linear: Bool, bodies: [CADID], swing: Double? = nil,
+                    indicator: Indicator? = nil, stepDegrees: Double? = nil, track: [Key]? = nil,
+                    pickup: Pickup? = nil) {
+            self.name = name
+            self.parent = parent
+            self.axis = axis
+            self.pivot = pivot
+            self.ratios = ratios
+            self.linear = linear
+            self.bodies = bodies
+            self.swing = swing
+            self.indicator = indicator
+            self.stepDegrees = stepDegrees
+            self.track = track
+            self.pickup = pickup
+        }
+
+        public func displacement(at phase: Double) -> Double? {
             guard let track else { return nil }
             let r = phase.truncatingRemainder(dividingBy: 360)
             let position = r < 0 ? r + 360 : r
