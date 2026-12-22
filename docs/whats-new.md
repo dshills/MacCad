@@ -4,7 +4,7 @@
 
 ## MacCad 0.37.0
 
-**The Art of Precision** · Local development preview · Build 40
+**The Art of Precision** · Build 40 · December 2026
 
 [![Fiorentina engraving a dial](screenshots/331-180.png)](../Examples/videos/331-fiorentina.mp4)
 

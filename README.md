@@ -23,7 +23,7 @@
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
 
-## Cut a flower into gold · [0.37.0 preview](docs/whats-new.md#maccad-0370)
+## Cut a flower into gold · [0.37.0](docs/whats-new.md#maccad-0370)
 
 [![Watch Fiorentina, a hand-cranked rose engine, engrave a twelve-petal dial](Examples/screenshots/331-fiorentina.png)](Examples/videos/331-fiorentina.mp4)
 

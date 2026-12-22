@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.36.0](docs/whats-new.md#maccad-0360) · The Inventor’s Workshop, build 39, December 2026.
+**Current release** · [MacCad 0.37.0](docs/whats-new.md#maccad-0370) · The Art of Precision, build 40, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -11,10 +11,6 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
 | What shipped in each release | [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
-
-## Now
-
-[0.37 · The Art of Precision](specs/proposals/v0.37.0-the-art-of-precision.md) · Drive a rose engine from a crank, cut an editable dial and compare measured designs in the app and through MCP.
 
 ## Open items
 
