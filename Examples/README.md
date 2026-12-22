@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 307 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 318 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
 
 ## From the screen to your workbench · 0.34.0
 
@@ -4091,6 +4091,98 @@ In **Model → Parameters…**, change **base_thickness** from 12 to 14 mm. The 
 ![Rosone Clock in MacCad](screenshots/307-rosone.png)
 
 In **Model → Parameters…**, change **index_height** from 6 to 7 mm. All twelve hour batons rise together by 1 mm. Inspect the result in **File → Print Studio**.
+
+## Mechanical Toymaker
+
+Explore the [toy collection](../docs/toy-collection.md). Use **Run Compound Motion** on an editable copy. These are digital studies for adults. No physical toy safety testing has been performed.
+
+### 308 Freddie the Frog
+
+[![308 Freddie the Frog](screenshots/308-freddie-the-frog.png)](308%20Freddie%20the%20Frog.maccad)
+
+Set `pin_diameter` from 4.4 to 5.2 mm to widen the brass pivot. Scrub Drive to 90° and watch the frog hop.
+
+[Open model](308%20Freddie%20the%20Frog.maccad) · [Guide](../docs/toy-collection.md)
+
+### 309 Bella Butterfly
+
+[![309 Bella Butterfly](screenshots/309-bella-butterfly.png)](309%20Bella%20Butterfly.maccad)
+
+Change `pupil_diameter` from 9.6 to 9 mm. The four eyespot centers shrink. Advance Drive to 90° to lift both wings.
+
+[Open model](309%20Bella%20Butterfly.maccad) · [Guide](../docs/toy-collection.md)
+
+### 310 Dino Walk
+
+[![310 Dino Walk](screenshots/310-dino-walk.png)](310%20Dino%20Walk.maccad)
+
+Reduce `knee_diameter` from 8 to 7 mm to slim the knee discs. Compare Drive at 0° and 180° to see the feet trade places.
+
+[Open model](310%20Dino%20Walk.maccad) · [Guide](../docs/toy-collection.md)
+
+### 311 Peekaboo Bunny
+
+[![311 Peekaboo Bunny](screenshots/311-peekaboo-bunny.png)](311%20Peekaboo%20Bunny.maccad)
+
+Increase `stem_diameter` from 10 to 13 mm. The stem under the rabbit grows wider. Compare the follower at 90° and 270°.
+
+[Open model](311%20Peekaboo%20Bunny.maccad) · [Guide](../docs/toy-collection.md)
+
+### 312 Ellie Elephant
+
+[![312 Ellie Elephant](screenshots/312-ellie-elephant.png)](312%20Ellie%20Elephant.maccad)
+
+Reduce `medallion_diameter` from 16 to 14 mm to shrink the pendant. At 90° the trunk curls by 60°.
+
+[Open model](312%20Ellie%20Elephant.maccad) · [Guide](../docs/toy-collection.md)
+
+### 313 Little Locomotive
+
+[![313 Little Locomotive](screenshots/313-little-locomotive.png)](313%20Little%20Locomotive.maccad)
+
+Increase `lamp_diameter` from 16 to 18 mm to widen the cream lamp. Compare the piston positions at 90° and 270°.
+
+[Open model](313%20Little%20Locomotive.maccad) · [Guide](../docs/toy-collection.md)
+
+### 314 Ocean Adventure
+
+[![314 Ocean Adventure](screenshots/314-ocean-adventure.png)](314%20Ocean%20Adventure.maccad)
+
+Change `glass_diameter` from 8 to 9 mm to enlarge the portholes. At 90° the left fish rises 7 mm.
+
+[Open model](314%20Ocean%20Adventure.maccad) · [Guide](../docs/toy-collection.md)
+
+### 315 Grandpa’s Carousel
+
+[![315 Grandpa’s Carousel](screenshots/315-grandpas-carousel.png)](315%20Grandpa%E2%80%99s%20Carousel.maccad)
+
+Increase `cap_diameter` from 16 to 19 mm for a wider gold cap. Advance Drive to 45° to lift alternate horses 9 mm.
+
+[Open model](315%20Grandpa%E2%80%99s%20Carousel.maccad) · [Guide](../docs/toy-collection.md)
+
+### 316 Fantasia
+
+[![316 Fantasia](screenshots/316-fantasia.png)](316%20Fantasia.maccad)
+
+Set `foot_diameter` to 28 mm for wider feet. In Motion Sequence select Bunny, change Lift from 16 to 20 mm, stage the timing and compare at 90°.
+
+[Open model](316%20Fantasia.maccad) · [Guide](../docs/fantasia.md)
+
+### 317 Doppio Camshaft
+
+[![317 Doppio Camshaft](screenshots/317-doppio.png)](317%20Doppio%20Camshaft.maccad)
+
+In Cam Designer change Track 2 Delay from 60° to 20° and choose Update cams. At 60° the second roller now rises 4.224 mm.
+
+[Open model](317%20Doppio%20Camshaft.maccad) · [Guide](../docs/cam-designer.md)
+
+### 318 Foglia Tracing Linkage
+
+[![318 Foglia Tracing Linkage](screenshots/318-foglia.png)](318%20Foglia%20Tracing%20Linkage.maccad)
+
+Run Linkage and double the study speed from 12 to 24 rpm. The stylus follows the same leaf in half the time.
+
+[Open model](318%20Foglia%20Tracing%20Linkage.maccad) · [Guide](../docs/motion-designer.md)
 
 ## Precision exercises
 

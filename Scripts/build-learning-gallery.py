@@ -89,6 +89,8 @@ def metadata(model, lesson, document_ids, linked_sources):
     tags.update(tag for tag, term in TOPICS.items() if term in exercise.lower())
     if 298 <= int(number) <= 307:
         tags.add("3D printing")
+    if 308 <= int(number) <= 318:
+        tags.add("Toymaker")
     if linked_sources[int(number)]:
         tags.add("Linked designs")
     for feature in features:

@@ -4,7 +4,7 @@ from pathlib import Path
 import argparse
 import math
 import shutil
-from maccad_mcp import DocSession, temp_client, DEFAULT_APP, expect_error
+from maccad_mcp import DocSession, temp_client, DEFAULT_APP, EXAMPLES, expect_error
 
 LEAF = [[-36,0],[-29,9],[-13,15],[7,16],[27,11],[36,1],[30,-6],[14,-10],[-9,-13],[-27,-10]]
 MODEL = "318 Foglia Tracing Linkage.maccad"
@@ -47,10 +47,32 @@ def exercise(client, folder, out):
             print("Preview, replay, undo and reopen passed")
 
 
+def verify_foglia(client, folder):
+    with DocSession.open_copy(client, EXAMPLES / MODEL, folder) as s:
+        assert not s.opened["rebuildIssues"]
+        start = s.revision
+        original = s.edit("linkage")
+        assert original["study"]["rpm"] == 12 and original["complete"]
+        fast = s.edit("linkage", study=dict(original["study"], rpm=24), previewStep=21)
+        assert fast["complete"] and fast["study"]["rpm"] == 24
+        assert fast["previewStep"] == 21
+        for a, b in zip(original["frames"], fast["frames"], strict=True):
+            assert math.dist(a["trace"], b["trace"]) < 0.002
+        s.edit("linkage", previewStep=-1)
+        plan = s.edit("print_studio", action="plan",
+                      profile=dict(width=256, depth=256, height=256, margin=5, nozzle=.4))
+        assert not plan["blocked"] and s.revision == start
+        assert len(plan["report"]["placements"]) == s.opened["activeBodyCount"]
+        print("Foglia at 12 and 24 rpm matched. Plate placements:", len(plan["report"]["placements"]),
+              "blocked:", plan["blocked"], "findings:", len(plan["report"]["findings"]))
+
+
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app",nargs="?",default=DEFAULT_APP)
     parser.add_argument("--out",type=Path)
     args=parser.parse_args()
-    with temp_client(args.app,"--mcp-tools","motion,studio",name="Path design",isolate_home=True) as (client,folder):
+    with temp_client(args.app,"--mcp-tools","motion,studio,printing",name="Path design",isolate_home=True) as (client,folder):
         exercise(client,folder,args.out)
+        if (EXAMPLES / MODEL).exists():
+            verify_foglia(client,folder)
