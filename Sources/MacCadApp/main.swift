@@ -1656,6 +1656,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Drive Playground…", to: modeling, when: \.canOpenCompound) { $0.openDrivePlayground() }
         docCmd("Construction Planner…", to: modeling, when: \.canStartFeature) { $0.constructionPlannerOpen = true }
         docCmd("Writing Machine…", to: modeling, when: \.canStartFeature) { $0.writingMachineOpen = true }
+        docCmd("Rose Engine…", to: modeling, when: \.canStartFeature) { $0.roseEngineOpen = true }
+        docCmd("Ornamental Geometry…", to: modeling, when: \.canStartFeature) { $0.ornamentalGeometryOpen = true }
+        docCmd("Connected Drive…", to: modeling, when: \.canOpenCompound) { $0.openConnectedDrive() }
         docCmd("Synthesize Linkage…", to: modeling, when: \.canStartFeature) { $0.synthesisOpen = true }
         add("Right-Angle Drive…", #selector(rightAngleDrive), to: modeling)
         add("Drive Engineering…", #selector(driveEngineering), to: modeling)

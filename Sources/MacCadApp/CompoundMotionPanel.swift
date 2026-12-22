@@ -49,6 +49,10 @@ extension SceneDocument {
                     guard let self, var state = self.compoundState, state.playing else { return }
                     let now = ProcessInfo.processInfo.systemUptime
                     state.angle += (now - last) * state.rpm * 6
+                    if rig.roseEngine != nil && abs(state.angle) >= 360 {
+                        state.angle = state.angle < 0 ? -360 : 360
+                        state.playing = false
+                    }
                     if self.sequenceDraft != nil && state.angle >= 360 {
                         state.angle = 360
                         state.playing = false
@@ -60,7 +64,7 @@ extension SceneDocument {
         }
     }
 
-    func closeCompound() { compoundTask?.cancel(); compoundTask = nil; compoundPose = [:]; compoundState = nil; driveStudy = nil; sequenceDraft = nil; sequenceStudy = nil; sequenceBox = true }
+    func closeCompound() { compoundTask?.cancel(); compoundTask = nil; compoundPose = [:]; compoundState = nil; connectedStudy = nil; driveStudy = nil; sequenceDraft = nil; sequenceStudy = nil; sequenceBox = true }
 }
 
 struct CompoundMotionPanel: View {
@@ -94,13 +98,15 @@ struct CompoundMotionPanel: View {
     private func value(_ key: WritableKeyPath<CompoundControls, Double>) -> Binding<Double> {
         Binding(get: {
             let input = document.compoundState?[keyPath: key] ?? 0
+            if document.part.package.manifest.compoundMotion?.roseEngine != nil { return input }
             return key == \.angle ? input.remainder(dividingBy: 360) : input
         }, set: { new in
             guard var state = document.compoundState else { return }
             if key == \.angle {
                 state.playing = false
                 state.axes = nil
-                state.angle += new - state.angle.remainder(dividingBy: 360)
+                if document.part.package.manifest.compoundMotion?.roseEngine != nil { state.angle=new }
+                else { state.angle += new - state.angle.remainder(dividingBy: 360) }
             } else if (key == \.pitch || key == \.steering) && document.part.package.manifest.compoundMotion?.hasAlmanac == true {
                 state[keyPath: key] = new.rounded()
             } else { state[keyPath: key] = new }
@@ -148,9 +154,13 @@ struct CompoundMotionPanel: View {
     }
 
     var body: some View {
+        let rose = document.part.package.manifest.compoundMotion?.roseEngine
         let isClock = document.part.package.manifest.compoundMotion?.hasAlmanac == true
         let machine = document.part.package.manifest.compoundMotion?.machine
-        if let study = document.driveStudy, document.compoundState != nil {
+        if let study = document.connectedStudy, document.compoundState != nil {
+            ConnectedDrivePanel(document:document,study:study)
+            Divider()
+        } else if let study = document.driveStudy, document.compoundState != nil {
             DrivePlaygroundPanel(document:document,study:study)
             Divider()
         } else if let current = document.compoundState, let draft = document.sequenceDraft {
@@ -162,6 +172,7 @@ struct CompoundMotionPanel: View {
                     Button {
                         var next = current
                         next.axes = nil
+                        if rose != nil && abs(next.angle) >= 360 { next.angle=0 }
                         next.playing.toggle()
                         document.showCompound(next)
                     } label: {
@@ -181,8 +192,11 @@ struct CompoundMotionPanel: View {
                     Button("Done") { document.closeCompound() }
                 }
                 HStack(spacing: 16) {
-                    control("Drive", \.angle, -180...180)
-                    if isClock {
+                    control(rose == nil ? "Drive":"Cut", \.angle, rose == nil ? -180...180 : -360...360)
+                    if let rose {
+                        Text(String(format:"Travel %.2f mm   ·   Removed %.2f mm³",rose.travel(current.angle),rose.pattern.removedVolume(through:current.angle)))
+                            .monospacedDigit().font(.caption)
+                    } else if isClock {
                         control("Days", \.steering, -180...180, suffix: " d")
                         control("Years", \.pitch, -65...45, suffix: " y")
                     } else {
@@ -246,7 +260,9 @@ struct CompoundMotionPanel: View {
                 Button { document.showCompound(.init(playing: true)) } label: {
                     Label("Run Compound Motion", systemImage: "play.circle.fill")
                 }.buttonStyle(.borderedProminent)
-                if machine == nil && !isClock {
+                if rose != nil {
+                    Button("Rose Engine…",systemImage:"dial.medium") { document.roseEngineOpen = true }
+                } else if machine == nil && !isClock {
                     Button("Sequence",systemImage:"timeline.selection") { document.openMotionSequence() }
                         .help("Time the joints, trace a point and inspect sampled swept bounds.")
                 }

@@ -8041,6 +8041,8 @@ private struct ModelingSheets: ViewModifier {
             .sheet(isPresented: $document.camDesignerOpen) { CamDesignerEditor(document: document) }
             .sheet(isPresented: $document.constructionPlannerOpen) { ConstructionPlannerEditor(document: document) }
         .sheet(isPresented: $document.writingMachineOpen) { WritingMachineEditor(document: document) }
+        .sheet(isPresented: $document.roseEngineOpen) { RoseEngineEditor(document: document) }
+        .sheet(isPresented: $document.ornamentalGeometryOpen) { OrnamentalGeometryEditor(document: document) }
         .sheet(isPresented: $document.synthesisOpen) { SynthesisEditor(document: document) }
             .sheet(isPresented: $document.mechanismOpen) { AssemblyMechanismEditor(document: document) }
     }

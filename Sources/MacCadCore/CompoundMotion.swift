@@ -180,6 +180,9 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             let phase = simd_dot(joint.ratios, input)
             let value: Double
             if index == 1, let roseEngine { value = roseEngine.travel(input.x) }
+            else if index == 4, let roseEngine, joint.pivot == [0,0,34], joint.ratios == .zero {
+                value = atan2(roseEngine.travel(input.x),66) * 180 / .pi
+            }
             else if let contacts, let bank = writingBank, (1...6).contains(index) {
                 value = contacts[(index-1)%3] * ((4...5).contains(index) ? bank.gain : 1)
             } else if let contacts, let lever = joint.liftLever {

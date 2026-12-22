@@ -199,6 +199,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var displayedRefinements: [UUID: UUID] = [:], displayedExplodedView = false
     private var displayedBodyOffsets: [CADID: SIMD3<Double>] = [:], displayedBodyTranslations: [SIMD3<Double>] = []
     private var displayedMotion: [CADID: MotorDrive.Motion] = [:]
+    private var displayedCut: Double?
     private var inkPhase: Double?, displayedInk: StudioDecal?
     private var lastDrawnPose: (generation: UUID?, camera: Camera, offsets: [CADID: SIMD3<Double>],
                                 motions: [CADID: MotorDrive.Motion], ink: StudioDecal?)?
@@ -538,7 +539,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let explodedChanged = displayedExplodedView != exploded
         if explodedChanged { scrollMode = nil; scrollDivider = nil; displayedExplodedView = exploded }
         let holeSelectionGuide = document.showsHoleSelectionGuide
-        let rebuild = displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
+        let rose=document.part.package.manifest.compoundMotion?.roseEngine
+        let cutting = rose == nil ? nil : document.connectedStudy?.spindleDegrees ?? document.compoundState?.angle
+        let rebuild = cutting != displayedCut || displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
             || displayedHoleSelectionGuide != holeSelectionGuide || displayedTheme != modelTheme
             || lightChanged || measureSubshapes != displayedMeasurementSubshapes || refinementIDs != displayedRefinements || explodedChanged
         let layout = exploded ? nil : document.viewportSketchPatternLayout
@@ -563,8 +566,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 clearColor = MTLClearColorMake(Double(paper.x), Double(paper.y), Double(paper.z), 1)
                 interactionColors = .init(accent: style.linearRGB, alternate: style.countRGB, ink: style.inkRGB)
             }
+            displayedCut = cutting
             let baseParts = document.visibleGeometry
             var parts = refinements.isEmpty ? baseParts : baseParts.map { $0.usingDisplayMesh(in: refinements) }
+            if let rose, let cutting { parts = rose.displaying(parts,through:cutting) }
             let highlighted = (document.assemblyMotionInterference?.collidingBodyIDs ?? []).union(document.manufacturingHighlightedBodyIDs)
             let colors = baseParts.map { body -> SIMD3<Float>? in
                 if highlighted.contains(body.id) { return SIMD3(0.96, 0.41, 0.14) }

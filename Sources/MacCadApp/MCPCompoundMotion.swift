@@ -34,7 +34,7 @@ extension MacCadMCP {
     }()
 
     func compoundMotion(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
-        guard doc.sequenceDraft == nil, doc.driveStudy == nil else { throw MCPFailure("Close Drive Playground or Motion Sequence before controlling the rig.") }
+        guard doc.sequenceDraft == nil, doc.driveStudy == nil, doc.connectedStudy == nil else { throw MCPFailure("Close Connected Drive, Drive Playground or Motion Sequence before controlling the rig.") }
         let revision: UInt64 = try args.required("revision"), action: String = try args.required("action")
         guard revision == doc.part.package.manifest.revision, !doc.saving else { throw MCPFailure("Finish saving and read the current revision.") }
         guard action == "checkGears" || !args.has("gearIDs") else { throw MCPFailure("Use gearIDs with checkGears.") }
@@ -55,6 +55,9 @@ extension MacCadMCP {
             var package = doc.part.package
             let preview: Bool = try args.optional("preview") ?? false
             var rig: CompoundMotion? = action == "clear" ? nil : CompoundMotion(joints: try args.required("joints"))
+            if action == "save", package.manifest.compoundMotion?.roseEngine != nil {
+                throw MCPFailure("Use Rose Engine to update this drive, or clear the rig before replacing it.")
+            }
             rig?.machine = package.manifest.compoundMotion?.machine
             try rig?.validate(members: Set(doc.part.assembledBodies.map(\.id)))
             if rig != package.manifest.compoundMotion {

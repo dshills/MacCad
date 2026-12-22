@@ -337,7 +337,9 @@ struct MotionMovie {
             // Keep the base visible even at zero. Add complete bodies without altering the model.
             visible = Array(bodies.prefix(1 + Int((Double(bodies.count - 1) * sample.build / 100).rounded())))
         }
-        if renderer.bodyAppearance.sources.count != visible.count {
+        let stock = (mode == .compound || mode == .showreel) ? compound?.roseEngine : nil
+        if let stock { visible = stock.displaying(visible, through:360*driveTurns*position) }
+        if stock != nil || renderer.bodyAppearance.sources.count != visible.count {
             try load(visible, presets: removal?.records.mapValues(\.appearance) ?? finishes,
                      tangents: removal == nil && tangents)
         }

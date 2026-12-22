@@ -302,7 +302,7 @@ struct MacCadMCP {
     private static let primaryTools: [Tool] = [
         driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, fiveAxisTool, stackAnalysisTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
-        sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, motionDesignerTool, camDesignerTool, motionSequenceTool, drivePlaygroundTool, constructionPlannerTool, writingMachineTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
+        sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, motionDesignerTool, camDesignerTool, motionSequenceTool, drivePlaygroundTool, constructionPlannerTool, roseEngineTool, ornamentalGeometryTool, connectedDriveTool, writingMachineTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry. includePresentation:true reports the launch mode and preview visibility.", ["compact": boolean, "includePresentation": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
               ["template": choice(PartTemplate.self)]),
@@ -436,7 +436,7 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "distance"]),
         tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset. \(formulaFunctionHelp)",
              ["revision": integer, "parameters": array(object)], requiring: ["revision", "parameters"]),
-        tool("set_body", "Set a body's name, appearance, visibility or density as one undoable edit. To coat one face, give faceReference from the current mesh plus one opaque appearance or customFinish. Use clearFaceFinish:true with the reference to remove it. For custom finishes, reflectivity controls reflected light, opacity controls whole-body transparency, and wood supports grainAngleDegrees. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), optionally texture and grainScale (0.25–8), with grainAngleDegrees (−180 to 180) for twill and milled, or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
+        tool("set_body", "Set a body's name, appearance, visibility or density as one undoable edit. To coat one face, give faceReference from the current mesh plus one opaque appearance or customFinish. Use clearFaceFinish:true with the reference to remove it. For custom finishes, reflectivity controls reflected light, opacity controls whole-body transparency, and wood supports grainAngleDegrees. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), optionally texture and grainScale (0.25–8), with grainAngleDegrees (−180 to 180) for twill, milled, wood, satin, hairline and lacquer, or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
              ["revision": integer, "body": string, "name": string, "visible": boolean, "densityKgM3": densitySchema, "clearDensity": boolean,
               "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish,
               "copyAppearanceFrom": string, "additionalBodies": array(string, max: 255), "faceReference": string, "clearFaceFinish": boolean],
@@ -989,6 +989,9 @@ struct MacCadMCP {
         case "maccad_drive_playground": return try await drivePlayground(args, in: doc)
         case "maccad_construction_planner": return try await constructionPlanner(args, in: doc)
         case "maccad_writing_machine": return try await writingMachine(args, in: doc)
+        case "maccad_rose_engine": return withPNGs(try await roseEngine(args, in: doc), into: &pngs)
+        case "maccad_ornamental_geometry": return try await ornamentalGeometry(args, in: doc)
+        case "maccad_connected_drive": return try await connectedDrive(args, in: doc)
         case "maccad_synthesize_linkage": return try await synthesizeLinkage(args, in: doc)
         case "maccad_assembly_mechanism": return try await mechanism(args, in: doc)
         case "maccad_structural": return try await structural(args, in: doc, pngs: &pngs)
