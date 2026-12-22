@@ -72,7 +72,11 @@ def check(s,n,folder,renders=None,movie=False):
         print("Continuous same-lane surface gap",clearance)
         s.edit(TOOL,action="play",timeSeconds=t/3,sound=False)
         assert s.edit("compound_motion",action="inspect")["playing"]
+        expect_error(lambda:s.call(TOOL,action="play",revision=s.revision+1))
+        expect_error(lambda:s.edit(TOOL,action="update",bpm=90))
         s.edit(TOOL,action="play",timeSeconds=t/2,sound=False)
+        assert s.edit(TOOL,action="inspect")["program"]==p
+        near(s.edit(TOOL,action="trace",timeSeconds=t/2)["degrees"],180)
         assert not s.edit("compound_motion",action="pause")["playing"]
         s.edit("compound_motion",action="close")
     events=s.edit(TOOL,action="trace",timeSeconds=0)["events"]

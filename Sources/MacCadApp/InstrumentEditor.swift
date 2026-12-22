@@ -26,10 +26,16 @@ extension MacCadMCP {
 
     func mechanicalScore(_ args:Arguments,in window:DocumentWindow) async throws -> Object {
         let doc=window.sceneDocument
-        try requireRevision(args,in:doc)
         let revision=doc.part.package.manifest.revision
         let action:String=try args.required("action")
         let installed=doc.part.package.manifest.compoundMotion?.mechanicalScore
+        // Playback occupies the editor. Allow queries and seeking only within
+        // that same score session, without relaxing the mutation guard.
+        if ["inspect","trace","play"].contains(action), installed != nil, doc.compoundState != nil,
+           doc.connectedStudy == nil, doc.driveStudy == nil, doc.sequenceDraft == nil {
+            let expected:UInt64=try args.required("revision")
+            guard expected == revision, !doc.saving else { throw MCPFailure("Read the current score revision before continuing.") }
+        } else {try requireRevision(args,in:doc)}
         let basic:Set<String>=["action","revision","document"]
         let isRead=["inspect","trace","play","wav","midi"].contains(action)
         var p=installed?.program ?? InstrumentBuilder.study()
@@ -64,7 +70,7 @@ extension MacCadMCP {
         }
         var reply:Object=["program":try json(p),"revision":revision]
         if action=="compare" {
-            reply["trials"]=try [0.8,1.0,1.2].map { factor -> Object in
+            reply["trials"]=[0.8,1.0,1.2].map { factor -> Object in
                 var q=p; q.bpm*=factor
                 do {return ["bpm":q.bpm,"feasible":true,"report":try json(InstrumentBuilder.report(q))]}
                 catch {return ["bpm":q.bpm,"feasible":false,"reason":error.localizedDescription]}
