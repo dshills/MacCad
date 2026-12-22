@@ -20,6 +20,7 @@ final class ToolroomSessionTests: XCTestCase {
             let binding = try XCTUnwrap(drive.bindings.first { $0.channel == channel })
             return try XCTUnwrap(rig.joints[binding.joint].bodies.first)
         }
+        doc.orient(.front, animated:false)
         doc.showMachineControls()
         XCTAssertEqual(original, Set(doc.visibleGeometry.map(\.id)))
         let selector = try pick(.gear), nut = try pick(.halfNut), wheel = try pick(.carriageWheel)
@@ -39,9 +40,29 @@ final class ToolroomSessionTests: XCTestCase {
         XCTAssertEqual(doc.toolroomSession?.manual, direct.manual)
         doc.updateToolroom { state, rig in
             try state.touch(nut, turns:nil, rig:rig)
-            try state.touch(wheel, turns:0.25, rig:rig)
             state.cutaway = true
         }
+        // Hit the center of the carriage handwheel after the powered slide
+        // has moved. No window is shown and no events go to another app.
+        let viewport = try DrawableViewport(document:doc)
+        let size = CGSize(width:960,height:720)
+        let window = NSWindow(contentRect:CGRect(origin:.zero,size:size),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        defer { window.close() }
+        viewport.update(increasedContrast:false,light:false)
+        let camera = doc.camera
+        let matrix = camera.matrix(aspect:4.0/3,relativeTo:camera.center)
+        let hub = try XCTUnwrap(camera.screenPoint([156.5,-296,-226],matrix:matrix,size:size))
+        func gesture(_ type:NSEvent.EventType, dx:CGFloat) throws -> NSEvent {
+            let local = CGPoint(x:hub.x + dx, y:viewport.isFlipped ? hub.y : size.height - hub.y)
+            return try XCTUnwrap(NSEvent.mouseEvent(with:type, location:viewport.convert(local,to:nil),
+                modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,
+                context:nil,eventNumber:1,clickCount:1,pressure:1))
+        }
+        viewport.mouseDown(with:try gesture(.leftMouseDown,dx:0))
+        viewport.mouseDragged(with:try gesture(.leftMouseDragged,dx:40))
+        viewport.mouseUp(with:try gesture(.leftMouseUp,dx:40))
         let manual = try XCTUnwrap(doc.toolroomSession?.manual)
         XCTAssertEqual(manual.position(.carriage), 2.5, accuracy:1e-8)
         XCTAssertTrue(Set(doc.visibleGeometry.map(\.id)).isDisjoint(with: try XCTUnwrap(drive.covers)))
