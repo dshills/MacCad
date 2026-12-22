@@ -283,7 +283,7 @@ Follow the [camera exercise](argento.md) or [combine checked design alternatives
 
 ## Check a folding rotor assembly
 
-Open an editable copy of [338 Falco](../Examples/338%20Falco.maccad) with the development build. Use the full catalog or `--mcp-tools motion`. Call `maccad_compound_motion` with the document ID and its current revision.
+Open an editable copy of [338 Falco](../Examples/338%20Falco.maccad) in MacCad 0.39.0 or later. Use the full catalog or `--mcp-tools motion`. Call `maccad_compound_motion` with the document ID and its current revision.
 
 ```json
 {

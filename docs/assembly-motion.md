@@ -845,7 +845,7 @@ At **Drive** 0°, change **Steer** to 90° to hide the moon. Adjust **Pitch** to
 
 ## Rotor clearance
 
-[338 Falco](../Examples/338%20Falco.maccad) has four folding carbon arms, counter-rotating propellers and a pitch cradle. Try this in the development build. The released 0.38 app predates Rotor Clearance.
+[338 Falco](../Examples/338%20Falco.maccad) has four folding carbon arms, counter-rotating propellers and a pitch cradle. Rotor Clearance is available in MacCad 0.39.0 and later.
 
 [![Falco in the Glacier configuration](../Examples/screenshots/338-falco.png)](../Examples/videos/338-falco.mp4)
 
