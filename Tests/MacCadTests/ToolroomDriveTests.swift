@@ -151,3 +151,39 @@ final class ToolroomDriveTests: XCTestCase {
         }
     }
 }
+
+extension ToolroomDriveTests {
+    func testMachineReadoutShowsSignedCoordinateIndependentOfWheelZeroAndDashesOnOverflow() throws {
+        let drive = try drive(), sign = CADID()
+        let digits = (0..<6).map { _ in (0..<7).map { _ in CADID() } }
+        var panel = ToolroomReadout(axis: .cross, scale: -2, offset: 4, decimals: 2, digits: digits, minus: sign)
+        let ids = Set(digits.joined()).union([sign])
+        try ToolroomReadout.validate([panel], drive: drive, members: ids)
+        func visible(_ state: Drive.State) -> [Int] {
+            let hidden = panel.hiddenBodies(state)
+            return digits.map { bars in
+                bars.enumerated().reduce(0) { value, bar in
+                    hidden.contains(bar.element) ? value : (value | (1 << bar.offset))
+                }
+            }
+        }
+        var state = Drive.State()
+        XCTAssertEqual(visible(state), [0,0,0,0x66,0x3f,0x3f]) // 4.00
+        XCTAssertTrue(panel.hiddenBodies(state).contains(sign))
+        try drive.apply(.init(wheel: .cross, wheelTurns: 1.375, zero: .cross), to: &state)
+        XCTAssertEqual(drive.report(state).axes[1].droMM, 0)
+        XCTAssertEqual(panel.value(state), -1.5)
+        XCTAssertEqual(visible(state), [0,0,0,0x06,0x6d,0x3f])
+        XCTAssertFalse(panel.hiddenBodies(state).contains(sign))
+        panel.offset = 10_005.499
+        XCTAssertEqual(visible(state), Array(repeating: 0x40, count: 6))
+        XCTAssertTrue(panel.hiddenBodies(state).contains(sign))
+        XCTAssertThrowsError(try ToolroomReadout.validate([panel,panel], drive: drive, members: ids))
+        panel.minus = digits[0][2]
+        XCTAssertThrowsError(try ToolroomReadout.validate([panel], drive: drive, members: ids))
+        panel.minus = nil
+        panel.offset = .infinity
+        XCTAssertThrowsError(try ToolroomReadout.validate([panel], drive: drive, members: ids))
+        XCTAssertEqual(visible(state), Array(repeating: 0x40, count: 6))
+    }
+}

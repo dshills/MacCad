@@ -415,3 +415,70 @@ public struct ToolroomDrive: Codable, Equatable, Sendable {
         return CompoundMotion(joints: tree).pose([1,0,0])
     }
 }
+
+/// Physical seven-segment display, one body per bar, using the slide's machine
+/// coordinate. Zeroing the handwheel DRO does not move this fixed reference.
+public struct ToolroomReadout: Codable, Equatable, Sendable {
+    public var axis: ToolroomDrive.Axis
+    public var scale, offset: Double
+    public var decimals: Int
+    public var digits: [[CADID]]
+    public var minus: CADID?
+
+    public init(axis: ToolroomDrive.Axis, scale: Double, offset: Double, decimals: Int,
+                digits: [[CADID]], minus: CADID? = nil) {
+        self.axis = axis; self.scale = scale; self.offset = offset
+        self.decimals = decimals; self.digits = digits; self.minus = minus
+    }
+
+    public static func validate(_ readouts: [Self], drive: ToolroomDrive, members: Set<CADID>) throws {
+        guard (1...16).contains(readouts.count) else {
+            throw ModelInputError("Use one to sixteen toolroom readouts.")
+        }
+        var seen = Set<CADID>()
+        for display in readouts {
+            guard drive.axes.contains(where: { $0.axis == display.axis }),
+                  (1e-9...1e6).contains(abs(display.scale)), abs(display.offset) <= 1e9,
+                  (1...12).contains(display.digits.count), (0...6).contains(display.decimals),
+                  display.decimals < display.digits.count, display.digits.allSatisfy({ $0.count == 7 }) else {
+                throw ModelInputError("Bind a slide to 1–12 seven-segment digits with a nonzero scale, finite offset and at least one whole digit.")
+            }
+            let ids = display.bodies
+            guard ids.count == display.digits.count * 7 + (display.minus == nil ? 0 : 1),
+                  members.isSuperset(of: ids), seen.isDisjoint(with: ids) else {
+                throw ModelInputError("Choose a different existing body for every display segment and sign.")
+            }
+            seen.formUnion(ids)
+        }
+    }
+
+    public var bodies: Set<CADID> {
+        var result = Set(digits.joined())
+        if let minus { result.insert(minus) }
+        return result
+    }
+
+    public func value(_ state: ToolroomDrive.State) -> Double { offset + scale * state.position(axis) }
+
+    // Bits a…g from least significant: top, upper right, lower right, bottom,
+    // lower left, upper left, middle. A decimal point stays fixed on the panel.
+    private static let masks = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]
+
+    public func hiddenBodies(_ state: ToolroomDrive.State) -> Set<CADID> {
+        guard (1...12).contains(digits.count), (0...6).contains(decimals), decimals < digits.count,
+              digits.allSatisfy({ $0.count == 7 }) else { return bodies }
+        let fixed = (value(state) * pow(10.0, Double(decimals))).rounded()
+        // Never wrap a reading or silently discard an unrepresentable sign.
+        let overflow = !(abs(fixed) < pow(10.0, Double(digits.count))) || (fixed < 0 && minus == nil)
+        var number = overflow ? 0 : Int(abs(fixed))
+        var hidden = Set<CADID>()
+        if let minus, overflow || fixed >= 0 { hidden.insert(minus) }
+        for (place, bars) in digits.reversed().enumerated() {
+            let blank = place > decimals && number == 0
+            let mask = overflow ? 0x40 : (blank ? 0 : Self.masks[number % 10])
+            for (bit, id) in bars.enumerated() where mask & (1 << bit) == 0 { hidden.insert(id) }
+            number /= 10
+        }
+        return hidden
+    }
+}
