@@ -1650,6 +1650,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Frame Designer…", to: modeling, when: \.canStartFeature) { $0.startFrameDesigner() }
         docCmd("Flexible Components…", to: modeling, when: \.canStartFeature) { $0.flexibleOpen = true }
         docCmd("Linkage Study…", to: modeling, when: \.canRunLinkage) { $0.linkageOpen = true }
+        docCmd("Motion Designer…", to: modeling, when: \.canStartFeature) { $0.motionDesignerOpen = true }
         docCmd("Synthesize Linkage…", to: modeling, when: \.canStartFeature) { $0.synthesisOpen = true }
         add("Right-Angle Drive…", #selector(rightAngleDrive), to: modeling)
         add("Drive Engineering…", #selector(driveEngineering), to: modeling)

@@ -720,6 +720,7 @@ struct WorkspaceView: View {
         .sheet(item: $document.surfaceEditor) { SurfaceEditor(document: document, item: $0) }
         .sheet(isPresented: $document.flexibleOpen) { FlexibleEditor(document: document) }
         .sheet(isPresented: $document.linkageOpen) { LinkageEditor(document: document) }
+        .sheet(isPresented: $document.motionDesignerOpen) { MotionDesigner(document: document) }
         .sheet(isPresented: $document.synthesisOpen) { SynthesisEditor(document: document) }
         .sheet(isPresented: $document.mechanismOpen) { AssemblyMechanismEditor(document: document) }
         .sheet(item: $document.spatialEditor) { item in

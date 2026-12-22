@@ -487,6 +487,7 @@ final class SceneDocument: ObservableObject {
     var movieTicket: ShopDrawingExportTicket?
     var movieTask: Task<Void, Never>?
     @Published var linkageOpen = false
+    @Published var motionDesignerOpen = false
     @Published var synthesisOpen = false
     @Published var linkageState: LinkagePlayback?
     var linkagePose: [CADID: MotorDrive.Motion] = [:]

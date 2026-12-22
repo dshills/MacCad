@@ -302,7 +302,7 @@ struct MacCadMCP {
     private static let primaryTools: [Tool] = [
         driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, fiveAxisTool, stackAnalysisTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
-        sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
+        sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, motionDesignerTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry. includePresentation:true reports the launch mode and preview visibility.", ["compact": boolean, "includePresentation": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
               ["template": choice(PartTemplate.self)]),
@@ -983,6 +983,7 @@ struct MacCadMCP {
         case "maccad_export_tube_pattern": return try await exportTubePattern(args, in: window)
         case "maccad_flexible_components": return try await flexibleComponents(args, in: doc)
         case "maccad_linkage": return try await linkage(args, in: doc)
+        case "maccad_motion_designer": return try await motionDesigner(args, in: doc)
         case "maccad_synthesize_linkage": return try await synthesizeLinkage(args, in: doc)
         case "maccad_assembly_mechanism": return try await mechanism(args, in: doc)
         case "maccad_structural": return try await structural(args, in: doc, pngs: &pngs)
