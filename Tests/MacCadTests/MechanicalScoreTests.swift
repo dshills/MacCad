@@ -46,6 +46,30 @@ final class MechanicalScoreTests: XCTestCase {
         XCTAssertThrowsError(try p.validate())
     }
 
+    // MOD-86. A pin gap can pass the follower test while its balls
+    // collide on a slower return rail. Include the wraparound pair.
+    func testContinuousReturnClearance() throws {
+        var p=InstrumentBuilder.study(.marble)
+        p.steps=64
+        p.notes=[.init(step:0,pitch:60),.init(step:62,pitch:60)]
+        try p.validate()
+        let margin=try XCTUnwrap(p.clearance())
+        XCTAssertGreaterThan(margin.lowerBoundMM,0)
+        var sampled=Double.infinity
+        for i in 0..<8000 {
+            let t=p.seconds*Double(i)/8000
+            sampled=min(sampled,simd_distance(p.ball(p.notes[0],time:t),p.ball(p.notes[1],time:t))-8)
+        }
+        XCTAssertLessThanOrEqual(margin.lowerBoundMM,sampled+1e-7)
+        XCTAssertEqual(margin.lowerBoundMM,sampled,accuracy:0.03)
+        p.steps=96
+        p.bpm=100
+        p.notes[1].step=94
+        XCTAssertLessThan(try XCTUnwrap(p.clearance()).lowerBoundMM,margin.lowerBoundMM)
+        p.notes[1].pitch=64
+        XCTAssertNil(p.clearance())
+    }
+
     // MOD-89. The discrete events and PCM samples share a timebase.
     func testWaveMatchesRenderedBeats() throws {
         var p=InstrumentBuilder.study(.hammer)
@@ -68,6 +92,10 @@ final class MechanicalScoreTests: XCTestCase {
         let t=p.strike(p.notes[0])
         let pos=try XCTUnwrap(rig.pose([t*360/p.seconds,0,0])[a.balls[0]])
         XCTAssertEqual(pos.translation.z+p.ball(p.notes[0],time:0).z,80,accuracy:1e-6)
+        var connected=try doc.connectedSession(.init(declared:true))
+        connected.move(t*360/p.seconds)
+        let follower=try XCTUnwrap(connected.pose(rig)[a.balls[0]])
+        XCTAssertEqual(follower.translation.z,pos.translation.z,accuracy:1e-6)
         p.notes.removeLast()
         let b=try await InstrumentBuilder.install(p,in:doc,revision:doc.part.package.manifest.revision,preview:false)
         XCTAssertEqual(b.keys,a.keys)

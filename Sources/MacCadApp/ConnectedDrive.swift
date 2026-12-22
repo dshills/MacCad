@@ -304,7 +304,13 @@ enum ConnectedDrive {
                 }
             }
             for row in rows { model.joints[row.joint].ratios.x = row.degrees }
-            return model.pose([1,0,0])
+            var poses = model.pose([1,0,0])
+            // The scaled joint ratios above encode shaft angles, but followers
+            // use the actual barrel angle rather than that unit input.
+            if let barrel = rows.first(where: { $0.joint == 0 }) {
+                rig.mechanicalScore?.apply(barrel.degrees, poses: &poses)
+            }
+            return poses
         }
     }
 }

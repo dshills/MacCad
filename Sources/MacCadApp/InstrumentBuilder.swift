@@ -26,7 +26,7 @@ enum InstrumentBuilder {
             self.pitch=pitch
             kind=voice == .hammer ? .bell : (voice == .comb ? .tine : .bar)
             material=kind == .bell ? .bronze : (kind == .bar ? .maple : .steel)
-            thicknessMM=voice == .hammer ? 0.95 : (voice == .comb ? 1.4:1.1)
+            thicknessMM=voice == .hammer ? 0.95 : (voice == .comb ? 1.4:0.58)
             let frequency=440*pow(2,Double(pitch-69)/12)
             lengthMM=MechanicalAcoustics.lengthMM(hz:frequency,thicknessMM:thicknessMM,kind:kind,material:material)
             hz=MechanicalAcoustics.frequencyHz(lengthMM:lengthMM,thicknessMM:thicknessMM,kind:kind,material:material)
@@ -66,6 +66,7 @@ enum InstrumentBuilder {
         let notes,voices:Int
         let seconds, rpm, transitSeconds, minPinGapMM, peakImpactMMPerSecond:Double
         let averageLiftNM, spinUpSeconds, energyJ:Double
+        let ballClearance: Program.Clearance?
         let resonators:[Resonator]
     }
 
@@ -86,7 +87,7 @@ enum InstrumentBuilder {
         return Report(notes:p.notes.count,voices:p.pitches.count,seconds:p.seconds,rpm:60/p.seconds,transitSeconds:p.flight,
                       minPinGapMM:2*Program.barrelRadius*sin(gap/2)-2.2,peakImpactMMPerSecond:p.impactSpeed,
                       averageLiftNM:load,spinUpSeconds:p.omega/spin.speedRadS,energyJ:work,
-                      resonators:p.pitches.map{Resonator($0,p.voice)})
+                      ballClearance:p.clearance(),resonators:p.pitches.map{Resonator($0,p.voice)})
     }
 
     @MainActor static func install(_ p:Program, in doc:SceneDocument, revision:UInt64, preview:Bool) async throws -> MechanicalScore {
@@ -132,7 +133,7 @@ enum InstrumentBuilder {
         let oldDrum=original.indices.contains(1) ? original[1].outputs.first?.bodyId:nil
         let oldWheel=original.indices.contains(3) ? original[3].outputs.first?.bodyId:nil
         let drum=try rod("Pinned barrel",[-half,0,z],[half,0,z],.init(width:54,wall:2),.turnedBrass,retain:oldDrum)
-        let wheel=try rod("Lift shaft",[-half-12,82,45],[half+12,82,45],.init(width:10),.turnedSteel,retain:oldWheel)
+        let wheel=try rod("Lift shaft",[-half-12,70,45],[half+12,70,45],.init(width:10),.turnedSteel,retain:oldWheel)
         for (i,midi) in p.pitches.enumerated() {
             let x=p.x(midi), r=Resonator(midi,p.voice), l=r.lengthMM
             let name="Pitch \(midi)"
@@ -143,8 +144,8 @@ enum InstrumentBuilder {
                 let outer=l+r.thicknessMM
                 key=try rod(name,[x-6,-66,76-outer/2],[x+6,-66,76-outer/2],.init(width:outer,wall:r.thicknessMM),.satinBronze,retain:old?.keys[i])
             case .comb,.marble:
-                gate=try rod("Feeler \(midi)",[x,-42,z],[x,-32,z],.init(width:3.8),.polishedSteel,retain:old?.gates[i])
-                let comb=p.voice == .comb, end=comb ? -42 : -62+l/2
+                gate=try rod("Feeler \(midi)",[x,p.voice == .marble ? -37 : -42,z],[x,-32,z],.init(width:3.8),.polishedSteel,retain:old?.gates[i])
+                let comb=p.voice == .comb, end=comb ? -42 : -85+l
                 let level=(comb ? z:76)-r.thicknessMM/2
                 key=try rod(name,[x,end-l,level],[x,end,level],
                             .init(profile:.rectangle,width:comb ? 8:14,height:r.thicknessMM,up:[1,0,0]),
@@ -173,7 +174,7 @@ enum InstrumentBuilder {
         package.manifest.bodies.insert(contentsOf:records,at:0)
         var rig=package.manifest.compoundMotion ?? CompoundMotion(joints:[
             .init(name:"Cylinder",axis:[1,0,0],pivot:[0,0,z],ratios:[1,0,0],linear:false,bodies:[]),
-            .init(name:"Elevator",axis:[1,0,0],pivot:[0,82,45],ratios:[1,0,0],linear:false,bodies:[]),
+            .init(name:"Elevator",axis:[1,0,0],pivot:[0,70,45],ratios:[1,0,0],linear:false,bodies:[]),
             .init(name:"Contact",axis:[1,0,0],pivot:.zero,ratios:.zero,linear:true,bodies:[])
         ])
         guard rig.joints.count>=3 else {throw MCPFailure("Restore the barrel, elevator and follower groups.")}

@@ -10,7 +10,7 @@ extension MacCadMCP {
         return tool("mechanical_score","""
             Program or inspect a pinned drum, triggered hammer, comb or recirculating marble machine. Supply notes on zero-based
             eighth steps or midiBase64 (format 0 or 1, metrical, constant tempo, at most 1 MiB). Pitch is a MIDI key. Supply
-            sorted pitches to reserve extra lanes. Notes land at cell centers. analyze checks reset and load, compare tries three
+            sorted pitches to reserve extra lanes. Notes land at cell centers. analyze checks reset, load and continuous same-lane ball clearance, compare tries three
             tempos; preview evaluates native solids without mutation. build creates an editable instrument in a blank document.
             update replaces the pins of an installed instrument preserving the key set, drop and voice. inspect returns the program;
             trace takes timeSeconds and reports pin contacts, events, ball centers and tuning. play uses score speed, sound defaults
@@ -245,6 +245,10 @@ struct InstrumentEditor:View {
             Divider()
             HStack {
                 if let r=report {
+                    if let margin=r.ballClearance {
+                        Text(String(format:"≥ %.2f mm between balls",floor(margin.lowerBoundMM*100)/100))
+                            .font(.callout.monospacedDigit()).foregroundStyle(.mint)
+                    }
                     Text(String(format:"%d pins   ·   %.2f s   ·   %.2f rpm   ·   %.2f mm pin gap",r.notes,r.seconds,r.rpm,r.minPinGapMM))
                         .monospacedDigit()
                 }
