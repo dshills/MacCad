@@ -18,7 +18,7 @@
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">339 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0390">What’s new in 0.39.0</a>
+  <a href="docs/whats-new.md#maccad-0400">What’s new in 0.40.0</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
@@ -64,7 +64,7 @@
   </tr>
 </table>
 
-Torricelli requires the [development build](docs/development.md). The other five come with [MacCad 0.39.0](https://github.com/dshills/MacCad/releases/tag/v0.39.0). Choose **Help → Example Gallery** to open an editable copy.
+All six models come with [MacCad 0.40.0](https://github.com/dshills/MacCad/releases/tag/v0.40.0). Choose **Help → Example Gallery** to open an editable copy.
 
 ## Give your AI a CAD workbench
 
