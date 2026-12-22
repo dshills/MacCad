@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Published releases](https://github.com/dshills/MacCad/releases)
 
-Choose **Help → Example Gallery** to open an editable copy of any of the 330 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
+Choose **Help → Example Gallery** to open an editable copy of any of the 331 models, even offline. Search by name or number. In **Model → Parameters…**, change a value, choose **Preview**, then **Apply**. For a checkout, duplicate the entire `.maccad` package before editing. [Getting started](../docs/getting-started.md#open-an-example) · [Find an example by task](#find-an-example-by-task)
 
 ## From the screen to your workbench · 0.34.0
 
@@ -4135,6 +4135,14 @@ Reduce `sun_diameter` from 12.5 to 10 mm. Look for the wider rim around the sun 
 Choose **Model → Connected Drive…** and turn the crank through 360° using the guide’s zero free play settings. The needle moves five marks clockwise. Increase `handle_diameter` from 14 to 16 mm and try the wider grip.
 
 [Open model](330%20Torino%20Reduction%20Bench.maccad) · [Guide](../docs/connected-drive.md)
+
+### 331 Fiorentina Rose Engine
+
+[![331 Fiorentina Rose Engine](screenshots/331-fiorentina.png)](331%20Fiorentina%20Rose%20Engine.maccad)
+
+Recall **Diamond** and scrub **Model → Compound Motion…** from 0° to 180° to cut half the dial. Choose **Done**. In **Model → Rose Engine…**, set cam speed to 2×, petals to 8 and depth to 0.35 mm. Pick the first design and replace the cartridge. Four lobes now cut eight petals.
+
+[Open model](331%20Fiorentina%20Rose%20Engine.maccad) · [Watch one turn](videos/331-fiorentina.mp4) · [Guide](../docs/rose-engine.md)
 
 ## The Inventor’s Workshop
 
