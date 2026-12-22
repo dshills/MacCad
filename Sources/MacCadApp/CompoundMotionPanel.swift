@@ -60,7 +60,7 @@ extension SceneDocument {
         }
     }
 
-    func closeCompound() { compoundTask?.cancel(); compoundTask = nil; compoundPose = [:]; compoundState = nil; sequenceDraft = nil; sequenceStudy = nil; sequenceBox = true }
+    func closeCompound() { compoundTask?.cancel(); compoundTask = nil; compoundPose = [:]; compoundState = nil; driveStudy = nil; sequenceDraft = nil; sequenceStudy = nil; sequenceBox = true }
 }
 
 struct CompoundMotionPanel: View {
@@ -150,7 +150,10 @@ struct CompoundMotionPanel: View {
     var body: some View {
         let isClock = document.part.package.manifest.compoundMotion?.hasAlmanac == true
         let machine = document.part.package.manifest.compoundMotion?.machine
-        if let current = document.compoundState, let draft = document.sequenceDraft {
+        if let study = document.driveStudy, document.compoundState != nil {
+            DrivePlaygroundPanel(document:document,study:study)
+            Divider()
+        } else if let current = document.compoundState, let draft = document.sequenceDraft {
             MotionSequenceEditor(document:document,rig:draft,state:current)
             Divider()
         } else if let current = document.compoundState {

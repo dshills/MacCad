@@ -489,12 +489,15 @@ final class SceneDocument: ObservableObject {
     @Published var linkageOpen = false
     @Published var motionDesignerOpen = false
     @Published var camDesignerOpen = false
+    @Published var constructionPlannerOpen = false
+    @Published var writingMachineOpen = false
     @Published var synthesisOpen = false
     @Published var linkageState: LinkagePlayback?
     var linkagePose: [CADID: MotorDrive.Motion] = [:]
     @Published var linkageTask: Task<Void, Never>?
     @Published var mechanismOpen = false
     @Published var flexibleOpen = false
+    @Published var driveStudy: DrivePlayground.Session?
     @Published var sequenceDraft: CompoundMotion?
     @Published var sequenceStudy: MotionSequence.Study?
     @Published var sequenceBox = true

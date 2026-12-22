@@ -297,6 +297,9 @@ struct SolidViewportWorkspace: View {
                 }
             }
             .overlay {
+                if !studio, !exploded, let bank = document.part.package.manifest.compoundMotion?.writingBank, let angle = document.compoundState?.angle {
+                    PenTrailOverlay(camera:viewportCamera,bank:bank,angle:angle)
+                }
                 if let trace = document.sequenceStudy, let angle = document.compoundState?.angle {
                     SequenceTrailOverlay(camera:viewportCamera,study:trace,angle:angle,box:document.sequenceBox)
                 } else if document.suspensionOpen && document.suspensionShowsTrails {

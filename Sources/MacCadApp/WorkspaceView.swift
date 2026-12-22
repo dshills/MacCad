@@ -8033,7 +8033,9 @@ private struct ModelingSheets: ViewModifier {
             .sheet(isPresented: $document.linkageOpen) { LinkageEditor(document: document) }
             .sheet(isPresented: $document.motionDesignerOpen) { MotionDesigner(document: document) }
             .sheet(isPresented: $document.camDesignerOpen) { CamDesignerEditor(document: document) }
-            .sheet(isPresented: $document.synthesisOpen) { SynthesisEditor(document: document) }
+            .sheet(isPresented: $document.constructionPlannerOpen) { ConstructionPlannerEditor(document: document) }
+        .sheet(isPresented: $document.writingMachineOpen) { WritingMachineEditor(document: document) }
+        .sheet(isPresented: $document.synthesisOpen) { SynthesisEditor(document: document) }
             .sheet(isPresented: $document.mechanismOpen) { AssemblyMechanismEditor(document: document) }
     }
 }
