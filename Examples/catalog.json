@@ -108,6 +108,11 @@
       "id": "studio",
       "title": "Materials and lighting",
       "description": "Move the light, adjust reflections and compare finishes."
+    },
+    {
+      "id": "robotics",
+      "title": "Robotics and automation",
+      "description": "Teach an arm to pick up a billet, check a cable run and time a complete machine cycle."
     }
   ],
   "examples": [
@@ -9165,6 +9170,175 @@
         "metal lathe",
         "turning",
         "toolroom"
+      ]
+    },
+    {
+      "id": 340,
+      "title": "SCARA Pick and Place",
+      "difficulty": "Advanced",
+      "fileName": "340 SCARA Pick and Place.maccad",
+      "tags": [
+        "Robotics",
+        "Motion",
+        "Inverse kinematics",
+        "Vacuum pickup"
+      ],
+      "exercise": "Scrub to the second nest. The vacuum tool carries the blank from the front of the table to the back. Return to zero to restore it.",
+      "bodyCount": 236,
+      "featureCount": 472,
+      "linkedIDs": [],
+      "collection": "robotics",
+      "image": "screenshots/340-scara-pick-and-place.png",
+      "thumbnail": "thumbnails/340.jpg",
+      "anchor": "340-scara-pick-and-place",
+      "guide": "collections/robotics.md#340-scara-pick-and-place",
+      "media": [
+        "screenshots/340-scara-pick-and-place.png"
+      ]
+    },
+    {
+      "id": 341,
+      "title": "Cartesian Gantry",
+      "difficulty": "Intermediate",
+      "fileName": "341 Cartesian Gantry.maccad",
+      "tags": [
+        "Robotics",
+        "Motion",
+        "Linear axes",
+        "Pick and place"
+      ],
+      "exercise": "Move X to 220 mm and Y to 120 mm. The tool aligns over the feed nest. Run the cycle to transfer the blank.",
+      "bodyCount": 160,
+      "featureCount": 320,
+      "linkedIDs": [],
+      "collection": "robotics",
+      "image": "screenshots/341-cartesian-gantry.png",
+      "thumbnail": "thumbnails/341.jpg",
+      "anchor": "341-cartesian-gantry",
+      "guide": "collections/robotics.md#341-cartesian-gantry",
+      "media": [
+        "screenshots/341-cartesian-gantry.png"
+      ]
+    },
+    {
+      "id": 342,
+      "title": "Pneumatic Gripper",
+      "difficulty": "Intermediate",
+      "fileName": "342 Pneumatic Gripper.maccad",
+      "tags": [
+        "Robotics",
+        "Motion",
+        "Jaw travel",
+        "Pneumatic"
+      ],
+      "exercise": "Scrub to 1 second. Both fingers move 16 mm inward to grip the 100 mm billet.",
+      "bodyCount": 98,
+      "featureCount": 196,
+      "linkedIDs": [],
+      "collection": "robotics",
+      "image": "screenshots/342-pneumatic-gripper.png",
+      "thumbnail": "thumbnails/342.jpg",
+      "anchor": "342-pneumatic-gripper",
+      "guide": "collections/robotics.md#342-pneumatic-gripper",
+      "media": [
+        "screenshots/342-pneumatic-gripper.png"
+      ]
+    },
+    {
+      "id": 343,
+      "title": "Cable Drag Chain",
+      "difficulty": "Intermediate",
+      "fileName": "343 Cable Drag Chain.maccad",
+      "tags": [
+        "Robotics",
+        "Motion",
+        "Cable routing",
+        "Bend radius"
+      ],
+      "exercise": "Run the cycle to move the right terminal. Turn on guides and check how the routed line clears the drive block.",
+      "bodyCount": 239,
+      "featureCount": 478,
+      "linkedIDs": [],
+      "collection": "robotics",
+      "image": "screenshots/343-cable-drag-chain.png",
+      "thumbnail": "thumbnails/343.jpg",
+      "anchor": "343-cable-drag-chain",
+      "guide": "collections/robotics.md#343-cable-drag-chain",
+      "media": [
+        "screenshots/343-cable-drag-chain.png"
+      ]
+    },
+    {
+      "id": 344,
+      "title": "Indexed Conveyor",
+      "difficulty": "Intermediate",
+      "fileName": "344 Indexed Conveyor.maccad",
+      "tags": [
+        "Robotics",
+        "Motion",
+        "Indexing",
+        "Transfer"
+      ],
+      "exercise": "Scrub to the last step. The conveyor carries the workpiece one 210 mm pitch to the left.",
+      "bodyCount": 173,
+      "featureCount": 346,
+      "linkedIDs": [],
+      "collection": "robotics",
+      "image": "screenshots/344-indexed-conveyor.png",
+      "thumbnail": "thumbnails/344.jpg",
+      "anchor": "344-indexed-conveyor",
+      "guide": "collections/robotics.md#344-indexed-conveyor",
+      "media": [
+        "screenshots/344-indexed-conveyor.png"
+      ]
+    },
+    {
+      "id": 345,
+      "title": "Torricelli Lathe Loader",
+      "difficulty": "Advanced",
+      "fileName": "345 Torricelli Lathe Loader.maccad",
+      "tags": [
+        "Robotics",
+        "Motion",
+        "Lathe",
+        "Transfer"
+      ],
+      "exercise": "Play the loading sequence. Pause at insertion to see the gripper guide a shaft into the open chuck.",
+      "bodyCount": 647,
+      "featureCount": 1294,
+      "linkedIDs": [],
+      "collection": "robotics",
+      "image": "screenshots/345-torricelli-lathe-loader.png",
+      "thumbnail": "thumbnails/345.jpg",
+      "anchor": "345-torricelli-lathe-loader",
+      "guide": "collections/robotics.md#345-torricelli-lathe-loader",
+      "media": [
+        "screenshots/345-torricelli-lathe-loader.png"
+      ]
+    },
+    {
+      "id": 346,
+      "title": "Volta Industrial Robotics Cell",
+      "difficulty": "Advanced",
+      "fileName": "346 Volta Industrial Robotics Cell.maccad",
+      "tags": [
+        "Robotics",
+        "Motion",
+        "Inverse kinematics",
+        "Transfer",
+        "Cable routing"
+      ],
+      "exercise": "Play the cycle, pause at the machine and scrub back through pickup. The tool hands the billet to the nest without a jump.",
+      "bodyCount": 1112,
+      "featureCount": 2224,
+      "linkedIDs": [],
+      "collection": "robotics",
+      "image": "screenshots/346-volta-industrial-robotics-cell.png",
+      "thumbnail": "thumbnails/346.jpg",
+      "anchor": "346-volta-industrial-robotics-cell",
+      "guide": "collections/robotics.md#346-volta-industrial-robotics-cell",
+      "media": [
+        "screenshots/346-volta-industrial-robotics-cell.png"
       ]
     }
   ]
