@@ -91,6 +91,7 @@ extension MacCadMCP {
         let samples: Int? = try args.optional("samples")
         let margin: Double = try args.optional("clearanceMM") ?? 0
         let inputs: [String]? = try args.optional("signals")
+        if action == "signal" && inputs == nil { throw MCPFailure("Send input signal names or [] to reset them.") }
         let signals = inputs.map { Set($0) } ?? active?.signals ?? []
         let orientation: SIMD3<Double>? = try args.optional("orientation")
         var proposal: RobotKinematics.Path?
@@ -100,7 +101,8 @@ extension MacCadMCP {
         case "inverse":
             result["pose"] = try json(arm.inverse(point:args.required("point"),orientation:orientation,seed:seed)); return result
         case "reach":
-            result["points"] = try json(arm.reach(samples:samples ?? 512)); return result
+            let points = try await Task.detached(priority:.userInitiated) { try arm.reach(samples:samples ?? 512) }.value
+            result["points"] = try json(points); return result
         case "plan","showPlan":
             guard args.has("point") != args.has("values"), orientation == nil || args.has("point") else {
                 throw MCPFailure("Specify either target joint values or a point with optional orientation.")
@@ -108,7 +110,13 @@ extension MacCadMCP {
             let target: [Double] = args.has("values") ? try args.required("values")
                 : try arm.inverse(point:args.required("point"),orientation:orientation,seed:seed).values
             let boxes: [RobotKinematics.Obstacle] = try args.optional("obstacles") ?? (custom == nil ? saved?.obstacles : nil) ?? []
-            let path = try arm.plan(from:seed,to:target,obstacles:boxes,clearance:margin,samples:samples ?? 24)
+            let path = try await Task.detached(priority:.userInitiated) {
+                try arm.plan(from:seed,to:target,obstacles:boxes,clearance:margin,samples:samples ?? 24)
+            }.value
+            guard doc.part.package.manifest.revision == revision,
+                  action != "showPlan" || active?.viewID == doc.robotPlayback?.viewID else {
+                throw MCPFailure("The cell moved or changed during planning. Pause before planning a live move.")
+            }
             result["path"] = try json(path)
             result["detour"] = path.detour
             if action == "plan" { return result }
@@ -177,6 +185,7 @@ extension MacCadMCP {
         if state.path != nil { result["progress"] = state.progress }
         if let i = f.step { result["step"] = i; result["name"] = cell.steps[i].name }
         if let waiting = f.waiting { result["waiting"] = waiting }
+        result["linkClearances"] = try json(state.gaps)
         if let gap = state.gap { result["clearance"] = try json(gap) }
         if let message = state.message { result["stopReason"] = message }
         return result

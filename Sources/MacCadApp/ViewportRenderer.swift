@@ -606,6 +606,7 @@ final class ViewportRenderer {
         didSet { stationary = Stationary(); navigationStationary = Stationary() }
     }
     var flexibleScene: FlexibleScene?
+    private var serviceInputs = [FlexibleScene.ServiceLine]()
     private var flexibleInputs = [FlexibleComponent]()
     private var flexibleDraws: [(vertices: MTLBuffer, indices: MTLBuffer, count: Int, preset: BodyAppearancePreset)] = []
 
@@ -636,7 +637,7 @@ final class ViewportRenderer {
     private func prepareFlexibleSurfaces() -> Bool {
         guard let flexibleScene else {
             if !flexibleDraws.isEmpty || !flexibleInputs.isEmpty || !membranePatches.isEmpty {
-                flexibleDraws = []; flexibleInputs = []; membranePatches = []
+                flexibleDraws = []; flexibleInputs = []; serviceInputs = []; membranePatches = []
                 origins[OriginBatch.flexible.rawValue] = []; origins[OriginBatch.membranes.rawValue] = []
             }
             return true
@@ -650,13 +651,16 @@ final class ViewportRenderer {
             transforms[id] = .init(rotation: q, translation: pivot - q.act(pivot) + delta)
         }
         let items = flexibleScene.posed(transforms)
-        guard items != flexibleInputs else { return true }
+        guard items != flexibleInputs || flexibleScene.services != serviceInputs else { return true }
         var grid = GridOrigins()
         membranePatches.removeAll(keepingCapacity: true)
         origins[OriginBatch.membranes.rawValue].removeAll(keepingCapacity: true)
         var draws = flexibleDraws; draws.removeAll(keepingCapacity: true)
         for kind in FlexibleComponent.Kind.allCases {
             var surface = FlexibleSurface()
+            if kind == .cable {
+                for line in flexibleScene.services { surface.append(path: line.points, size: line.radius) }
+            }
             for item in items where item.kind == kind {
                 if kind == .membrane, allowsGPUMembranes, membranePipelines != nil, let patch = MembranePatch(item: item) {
                     membranePatches.append(patch); origins[OriginBatch.membranes.rawValue].append(item.anchors[0].point)
@@ -673,6 +677,7 @@ final class ViewportRenderer {
             guard let vb = Self.buffer(device, values: vertices), let ib = Self.buffer(device, values: surface.indices) else { return false }
             draws.append((vb, ib, surface.indices.count, preset))
         }
+        serviceInputs = flexibleScene.services
         flexibleInputs = items; flexibleDraws = draws; origins[OriginBatch.flexible.rawValue] = grid.origins
         return true
     }

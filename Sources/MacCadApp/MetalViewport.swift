@@ -364,7 +364,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                      principalMarker: document.marksSectionAxes ? sectionGeometry?.principalMarker(focusing: document.sectionFocus) : nil,
                      light: outputLight, increasedContrast: increasedContrast,
                      showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale,
-                     preservesViewportFraming: studio?.framesForHD != true, studio: studio, flexibleScene: FlexibleScene(document.part),
+                     preservesViewportFraming: studio?.framesForHD != true, studio: studio, flexibleScene: FlexibleScene(document.part, robot: document.robotPlayback),
                      contextMeshes: document.assemblyContextMeshes)
     }
 
@@ -714,7 +714,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 bodyRotations[index] = rotation
             }
         }
-        renderer.flexibleScene = FlexibleScene(document.part)
+        renderer.flexibleScene = FlexibleScene(document.part, robot: document.robotPlayback)
         renderer.setBodyTransforms(offsets: displayedBodyTranslations, rotations: bodyRotations)
         if renderer.bodyAppearance.showsTangentEdges != document.viewportShowsTangentEdges {
             renderer.bodyAppearance.showsTangentEdges = document.viewportShowsTangentEdges

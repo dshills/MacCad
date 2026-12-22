@@ -5,6 +5,11 @@ import simd
 
 /// The snapshot only retains supports and placements, never an entire evaluation.
 struct FlexibleScene: Sendable {
+    struct ServiceLine: Sendable, Equatable {
+        let points: [SIMD3<Double>]
+        let radius: Double
+    }
+    var services = [ServiceLine]()
     let items: [FlexibleComponent]
     let placements: [CADID: AssemblyRigidPose]
 
@@ -12,9 +17,19 @@ struct FlexibleScene: Sendable {
         self.items = items; self.placements = placements
     }
 
-    init?(_ part: PartEvaluation) {
-        guard let saved = part.package.manifest.flexibleComponents, !saved.isEmpty else { return nil }
-        items = saved; placements = part.assembly.placements
+    init?(_ part: PartEvaluation, robot: RobotPlayback? = nil) {
+        let manifest = part.package.manifest
+        if let lines = manifest.robotCell?.routes {
+            for (i, line) in lines.enumerated() {
+                let path = robot.flatMap { $0.services.indices.contains(i) ? $0.services[i].points : nil }
+                if let points = path ?? (try? line.route.solve().points) {
+                    services.append(.init(points: points, radius: line.route.radiusMM))
+                }
+            }
+        }
+        items = manifest.flexibleComponents ?? []
+        guard !items.isEmpty || !services.isEmpty else { return nil }
+        placements = part.assembly.placements
     }
 
     /// Compose preview poses after the solved assembly. In particular, the
@@ -56,17 +71,19 @@ struct FlexibleSurface {
             }
             return
         }
-        let path = shape.path
+        append(path: shape.path, size: item.radiusMM ?? 1, beltSection: item.kind == .belt ? item : nil)
+    }
+
+    mutating func append(path: [P], size: Double, beltSection: FlexibleComponent? = nil) {
         guard path.count > 1 else { return }
-        let belt = item.kind == .belt
+        let belt = beltSection != nil
         let first = vertices.count
         var radial: P?
-        let size = item.radiusMM ?? 1
         for (i, p) in path.enumerated() {
             let before = i > 0 ? i-1 : (belt ? path.count-2 : i)
             let after = i+1 < path.count ? i+1 : (belt ? 1 : i)
             let tangent = unit(path[after] - path[before], fallback: [0,0,1])
-            if belt {
+            if let item = beltSection {
                 let axis = simd_normalize(item.axis ?? [0,0,1])
                 let x = unit(simd_cross(tangent, axis), fallback: [1,0,0])
                 let r = x * size, w = axis * (0.5 * (item.widthMM ?? 8))

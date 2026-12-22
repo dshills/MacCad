@@ -48,6 +48,13 @@ final class RobotCellTests: XCTestCase {
         XCTAssertThrowsError(try bad.validate(members:ids))
         bad = rig; bad.steps[1].carrier = 2
         XCTAssertThrowsError(try bad.validate(members:ids))
+        XCTAssertThrowsError(try bad.frame(at:4,signals:["ready"]))
+    }
+
+    func testTouchCountsAsBlockedAtZeroMargin() throws {
+        var cell = rig
+        cell.obstacles = [.init(name:"Stop", minimum:[10,-1,-1], maximum:[12,1,1])]
+        XCTAssertEqual(try cell.study(samples:4,signals:[],margin:0).firstViolationSeconds,0)
     }
 
     // MOD-99/102. Moving anchors and swept keepouts use the same replay coordinates.

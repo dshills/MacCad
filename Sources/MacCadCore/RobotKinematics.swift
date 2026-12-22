@@ -122,7 +122,7 @@ public struct RobotKinematics: Codable, Equatable, Sendable {
         }
     }
 
-    private static func mix(_ a: [Double], _ b: [Double], _ t: Double) -> [Double] {
+    static func mix(_ a: [Double], _ b: [Double], _ t: Double) -> [Double] {
         if t <= 0 { return a }
         if t >= 1 { return b }
         return zip(a, b).map { x, y in max(min(x, y), min(max(x, y), x + t * (y - x))) }

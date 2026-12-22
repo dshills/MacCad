@@ -14,7 +14,9 @@ struct RobotPlayback {
     var trail: [RobotCell.Sample] = []
     var path: RobotKinematics.Path?
     var progress = 0.0
-    var gap: RobotKinematics.Clearance?
+    var gaps: [RobotKinematics.Clearance] = []
+    var gap: RobotKinematics.Clearance? { gaps.min { $0.distance < $1.distance } }
+    private var cutLengths = [Int: Double]()
     var services: [RobotRouting.Report] = []
     var message: String?
     var study: RobotCell.Study?
@@ -29,14 +31,32 @@ struct RobotPlayback {
         self.cell = cell
         self.signals = signals
         frame = try cell.frame(at: 0,signals: signals)
-        try refresh()
         try trace()
+        try refresh()
     }
     mutating func trace() throws {
         let count = min(160, max(20, cell.steps.count * 6))
         let duration = cell.duration
-        trail = try (0...count).map { i in
-            let frame = try cell.frame(at: Double(i) * duration / Double(count), signals: signals)
+        // Freeze each automatic line to a single cut length for the complete cycle.
+        let automatic = cell.routes.indices.filter { cell.routes[$0].route.lengthMM == nil }
+        cutLengths.removeAll()
+        // A short excursion can fit completely between two uniform samples.
+        var times = Set((0...count).map { Double($0) * duration / Double(count) })
+        var elapsed = 0.0
+        for step in cell.steps {
+            elapsed += step.seconds
+            times.insert(elapsed)
+        }
+        trail = try times.sorted().map { time in
+            let frame = try cell.frame(at: time, signals: signals)
+            if !automatic.isEmpty {
+                let lines = cell.lines(frame)
+                for index in automatic {
+                    let route = lines[index]
+                    let requirement = try route.solvePose().requiredMM + route.slackMM
+                    cutLengths[index] = max(cutLengths[index] ?? 0, requirement)
+                }
+            }
             return try sample(frame.pose)
         }
     }
@@ -46,8 +66,12 @@ struct RobotPlayback {
                      obstacle:gap?.obstacle, singular:pose.singular)
     }
     mutating func refresh() throws {
-        gap = try cell.arm.clearance(frame.pose.values, obstacles: cell.obstacles)
-        services = try cell.lines(frame).map { try $0.solve() }
+        gaps = try cell.arm.clearances(frame.pose.values, obstacles: cell.obstacles)
+        services = try cell.lines(frame).enumerated().map { index, original in
+            var route = original
+            if let length = cutLengths[index] { route.lengthMM = length }
+            return try route.solvePose()
+        }
         motion = cell.motion(frame)
         message = nil
         viewID = UUID()
@@ -76,9 +100,9 @@ struct RobotPlayback {
     }
     mutating func signal(_ inputs: Set<String>) throws {
         signals = inputs
-        try seek(frame.seconds)
-        study = nil
+        path = nil; study = nil
         try trace()
+        try seek(frame.seconds)
     }
 }
 
@@ -119,7 +143,9 @@ extension SceneDocument {
     }
     func presentRobot(_ state: RobotPlayback) throws {
         guard robotPlayback != nil || canOpenRobot else { throw MCPFailure("Finish the active edit or motion preview before operating the robot.") }
-        robotPlayback = state
+        var current = state
+        current.viewID = UUID()
+        robotPlayback = current
         if !state.playing {
             robotTask?.cancel(); robotTask = nil
         } else if robotTask == nil {

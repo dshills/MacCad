@@ -642,6 +642,7 @@ struct WorkspaceView: View {
                 AssemblyContextBar(document: document, context: context)
                 Divider()
             }
+            RobotPanel(document: document)
             CompoundMotionPanel(document: document)
             LinkagePanel(document: document)
             if let insertion = document.featureInsertion {

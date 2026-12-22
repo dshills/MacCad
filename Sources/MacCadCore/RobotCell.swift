@@ -131,11 +131,14 @@ public struct RobotCell: Codable, Equatable, Sendable {
         public let centers: [Point]
         public let transforms: [AssemblyRigidPose]
         public let workpieces: [AssemblyRigidPose]
-        public func carrier(_ index: Int) -> AssemblyRigidPose { index == -1 ? .identity : transforms[index] }
+        public func carrier(_ index: Int) -> AssemblyRigidPose { transforms.indices.contains(index) ? transforms[index] : .identity }
     }
-    private func transforms(_ pose: Arm.Pose, _ travel: [Double]) -> [AssemblyRigidPose] {
+    private func transforms(_ pose: Arm.Pose, _ travel: [Double]) throws -> [AssemblyRigidPose] {
         var frames = pose.frames.map { AssemblyRigidPose(rotation: simd_quatd(vector: $0.rotation), translation: $0.translation) }
         for (slide, value) in zip(slides,travel) {
+            guard slide.parent.map(pose.frames.indices.contains) ?? true else {
+                throw SketchError.invalid("A slide parent is missing from the arm.")
+            }
             let parent = slide.parent.map { frames[$0] } ?? .identity
             frames.append(parent.composed(with: .init(rotation: .init(real: 1, imag: .zero),
                                                       translation: simd_normalize(slide.axis) * value)))
@@ -157,16 +160,21 @@ public struct RobotCell: Codable, Equatable, Sendable {
             if elapsed + step.seconds > time + 1e-9 {
                 let x = max(0, (time - elapsed) / step.seconds)
                 let blend = x*x*(3-2*x)
-                values = zip(values,step.values).map { $0 + ($1 - $0)*blend }
-                positions = zip(positions,step.slides).map { $0 + ($1 - $0)*blend }
+                values = Arm.mix(values, step.values, blend)
+                positions = Arm.mix(positions, step.slides, blend)
                 elapsed = time
                 break
             }
             elapsed += step.seconds; values = step.values; positions = step.slides
             if let signal = step.emit { signals.insert(signal) }
             if let i = step.load, let next = step.carrier {
+                guard loads.indices.contains(i), (-1..<(links.count + slides.count)).contains(next),
+                      links.count == arm.joints.count else {
+                    throw SketchError.invalid("Check the load and destination carrier at this handoff.")
+                }
+                try checkSlides(positions)
                 let pose = try arm.forward(values)
-                let frames = transforms(pose,positions)
+                let frames = try transforms(pose,positions)
                 func carrier(_ n: Int) -> AssemblyRigidPose { n < 0 ? .identity : frames[n] }
                 let world = carrier(attachments[i]).composed(with: offsets[i])
                 if next == links.count-1, let tolerance = loads[i].pickupTolerance,
@@ -181,7 +189,7 @@ public struct RobotCell: Codable, Equatable, Sendable {
         if let travel { positions = travel }
         try checkSlides(positions)
         let pose = try arm.forward(values)
-        let frames = transforms(pose,positions)
+        let frames = try transforms(pose,positions)
         let work = zip(attachments, offsets).map { ($0 < 0 ? AssemblyRigidPose.identity : frames[$0]).composed(with: $1) }
         return .init(pose: pose, seconds: elapsed, step: active, slides: positions, waiting: waiting,
                      signals: signals, carriers: attachments, centers: zip(work,loads).map { $0.point($1.center) },
@@ -261,7 +269,7 @@ extension RobotCell {
                                   warnings: Array(Set(report.reports.flatMap(\.warnings))).sorted()))
         }
         return Study(samples: results, services: services, waiting: waiting,
-                     firstViolationSeconds: results.first(where: { ($0.gapMM ?? .infinity) < margin })?.seconds,
+                     firstViolationSeconds: results.first(where: { ($0.gapMM ?? .infinity) <= margin + 1e-8 })?.seconds,
                      minimumClearanceMM: results.compactMap(\.gapMM).min())
     }
 }
