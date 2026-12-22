@@ -12,6 +12,10 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What shipped in each release | [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
+## In flight · 0.42.0
+
+- [ ] **Robotics and automation (MOD-97…102).** Drive Volta through pickup, machining and inspection. Verify independent IK, clearance, routing, signal gates, handoffs and diagnostics through Model and MCP on disposable copies of examples 340–346. Confirm save, reopen, undo and reversible playback.
+
 ## Open items
 
 - [ ] **Check [Live Preview](docs/mcp.md#live-preview) on a visible desktop.** Try ambiguous parts and broad regions with a live AI client. Check keyboard access, VoiceOver and Reduce Motion. See the [verification catalog](specs/verification.md#modeling-workspace).

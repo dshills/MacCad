@@ -183,3 +183,15 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-95.** Show reversible 3D turning on a cylindrical blank with a moving tool, stepped cuts, optional thread and remaining profile readings. The preview does not change the source solid or produce controller instructions.
 
 **MOD-96.** Check tool and holder against selected workholding and machine obstacles along the programmed move. Identify sampled contacts and incomplete checks. Report the scope and do not infer continuous clearance from samples.
+
+**MOD-97.** Pose an ordered chain of revolute and prismatic links in assembly coordinates. Solve for tool position and optional orientation with joint limits, expose singularities and sample the reachable workspace.
+
+**MOD-98.** Preview joint-space paths to a target with user clearance, link radii and fixed box obstacles. Report detours and limitations. Reject blocked endpoints and unresolved paths.
+
+**MOD-99.** Route cables and hoses through attached endpoints and clamps around named keepouts. Report required and installed lengths, bend limitations and sampled travel warnings.
+
+**MOD-100.** Save a sequence of timed joint and auxiliary slide positions. Gate a step on an input or prior completion signal. Play, pause and scrub from the authored home pose.
+
+**MOD-101.** Attach a workpiece to a moving link or slide, transfer and release it without discontinuity. Validate pickup tolerance when specified and preserve the authored solids.
+
+**MOD-102.** Display reach, trajectory, proximity and route diagnostics. Offer the same controls and numerical results through MCP with revision checks. Distinguish sampled or proxy clearance from exact solid interference. Simulation produces no machine commands.
