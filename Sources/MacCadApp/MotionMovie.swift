@@ -47,6 +47,7 @@ struct MotionMovie {
     let stageCount: Int
     let compound: CompoundMotion?
     let driveTurns: Double
+    let soundProgram: MechanicalScore.Program?
     let timing: ShotTiming?
     let timeline: CinemaTimeline?
     private let finishes: [CADID: BodyAppearancePreset]
@@ -82,7 +83,7 @@ struct MotionMovie {
 
     init(document: SceneDocument, mode: Mode, seconds: Double?, fps: Int, removal: RemovalMovie? = nil, ghostBodyIDs: [CADID] = [],
          viewIDs: [CADID]? = nil, viewFractions: [Double]? = nil, holdPercent: Double? = nil, driveTurns: Double? = nil,
-         timeline: CinemaTimeline? = nil) throws {
+         timeline: CinemaTimeline? = nil, sound: Bool? = nil) throws {
         guard (mode == .timeline) == (timeline != nil) else {
             throw SketchError.invalid("Supply a timeline only in Cinema Timeline mode.")
         }
@@ -106,6 +107,10 @@ struct MotionMovie {
         }
         compound = program
         self.driveTurns = driveTurns ?? 1
+        let playable = mode == .compound || mode == .showreel
+        let score = playable && self.driveTurns != 0 ? program?.mechanicalScore?.program : nil
+        guard sound != true || score != nil else {throw SketchError.invalid("Use audio with a moving Mechanical Score in Compound or Showreel.")}
+        soundProgram = sound == false ? nil : score
         if let timeline {
             guard viewIDs == nil else { throw SketchError.invalid("Set viewID on individual timeline keys.") }
             path = try timeline.poses(in: document, settings: document.effectiveStudioSettings ?? StudioSettings.Preset.gallery.settings)
@@ -130,7 +135,7 @@ struct MotionMovie {
         drive = motor
         let automatic: Double? = mode == .timeline ? 12 : mode == .showreel ? max(6, Double(path.count - 1) * 3) : nil
         let removalSeconds = removal.map { Double($0.segmentCount) * 2 } ?? 6.0
-        let defaultSeconds = automatic ?? motor?.duration ?? removalSeconds
+        let defaultSeconds = score.map { min(60,max(0.25,$0.seconds * abs(driveTurns ?? 1))) } ?? automatic ?? motor?.duration ?? removalSeconds
         let duration = seconds ?? defaultSeconds
         if let removal, duration < 0.5 * Double(removal.segmentCount) {
             throw SketchError.invalid("Allow at least half a second for each pull or installation.")
@@ -343,7 +348,8 @@ struct MotionMovie {
             try load(visible, presets: removal?.records.mapValues(\.appearance) ?? finishes,
                      tangents: removal == nil && tangents)
         }
-        let motions = motions(at: position)
+        let scored = timeline == nil && compound?.mechanicalScore != nil
+        let motions = motions(at: scored ? Double(frame)/Double(frameCount) : position)
         let poseOnPath = pathPose(position)
         let spread = mode == .exploded ? 0.5 - 0.5 * cos(position * 2 * .pi)
             : (poseOnPath?.1.explodedPercent ?? 100) / 100
@@ -398,18 +404,32 @@ struct MotionMovie {
             kCVPixelBufferCGImageCompatibilityKey as String: true, kCVPixelBufferCGBitmapContextCompatibilityKey as String: true])
         guard writer.canAdd(input) else { throw ViewportPNG.Failure.encode }
         writer.add(input)
+        let track = try soundProgram.map {try InstrumentTrack(program:$0,fps:fps,frames:frameCount,turns:driveTurns,writer:writer)}
         guard writer.startWriting() else { throw writer.error ?? MovieFailure() }
         writer.startSession(atSourceTime: .zero)
         defer { if writer.status == .writing { writer.cancelWriting() } }
         guard let pool = adaptor.pixelBufferPool else { throw MovieFailure() }
         // At most two in flight, within the renderer’s three-buffer rings.
         // Consume in order and stop submitting whenever the encoder backs up.
+        // AAC priming and H.264 frame reordering need independent queues.
+        // Neither track may block the other from receiving its next sample.
+        var audioFrame = 0
+        func feedAudio() throws {
+            guard let track else {return}
+            while audioFrame < frameCount && track.input.isReadyForMoreMediaData {
+                try track.append(audioFrame)
+                audioFrame += 1
+                if audioFrame == frameCount { track.input.markAsFinished() }
+            }
+        }
         var pending = try await enqueue(0)
         for i in 0..<frameCount {
             try Task.checkCancellation()
             try ticket.validate()
             let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+            try feedAudio()
             while !input.isReadyForMoreMediaData {
+                try feedAudio()
                 guard writer.status == .writing, ContinuousClock.now < deadline else { throw writer.error ?? MovieFailure() }
                 try await Task.sleep(for: .milliseconds(5))
             }
@@ -428,6 +448,13 @@ struct MotionMovie {
             await progress(Double(i + 1) / Double(frameCount))
         }
         input.markAsFinished()
+        let deadline = ContinuousClock.now.advanced(by:.seconds(30))
+        while track != nil && audioFrame < frameCount {
+            try ticket.validate()
+            guard writer.status == .writing, ContinuousClock.now < deadline else { throw writer.error ?? MovieFailure() }
+            try feedAudio()
+            try await Task.sleep(for:.milliseconds(5))
+        }
         writer.endSession(atSourceTime: CMTime(value: Int64(frameCount), timescale: CMTimeScale(fps)))
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? MovieFailure() }
@@ -516,6 +543,9 @@ extension SceneDocument {
             if modes.contains(.compound) { timing.addArrangedSubview(turns) }
             stack.addArrangedSubview(timing)
         }
+        let audio=NSButton(checkboxWithTitle:"Include mechanical score",target:nil,action:nil)
+        audio.state = .on
+        if manifest.compoundMotion?.mechanicalScore != nil { stack.addArrangedSubview(audio) }
         if ghostID != nil { stack.addArrangedSubview(ghost) }
         stack.frame.size = NSSize(width: 320, height: CGFloat(stack.arrangedSubviews.count * 34))
         let accessory: NSView? = installation.isEmpty ? stack : nil
@@ -536,7 +566,7 @@ extension SceneDocument {
                     let movie = try MotionMovie(document: self, mode: mode, seconds: seconds[duration.indexOfSelectedItem],
                         fps: 24, removal: route, ghostBodyIDs: ghost.state == .on ? [ghostID].compactMap { $0 } : [],
                         holdPercent: mode == .showreel ? [24, 0, 55][hold.indexOfSelectedItem] : nil,
-                        driveTurns: drivesRig ? [1, 2, 4, -1, 0][turns.indexOfSelectedItem] : nil)
+                        driveTurns: drivesRig ? [1, 2, 4, -1, 0][turns.indexOfSelectedItem] : nil, sound: audio.state == .on ? nil : false)
                     try await self.writeMovie(movie, to: url, overwrite: true, ticket: ShopDrawingExportTicket())
                 } catch is CancellationError {} catch { self.report(error) }
             }
@@ -547,5 +577,54 @@ extension SceneDocument {
         } else if let url = MacCadSavePanel.choose(name: name, types: [.mpeg4Movie], title: "Export Animation") {
             startExport(url)
         }
+    }
+}
+
+/// Share the exact PCM waveform with audition and WAV export. Interleave
+/// audio in frame-sized chunks as the writer requests more input.
+private final class InstrumentTrack {
+    let input:AVAssetWriterInput
+    let waveform:Data
+    let format:CMAudioFormatDescription
+    let count:Int
+
+    init(program:MechanicalScore.Program, fps:Int, frames:Int, turns:Double, writer:AVAssetWriter) throws {
+        let rate=MechanicalAcoustics.sampleRate
+        count=rate/fps
+        waveform=try InstrumentBuilder.audio(program,seconds:Double(frames)/Double(fps),turns:turns)
+        var pcm=AudioStreamBasicDescription(mSampleRate:Double(rate),mFormatID:kAudioFormatLinearPCM,
+            mFormatFlags:kAudioFormatFlagIsSignedInteger|kAudioFormatFlagIsPacked,mBytesPerPacket:2,
+            mFramesPerPacket:1,mBytesPerFrame:2,mChannelsPerFrame:1,mBitsPerChannel:16,mReserved:0)
+        var description:CMAudioFormatDescription?
+        guard waveform.count==44+2*count*frames,
+              CMAudioFormatDescriptionCreate(allocator:kCFAllocatorDefault,asbd:&pcm,layoutSize:0,layout:nil,
+                    magicCookieSize:0,magicCookie:nil,extensions:nil,formatDescriptionOut:&description)==noErr,
+              let description else {throw MotionMovie.MovieFailure()}
+        format=description
+        input=AVAssetWriterInput(mediaType:.audio,outputSettings:[
+            AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:rate,AVNumberOfChannelsKey:1,AVEncoderBitRateKey:128000
+        ],sourceFormatHint:format)
+        guard writer.canAdd(input) else {throw MotionMovie.MovieFailure()}
+        writer.add(input)
+    }
+
+    func append(_ frame:Int) throws {
+        let size=count*2
+        var block:CMBlockBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(allocator:kCFAllocatorDefault,memoryBlock:nil,blockLength:size,
+                  blockAllocator:kCFAllocatorDefault,customBlockSource:nil,offsetToData:0,dataLength:size,
+                  flags:0,blockBufferOut:&block)==noErr,let block else {throw MotionMovie.MovieFailure()}
+        let copied=waveform.withUnsafeBytes { (buffer:UnsafeRawBufferPointer) in
+            CMBlockBufferReplaceDataBytes(with:buffer.baseAddress!.advanced(by:44+size*frame),
+                                          blockBuffer:block,offsetIntoDestination:0,dataLength:size)
+        }
+        let rate=CMTimeScale(MechanicalAcoustics.sampleRate)
+        var time=CMSampleTimingInfo(duration:CMTime(value:1,timescale:rate),
+            presentationTimeStamp:CMTime(value:Int64(frame*count),timescale:rate),decodeTimeStamp:.invalid)
+        var sample:CMSampleBuffer?, bytes=2
+        guard copied==noErr,CMSampleBufferCreateReady(allocator:kCFAllocatorDefault,dataBuffer:block,
+                 formatDescription:format,sampleCount:count,sampleTimingEntryCount:1,sampleTimingArray:&time,
+                 sampleSizeEntryCount:1,sampleSizeArray:&bytes,sampleBufferOut:&sample)==noErr,
+              let sample,input.append(sample) else {throw MotionMovie.MovieFailure()}
     }
 }
