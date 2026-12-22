@@ -17,11 +17,19 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;the&nbsp;public&nbsp;release</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">307&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0340">What’s&nbsp;new</a>
+  <a href="Examples/README.md">318&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0350">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. Every change lands in the same editable model with native undo.
+
+## Make a forest dance · [0.35.0 local preview](docs/whats-new.md#maccad-0350)
+
+[![Watch Fantasia, a clockwork forest with a jumping fox, a curious owl and a rabbit in a basket](Examples/screenshots/316-fantasia.png)](Examples/videos/316-fantasia.mp4)
+
+[Turn the crank](Examples/videos/316-fantasia.mp4) and 244 parts move together. [Draw the path](docs/motion-designer.md), [shape the cam](docs/cam-designer.md) and [decide who jumps first](docs/fantasia.md). Or ask your [AI to try a different rhythm](docs/mcp.md#design-and-time-a-mechanism).
+
+[Meet eight more mechanical toys](docs/toy-collection.md) · [Put a name on the carousel](docs/toy-workshop.md)
 
 ## From a hand crank to a marble race · [0.34.0](docs/whats-new.md#maccad-0340)
 

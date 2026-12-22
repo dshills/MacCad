@@ -2,6 +2,8 @@
 
 [MacCad README](../README.md) · [Joint setup](solid-modeling.md#connect-bodies-and-check-motion) · [Travel checks](solid-modeling.md#interpret-a-travel-check) · [MCP](mcp.md#check-assembly-travel)
 
+To create motion from a path, start with [Motion Designer](motion-designer.md). For timed lifts, [design a cam](cam-designer.md) or [stage a motion sequence in Fantasia](fantasia.md).
+
 To drive gears, pulleys or a feed together, [set up a motor](#run-a-motor-drive). You can also [export an MP4](#export-a-movie) from Model or Studio. These tools require MacCad 0.7.0 or later.
 
 For joints, open **Model → Assembly Motion…**. Each joint moves a body and the parts attached to it. Choose the relationship by how the mechanism moves.

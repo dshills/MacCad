@@ -148,6 +148,47 @@ In the full catalog, steps support `maccad_set_body`, `maccad_move_body`, `macca
 
 Tools-only clients can check `pendingRequests` after a call. Clients with resource subscriptions can subscribe to `maccad://collaborate/requests` and refresh on `notifications/resources/updated`. The resource reports queue summaries. Read the request for details. A notification does not guarantee that an idle agent will wake up.
 
+## Design and time a mechanism
+
+Use the full catalog or launch with `--mcp-tools motion,studio,printing` for design, playback, imaging and plate planning. Replace each document handle and revision with the current values. Each example uses a separate document.
+
+### Fit a path
+
+In a blank part call `maccad_motion_designer` with a stroke or an ordered loop in millimetres.
+
+```json
+{
+  "document": "ID", "revision": 0, "plane": "XY", "rpm": 12, "samples": 72,
+  "path": [[-36,0],[-29,9],[-13,15],[7,16],[27,11],[36,1],[30,-6],[14,-10],[-9,-13],[-27,-10]],
+  "families": ["sixBar","fourBar","crankSlider"], "maxErrorMM": 1.5, "detailRank": 1
+}
+```
+
+Compare `candidates` by `maxErrorMM`, `rmsErrorMM`, `spanMM` and `minTransmissionDegrees`. If no design fits, inspect `diagnostics`. Keep all inputs and add `"buildRank":1,"preview":true` for a dry run. Confirm `withinTolerance` before repeating with `preview:false`. Call `maccad_linkage` at the new revision and compare its trace to the detailed frames. Finish with `previewStep:-1` to close playback. Use [Print Studio](#plan-a-print-in-print-studio) to review individual parts. [Reproduce the three family checks](../Scripts/verify-motion-designer.py).
+
+### Generate a cam
+
+In a second blank document send `maccad_design_cam` the action `analyze` and `"tracks":[{"kind":"disk"},{"kind":"groove","delay":60}]`. Inspect `withinLimits`, then repeat with `preview` and finally `build`. [Doppio](cam-designer.md#drive-it-through-mcp) shows how to revise the second track and measure clearance. Cam tracks and mechanism ranks start at **one**.
+
+### Direct Fantasia
+
+Open a copy of [Fantasia](fantasia.md). Call `maccad_motion_sequence` with `action:"inspect"` and no cues. Find **Bunny** and **Fox leap** in the returned joints. Sequence joint indices start at **zero**. In the supplied model, use this preview.
+
+```json
+{
+  "document": "ID", "revision": 0, "action": "preview",
+  "joint": 11, "steps": 120, "rpm": 6,
+  "cues": [
+    {"joint": 11, "start": 30, "rise": 90, "hold": 80, "fall": 120, "travel": 20},
+    {"joint": 10, "start": 0, "rise": 90, "hold": 20, "fall": 120, "travel": 18}
+  ]
+}
+```
+
+Compare `study.samples[40].point[2]` with `study.anchor[2]`. At 120° the difference should be 20 mm. To follow another point, supply an attached `bodyID` and a rest `point` in world mm. The sampled bounds and finite differences can miss rapid movement. Repeat with `action:"save"` to commit both cues. Inspect the new revision with `maccad_compound_motion` at `angleDegrees:120`, then close playback. The [stdio exercise](../Scripts/verify-fantasia.py) also tests stale revisions, undo, redo and reopening.
+
+[Personalize a toy and review an engraved nameplate](toy-workshop.md) · [Make a movie](cinema.md)
+
 ## Build and photograph Argento
 
 Follow the [camera exercise](argento.md) or [combine checked design alternatives](argento-studio.md#recreate-the-comparison-through-mcp). Try [sculpted covers, graduations and knurling](industrial-design.md) on Sestante. Use [Cinema Timeline](cinema.md) to export synchronized shots from either project.

@@ -10,6 +10,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 
 | Workflow | Verification |
 | --- | --- |
+| [Mechanical Toymaker](../Tests/Acceptance/Mechanical-Toymaker.md) (MOD-69–71) | Compare generated paths, measure roller clearances, retime the forest and reopen the gallery exercises through MCP. |
 | [Print Studio and Maker Tools](../Tests/Acceptance/Print-Studio.md) (UI-36, MOD-68, XCHG-11) | Check a rotated plate, a preserved moving group, calibrated fits, blocked writes, connectors and the maker gallery in hosted tests and stdio. Reopen the exported meshes. |
 | Live Preview (UI-33) | Run the Live Preview, Collaboration and presentation tests and the Debug stdio exercise in `Tests/MacCadHarness/check-collaborate.py`. On a [Breguet copy](../docs/mcp.md#live-preview), check highlight and camera restore, a circle and an unconfirmed suggestion, pin receipt, stale pin rejection, compare and undo. Confirm normal editing in Follow and blocked direct writes in protected review. |
 | Sketch ledger | Click a dimension on the canvas, edit it in the ledger, and confirm the solved annotation updates. At compact window widths, move a label into the footprint of the navigation controls or the wrapped tool strip. Check that the label clears the controls and still focuses its original field. Scrub a driving value and verify the downstream part rebuilds only after finishing the sketch. Verify the remaining degrees of freedom against the solver rank. |

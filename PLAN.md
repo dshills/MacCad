@@ -14,7 +14,7 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now
 
-[0.35 · The Mechanical Toymaker](specs/proposals/v0.35.0-mechanical-toymaker.md) · Fit mechanisms to paths, design physical cams and time an animated forest. Verify native and MCP workflows on editable examples.
+[0.35 · The Mechanical Toymaker](specs/proposals/v0.35.0-mechanical-toymaker.md) · Fit mechanisms to paths, design physical cams and time an animated forest. [Local verification](Tests/Acceptance/Mechanical-Toymaker.md) · [Try Fantasia](docs/fantasia.md).
 
 ## Open items
 

@@ -1,6 +1,8 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.34.0 · [Printable guide through 0.33 (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.35.0 local preview · [Printable guide through 0.33 (PDF, 70 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+
+**Make something move.** [Draw a path](motion-designer.md) to generate a linkage, [shape a pair of cams](cam-designer.md) or [retime the animals in Fantasia](fantasia.md). Search for **Toymaker** in the [gallery](../Examples/README.md#mechanical-toymaker) to find all eleven exercises.
 
 [![Argento with its 42 mm lens and raised script](../Examples/screenshots/296-notte.webp)](../Examples/videos/296-cinema.mp4)
 

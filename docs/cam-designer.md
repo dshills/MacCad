@@ -12,6 +12,10 @@ Make a pair of figures take turns. The brass disk lifts one red roller while the
 2. Search for **Cam Designer** with Command-K. Choose track **2**. Change **Delay** from **60°** to **20°**, then press Tab. Scrub the shaft to 60° and compare the lift curves. The second roller now rises **4.224 mm**.
 3. Choose **Update cams**. Open Compound Motion again and try the same angle. Watch the second roller follow the new channel. Undo restores both the channel and its timing.
 
+![Doppio in Cam Designer with two lift curves](screenshots/cam-designer.png)
+
+You can also use [Motion Sequence](motion-designer.md#read-a-motion-sequence) to change the timing on a recognized set. Select the follower and stage the new timing. **Save sequence** regenerates its cam. For pressure and curvature diagnostics, use Cam Designer.
+
 ## Make a new cam set
 
 Start with a blank document. Open **Cam Designer** and choose **Disk** for a roller following the outside edge or **Face groove** for a roller running between two walls. Add up to four tracks. Each has a separate roller and lifter. The colored curves share the same shaft clock. Select a track to emphasize its curve.

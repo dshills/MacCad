@@ -127,3 +127,9 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-67.** Wrap shall cut physical graduated marks or raise grip patterns on supported stock. Automatic chamfers shall capture eligible source edges. Variable fillets shall expose their radius profile. Native and MCP edits shall validate the resulting solid before committing.
 
 **MOD-68.** Maker Tools shall propose and preview supported mechanical print details and two to four axis-aligned sections with optional locating joints. Require a native geometry check before committing a single undoable change. Provide the same plan through MCP and a seam diagram for multi-part splits.
+
+**MOD-69.** Motion Designer shall compare planar slider-crank, four-bar and six-bar mechanisms against an ordered cyclic path or a two-point stroke. Present sampled error, transmission, span, speed and acceleration. Support a peak error limit and build a selected result as editable solids with a replayable linkage study in an empty part.
+
+**MOD-70.** Cam Designer shall derive disk and face-groove geometry from roller dimensions and timed travel. Report pressure, profile and curvature limits. Preserve body identity when updating a recognized set. A follower timing change shall update both the generated profile and its motion.
+
+**MOD-71.** Motion Sequence shall stage several eligible compound joint edits over one primary turn, trace a body point including parent motion, and report sampled bounds and rates. Commit staged edits together. Expose MOD-69 through MOD-71 via MCP, with revision checks, nonmutating previews and undoable edits.
