@@ -63,7 +63,7 @@ def motion(s, run, view, render):
     print("Body picks, feed, threading, reversing, clutch and world transforms passed.")
 
     run("reset")
-    view("Gearbox")
+    view("Transmission")
     cutaway = run("control", cutaway=True)
     assert cutaway["cutaway"] and set(cutaway["hidden"]) - set(initial["hidden"]) == set(setup["covers"])
     render("Cutaway")

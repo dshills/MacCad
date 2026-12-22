@@ -519,6 +519,7 @@ class Torricelli(Nautilus):
                 shot("Insert",[185,-24,0],75,-64,57),
                 shot("Chuck",[-39,0,0],126,24,27),
                 shot("Gearbox",[-319,-122,-45],270,-52,15),
+                shot("Transmission",[-363,65,0],171,-56,59),
                 shot("Readout",[370,-43,282],124,-75,5),
                 shot("Apron",[213,-149,-145],197,-58,21),
                 shot("Tailstock",[679,8,-73],249,-41,19),
