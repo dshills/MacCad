@@ -83,6 +83,7 @@ extension MacCadMCP {
             guard doc.canOpenCompound || (doc.compoundState != nil && doc.connectedStudy==nil && doc.driveStudy==nil && doc.sequenceDraft==nil) else {
                 throw MCPFailure("Close the current study before playing the instrument.")
             }
+            if doc.compoundState?.playing == true {doc.showCompound(.init())}
             doc.showCompound(.init(angle:360*t/p.seconds,rpm:60/p.seconds,playing:true,audible:try args.optional("sound") ?? false))
         case "wav","midi":
             let url=try args.path(extensions:action=="wav" ? ["wav"] : ["mid","midi"])
@@ -115,15 +116,15 @@ struct InstrumentEditor:View {
     @State private var player:AVAudioPlayer?
     @State private var strength=94
     private var saved:MechanicalScore? {document.part.package.manifest.compoundMotion?.mechanicalScore}
-    private var report:InstrumentBuilder.Report? {try? InstrumentBuilder.report(p)}
+    @State private var report:InstrumentBuilder.Report?
     private func label(_ pitch:Int) -> String {
         let keys=["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"]
         return keys[pitch%12]+String(pitch/12-1)
     }
     private var grid:some View {
         GeometryReader { geo in
-            let w=max(17,(geo.size.width-44)/Double(p.steps))
-            let h=max(22,(geo.size.height-30)/Double(p.pitches.count))
+            let w=max(12,(geo.size.width-44)/Double(p.steps))
+            let h=max(15,(geo.size.height-30)/Double(p.pitches.count))
             ScrollView([.vertical,.horizontal]) {
                 Canvas { c,_ in
                     for s in 0..<p.steps {
@@ -260,11 +261,18 @@ struct InstrumentEditor:View {
             Text(message).font(.callout).foregroundStyle(.secondary).lineLimit(2)
         }.padding(20).frame(minWidth:880,idealWidth:980,minHeight:540,idealHeight:620)
         .disabled(busy).interactiveDismissDisabled(busy)
-        .onAppear {if let saved {p=saved.program}}
+        .onAppear {
+            if let saved {p=saved.program}
+            refresh(p)
+        }
         .onDisappear {player?.stop()}
         .onChange(of:p) { _,new in
             player?.stop()
-            do {_=try InstrumentBuilder.report(new);message=""}catch {message=error.localizedDescription}
+            refresh(new)
         }
+    }
+    private func refresh(_ program:MechanicalScore.Program) {
+        do {report=try InstrumentBuilder.report(program);message=""}
+        catch {report=nil;message=error.localizedDescription}
     }
 }

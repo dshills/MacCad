@@ -33,6 +33,9 @@ final class MechanicalScoreTests: XCTestCase {
         let back=try BarrelMIDI.read(file,voice:.marble)
         XCTAssertEqual(back.notes,p.notes)
         XCTAssertEqual(back.steps,p.steps)
+        var slow=p
+        slow.bpm=36
+        XCTAssertEqual(try BarrelMIDI.read(BarrelMIDI.write(slow),voice:.marble).bpm,36)
         XCTAssertThrowsError(try BarrelMIDI.read(file.dropLast(),voice:.comb))
         let bytes:[UInt8]=[77,84,104,100,0,0,0,6,0,0,0,1,0,96,77,84,114,107,0,0,0,11,0,144,60,100,48,64,100,0,255,47,0]
         XCTAssertEqual(try BarrelMIDI.read(Data(bytes),voice:.comb).notes.map(\.pitch),[60,64])

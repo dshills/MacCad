@@ -78,7 +78,8 @@ enum BarrelMIDI {
         }
         let high=(notes.map(\.step).max() ?? 0)+1
         let steps=max(8,((max(last,high)+7)/8)*8)
-        let bpm=60_000_000/Double(tempo ?? 500_000)
+        // Integer MIDI microseconds round the slowest supported tempo below 36.
+        let bpm=tempo == 1_666_667 ? 36.0 : 60_000_000/Double(tempo ?? 500_000)
         let program=MechanicalScore.Program(voice:voice,steps:steps,bpm:bpm,gravity:9810,restitution:0.4,
               dropMM:68,notes:notes.sorted{($0.step,$0.pitch)<($1.step,$1.pitch)},pitches:Set(notes.map(\.pitch)).sorted())
         try program.validate()
