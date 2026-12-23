@@ -12,7 +12,7 @@ Fold a drone, load a suspension and explore a mahogany runabout.
 | [273 Maranello Grand Prix](#273-maranello-grand-prix) | [274 Lesmo Aero Cascade](#274-lesmo-aero-cascade) | [275 Nautilus Azimuth Thruster](#275-nautilus-azimuth-thruster) |
 | [276 Leonardo Ornithopter](#276-leonardo-ornithopter) | [278 Portofino Runabout](#278-portofino-runabout) | [279 Seabird Canopy](#279-seabird-canopy) |
 | [280 Levante Propeller](#280-levante-propeller) | [281 Brezza Fairing](#281-brezza-fairing) | [285 Rivoli Tachometer](#285-rivoli-tachometer) |
-| [290 Lucca Oil Sump](#290-lucca-oil-sump) | [338 Falco](#338-falco) |
+| [290 Lucca Oil Sump](#290-lucca-oil-sump) | [338 Falco](#338-falco) | [355 Falco Pro](#355-falco-pro) |
 
 ### 169 Merak Fairing
 
@@ -253,3 +253,13 @@ Try a [curvature blend](../../docs/solid-modeling.md#ease-a-blend-into-two-flat-
 Recall **Plan**. Choose **Model → Compound Motion… → Rotor Clearance**. Leave the gap at 2 mm and scan to 90°. Choose **Show** to see where the first spinning pair loses its margin. Choose **Home**, close the panel and try **Pitch** to tilt the camera.
 
 [Watch the fold](../videos/338-falco.mp4) · [Guide](../../docs/assembly-motion.md#rotor-clearance)
+
+### 355 Falco Pro
+
+[![Cobalt folding quadcopter with carbon booms and three-axis camera](../thumbnails/355.jpg)](../screenshots/355-falco-pro.png)
+
+**Advanced** · [Model package](../355%20Falco%20Pro.maccad) · [Pivot close-up](../screenshots/355-pivot.png) · [Service view](../screenshots/355-service.png) · [Assembly sheet](../drawings/355-assembly.pdf)
+
+Recall **Pivot**. Open **Model → Manufacturing Checks → CNC → Pin and sleeve fit**. Choose **Port fore FP8 pin** and **Port fore sleeve**. With the default limits, measure 0.01 to 0.05 mm radial clearance. Close the panel, change `sleeve_bore` to 8.02 mm and measure again. The tight end now interferes by 0.01 mm. Restore 8.06 mm.
+
+Open **Digital Factory** to watch the journal and retaining groove appear. The [workshop exercise](../../docs/digital-factory.md#check-the-falco-pro-pivot) follows a change from the drone to the machine. Print individual sheets for the [pin](../drawings/355-pin.pdf), [sleeve](../drawings/355-sleeve.pdf), [thrust spacer](../drawings/355-spacer.pdf) and [carrier](../drawings/355-carrier.pdf).

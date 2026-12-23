@@ -28,6 +28,8 @@ def controls(rows):
 
 
 class Falco(Nautilus):
+    hingeX = 34
+
     def pad(self,name,x,y,z,w,d,h,r,c,a=0):
         self.loft(name,[(x,y,z),(x,y,z+h)],w,c,"polygon",polygon=rounded(w,d,r),up=(cos(a),sin(a),0))
 
@@ -99,7 +101,7 @@ class Falco(Nautilus):
 
     def pod(self,s,f):
         side=("Port" if s<0 else "Starboard")+(" fore" if f<0 else " aft")
-        pivot=(s*34,f*48,10)
+        pivot=(s*self.hingeX,f*48,10)
         motor=(s*(137 if f<0 else 132),f*109,10)
         length=hypot(motor[0]-pivot[0],61)
         a=atan2(61,abs(motor[0]-pivot[0]))

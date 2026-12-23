@@ -6558,6 +6558,42 @@ Check `complete` and `incompleteReasons` for model issues. Check `missingDensity
 
 To export a complete, nonempty list, send `maccad_export_parts_list_csv` the document handle, the report's `revision` and an absolute `.csv` path in `path`. An existing destination requires `overwrite: true`. When `hasDensities` is true, the CSV adds `density_kg_m3`, `unit_mass_kg`, `total_mass_kg` and `missing_density_count`. Unavailable values are blank. The native [Parts List](shop-drawings.md#parts-list) writer protects spreadsheet cells that could be interpreted as formulas. Reading and exporting leave Undo history intact.
 
+## Review a Falco Pro design change
+
+Open a disposable copy of [355 Falco Pro](../Examples/collections/transport.md#355-falco-pro) in the local 0.44 build. The [workshop guide](digital-factory.md#check-the-falco-pro-pivot) explains the fits. The [host exercise](../Scripts/verify-falco-pro.py) runs all four pins, saves a correction and checks it again after reopening.
+
+Get the document handle and current revision from `maccad_get_model`. Find **Port fore FP8 pin** and **Port fore sleeve** by name in `manifest.bodies`. Supply their IDs, the document handle and the live revision to `maccad_manufacturing_checks`. The following is the argument fragment after those lookups. These two body IDs belong to example 355.
+
+```json
+{
+  "action": "review",
+  "process": "cnc",
+  "fitOnly": true,
+  "fits": [{
+    "pin": "909bce09-b2ad-52d8-b59e-3094ad682a54",
+    "sleeve": "bea2fb9c-7f4f-54f7-bd06-625d27986af1",
+    "pinToleranceMM": 0.01,
+    "boreToleranceMM": 0.01,
+    "positionMM": 0.01,
+    "minimumEngagementMM": 11,
+    "maximumPlayMM": 0.06
+  }],
+  "variation": [{"name":"sleeve_bore","value":8.02}]
+}
+```
+
+- **Inspect** without `variation` for the baseline. With the fragment above, compare `baselineFits` and `fits`. The tight side falls to −0.01 mm. Read the issues and `suggestedBoreMM`. Four sleeves appear in `impact`. No revision changes.
+- **Propose** 8.06 mm and verify it using the same call. Use `planId` to review a prepared edit, or `configurationID` for a stored configuration. If the candidate introduced a new pair there may be no baseline. A full review without `fitOnly` includes the process report. Read its scope and incomplete reasons. A fit-only result covers the specified pairs, rebuild status and any saved diameter checks.
+- **Check downstream work** with `pin_diameter` at 8.01 mm. Inspect `designIssues` and each changed body's operations, workholding flag, drawing flags and inspection names. These are review prompts. Export fresh sheets after an edit. External files are never rewritten by review.
+- **Commit deliberately** with the normal preview/apply workflow or `maccad_set_parameters`. The latter replaces the entire parameter table. Preserve `blade_radius` and `pin_diameter` when editing the bore. Reread the revision and run the baseline check after committing.
+
+Use `maccad_factory` with `action: "stockContacts"`, `revision` and `seconds`, or supply `from: 0`, `to: 8`, `samples: 5`. Restrict `selected` to the sleeve ID for the example. Overlap with the stock falls from about 739 mm³ at 0 s to 103 mm³ at 2 s and clears by the 4 s sample. Check `stockContacts.sampledSeconds`, `hits` and `threadedEnvelope`. Threads use the full crest and events between samples can be missed. Omit `selected` to include all other active bodies.
+
+In a factory setup, use `blank.minimumWallMM` for turned hollow stock and `operations[].verifyEndDiameter` to check a design rim. For a turn, bore or groove, the end X is the radius. For a mill or drill, the cutter radius and endpoint define the circle. The endpoint check requires a complete matching rim in the target body at the stock datum. Clear the option for roughing or a raw blank. Run `study` to see the issues before saving.
+
+Find `FP8`, `FS8`, `RC8` and `OR8` with `maccad_mechanical_catalog`. Preview an insertion with `maccad_insert_mechanical_part`, specifying `code`, `part: "detailed"`, `axis: "z"`, `centerMM`, a unique `prefix` and `preview: true`. Wait for the plan to become ready, then apply or cancel it.
+
+
 ## Review manufacturing corrections
 
 Use `maccad_manufacturing_checks` on an open document. The [native checks](solid-modeling.md#run-manufacturing-checks) include hidden solids. Start on a copy of [Nova Inspection Gauge](../Examples/collections/inspection.md#28-nova-inspection-gauge).

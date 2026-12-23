@@ -213,3 +213,15 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-109.** Model tube stock with a through inside diameter. Subtract only the remaining wall, preserve the opening on rewind, and flag boring without a sufficiently wide, deep coaxial opening.
 
 **MOD-110.** Evaluate declared mechanical interfaces at station endpoints through the workspace and MCP. Check support and drive gaps and overlap on posed solids. Measure continuous plain-land contact on turned round stock with flat gripping or locating pads. Attach a measuring ray to a moving sensor and compare its stand-off against the simulated stock. Report unsuccessful checks in candidate ranking even when collision exemptions exist.
+
+**MOD-111.** Check the minimum radial wall of a hollow turned profile, including thread roots. Flag insufficient wall or incomplete coverage with the other access, tool and corner diagnostics.
+
+**MOD-112.** Compare posed hardware with remaining stock at one instant or a bounded series of samples, without inheriting raw-stock contact exemptions. Identify the time and occurrence, penetration volume, clearance and thread envelope limitation.
+
+**MOD-113.** Recover overlapping parallel cylindrical lands from assembled solids. Report engagement, eccentricity, worst-case radial clearance, excessive play and infeasible tolerance budgets.
+
+**MOD-114.** Provide editable metric pivot, spacer, seal and retaining band recipes in Mechanical Design and MCP. Identify their representation limits.
+
+**MOD-115.** Check an operation's end diameter against a complete design rim at the programmed station. On a proposed change, identify affected bodies, operations, workholding, saved sheet layouts and inspection definitions.
+
+**MOD-116.** Allow revision-checked MCP review of the current model, a temporary variation or a preview plan. Report scope, measurements, problems and a candidate bore when feasible. Leave the committed document unchanged until a separate edit.

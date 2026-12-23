@@ -57,3 +57,22 @@ The hosted suite passed 2,214 tests with seven skips. The Debug build used the s
 | --- | ---: | ---: | ---: |
 | 352 Argento Lens Barrel | 23.64 s | 15,031 | 68 |
 | 353 Vettore | 38.49 s | 15,150 | 70 |
+
+## Falco Pro · MOD-111 through MOD-116
+
+Use the [hinge exercise](../../docs/digital-factory.md#check-the-falco-pro-pivot) with **355 Falco Pro**. Run the hosted FactoryProgramTests, FactoryCollisionTests, FactorySessionTests, MechanismCatalogTests, ManufacturingChecksTests and LearningGalleryTests. Set `TEST_RUNNER_MACCAD_FACTORY_CAPTURE` to an existing absolute folder to inspect the CNC panel offscreen.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-falco-pro.py --output .build/falco-check
+```
+
+| Requirement | Evidence on disposable copies |
+| --- | --- |
+| MOD-111 | Reject a 0.9 mm thread-root wall at a 1 mm limit. Reject the 2.9 mm spacer wall at 3 mm. Keep the approach, reach and inside corner checks. |
+| MOD-112 | Sample 0, 2, 4, 6 and 8 seconds. The blank intersects the port fore sleeve at only the first two samples. Check a milled slot and rewind in the hosted tests. |
+| MOD-113 | Measure all four assemblies at 11.9 mm engagement. Verify 0.01–0.05 mm radial clearance and the undersized bore failure. Include a nonzero axis offset and infeasible size budget. |
+| MOD-114 | Build and cancel one native plan each for FP8, FS8, OR8 and RC8. |
+| MOD-115 | Increasing the pin to 8.01 mm leaves the fit acceptable but invalidates the Ø8.00 finishing operation. Check workholding, PMI, assembly and part drawing flags. Accept a complete split rim at the carrier seat and reject a semicircle. |
+| MOD-116 | Confirm a temporary variation leaves the revision unchanged, apply the tight bore on a copy, review the proposed correction, restore and reopen. Inspect all five PDFs and the local-frame STL exports. |
+
+Verify seven parked rotor positions, all pairs involving the pivot hardware and motor/skid screws, and the carrier displacement ratio at 4 and 5.2 N. This scope excludes full-aircraft certification, continuous blade clearance and machine-specific fixture or tool-motion verification.

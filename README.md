@@ -16,7 +16,7 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">354 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">355 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0430">What’s new in 0.43.0</a>
 </p>
@@ -30,7 +30,7 @@
     <td width="50%" valign="top">
       <a href="Examples/collections/transport.md#338-falco"><img src="Examples/screenshots/338-falco.png" alt="Falco drone with four carbon arms and a gimbal camera"></a>
       <br><strong>Falco · Folding drone</strong><br>
-      <a href="Examples/videos/338-falco.mp4">Watch the arms fold</a>. Add 12 mm to each rotor’s radius in the <a href="docs/assembly-motion.md#rotor-clearance">clearance check</a> and the gap shrinks from 25 mm to 1 mm.
+      <a href="Examples/videos/338-falco.mp4">Watch the arms fold</a>. Add 12 mm to each rotor’s radius in the <a href="docs/assembly-motion.md#rotor-clearance">clearance check</a> and the gap shrinks from 25 mm to 1 mm. In the 0.44 development build, <a href="docs/digital-factory.md#check-the-falco-pro-pivot">take apart the Falco Pro hinge</a>.
     </td>
     <td width="50%" valign="top">
       <a href="Examples/collections/products.md#296-argento-rangefinder"><img src="Examples/screenshots/296-notte.webp" alt="Argento rangefinder in black leather with gold lens markings"></a>

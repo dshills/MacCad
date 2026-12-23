@@ -14,7 +14,8 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## In flight · 0.44.0
 
-- [ ] **[Designed to be built](specs/proposals/v0.44.0-designed-to-be-built.md)** · Falco Pro, changing stock, CNC checks, assembled fit limits, pivot hardware, manufacturing change impact and MCP review.
+- [x] **[Designed to be built](specs/proposals/v0.44.0-designed-to-be-built.md)** · Falco Pro, changing stock, CNC checks, assembled fit limits, pivot hardware, manufacturing change impact and MCP review. [Local acceptance](Tests/Acceptance/Digital-Factory.md#falco-pro--mod-111-through-mod-116).
+- [ ] Validate production fixtures, indexed tool motion and secondary operations before treating the Falco bench studies as machine cycles.
 
 ## Open items
 

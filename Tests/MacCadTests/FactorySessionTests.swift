@@ -29,6 +29,14 @@ final class FactorySessionTests: XCTestCase {
         XCTAssertTrue(doc.canStartFeature)
         XCTAssertEqual(doc.part.package.manifest.revision,revision)
         if let path {
+            let drone = try XCTUnwrap(LearningGallery.shared.example(355))
+            let model = try LearningGallery.shared.makeCopy(drone, in: temporaryFolder())
+            let assembly = try await openDocument(at:model)
+            defer { assembly.cancelOperations() }
+            assembly.beginManufacturingChecks(settings:.defaults(for:.cnc))
+            try await captureHiddenPanel(ManufacturingChecksEditor(document:assembly).background(Color(nsColor:.windowBackgroundColor)),
+                                         size:CGSize(width:360,height:620),toPath:path+"/cnc.png")
+            assembly.cancelManufacturingChecks()
             try await captureHiddenPanel(FactoryEditor(document:doc).background(Color(nsColor:.windowBackgroundColor)),
                                          size:CGSize(width:840,height:604),toPath:path+"/factory-editor.png")
         }

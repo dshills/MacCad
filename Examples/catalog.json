@@ -9557,6 +9557,46 @@
         "drawings/354-argento-shade.stl",
         "screenshots/354-axial-fit.png"
       ]
+    },
+    {
+      "id": 355,
+      "title": "Falco Pro",
+      "difficulty": "Advanced",
+      "fileName": "355 Falco Pro.maccad",
+      "tags": [
+        "Assembly",
+        "Digital Factory",
+        "Exploded view",
+        "Fit",
+        "Motion",
+        "Inspection"
+      ],
+      "exercise": "Recall Pivot. In CNC Manufacturing Checks measure Port fore FP8 pin against Port fore sleeve. Reduce sleeve_bore from 8.06 to 8.02 mm and recheck. The worst radial clearance changes from +0.01 to −0.01 mm.",
+      "bodyCount": 596,
+      "featureCount": 1328,
+      "linkedIDs": [],
+      "collection": "transport",
+      "image": "screenshots/355-falco-pro.png",
+      "thumbnail": "thumbnails/355.jpg",
+      "anchor": "355-falco-pro",
+      "guide": "collections/transport.md#355-falco-pro",
+      "media": [
+        "screenshots/355-falco-pro.png",
+        "screenshots/355-pivot.png",
+        "screenshots/355-service.png",
+        "drawings/355-pin.pdf",
+        "drawings/355-sleeve.pdf",
+        "drawings/355-spacer.pdf",
+        "drawings/355-carrier.pdf",
+        "drawings/355-assembly.pdf"
+      ],
+      "keywords": [
+        "folding drone",
+        "quadcopter",
+        "UAV",
+        "journal",
+        "tolerance"
+      ]
     }
   ]
 }

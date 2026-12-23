@@ -92,3 +92,50 @@ Vettore overlaps infeed, turret indexing, loader positioning and counterspindle 
 For a tooling check, change **Rough 3** in 349 to a 1 mm reach and a 3 mm inside radius. **Study** points back to the operation. Restore 24 mm reach and 8 mm radius, then compare again. The checks use declared tool, jaw and stock dimensions. They do not infer every obstruction from an arbitrary part.
 
 Round profiles and threads use analytic volumes. Milling and drilling subtract clipped polygonal cutter sweeps. Resolution affects the display, probe readings and polygonal estimates. The native preview uses 96 sectors. Timings are programmed durations and exclude external waits. The simulation does not generate controller code, predict cutting loads or certify machine safety.
+
+## Check the Falco Pro pivot
+
+In the local 0.44 build, open [355 Falco Pro](../Examples/collections/transport.md#355-falco-pro). Recall **Pivot** for the working joint and **Service** for the exploded assembly. Use **Motor service**, **Stabilizer** and **Flight deck** to inspect the removable motors, three-axis camera and battery latches.
+
+[![FP8 pivot and carbon tube on Falco Pro](../Examples/screenshots/355-pivot.png)](../Examples/drawings/355-assembly.pdf)
+
+### Measure the fit before changing a part
+
+1. Choose **Model → Manufacturing Checks → CNC Machining**. Expand **Pin and sleeve fit**. A single shaft and hole inspection pair can preselect the bodies. Confirm **Port fore FP8 pin** and **Port fore sleeve**.
+2. Set the pin and bore diameter deviations to ±0.01 mm each. Enter 0.01 mm radial position, 11 mm minimum engagement and 0.06 mm maximum radial play. Choose **Measure assembled fit**. The Ø8.00 pin and Ø8.06 bore overlap by 11.9 mm axially.
+3. Half the diameter difference gives 0.03 mm nominal radial clearance. Half the combined diameter deviations consumes 0.01 mm. Position consumes another 0.01 mm. The resulting range is **0.01 to 0.05 mm**.
+4. Close the checks and change `sleeve_bore` to 8.02 mm. Reopen the panel and measure again. Worst-case clearance falls to **−0.01 mm**. Restore 8.06 mm and recheck.
+
+The check selects the longest overlapping pair of parallel cylindrical lands with complete circular rims. Inspect shoulders and other lands separately. The position budget is an additional radial error beyond any measured eccentricity. The size limits are symmetric. A suggested bore centers the radial range inside the play budget. It cannot correct insufficient engagement.
+
+### Catch an outdated operation
+
+Open **Digital Factory → Study**. The saved program replaces the port fore pin with its stock envelope at the assembled location. Scrub from 0 to 4 seconds and use **Check → Check remaining stock here** at both times. The raw blank initially occupies the sleeve wall. Once the journal is turned, the pin clears the sleeve. Deliberate seating contacts can still appear. This is a virtual fit exercise. Machine the pin separately.
+
+Change `pin_diameter` to 8.01 mm and rerun **Study**. The saved finishing pass still targets Ø8.00. **Match end diameter to design rim** checks the final station, axis, center and diameter against the selected design body. A mismatch is a prompt to review the workholding, program, drawing and gauges. No toolpath is silently rewritten. Restore 8.00 mm.
+
+In **Setup → Stock**, **Minimum turned wall** checks the thinnest radial section on a hollow turned profile, including thread roots. A solid blank with no bore or an additional milling pass leaves this screen unverified. Use the operation's tool reach, access width and inside radius to check the declared approach.
+
+### Follow the service sequence
+
+[![Exploded Falco Pro](../Examples/screenshots/355-service.png)](../Examples/drawings/355-assembly.pdf)
+
+Follow the [assembly sheets](../Examples/drawings/355-assembly.pdf) and open the four part drawings from the [lesson](../Examples/collections/transport.md#355-falco-pro).
+
+1. Locate the brass sleeve in the carrier. Put one FS8 spacer on each side between the carrier and the anchor lugs.
+2. Align the bores, insert the FP8 pin from the marked head side and locate the open RC8 band in the lower groove. Compare the 0.90 mm groove with the 0.80 mm band.
+3. Inspect the tube pocket and motor plate holes before fitting the pod. In **Compound Motion**, park the rotors at 0° before folding. A 2 mm spinning-disc margin runs out near 22.88° of steering. The parked-blade exercise samples seven positions from 0° through 90°.
+
+**Model → Mechanical Design** includes the FP8 pin, FS8 spacer, OR8 seal and RC8 retaining band alongside bearings, fasteners and springs. The [external ring dimensions](https://www.advancedfluidsolutions.co.uk/8mm-External-Circlip-DIN-471-Spring-Steel) inform a simplified installed band without plier lugs. The [8 × 1.5 mm seal](https://tameson.com/products/s22kg-x100-nbr-o-ring-8-x-1p5mm-od-11mm-70-shore-a-100-pieces) represents the free shape. Check the actual supplier drawing, retention, gland and compression separately.
+
+### Reproduce the shop studies
+
+Run [verify-falco-pro.py](../Scripts/verify-falco-pro.py) with the development app. It checks the aircraft in place and repeats the material operations on disposable machine copies. Specify `--output` to save native views, PDFs and local-frame stock meshes.
+
+| Machine | Study | Remaining work |
+| --- | --- | --- |
+| Vettore | Turn the Ø8 journal, groove and gauge the pin | Machine the hex socket separately |
+| Torricelli | Turn and bore the FS8 spacer from tube | Verify parting and thin-part holding |
+| Galvani | Check the Ø12 sleeve seat and indexed Ø10.1 tube pocket | Two local stock envelopes. Profile the outside and verify the indexed fixture separately |
+
+These studies exercise stock removal and measurement. The original machine programs belong to different jobs. The verifier leaves their axes stationary and does not qualify machine travel, clamping, cutting conditions or flight. A 4 N to 5.2 N carrier comparison uses a fixed-end aluminum approximation for relative stiffness only.
