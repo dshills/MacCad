@@ -236,7 +236,7 @@ def turret(s,x,z):
             s.span("Tool shank",p(167,dx),p(238,dx),16,18,TITANIUM,X)
             s.span("Insert seat",p(238,dx),p(248,dx),18,15,black,X)
             s.span("Carbide insert",p(247,dx),p(254,0),3,1.1,PAD,tangent)
-            s.ring("Insert nose",0,2,.95,PAD,axis=tangent,base=p(254))
+            s.span("Insert nose",p(253),p(254.8),1.65,2,PAD,X)
             s.bolt(p(242,dx+9),X,3)
         else:
             s.discs("Driven head",p(167),radial,[(0,17,17,TITANIUM),(17,20,18,AZURE),
