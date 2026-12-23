@@ -1,0 +1,43 @@
+# Engineering Library and Banco
+
+Use a local Debug build. Run the hosted suite with `Scripts/test-maccad.sh`. Run the following checks from the repository root. They use temporary homes or models. To run the long catalog exercise concurrently, supply `--shard 1 2` and `--shard 2 2` to two independent processes.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-standard-parts.py --all
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-fasteners.py
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-procurement.py
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-banco.py --poses
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/example-catalog.py
+```
+
+## MOD-117 and MOD-118 · Library
+
+- In File → Part Library, switch between My Parts and Standard Parts. Search for an M6 socket screw, turn the preview, change the length, choose brass and star it. Inspect Favorites and Recently Used. Verify the existing capture and pack paths under My Parts.
+- `StandardPartsTests` checks shelf persistence, catalog fields, bounded recipe sizes, brass material and density, native thread geometry, and single-unit bearing and chain counts. The catalog script uses the kernel to preview, apply, read purchasing and undo each advertised combination of stock code and detail at default dimensions. Measure custom sizes separately.
+- Review [the captured browser](../../docs/screenshots/standard-parts.png). House dimensions are nominal. Confirm the actual supplier part, allowances and fit independently.
+
+## MOD-119 · Through fastening
+
+Follow [Place fasteners](../../docs/solid-modeling.md#place-fasteners-through-plates). In `FastenerPlacementTests`, exercise blind holes, stepped bores, two touching plates, pattern matching, length overrides, washer interference and linked placement after changing thickness. Run the MCP exercise with the documented plate. Expect two M6 × 12 mm screws, two nuts and no washer in the counterbores. A washer overlapping a wall must stop application. Verify stale revision rejection, undo, redo and reopen.
+
+## MOD-120 and MOD-121 · Sourcing and automation
+
+`ProcurementTests` exercises mixed codes, group conflicts, hidden bodies, invalid fields, spreadsheet quoting and cut sizes. The MCP exercise creates two casters and one 725 mm extrusion, prices both casters at $35.25 each, rejects a stale edit, reopens, then compares the buy and cut CSVs. Check that unknown prices stay blank. The stock script additionally verifies that separate finishes generate separate lines. Drawing references are flat item numbers. A balloon can show a stock code only if its members agree.
+
+## MOD-122 · Banco
+
+Use [the cabinet exercise](../../docs/engineering-library.md) with a copy of example 356. The verification script compares the saved model with the generator, reads the gallery image through MCP, checks catalog membership by code and counts quantities after multi-solid grouping. Reopen after every configuration change. Compare the returned Workshop model with its initial dimensions.
+
+| Configuration | Active bodies | Catalog units / total | Six long rails | Runners | Resting pairs checked |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Workshop | 913 | 433 / 529 | 1,120 mm | 10 | 416,328 |
+| Garage | 943 | 441 / 544 | 870 mm | 12 | 444,153 |
+| Long bench | 913 | 433 / 529 | 1,420 mm | 10 | 416,328 |
+
+Workshop has 428 buy, 84 cut and 17 make units. Compare the [assembly drawing](../../Examples/drawings/356-banco.pdf), [exploded sheet](../../Examples/drawings/356-banco-presentation.pdf) and CSVs with the current model. To regenerate the artwork in a scratch location, pass existing output directories to `--drawings` and `--renders`. These options replace matching outputs.
+
+With `--poses`, the script applies the mechanism transforms to disposable solids at 18°, 110°, 187°, 218°, 257°, 292° and 314°. No overlaps were reported at these samples or in the three resting configurations. At 360° the transforms return home. Motion between samples, working loads, stability and supplier dimensions remain unverified. Garage's extra drawer stays in place during motion and explosion.
+
+## Local verification · December 23, 2026
+
+The integrated Debug run passed 2,232 hosted tests with zero failures. The five opt-in skips were the file interruption, exchange cancellation and responsiveness drivers, the simulation workspace on a local copy and the assembly GPU benchmark. The run reused the existing compiled Metal library for the unchanged shader. Both catalog partitions passed 284 of 284 combinations each, covering 254 entries across 12 categories and including 80 modeled thread variants. Fastener and procurement exercises passed. Banco's four casters priced at $35.25 each produced $141.00, and undo restored the original rows. The native gallery, 48-sheet A3 PDF, one-page Presentation PDF and 59 CSV rows were checked locally.

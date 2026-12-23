@@ -225,3 +225,15 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-115.** Check an operation's end diameter against a complete design rim at the programmed station. On a proposed change, identify affected bodies, operations, workholding, saved sheet layouts and inspection definitions.
 
 **MOD-116.** Allow revision-checked MCP review of the current model, a temporary variation or a preview plan. Report scope, measurements, problems and a candidate bore when feasible. Leave the committed document unchanged until a separate edit.
+
+**MOD-117.** Browse offline standard parts beside saved designs in Part Library. Search by size, name or code. Inspect a rotatable preview and persist catalog favorites and recently previewed codes locally.
+
+**MOD-118.** Generate native parts from bounded fields in metric and inch families. Report supported detail levels, mounting conventions and nominal dimensions. Provide a modeled thread only where supported. Preserve the ability to edit the generated features.
+
+**MOD-119.** Recommend and place socket-head hardware from a circular seat through touching stock. Report grip, compatible sizes and clearance. Check washers, nuts and matching placements against the model, bind placements to the seat and commit together.
+
+**MOD-120.** Preserve per-body sourcing decisions and count multi-solid purchases once. Include hidden active bodies, leave missing metadata unknown, map rows to drawing items and derive straight cut sizes from current geometry. Refuse inconsistent orders. Export all rows or one scope as CSV.
+
+**MOD-121.** Expose discovery, local shelves, insertion, fitting, procurement edits and exports through MCP. Guard model writes by revision, keep preview distinct from application and support undo and reopen.
+
+**MOD-122.** Supply an editable workshop cabinet with stock codes on at least four fifths of counted units. Exercise three widths, two drawer counts, service motion, an exploded layout, drawing and purchase, cut and make lists.

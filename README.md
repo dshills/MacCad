@@ -16,7 +16,7 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">355 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">356 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0440">What’s new in 0.44.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
@@ -88,6 +88,7 @@ MacCad’s **Model Context Protocol (MCP)** server runs locally. [Connect your A
 | Task | Start here |
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>**Model** | [Sketching](docs/sketching.md) · [Solids and threads](docs/solid-modeling.md) · [Surfaces](docs/professional-surfaces.md) · [Direct editing](docs/solid-modeling.md#edit-a-face-on-the-model) |
+| **Build** | [Browse standard parts](docs/engineering-library.md) · [Fit fasteners](docs/solid-modeling.md#place-fasteners-through-plates) · [Price and resize Banco](Examples/collections/hardware.md#356-banco) |
 | <a name="model-inspect-and-exchange"></a>**Engineer** | [Mechanical design](docs/mechanical-design.md) · [Gears](docs/advanced-gears.md) · [Joints and motion](docs/assembly-motion.md) · [Structural analysis](docs/inspection-and-exchange.md#solve-a-static-load) |
 | **Make** | [Shop drawings](docs/shop-drawings.md) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) · [3D printing](docs/print-studio.md) · [Inspection and exchange](docs/inspection-and-exchange.md) |
 | **Present** | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Cinema Timeline](docs/cinema.md) |

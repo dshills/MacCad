@@ -445,6 +445,19 @@ In [Alphecca Sliding Clamp](../Examples/collections/fixtures.md#191-alphecca-sli
 
 If an edit removes the original rim, edit the fastener and choose another full circle next to one planar face. **Use Origin** detaches the fastener. An open arc or the transition between a cone and a cylinder cannot define a flat seat. See [seated fasteners through MCP](mcp.md#seat-a-fastener).
 
+## Place fasteners through plates
+
+Use **Model → Place Fasteners…** to find a socket-head screw that passes through one or more touching plates. The nominal screw, washer and hex nut use the same sizes as the standard parts catalog. The preview checks for overlap with the assembly, including hidden parts.
+
+1. Extrude a 60 × 40 mm rectangle by 12 mm. Drill two **M6 Clearance** through holes, 30 mm apart, along the centerline. Both should be Ø6.6 mm.
+2. Select the circular entry edge of one hole and choose **Model → Place Fasteners…**. You can also pick a body and rim inside the panel. The suggested M6 screw has **0.30 mm radial clearance**. Choose a specific size for nonstandard holes or to distinguish UNC from UNF threads with the same diameter.
+3. Enable **Head washer**, **Hex nut** and **Match coplanar holes on this body**. With a 1.6 mm washer, a 5 mm nut and two spare 1 mm pitches, the minimum length below the head is 20.6 mm. The suggested 22 mm screw projects 3.4 mm beyond the nut.
+4. Choose **Preview in Model**. Inspect both sets, then keep the change. The six new solids share one undo step. The screw and washer follow the entry rim, and the nut follows the exit rim. Change the plate to 13 mm and recheck the remaining projection.
+
+For a counterbore, select the small rim on its floor. A Ø12 mm washer cannot sit inside a Ø10.6 mm recess. Omit it or change the recess before previewing. Matching covers up to 16 holes with the same diameter, seat plane, direction and bore depth. Resolve unequal grip lengths separately. Blind holes, threaded geometry and interrupted rims need individual review.
+
+Automatic grip includes contiguous plates with equal coaxial through bores in the authored pose. Enter a longer grip to allow for additional material. This adds a fixed offset to the nut. Length and size remain editable values, so recheck them after changing the design. Confirm available screw lengths, real thread engagement, preload and tool access separately. [Place fasteners through MCP](mcp.md#place-fasteners-through-plates).
+
 ## Model a thread
 
 1. Finish a shaft or a pilot bore with a continuous cylindrical wall. For an M10 × 1.5 example, start with a 10 mm shaft or an 8.5 mm pilot bore and allow 6 mm for the engagement. Open **Model → Thread** or use Command Search.

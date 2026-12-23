@@ -4,6 +4,15 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## Unreleased · 0.45.0
+
+### Features
+
+- Browse [254 standard parts](docs/engineering-library.md) alongside your saved designs. Search by size or code, turn the preview, choose a finish and save favorites.
+- [Fit fasteners](docs/solid-modeling.md#place-fasteners-through-plates) to a clearance hole or matching pattern. Preview the grip, washers, nuts and potential overlaps before applying.
+- Record buy, cut and make decisions. Count a multi-body purchase once, price hardware, identify stock on exploded parts lists and export separate CSVs. Drive the same operations through [MCP](docs/mcp.md#find-and-place-standard-parts).
+- Resize [Banco](Examples/collections/hardware.md#356-banco) between three shop layouts. Rectangular stock sections can now follow width and height formulas.
+
 ## [0.44.0](https://github.com/dshills/MacCad/releases/tag/v0.44.0) · 2026-12-22
 
 ### Features

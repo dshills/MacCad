@@ -10,6 +10,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 
 | Workflow | Verification |
 | --- | --- |
+| [Engineering Library and Banco](../Tests/Acceptance/Engineering-Library.md) (MOD-117–122) | Place catalog hardware, verify group counts and grip, then resize the cabinet and check all three order lists. |
 | [Falco Pro](../Tests/Acceptance/Digital-Factory.md#falco-pro--mod-111-through-mod-116) (MOD-111–116) | Measure an assembled pivot, check changing stock, compare manufacturing targets and verify four editable hardware inserts through MCP. [Plan](history/v0.44.0-designed-to-be-built.md) |
 | [Vettore](../Tests/Acceptance/Digital-Factory.md) (MOD-103–110) | Rewind live stock, sweep the uncut machine, change grip, compare schedules, check tooling and check a tube pilot and measured connections, then fit the shade to Argento through MCP. [Plan](history/v0.43.0-digital-factory.md) |
 | [Volta](../Tests/Acceptance/RobotCell.md) (MOD-97–102) | Plan and scrub a six-axis transfer, trigger a gate, size a cable, compare clearance margins and replay seven editable models through MCP. |

@@ -2250,7 +2250,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | Revise a sketch | [Dimensioned profiles](#build-dimensioned-profiles), [curve edits](#edit-a-saved-sketch), [projected edges](#project-a-single-edge) | [Solved geometry](#inspect-a-solved-sketch), [dependencies](#trace-dependencies), [before and after](#compare-a-feature) |
 | Shape a solid | [Sweeps](#sweep-a-section-along-a-route), [polygon-to-circle lofts](#loft-from-a-polygon-to-a-circle), [twisted lofts](#twist-a-polygon-loft), [loft edits](#edit-an-existing-loft), [shells](#edit-an-existing-shell), [patterns](#pattern-cutters-cut-a-plate-and-split-the-result) | [Section areas and moments](#measure-section-areas), [trimmed geometry](#measure-trimmed-geometry) |
 | Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [keyholes](#punch-a-keyhole), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
-| Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Assembly mass](#measure-assembly-mass), [saved densities](#measure-with-saved-densities), [group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
+| Assemble parts | [Standard parts](#find-and-place-standard-parts), [purchasing](#prepare-a-purchasing-list), [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Assembly mass](#measure-assembly-mass), [saved densities](#measure-with-saved-densities), [group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
 | Prepare variants | [Product configurations](#compare-and-switch-product-configurations), [manufacturing corrections](#review-manufacturing-corrections) | [Fabrication packages](#export-configuration-archives), [shop drawings](#export-a-shop-drawing) |
 | Present a design | [Body finishes](#compare-body-finishes), [camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Zebra stripes](#inspect-zebra-stripes), [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
 
@@ -4106,6 +4106,27 @@ Choose a full circular edge adjoining a planar face. A new bolt inherits the sup
 
 To edit, pass `replace` with the fastener feature ID, `size` and `length`. Resend `lengthFormula` to keep it. Omitted seat settings persist. A literal offset replaces that offset's formula, and an explicit `formulas` object replaces both offset bindings. Use `formulas: {}` to clear both. To move the bolt to another hole, query topology with `beforeFeatureID` set to the fastener ID and pass the new selector as `seat`. To return the bolt to its local origin, send `detach: true` and omit all seat settings.
 
+#### Place fasteners through plates
+
+Use the first five steps of [Fit a socket head](#fit-a-socket-head) in a blank document, omitting the last screw step. Apply the plate and holes. Read the current revision, then call `maccad_get_topology` with `{"kind":"edge","space":"authored","filter":{"radiusMM":3.3,"nearPointMM":[0,0,0],"withinMM":0.001},"expectedCount":1}` on the plate to find the central seat floor. Send its `items[0].selector` to `maccad_place_fasteners` with the following arguments, replacing the placeholders and revision.
+
+```json
+{
+  "document": "<document>",
+  "revision": 1,
+  "seat": {"body":"<body>", "featureID":"<featureID>", "reference":"<reference>"},
+  "size": "m6",
+  "nut": true,
+  "washer": false,
+  "matching": true,
+  "preview": false
+}
+```
+
+Expect two seats, 4 mm of measured grip below each counterbore, 0.30 mm of radial clearance and a suggested 12 mm screw. The Ø12 mm washer would overlap the Ø10.6 mm recess. For plain holes, use `washer: true` to add a washer under the head. Omit `size` to use the nearest clearance preset, or select an entry from `sizes` explicitly. `gripMM` allows additional thickness. `lengthMM` overrides the length below the head.
+
+Set `preview: true` to build a checked plan. Poll `maccad_plan_status` for the document until the same `planId` is ready, then pass that ID to `maccad_apply_plan` or `maccad_cancel_plan`. Read `maccad_procurement` after applying for the purchased hardware. The [placement guide](solid-modeling.md#place-fasteners-through-plates) explains stack detection and the nominal geometry limits.
+
 ### Model a thread from a cylindrical wall
 
 1. Call `maccad_get_topology` with the body ID, `kind: "face"`, `space: "authored"` and `filter: {"surface":"cylinder"}`. Pass a face's `selector` as `wall` to `maccad_get_thread_rims`. Both queries work in a modeling plan.
@@ -5084,6 +5105,36 @@ For a multi-step plan, query the geometry after any step that changes a body's s
 Call `maccad_insert_reusable_part` with the destination `document`, its current `revision`, and the source package's absolute `.maccad` `path`. Pass `sourceComponent` to copy a complete component, including unused sketches. Get its ID from the source manifest returned by `maccad_get_model`. For a source with an implicit Root, use its manifest's `documentId`. Alternatively, pass a `bodies` array of distinct active source IDs for a self-contained solid group or `body` for a single solid. Omit selection to copy the full model and its assembly relationships.
 
 Use `preview: true` to inspect `insertedBodies` before committing a change. Component insertion also returns `insertedComponents` and `insertedSketches`. Read the destination model after applying to get its final copied IDs and conflict-free parameter names.
+
+### Find and place standard parts
+
+Use the full or `motion` tool set for the [Engineering Library](engineering-library.md). Start with `maccad_standard_parts` and `{"query":"M6 socket"}`. No document is required. A result describes a nominal part, its code, fields, supported detail levels and finishes. Filter by `category` or `code`. Use `offset` and `limit` (1–100) to page through the catalog. To manage the local shelf send `{"code":"CAST100","favorite":true}`, query `{"shelf":"favorites"}` or `{"shelf":"recent"}`, or send `{"clearRecent":true}`. Use `favorite:false` to unstar a code.
+
+In a blank document, call `maccad_insert_standard_part` with the current handle and revision. For a 725 mm rail along Y use these arguments.
+
+```json
+{
+  "document": "<document>",
+  "revision": 0,
+  "code": "T40",
+  "dimensions": {"lengthMM": 725},
+  "centerMM": [0, 0, 0],
+  "axis": "y",
+  "detail": "detailed",
+  "prefix": "bench",
+  "preview": true
+}
+```
+
+Poll `maccad_plan_status` for this document. Check the returned plan ID and the preview geometry, then use `maccad_apply_plan` or `maccad_cancel_plan`. Use a unique prefix for each insertion. Try two more placements at X = 150 and 300 with code `CAST100`, axis `z` and no dimension overrides. For plate hardware use [Place fasteners](#place-fasteners-through-plates). The library chooses `samePurchase: true` on `maccad_body_pattern` for the internal balls of a grouped bearing and on `maccad_point_pattern` for a chain’s rollers. Omit it when making separate units.
+
+### Prepare a purchasing list
+
+Read `maccad_procurement`. In the exercise above expect one 725 mm length of T40 and two casters. Check `complete`, `incompleteReasons`, `unassignedQuantity` and `unpricedPurchases`. Each row links its `memberIDs` to the flat drawing numbers in `items`. The separate `maccad_parts_list` groups by design and includes `procurementCode` when every member shares a code.
+
+- To price the two casters, copy the row's entire `part`, add `"unitPrice":35.25`, then call `maccad_set_procurement` with the document, current `revision`, `firstMember` equal to the first entry in `memberIDs` and the new object as `procurement`. It replaces the row's details, preserving each purchase group. Expect `pricedSubtotalUSD` of 70.50 in this exercise. Use `clear:true` instead of `procurement` to remove the decisions.
+- For one body, pass `procurement` or `clearProcurement:true` to `maccad_set_body`. Supply a `code` and `source` of `make`, `buy` or `cut`. Only cut stock takes a required `lengthAxis` of `x`, `y` or `z`. Optional fields are `description`, `material`, `finish`, `manufacturer`, `partNumber`, `supplierURL` (HTTPS) and `unitPrice` (USD). For multiple solids bought together, use the same unique `group` and identical purchasing fields on those solids only. Read the list again before export.
+- Export with `maccad_export_procurement_csv` using document, current `revision`, absolute `.csv` `path` and `scope` of `buy`, `cut`, `make`, `unassigned` or `all`. Empty selections and incomplete reports are rejected. Set `overwrite:true` only to replace an existing file.
 
 ### Reuse a Part Library component
 

@@ -2,6 +2,21 @@
 
 [MacCad](../README.md) · [MCP connection](mcp.md#connect-a-client) · [Fit a coupling](mcp.md#fit-a-coupling-to-two-shafts)
 
+## Build with the Part Library
+
+Give a workshop cabinet a set of casters or try a new frame length without drawing every slot. Choose **File → Part Library…**. **Standard Parts** is available offline, even before you open a document. **My Parts** keeps the designs, components and packs you save yourself.
+
+1. Open a new model. In **Standard Parts**, search for `T40` and select the 40 × 40 extrusion. Drag the preview to inspect its four slots. Switch between **Lightweight** for the outside envelope and **Detailed** for the slotted profile.
+2. Set **Length (mm)** to **725**, choose **Y**, and leave the center at zero. Choose **Preview in Model**. Inspect the placement, then choose **Apply Plan** or **Cancel**. The detailed rail runs from −362.5 to +362.5 mm along Y. Its cut length follows the model.
+3. Return to the library and search for `CAST100`. Set **X** to **150** and leave the axis at **Z**. Its mounting face sits at the placement point and the wheel extends below it. Apply the plan. The purchasing list counts the whole caster as one unit.
+4. Star the caster to keep it in **Favorites**. **Recently Used** remembers parts you previewed in a model, including canceled placements. Both lists store the stock code. Pick the dimensions and finish again for each placement.
+
+Try `M6 socket` in a new document. Change the finish to **Turned brass** and the length to **18**. The head seats at the placement point and the shank extends in the negative axis direction. **Manufacturing**, where offered, adds a modeled helical thread with lead-in and runout to the nominal geometry. For routine layouts, choose **Detailed** to keep rebuilds quick.
+
+Stock sizes are nominal design references. Some details, including drive recesses and internal mechanisms, are simplified. Check supplier drawings, fits, thread engagement and load ratings before ordering or machining. The source line identifies catalog data where available.
+
+Through MCP, search with `maccad_standard_parts` and read the returned `code`, `details`, `finishes` and `fields`. Pass the document and its current revision to `maccad_insert_standard_part`. For the rail above, use `code: "T40"`, `detail: "detailed"`, `dimensions: {"lengthMM": 725}`, `axis: "y"` and `preview: true`. Wait for `maccad_plan_status` to return `ready` before calling `maccad_apply_plan` with the plan ID. Omitting `preview` returns configuration details without placing anything.
+
 ## Build a serviceable pivot
 
 Open **Help → Example Gallery → 355 Falco Pro** and recall **Service**. Follow the [assembly drawing](../Examples/drawings/355-assembly.pdf) to locate the FP8 pin, FS8 spacer, OR8 O-ring and RC8 retaining ring. Use **Model → Mechanical Design** to insert editable versions in your own project. The ring is a simplified band and the seal shows its free shape.

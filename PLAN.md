@@ -14,8 +14,8 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now · 0.45.0
 
-- [ ] [Engineering Library and Banco](specs/proposals/v0.45.0-engineering-library.md) · Browse standard parts, place hardware, generate purchasing and cutting lists, and repeat the workflow through MCP. Verify MOD-117–122 on a disposable cabinet.
-- [ ] Update the [changelog](CHANGELOG.md) before the release commit.
+- [x] [Engineering Library and Banco](specs/proposals/v0.45.0-engineering-library.md) · Browse standard parts, place hardware, generate purchasing and cutting lists, and repeat the workflow through MCP. [Local verification for MOD-117–122](Tests/Acceptance/Engineering-Library.md).
+- [ ] Date and link the [unreleased changelog](CHANGELOG.md) when publishing.
 
 ## Open items
 
