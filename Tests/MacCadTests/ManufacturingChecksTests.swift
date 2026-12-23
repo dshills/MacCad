@@ -304,3 +304,35 @@ final class ManufacturingChecksTests: XCTestCase {
         return Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
     }
 }
+
+extension ManufacturingChecksTests {
+    // MOD-113/115/116. Offset consumes clearance even with matching sizes.
+    func testJournalLimitsAndMachiningStation() async throws {
+        let service = geometry
+        func body(_ offset: Double, _ radii: [Double]) async throws -> EvaluatedBody {
+            let profile = SketchDraft(entities:radii.map { SketchEntity(.circle(center:[offset,0],radius:$0)) })
+            let solids = try await service.extrude(profile,frame:SketchFrame(.xy),distance:5)
+            let scene = try await service.scene(for:XCTUnwrap(solids.first?.solid))
+            return .init(version:BodyVersion(CADID(),CADID()),scene:scene)
+        }
+        let pin = try await body(0,[4]), sleeve = try await body(0.02,[6,4.03])
+        let limits = JournalReview.Limits(pin:pin.id,sleeve:sleeve.id,pinToleranceMM:0.01,boreToleranceMM:0.01,
+                                          positionMM:0.01,minimumEngagementMM:6,maximumPlayMM:0.06)
+        let fit = try JournalReview.inspect(limits,bodies:[pin,sleeve])
+        XCTAssertEqual(fit.offsetMM,0.02,accuracy:1e-6)
+        XCTAssertEqual(fit.minimumRadialMM,-0.01,accuracy:1e-6)
+        XCTAssertEqual(fit.maximumRadialMM,0.07,accuracy:1e-6)
+        XCTAssertEqual(fit.issues.count,4)
+        XCTAssertNil(fit.suggestedBoreMM)
+        var job = FactoryProgram(body:pin.id,blank:.init(diameter:12,length:5),origin:.zero,
+                                 operations:[.init(name:"Journal",station:"Turn",seconds:1,
+                                                   cut:.init(kind:.turn,start:[4,0,0],end:[4,0,5]))])
+        job.operations[0].verifyEndDiameter = true
+        XCTAssertTrue(job.designIssues([pin]).isEmpty)
+        job.operations[0].cut?.end.x = 4.1
+        XCTAssertEqual(job.designIssues([pin]).first?.availableMM,8)
+        job.origin.z = 1
+        XCTAssertEqual(job.designIssues([pin]).first?.code,"designDiameter")
+        XCTAssertNil(job.designIssues([pin]).first?.availableMM)
+    }
+}

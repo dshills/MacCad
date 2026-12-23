@@ -180,7 +180,7 @@ extension FactoryProgram {
 
     /// A design study assumes all external signals eventually arrive. Time excludes their waiting delays.
     public func study(_ schedule: Schedule, resolution: Int = 96) throws -> Study {
-        guard operations.allSatisfy({ $0.probe?.sensor == nil && $0.interfaces?.isEmpty != false }) else {
+        guard operations.allSatisfy({ $0.verifyEndDiameter != true && $0.probe?.sensor == nil && $0.interfaces?.isEmpty != false }) else {
             throw ModelInputError("Run the study with assembled geometry to measure attached interfaces.")
         }
         let finish = try material(schedule,at:schedule.seconds,resolution:resolution,mesh:false)
@@ -258,6 +258,7 @@ extension FactoryProgram {
     public func measuredStudy(_ schedule: Schedule, bodies: [EvaluatedBody], using geometry: GeometryService,
                               resolution: Int = 96) async throws -> Study {
         var resolved = self
+        for i in operations.indices { resolved.operations[i].verifyEndDiameter = nil }
         let machine = schedule.machine
         let groups = machine.links + machine.slides.map(\.bodies) + machine.loads.map(\.bodies)
         let objects = Dictionary(uniqueKeysWithValues:bodies.map { ($0.id,$0) })
@@ -341,6 +342,7 @@ extension FactoryProgram {
             resolved.operations[i].interfaces = nil
         }
         var result = try resolved.study(schedule,resolution:resolution)
+        result.issues += designIssues(bodies)
         result.connections = results
         for c in results where !c.passed {
             let op = operations[c.index]
@@ -394,5 +396,38 @@ extension FactoryProgram {
             } else { spans.append(next) }
         }
         return spans
+    }
+}
+
+extension FactoryProgram {
+    /// MOD-115. Re-resolve the programmed station on the active part after
+    /// each edit. Never use a nearest circle from a different setup or end.
+    public func designIssues(_ bodies: [EvaluatedBody]) -> [Issue] {
+        guard operations.contains(where: { $0.verifyEndDiameter == true }) else { return [] }
+        let mesh = bodies.first { $0.id == body }?.scene.mesh
+        let frame = basis
+        var issues = [Issue]()
+        for (i,op) in operations.enumerated() where op.verifyEndDiameter == true {
+            guard let cut = op.cut else { continue }
+            let rotary = cut.kind != .mill && cut.kind != .drill
+            let local = rotary ? Point(0,0,cut.end.z) : cut.end
+            let center = origin + frame * local
+            let expected = 2 * (rotary ? cut.end.x : cut.radius)
+            var nearest: Double?
+            if let mesh {
+                for edge in mesh.circularEdges where
+                    simd_distance(mesh.worldPoint(edge.center),center) < 1e-5 &&
+                    abs(simd_dot(edge.normal,frame.columns.2)) > 0.999999 {
+                    let diameter = edge.radius * 2
+                    if abs(diameter-expected) < abs((nearest ?? .infinity)-expected) { nearest = diameter }
+                }
+            }
+            if let nearest, abs(nearest-expected) <= 1e-5 { continue }
+            issues.append(.init(index:i,code:"designDiameter",
+                message:"\(op.name) · No matching Ø\(expected) design rim at the end of this cut.",
+                correction:"Recheck the stock datum, workholding, final pass, drawing and inspection limits.",
+                availableMM:nearest,neededMM:expected))
+        }
+        return issues
     }
 }

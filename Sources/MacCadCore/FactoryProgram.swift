@@ -59,6 +59,8 @@ public struct FactoryProgram: Codable, Sendable, Equatable {
         public var tool: Tool?
         public var probe: Probe?
         public var interfaces: [Interface]?
+        /// Require a matching design circle at this pass endpoint in the stock frame.
+        public var verifyEndDiameter: Bool?
         public init(name: String, station: String, seconds: Double, motion: Int? = nil, parallel: Bool = false,
                     waitFor: String? = nil, emit: String? = nil, clamp: Bool? = nil,
                     cut: FactoryStock.Cut? = nil, tool: Tool? = nil, probe: Probe? = nil) {
@@ -206,6 +208,9 @@ public struct FactoryProgram: Codable, Sendable, Equatable {
                     action = true
                 }
                 if let cut = op.cut { try blank.validate(cut) }
+                if op.verifyEndDiameter == true, op.cut == nil || op.cut?.kind == .face || op.cut?.kind == .thread {
+                    throw ModelInputError("Choose a turn, groove, bore, mill or drill pass to verify a design circle.")
+                }
                 if let tool = op.tool {
                     guard valid(tool.name), positive(tool.reach), positive(tool.diameter),
                           tool.cornerRadius.map({ (0...1e6).contains($0) }) ?? true, tool.accessWidth.map(positive) ?? true else {

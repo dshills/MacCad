@@ -3,9 +3,14 @@ import MacCadCore
 
 extension MacCadMCP {
     static var manufacturingChecksTool: Tool {
-        tool("manufacturing_checks", "Run the native Manufacturing Checks editor with revision and process. Inspect status, select or preview a finding with reportID and findingID. Fit or open its feature. Switch current/proposed or apply with reportID and previewID. Cancel with sessionID. Read scope and incompleteReasons before interpreting results.",
-             ["action": choice(["run", "status", "select", "fit", "feature", "preview", "current", "proposed", "apply", "cancel"]),
+        let fit = modelingObject(["pin":string,"sleeve":string,"pinToleranceMM":number,"boreToleranceMM":number,
+                                  "positionMM":number,"maximumPlayMM":number,"minimumEngagementMM":number],
+                                 requiring:["pin","sleeve","pinToleranceMM","boreToleranceMM","positionMM","maximumPlayMM","minimumEngagementMM"])
+        return tool("manufacturing_checks", "Run the native Manufacturing Checks editor with revision and process. Inspect status, select or preview a finding with reportID and findingID. Fit or open its feature. Switch current/proposed or apply with reportID and previewID. Cancel with sessionID. Read scope and incompleteReasons before interpreting results. Read-only review checks a document or temporary variation, named fits and changed shop dependencies. Supply process and revision. Pin/bore tolerances are symmetric diameter deviations. Position and play are radial.",
+             ["action": choice(["review", "run", "status", "select", "fit", "feature", "preview", "current", "proposed", "apply", "cancel"]),
               "revision": integer, "process": choice(ManufacturingChecks.Process.self),
+              "fits":array(fit,min:1,max:32),"variation":variationSchema,"planId":string,"configurationID":string,
+              "fitOnly":boolean,
               "minimumWallMM": number, "minimumClearanceMM": number, "toolDiameterMM": number, "overhangDegrees": number,
               "sessionID": string, "reportID": string, "findingID": string, "previewID": string], requiring: ["action"])
     }
@@ -52,6 +57,56 @@ extension MacCadMCP {
         let action: String = try args.required("action"), revision = doc.part.package.manifest.revision
         if let req: UInt64 = try args.optional("revision"), req != revision {
             throw MCPFailure("Read the current model revision before checking manufacturing.")
+        }
+        if action == "review" {
+            try args.requireKeys(["document","revision","action","process","minimumWallMM","minimumClearanceMM",
+                                  "toolDiameterMM","overhangDegrees","fits","fitOnly","variation","planId","configurationID"],
+                                 "Use review thresholds, fits and optional variation or plan.")
+            let _: UInt64 = try args.required("revision")
+            let source = try await variedInspection(args,in:doc)
+            let base = doc.part, model = source.part
+            let fits: [JournalReview.Limits] = try args.optional("fits") ?? []
+            let fitOnly: Bool = try args.optional("fitOnly") ?? false
+            guard !fitOnly || !fits.isEmpty else { throw MCPFailure("Choose a fit to review.") }
+            let settings = try manufacturingSettings(args)
+            try settings.validate()
+            let geometry = doc.geometry
+            var response = source.details
+            let measurements = try await Task.detached(priority:.userInitiated) {
+                let bodies = model.assembledBodies
+                return try fits.map { try JournalReview.inspect($0,bodies:bodies) }
+            }.value
+            response["fits"] = try json(measurements)
+            response["revision"] = revision
+            response["fitScope"] = "Longest overlapping parallel cylindrical lands with complete rims. Symmetric size limits and worst-case radial position."
+            var acceptable = measurements.allSatisfy { $0.issues.isEmpty } && model.rebuildIssues.isEmpty
+            response["rebuildIssues"] = model.rebuildIssues
+            if let job = model.package.manifest.factory {
+                let stale = job.designIssues(model.assembledBodies)
+                response["designIssues"] = try json(stale)
+                acceptable = acceptable && stale.isEmpty
+            }
+            if !fitOnly {
+                let report = try await ManufacturingChecks.evaluate(model,settings:settings,using:geometry)
+                response["manufacturing"] = manufacturingReport(report)
+                acceptable = acceptable && report.isComplete && report.findings.isEmpty
+            }
+            if base.evaluationID != model.evaluationID {
+                if let baseline = try? fits.map({ try JournalReview.inspect($0,bodies:base.assembledBodies) }) {
+                    response["baselineFits"] = try json(baseline)
+                } else { response["baselineUnavailable"] = true }
+                let impact = await Task.detached(priority:.userInitiated) {
+                    ShopImpact.changes(from:base,to:model)
+                }.value
+                response["impact"] = try json(impact)
+            }
+            try source.validate()
+            response["acceptable"] = acceptable
+            response["fitOnly"] = fitOnly
+            return response
+        }
+        guard !args.hasAny(["fits","fitOnly","variation","planId","configurationID"]) else {
+            throw MCPFailure("Use review to inspect a proposed design or fit.")
         }
         switch action {
         case "run":

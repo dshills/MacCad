@@ -1,3 +1,4 @@
+import MacCadSketch
 import MacCadCore
 import SwiftUI
 
@@ -53,6 +54,10 @@ struct ManufacturingChecksEditor: View {
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
+                    if process == .cnc {
+                        JournalFitPanel(document:document).id(document.part.evaluationID)
+                        Divider()
+                    }
                     if let report {
                         reportSummary(report)
                         ForEach(report.findings) { finding in
@@ -223,4 +228,74 @@ struct ManufacturingChecksEditor: View {
     }
 
     private func resetResults() { inputError = nil; document.invalidateManufacturingChecks() }
+}
+
+private struct JournalFitPanel: View {
+    @ObservedObject var document: SceneDocument
+    @State private var pin: CADID?
+    @State private var sleeve: CADID?
+    @State private var pinLimit = 0.01
+    @State private var boreLimit = 0.01
+    @State private var position = 0.01
+    @State private var engagement = 1.0
+    @State private var play = 0.06
+    @State private var answer: JournalReview.Result?
+    @State private var error: String?
+
+    private func pick(_ title: String, _ selection: Binding<CADID?>) -> some View {
+        Picker(title, selection:selection) {
+            Text("Choose a body").tag(nil as CADID?)
+            ForEach(document.part.package.manifest.bodies.filter { document.part.active[$0.id] != nil }) {
+                Text($0.name).tag(Optional($0.id))
+            }
+        }
+    }
+
+    private func value(_ title: String, _ binding: Binding<Double>) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            TextField(title,value:binding,format:.number.precision(.fractionLength(0...6)))
+                .labelsHidden().multilineTextAlignment(.trailing).frame(width:74)
+        }
+    }
+
+    var body: some View {
+        DisclosureGroup("Pin and sleeve fit") {
+            VStack(alignment:.leading,spacing:7) {
+                Text("Longest engaged cylindrical lands · mm").foregroundStyle(.secondary)
+                pick("Pin", $pin)
+                pick("Sleeve", $sleeve)
+                value("Pin Ø ±", $pinLimit)
+                value("Bore Ø ±", $boreLimit)
+                value("Radial position ±", $position)
+                value("Minimum engagement", $engagement)
+                value("Maximum radial play", $play)
+                Button("Measure assembled fit") {
+                    guard let pin, let sleeve else { return }
+                    do {
+                        answer = try JournalReview.inspect(.init(pin:pin,sleeve:sleeve,
+                            pinToleranceMM:pinLimit,boreToleranceMM:boreLimit,positionMM:position,
+                            minimumEngagementMM:engagement,maximumPlayMM:play), bodies:document.part.assembledBodies)
+                        error = nil
+                    } catch { self.error = error.localizedDescription; answer = nil }
+                }.disabled(pin == nil || sleeve == nil || pin == sleeve || document.isWorking)
+                if let error { Text(error).foregroundStyle(.orange) }
+                if let r = answer {
+                    Label(r.issues.isEmpty ? "Within limits" : "Review fit",
+                          systemImage:r.issues.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(r.issues.isEmpty ? Color.green : Color.orange)
+                    Text(String(format:"Ø %.4f into Ø %.4f\nEngaged %.4f   ·   Offset %.4f\nRadial clearance %.4f to %.4f",
+                                r.pinMM,r.boreMM,r.engagementMM,r.offsetMM,r.minimumRadialMM,r.maximumRadialMM))
+                        .monospacedDigit().textSelection(.enabled)
+                    ForEach(r.issues,id:\.self) { Text($0) }
+                    if let bore = r.suggestedBoreMM {
+                        Text(String(format:"Try a bore of Ø %.4f mm and recheck.",bore)).bold()
+                    }
+                }
+            }.font(.caption).controlSize(.small).padding(.top,6)
+        }
+        .onChange(of:[pin,sleeve]) { answer = nil; error = nil }
+        .onChange(of:[pinLimit,boreLimit,position,engagement,play]) { answer = nil; error = nil }
+    }
 }

@@ -502,3 +502,171 @@ struct CutterAccess: Equatable, Codable, Sendable {
                         indexedCoverage:Double(samples-uncovered.count)/Double(samples),tiltedCoverage:Double(tilted)/Double(samples))
     }
 }
+
+// MOD-113. Recover actual cylindrical lands from assembled OCCT circles.
+// A diameter alone cannot prove engagement or account for an offset axis.
+enum JournalReview {
+    typealias V = SIMD3<Double>
+    struct Land: Sendable {
+        var base, axis: V
+        var length, diameter: Double
+        var inward: Bool
+    }
+
+    struct Limits: Codable, Sendable {
+        var pin: CADID
+        var sleeve: CADID
+        var pinToleranceMM, boreToleranceMM, positionMM, minimumEngagementMM, maximumPlayMM: Double
+    }
+
+    struct Result: Encodable, Sendable {
+        let limits: Limits
+        let pinMM, boreMM, offsetMM, engagementMM, minimumRadialMM, maximumRadialMM: Double
+        let issues: [String]
+        let suggestedBoreMM: Double?
+    }
+
+    static func lands(_ mesh: DisplayMesh) -> [Land] {
+        guard !mesh.cylindricalFaceKeys.isEmpty else { return [] }
+        let rims = PrecisionInspection.Catalog(mesh).rims
+        var faces = [UInt32:[Int]]()
+        for (i,k) in mesh.faceKeys.enumerated() where mesh.cylindricalFaceKeys.contains(k) {
+            for j in 0..<3 { faces[k,default:[]].append(Int(mesh.indices[i*3+j])) }
+        }
+        var results = [Land]()
+        for key in faces.keys.sorted() {
+            guard let vertices = faces[key], let first = vertices.first else { continue }
+            let p = mesh.worldPoint(mesh.vertices[first].position)
+            let n = V(mesh.vertices[first].normal)
+            for rim in rims {
+                guard let d = rim.diameterMM else { continue }
+                let z = simd_normalize(rim.direction), o = rim.centerMM
+                let radial = p-o-z*simd_dot(p-o,z)
+                guard abs(simd_length(radial)-d/2) < 1e-5, abs(simd_dot(n,z)) < 0.001,
+                      abs(simd_dot(n,radial)) > d*0.49 else { continue }
+                var low = Double.infinity, high = -Double.infinity, valid = true
+                for j in vertices {
+                    let v = mesh.worldPoint(mesh.vertices[j].position)-o
+                    let t = simd_dot(v,z)
+                    if abs(simd_length(v-z*t)-d/2) > 1e-5 { valid = false; break }
+                    low = min(low,t); high = max(high,t)
+                }
+                guard valid, high-low > 1e-6, [low,high].allSatisfy({ t in
+                    rims.contains { r in
+                        abs((r.diameterMM ?? 0)-d) < 1e-5 && simd_distance(r.centerMM,o+z*t) < 1e-5 &&
+                        abs(simd_dot(r.direction,z)) > 0.999999
+                    }
+                }) else { continue }
+                results.append(.init(base:o+z*low,axis:z,length:high-low,diameter:d,inward:simd_dot(n,radial)<0))
+                break
+            }
+        }
+        return results
+    }
+
+    static func inspect(_ limits: Limits, bodies: [EvaluatedBody]) throws -> Result {
+        guard limits.pin != limits.sleeve,
+              let a = bodies.first(where:{$0.id == limits.pin}), let b = bodies.first(where:{$0.id == limits.sleeve}),
+              [limits.pinToleranceMM,limits.boreToleranceMM,limits.positionMM,limits.minimumEngagementMM,limits.maximumPlayMM]
+                .allSatisfy({ (0...10000).contains($0) }) else {
+            throw MCPFailure("Choose a separate pin and sleeve and nonnegative limits in millimeters.")
+        }
+        let outside = lands(a.scene.mesh).filter { !$0.inward }
+        let holes = lands(b.scene.mesh).filter(\.inward)
+        var best: (Land,Land,Double,Double)?
+        for pin in outside {
+            for hole in holes {
+                let z = pin.axis, delta = hole.base-pin.base
+                guard simd_length(simd_cross(z,hole.axis)) < 1e-8 else { continue }
+                let x = simd_dot(z,delta), y = x + simd_dot(z,hole.axis)*hole.length
+                let length = min(pin.length,max(x,y))-max(0,min(x,y))
+                let offset = simd_length(delta-z*x)
+                guard length > 1e-6, offset < (hole.diameter+pin.diameter)/2 else { continue }
+                if let (_,_,previous,dist) = best, length < previous-1e-6 || (abs(length-previous)<1e-6 && offset >= dist) {
+                    continue
+                }
+                best = (pin,hole,length,offset)
+            }
+        }
+        guard let (pin,hole,engagement,offset) = best else {
+            throw MCPFailure("No engaged parallel pin and bore with complete circular rims. Check alignment, seating and body order.")
+        }
+        return try check(limits,pin:pin.diameter,bore:hole.diameter,engagement:engagement,offset:offset)
+    }
+
+    static func check(_ limits: Limits, pin: Double, bore: Double, engagement: Double, offset: Double) throws -> Result {
+        guard pin > limits.pinToleranceMM, bore > limits.boreToleranceMM else { throw MCPFailure("Size limits must leave positive diameters.") }
+        let loss = (limits.pinToleranceMM + limits.boreToleranceMM)/2 + offset + limits.positionMM
+        let nominal = (bore-pin)/2, low = nominal-loss, high = nominal+loss
+        var issues = [String]()
+        if low < -1e-7 { issues.append("Worst-case interference. Increase the bore or tighten position and size limits.") }
+        if high > limits.maximumPlayMM+1e-7 { issues.append("High-side radial play exceeds the requested limit.") }
+        if engagement < limits.minimumEngagementMM-1e-7 { issues.append("Insufficient engagement. Extend the bearing land or reseat the sleeve.") }
+        let adjust = low < -1e-7 || high > limits.maximumPlayMM+1e-7
+        if adjust && 2*loss > limits.maximumPlayMM+1e-7 { issues.append("No nominal bore can meet both limits at this tolerance budget.") }
+        return .init(limits:limits,pinMM:pin,boreMM:bore,offsetMM:offset,engagementMM:engagement,
+                     minimumRadialMM:low,maximumRadialMM:high,issues:issues,
+                     suggestedBoreMM:adjust && 2*loss <= limits.maximumPlayMM ? pin+limits.maximumPlayMM : nil)
+    }
+}
+
+/// MOD-115. Compare evaluated occurrences, including pose changes. Emit review
+/// targets from both revisions so removed features and sheets remain visible.
+struct ShopImpact: Encodable, Sendable {
+    let body: CADID
+    let name: String
+    let beforeVolumeMM3, afterVolumeMM3: Double?
+    let operations, inspection: [String]
+    let shopDrawing, assemblyDrawing, checkHolding: Bool
+    let beforeDiametersMM, afterDiametersMM: [Double]
+
+    static func changes(from a: PartEvaluation, to b: PartEvaluation) -> [ShopImpact] {
+        let before = Dictionary(uniqueKeysWithValues:a.assembledBodies.map { ($0.id,$0.scene) })
+        let after = Dictionary(uniqueKeysWithValues:b.assembledBodies.map { ($0.id,$0.scene) })
+        let docs = [b.package.manifest,a.package.manifest]
+        var names = [CADID:String](), steps = [CADID:Set<String>](), inspections = [CADID:Set<String>]()
+        var sheets = Set<CADID>(), holding = Set<CADID>()
+        for m in docs.reversed() {
+            for body in m.bodies { names[body.id] = body.name }
+            for f in m.features where f.enabled {
+                for o in f.outputs { steps[o.bodyId,default:[]].insert(f.name) }
+            }
+            for d in m.manufacturingDefinitions { inspections[d.bodyID,default:[]].insert(d.name) }
+            sheets.formUnion(m.shopDrawings.map(\.bodyID))
+            if let job = m.factory {
+                holding.insert(job.body)
+                for op in job.operations {
+                    steps[job.body,default:[]].insert(op.name)
+                    for i in op.interfaces ?? [] {
+                        holding.insert(i.first)
+                        steps[i.first,default:[]].insert(op.name)
+                        if let other = i.second {
+                            holding.insert(other)
+                            steps[other,default:[]].insert(op.name)
+                        }
+                    }
+                }
+            }
+        }
+        func same(_ x: DisplayMesh, _ y: DisplayMesh) -> Bool {
+            if x.id == y.id { return true }
+            guard x.vertices.count == y.vertices.count, x.indices == y.indices else { return false }
+            return zip(x.vertices,y.vertices).allSatisfy {
+                simd_distance(x.worldPoint($0.position),y.worldPoint($1.position)) < 1e-7
+            }
+        }
+        func diameters(_ scene: SolidScene?) -> [Double] {
+            guard let scene else { return [] }
+            return Set(PrecisionInspection.Catalog(scene.mesh).rims.compactMap(\.diameterMM)).sorted()
+        }
+        return Set(before.keys).union(after.keys).sorted().compactMap { id in
+            let x = before[id], y = after[id]
+            if let x, let y, abs(x.properties.volume-y.properties.volume) < 1e-8, same(x.mesh,y.mesh) { return nil }
+            return ShopImpact(body:id,name:names[id] ?? id.description,
+                              beforeVolumeMM3:x?.properties.volume,afterVolumeMM3:y?.properties.volume,
+                              operations:(steps[id] ?? []).sorted(),inspection:(inspections[id] ?? []).sorted(),
+                              shopDrawing:sheets.contains(id),assemblyDrawing:docs.contains { $0.assemblyDrawing != nil },
+                              checkHolding:holding.contains(id),beforeDiametersMM:diameters(x),afterDiametersMM:diameters(y))
+        }
+    }
+}

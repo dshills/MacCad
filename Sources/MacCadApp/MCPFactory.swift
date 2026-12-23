@@ -20,7 +20,7 @@ extension MacCadMCP {
         let probe = modelingObject(["sensor":string,"start":xyz,"direction":xyz,"nominal":number,"tolerance":number],
                                     requiring:["start","direction","nominal","tolerance"])
         let op = modelingObject(["name":string,"station":string,"seconds":number,"motion":integer,"parallel":boolean,
-                                 "waitFor":string,"emit":string,"clamp":boolean,"cut":cut,"tool":cutter,"probe":probe,"interfaces":array(link,max:256)],
+                                 "verifyEndDiameter":boolean,"waitFor":string,"emit":string,"clamp":boolean,"cut":cut,"tool":cutter,"probe":probe,"interfaces":array(link,max:256)],
                                 requiring:["name","station","seconds"])
         let setup = modelingObject(["body":string,"blank":stock,"origin":xyz,"axis":xyz,"radial":xyz,"fixture":grip,
                                     "operations":array(op,min:1,max:128),"finishedSize":xyz,"allowance":number,
@@ -34,6 +34,7 @@ extension MacCadMCP {
         At step end check support/drive interfaces between first and second solids, tolerance in mm.
         For grip/seat use first pad, world normal from stock toward pad and minimum axial engagement in mm.
         Probe sensor anchors the ray to a body tip along the home world direction, replacing local start.
+        Set operations[].verifyEndDiameter to require a matching circular rim of the CAD body at the cut endpoint, in the stock frame.
         Study a supplied or saved setup for grip, timing, DFM and inspection. Compare up to 12 complete programs by goal.
         Contacts lists posed solid contacts. Collision checks the full motion or explicit pairs/selection, including hidden bodies,
         excluding supplied allowed contacts and using authored uncut solids. Empty allowed overrides saved contact allowances.

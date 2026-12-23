@@ -236,6 +236,10 @@ struct FactoryEditor: View {
             Text(mill ? "Tool-tip XYZ measured from the blank base." : "X is radius. Set Y to zero and Z along the spindle.").font(.caption).foregroundStyle(.secondary)
             vector("Start",c.start)
             vector("End",c.end)
+            if cut.kind != .face && cut.kind != .thread {
+                Toggle("Match end diameter to design rim",isOn:maybe(op.verifyEndDiameter,false))
+                    .help("Compare with a circular edge of the selected body at this station in the stock frame.")
+            }
             if mill { value("Cutter radius",c.radius) }
             if cut.kind == .thread { HStack { value("Pitch",maybe(c.pitch,1)); value("Depth",maybe(c.depth,0.4)) } }
             HStack { TextField("Tool",text:t.name); value("Diameter",t.diameter); value("Reach",t.reach) }
@@ -259,6 +263,7 @@ struct FactoryEditor: View {
         op.wrappedValue.probe = nil
         op.wrappedValue.cut = nil
         op.wrappedValue.tool = nil
+        op.wrappedValue.verifyEndDiameter = nil
         if name == "probe" {
             op.wrappedValue.probe = .init(start:[0,0,z+5],direction:[0,0,-1],nominal:5,tolerance:0.05)
         } else if let kind = FactoryStock.Kind(rawValue:name) {
