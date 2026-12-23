@@ -113,6 +113,11 @@
       "id": "robotics",
       "title": "Robotics and automation",
       "description": "Teach an arm to pick up a billet, check a cable run and time a complete machine cycle."
+    },
+    {
+      "id": "factory",
+      "title": "Digital Factory",
+      "description": "Center stock, cut a pocket, inspect a workpiece and turn the Argento lens barrel on Vettore."
     }
   ],
   "examples": [
@@ -9340,6 +9345,176 @@
       "media": [
         "screenshots/346-volta-industrial-robotics-cell.png",
         "videos/346-volta.mp4"
+      ]
+    },
+    {
+      "id": 347,
+      "title": "Three Jaw Centering Chuck",
+      "difficulty": "Intermediate",
+      "fileName": "347 Three Jaw Centering Chuck.maccad",
+      "tags": [
+        "Digital Factory",
+        "Machining",
+        "Chuck",
+        "Workholding"
+      ],
+      "exercise": "Change the blank diameter from 60 to 56 mm. At Clamp, all three jaws travel 12 mm instead of 10 mm.",
+      "bodyCount": 83,
+      "featureCount": 166,
+      "linkedIDs": [],
+      "collection": "factory",
+      "image": "screenshots/347-three-jaw-centering-chuck.png",
+      "thumbnail": "thumbnails/347.jpg",
+      "anchor": "347-three-jaw-centering-chuck",
+      "guide": "collections/factory.md#347-three-jaw-centering-chuck",
+      "media": [
+        "screenshots/347-three-jaw-centering-chuck.png"
+      ]
+    },
+    {
+      "id": 348,
+      "title": "Adaptive Milling Vise",
+      "difficulty": "Intermediate",
+      "fileName": "348 Adaptive Milling Vise.maccad",
+      "tags": [
+        "Digital Factory",
+        "Machining",
+        "Vise",
+        "Workholding"
+      ],
+      "exercise": "Change stock depth from 80 to 72 mm. Apply and check that both jaws travel 16 mm at Clamp.",
+      "bodyCount": 148,
+      "featureCount": 296,
+      "linkedIDs": [],
+      "collection": "factory",
+      "image": "screenshots/348-adaptive-milling-vise.png",
+      "thumbnail": "thumbnails/348.jpg",
+      "anchor": "348-adaptive-milling-vise",
+      "guide": "collections/factory.md#348-adaptive-milling-vise",
+      "media": [
+        "screenshots/348-adaptive-milling-vise.png"
+      ]
+    },
+    {
+      "id": 349,
+      "title": "Progressive Pocket Milling",
+      "difficulty": "Advanced",
+      "fileName": "349 Progressive Pocket Milling.maccad",
+      "tags": [
+        "Digital Factory",
+        "Machining",
+        "Pocket milling",
+        "Drilling"
+      ],
+      "exercise": "Scrub through Rough 3 to see the full pocket. Advance through Drill 4 and look for four through holes.",
+      "bodyCount": 168,
+      "featureCount": 336,
+      "linkedIDs": [],
+      "collection": "factory",
+      "image": "screenshots/349-progressive-pocket-milling.png",
+      "thumbnail": "thumbnails/349.jpg",
+      "anchor": "349-progressive-pocket-milling",
+      "guide": "collections/factory.md#349-progressive-pocket-milling",
+      "media": [
+        "screenshots/349-progressive-pocket-milling.png"
+      ]
+    },
+    {
+      "id": 350,
+      "title": "Twin Spindle Transfer",
+      "difficulty": "Advanced",
+      "fileName": "350 Twin Spindle Transfer.maccad",
+      "tags": [
+        "Digital Factory",
+        "Machining",
+        "Transfer",
+        "Spindle"
+      ],
+      "exercise": "Advance past the spindle handoff, then scrub backward. The stock should stay in place as its carrier changes.",
+      "bodyCount": 253,
+      "featureCount": 506,
+      "linkedIDs": [],
+      "collection": "factory",
+      "image": "screenshots/350-twin-spindle-transfer.png",
+      "thumbnail": "thumbnails/350.jpg",
+      "anchor": "350-twin-spindle-transfer",
+      "guide": "collections/factory.md#350-twin-spindle-transfer",
+      "media": [
+        "screenshots/350-twin-spindle-transfer.png"
+      ]
+    },
+    {
+      "id": 351,
+      "title": "Automatic Inspection Gauge",
+      "difficulty": "Advanced",
+      "fileName": "351 Automatic Inspection Gauge.maccad",
+      "tags": [
+        "Digital Factory",
+        "Machining",
+        "Inspection",
+        "Probing"
+      ],
+      "exercise": "Run the study. Check all six probe readings, then reduce stock diameter to 59 mm to move the side readings out of tolerance.",
+      "bodyCount": 118,
+      "featureCount": 236,
+      "linkedIDs": [],
+      "collection": "factory",
+      "image": "screenshots/351-automatic-inspection-gauge.png",
+      "thumbnail": "thumbnails/351.jpg",
+      "anchor": "351-automatic-inspection-gauge",
+      "guide": "collections/factory.md#351-automatic-inspection-gauge",
+      "media": [
+        "screenshots/351-automatic-inspection-gauge.png"
+      ]
+    },
+    {
+      "id": 352,
+      "title": "Argento Lens Barrel",
+      "difficulty": "Advanced",
+      "fileName": "352 Argento Lens Barrel.maccad",
+      "tags": [
+        "Digital Factory",
+        "Machining",
+        "Thread",
+        "Boring",
+        "Turning"
+      ],
+      "exercise": "Scrub from Face to Thread, then Finish. Compare the bored and grooved barrel with the original 60 mm billet.",
+      "bodyCount": 490,
+      "featureCount": 980,
+      "linkedIDs": [],
+      "collection": "factory",
+      "image": "screenshots/352-argento-lens-barrel.png",
+      "thumbnail": "thumbnails/352.jpg",
+      "anchor": "352-argento-lens-barrel",
+      "guide": "collections/factory.md#352-argento-lens-barrel",
+      "media": [
+        "screenshots/352-argento-lens-barrel.png"
+      ]
+    },
+    {
+      "id": 353,
+      "title": "Vettore Twin Spindle Turn Mill",
+      "difficulty": "Advanced",
+      "fileName": "353 Vettore Twin Spindle Turn Mill.maccad",
+      "tags": [
+        "Digital Factory",
+        "Machining",
+        "Turning",
+        "Robotics",
+        "Argento"
+      ],
+      "exercise": "Play the program. Pause after the bore, step through the transfer and compare the cycle with a serial schedule.",
+      "bodyCount": 1235,
+      "featureCount": 2470,
+      "linkedIDs": [],
+      "collection": "factory",
+      "image": "screenshots/353-vettore-twin-spindle-turn-mill.png",
+      "thumbnail": "thumbnails/353.jpg",
+      "anchor": "353-vettore-twin-spindle-turn-mill",
+      "guide": "collections/factory.md#353-vettore-twin-spindle-turn-mill",
+      "media": [
+        "screenshots/353-vettore-twin-spindle-turn-mill.png"
       ]
     }
   ]
