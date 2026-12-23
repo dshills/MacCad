@@ -1583,6 +1583,46 @@ Read `fit.faceMarginsMM` for all six faces. `slackMM` is the smallest margin aft
 
 Use `travel` separately to check physical interference. Both types of motion requirement need explicit `start`, `target` and `unit`. Each can include one or two [toleranced inputs](#check-motion-at-manufacturing-limits). They share the limits of four ranges and eight checks including corners.
 
+### Run a machining cycle
+
+Use `maccad_factory` in the full, `motion`, `turning` or `studies` catalog in 0.43.0. Open a disposable copy of [353 Vettore](../Examples/collections/factory.md#353-vettore-twin-spindle-turn-mill). Give the client a goal like this.
+
+> Show me the threaded barrel. Compare the programmed cycle with running every step in sequence. Tell me the earliest uncut stock contact. Leave the program unchanged.
+
+Add the document ID and current revision to each call. Times are seconds, dimensions are millimetres and volumes are cubic millimetres.
+
+| Action | Arguments and results |
+| --- | --- |
+| `inspect` | Pass `detail:true` to read the complete `setup` and scheduled `slots`. Check for `setupError` after removing geometry. Each slot has an index, station, start and end. |
+| `study` | Read the process issues, corrections, required signals, probe deviations, tool changes, grip and volume method. Pass an optional draft `setup` for a what-if check. |
+| `compare` | Send up to 12 complete programs as `candidates`. Choose `time`, `waste` or `toolChanges` as the goal. The recommended index is zero-based and absent if no option passes. Compare equivalent results and run collision separately. |
+| `contacts` | List contacts at `seconds`. Supply `selected` body IDs to restrict to contacts involving those bodies. Check for an incomplete-search reason. |
+| `collision` | Sweep a time range with optional `from` and `to`, or the full program. For exact pairs pass `pairs` with `first` and `second` body IDs. Read `status`, `hit`, `clearThroughSeconds`, `timeToleranceSeconds` and any `reason`. |
+| `seek`, `signal` | Move to `seconds`. A missing input stops the clock. Replace external inputs with `signals`, including an empty array to reset. |
+| `play`, `pause`, `close` | Play at `speed` from 0.1 to 4, pause in place or leave the preview. Inspect to read time, operations, centers, carriers, slides, signals and current volumes. |
+| `export` | Write the current workpiece to an absolute `.stl` path in its stock frame. To replace an existing file, include `overwrite:true`. Use `maccad_export_image` with `subject:"viewport"` for a picture of the complete machine. |
+| `save`, `clear` | Close playback first. Save a complete `setup` or remove it. Try `preview:true` before applying and use the resulting revision for subsequent calls. Save the document to persist it. |
+
+For a concrete comparison, duplicate the returned setup and set every operation’s `parallel` to false in the copy. Send the two setups to `compare` with goal `time`. Vettore takes 38.49 s versus 41.69 s in series. Recall **Tooling** before preview, then send these action fields in order.
+
+```json
+{"action":"seek","seconds":20.85}
+```
+
+```json
+{"action":"collision","from":0,"to":10,"budget":16384}
+```
+
+```json
+{"action":"close"}
+```
+
+The sweep uses the original uncut solids, including hidden bodies. Both contact actions accept a draft setup, `clearanceMM`, `budget` (1–65536) and `allowed` pairs. Omitting `allowed` uses the saved intentional contacts. An empty list checks those pairs too. A cutter touching the billet is an expected first contact. Treat unresolved intervals as unchecked.
+
+When building a setup, give `body` the stock body ID. Use `blank.length` with either `diameter` or both `width` and `depth`. Set the base center in `origin`, local Z in `axis` and local X in `radial`. Each operation has a name, station, duration in `seconds` and optional zero-based Robot Cell `motion`. Fixture slides also use zero-based indices. Cuts use local three-component points. Lathe paths use radius, zero and axial position. See [Program your own part](digital-factory.md#program-your-own-part) for the motion and tool conventions. Pass `resolution` from 12 to 256 sectors to seek, study or compare.
+
+[Run the seven example checks](../Tests/Acceptance/Digital-Factory.md) for a reproducible native MCP exercise.
+
 ### Rehearse a robot cell
 
 In MacCad 0.42.0 and later, use the full catalog or the `motion` tool group. In the full catalog, list `maccad_examples` with `action:"list", collection:"robotics"` and open an editable copy with `action:"open", example:346`. For the motion group, open a disposable copy by path. Read the document ID and current revision before calling `maccad_robot_cell`. Every action requires both.

@@ -2,6 +2,8 @@
 
 **Make Beautiful Things** · MacCad 0.42.0 · [Printable guide for 0.39.0 (PDF, 203 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
+**Turn a billet into a lens barrel.** [Run Vettore](digital-factory.md), rewind a cut and [compare two cycle times](digital-factory.md#compare-process-choices). Available in the 0.43.0 development build.
+
 **Teach a robot to load a machine.** [Run Volta](robot-cell.md), drag the tool to a new target and [find the first clearance shortfall](robot-cell.md#find-the-clearance-limit).
 
 **Turn a threaded shaft.** Open [Torricelli](../Examples/collections/machine-tools.md#339-torricelli), recall **Operator** and choose **Machine Controls**. [Try the handwheels, turn two shoulders and check the tool clearance](toolroom.md).

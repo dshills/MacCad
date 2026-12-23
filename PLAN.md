@@ -14,7 +14,7 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## In flight · 0.43.0
 
-- [ ] **[Digital Factory](specs/proposals/v0.43.0-digital-factory.md) (MOD-103–108).** Run Vettore from blank to inspected lens barrel. Verify the six supporting machines, stock removal, whole-machine clearance, automatic gripping, concurrent scheduling, manufacturability and comparison through both the workspace and MCP.
+- [x] **[Digital Factory](specs/proposals/v0.43.0-digital-factory.md) (MOD-103–108).** Local build 46 includes Vettore and six supporting machines. [Verification](Tests/Acceptance/Digital-Factory.md) covers the workspace, stock, collision sweeps, gripping, scheduling, tooling checks, comparison and MCP. Awaiting release.
 
 ## Open items
 
