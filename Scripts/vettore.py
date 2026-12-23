@@ -139,7 +139,7 @@ class Shop(Volta):
                           polygon=[(i*5,j*5) for i,j in ((1,1),(-1,1),(-1,-1),(1,-1))])
         self.ring("Bore liner",-81,-.5,34,black,32,axis,center)
 
-    def jaw(self, center, axis, radial, gap, grip=14, detailed=True):
+    def jaw(self, center, axis, radial, gap, grip=14, detailed=True, recessed=False):
         # Machined jaw steps. The first step provides the clamping face.
         def portion(label, start, end, near, far, width, finish):
             p=add(center,axis,(max(near,.15)+far)/2)
@@ -147,9 +147,12 @@ class Shop(Volta):
             self.span(label,add(p,radial,start),add(p,radial,end),far-near,width,finish,axis)
         portion("Soft insert",gap,gap+6,0,grip,14,PAD)
         portion("Low shoe",gap+6,gap+20,0,grip,16,silver)
-        portion("High shoe",gap+20,gap+38,0,grip+6,16,TITANIUM)
-        portion("Slide lock",gap+38,gap+47,0,grip+1,16,chrome)
-        self.bolt(add(add(center,radial,gap+30),axis,grip+6),axis,4)
+        # Keep the socket cap behind the grip plane on the turn-mill jaws so
+        # the insert can retract radially past the shoulder after roughing.
+        shoulder = grip-2.5 if recessed else grip+6
+        portion("High shoe",gap+20,gap+38,0,shoulder,16,TITANIUM)
+        portion("Slide lock",gap+38,gap+47,0,grip-.5 if recessed else grip+1,16,chrome)
+        self.bolt(add(add(center,radial,gap+30),axis,shoulder),axis,4)
         if detailed:
             self.bolt(add(add(center,radial,gap+13),axis,grip),axis,3)
             for i in range(5):

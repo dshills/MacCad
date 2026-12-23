@@ -70,7 +70,7 @@ def program(s, main, travel, z, cutting, full):
         s.step("Close door",.8,{"Door":540},wait="clear",emit="enclosed")
     if cutting:
         # Each indexed insert reaches the same bottom dead center. For boring
-        # the projecting tool tip is 60 mm left of the holder.
+        # the projecting tool tip is 70 mm left of the holder.
         passes=[
             ("Face",48,30,48,0,360,1),
             ("Turn",48,27.4,8,27.4,720,1.35),
@@ -166,7 +166,7 @@ def bed(s,main,travel,z,full):
         for i,a in enumerate(angles(3,pi/2),1):
             radial=(0,cos(a),sin(a))
             s.fixed(("Jaw " if side<0 else "Sub ")+str(i),radial,46)
-            s.jaw((x,0,z),orientation,radial,40,7,detailed=False)
+            s.jaw((x,0,z),orientation,radial,40,7,detailed=False,recessed=s.model!=350)
     if not full:
         s.fixed("Bed",DOWN,145)
         s.feet(center,0,z-270,width,340,28,.7)
@@ -205,8 +205,8 @@ def turret(s,x,z):
     for off in [-148,-88]:
         s.block("Ram ways",x+off,263,c[2]-43,23,22,334,chrome,2)
     s.fixed("Turret slide",Y,185)
-    s.block("Toolpost ram",x-118,234,c[2]+18,107,36,129,PEARL,13,True)
-    s.block("Index housing",x-112,96,c[2],76,240,93,TITANIUM,13)
+    s.block("Toolpost ram",x-124,234,c[2]+18,92,36,129,PEARL,13,True)
+    s.block("Index housing",x-115,96,c[2],72,240,93,TITANIUM,13)
     s.discs("Index barrel",c,X,[(-81,-59,62,black),(-59,-49,66,chrome)])
     s.fixed("Turret",X,132)
     s.discs("Twelve tool turret",c,X,[(-48,-41,124,steel,75),(-41,-32,128,GRAPHITE,71),
