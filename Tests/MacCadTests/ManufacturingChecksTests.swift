@@ -324,6 +324,17 @@ extension ManufacturingChecksTests {
         XCTAssertEqual(fit.maximumRadialMM,0.07,accuracy:1e-6)
         XCTAssertEqual(fit.issues.count,4)
         XCTAssertNil(fit.suggestedBoreMM)
+        // MOD-113. The exact feasible boundary must survive roundoff in the
+        // measured offset. Reusing a land must not reuse another case's limits.
+        var boundary = limits
+        boundary.minimumEngagementMM = 5
+        boundary.maximumPlayMM = 0.08
+        var loose = boundary
+        loose.positionMM = 0
+        let batch = try JournalReview.inspect([boundary,loose,limits],bodies:[sleeve,pin])
+        XCTAssertEqual(try XCTUnwrap(batch[0].suggestedBoreMM),8.08,accuracy:1e-7)
+        XCTAssertTrue(batch[1].issues.isEmpty)
+        XCTAssertEqual(batch[2].issues,fit.issues)
         var job = FactoryProgram(body:pin.id,blank:.init(diameter:12,length:5),origin:.zero,
                                  operations:[.init(name:"Journal",station:"Turn",seconds:1,
                                                    cut:.init(kind:.turn,start:[4,0,0],end:[4,0,5]))])

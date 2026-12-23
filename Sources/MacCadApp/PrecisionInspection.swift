@@ -29,22 +29,29 @@ enum PrecisionInspection {
     struct Catalog: Sendable {
         let rims: [Reference]
         let planes: [Reference]
-        init(_ mesh: DisplayMesh) {
+        static func completeRims(_ mesh: DisplayMesh) -> [Reference] {
             let circular = Set(mesh.circularEdges.map(\.key))
             var complete = Set<UInt32>()
             for edge in mesh.edges where circular.contains(edge.key) {
-                var first: Point?, last: Point?
-                mesh.forEachDisplaySegment(of: edge) { start, end in
-                    if first == nil { first = start }
-                    last = end
-                }
-                if let first, let last, simd_distance(first, last) < 1e-7 { complete.insert(edge.key) }
+                let first, last: Point
+                if edge.displayIndices.count >= 2 {
+                    let indices = mesh.edgeDisplayIndices[edge.displayIndices]
+                    first = mesh.vertices[Int(indices[indices.startIndex])].position
+                    last = mesh.vertices[Int(indices[indices.endIndex-1])].position
+                } else if edge.points.count >= 2 {
+                    first = mesh.edgePoints[edge.points.lowerBound]
+                    last = mesh.edgePoints[edge.points.upperBound-1]
+                } else { continue }
+                if simd_distance(first, last) < 1e-7 { complete.insert(edge.key) }
             }
-            rims = mesh.circularEdges.compactMap { edge in
+            return mesh.circularEdges.compactMap { edge in
                 guard complete.contains(edge.key), let name = mesh.edgeReferences[edge.key] else { return nil }
                 return Reference(id:name, ordinal:edge.key, centerMM:mesh.worldPoint(edge.center),
                                  direction:edge.normal, diameterMM:edge.radius * 2)
             }.sorted { $0.ordinal < $1.ordinal }
+        }
+        init(_ mesh: DisplayMesh) {
+            rims = Self.completeRims(mesh)
             var found = [UInt32:Reference]()
             for (index, key) in mesh.faceKeys.enumerated() where mesh.planarFaceKeys.contains(key) && found[key] == nil {
                 guard let name = mesh.faceReferences[key] else { continue }
@@ -528,7 +535,7 @@ enum JournalReview {
 
     static func lands(_ mesh: DisplayMesh) -> [Land] {
         guard !mesh.cylindricalFaceKeys.isEmpty else { return [] }
-        let rims = PrecisionInspection.Catalog(mesh).rims
+        let rims = PrecisionInspection.Catalog.completeRims(mesh)
         var faces = [UInt32:[Int]]()
         for (i,k) in mesh.faceKeys.enumerated() where mesh.cylindricalFaceKeys.contains(k) {
             for j in 0..<3 { faces[k,default:[]].append(Int(mesh.indices[i*3+j])) }
@@ -564,15 +571,36 @@ enum JournalReview {
         return results
     }
 
+    /// Share geometry across tolerance cases, never across model revisions.
+    static func inspect(_ requests: [Limits], bodies: [EvaluatedBody]) throws -> [Result] {
+        var cache = [CADID:[Land]]()
+        return try requests.map { limits in
+            try Task.checkCancellation()
+            return try inspect(limits) { id in
+                if let cached = cache[id] { return cached }
+                guard let body = bodies.first(where:{ $0.id == id }) else { return nil }
+                let measured = lands(body.scene.mesh)
+                cache[id] = measured
+                return measured
+            }
+        }
+    }
+
     static func inspect(_ limits: Limits, bodies: [EvaluatedBody]) throws -> Result {
+        try inspect(limits) { id in
+            bodies.first(where:{ $0.id == id }).map { lands($0.scene.mesh) }
+        }
+    }
+
+    private static func inspect(_ limits: Limits, resolve: (CADID) -> [Land]?) throws -> Result {
         guard limits.pin != limits.sleeve,
-              let a = bodies.first(where:{$0.id == limits.pin}), let b = bodies.first(where:{$0.id == limits.sleeve}),
               [limits.pinToleranceMM,limits.boreToleranceMM,limits.positionMM,limits.minimumEngagementMM,limits.maximumPlayMM]
-                .allSatisfy({ (0...10000).contains($0) }) else {
+                .allSatisfy({ (0...10000).contains($0) }),
+              let a = resolve(limits.pin), let b = resolve(limits.sleeve) else {
             throw MCPFailure("Choose a separate pin and sleeve and nonnegative limits in millimeters.")
         }
-        let outside = lands(a.scene.mesh).filter { !$0.inward }
-        let holes = lands(b.scene.mesh).filter(\.inward)
+        let outside = a.filter { !$0.inward }
+        let holes = b.filter(\.inward)
         var best: (Land,Land,Double,Double)?
         for pin in outside {
             for hole in holes {
@@ -603,10 +631,11 @@ enum JournalReview {
         if high > limits.maximumPlayMM+1e-7 { issues.append("High-side radial play exceeds the requested limit.") }
         if engagement < limits.minimumEngagementMM-1e-7 { issues.append("Insufficient engagement. Extend the bearing land or reseat the sleeve.") }
         let adjust = low < -1e-7 || high > limits.maximumPlayMM+1e-7
-        if adjust && 2*loss > limits.maximumPlayMM+1e-7 { issues.append("No nominal bore can meet both limits at this tolerance budget.") }
+        let feasible = 2*loss <= limits.maximumPlayMM+1e-7
+        if adjust && !feasible { issues.append("No nominal bore can meet both limits at this tolerance budget.") }
         return .init(limits:limits,pinMM:pin,boreMM:bore,offsetMM:offset,engagementMM:engagement,
                      minimumRadialMM:low,maximumRadialMM:high,issues:issues,
-                     suggestedBoreMM:adjust && 2*loss <= limits.maximumPlayMM ? pin+limits.maximumPlayMM : nil)
+                     suggestedBoreMM:adjust && feasible ? pin+limits.maximumPlayMM : nil)
     }
 }
 
@@ -657,7 +686,7 @@ struct ShopImpact: Encodable, Sendable {
         }
         func diameters(_ scene: SolidScene?) -> [Double] {
             guard let scene else { return [] }
-            return Set(PrecisionInspection.Catalog(scene.mesh).rims.compactMap(\.diameterMM)).sorted()
+            return Set(PrecisionInspection.Catalog.completeRims(scene.mesh).compactMap(\.diameterMM)).sorted()
         }
         return Set(before.keys).union(after.keys).sorted().compactMap { id in
             let x = before[id], y = after[id]

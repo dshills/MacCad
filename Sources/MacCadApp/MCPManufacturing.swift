@@ -69,12 +69,10 @@ extension MacCadMCP {
             let fitOnly: Bool = try args.optional("fitOnly") ?? false
             guard !fitOnly || !fits.isEmpty else { throw MCPFailure("Choose a fit to review.") }
             let settings = try manufacturingSettings(args)
-            try settings.validate()
             let geometry = doc.geometry
             var response = source.details
             let measurements = try await Task.detached(priority:.userInitiated) {
-                let bodies = model.assembledBodies
-                return try fits.map { try JournalReview.inspect($0,bodies:bodies) }
+                try JournalReview.inspect(fits,bodies:model.assembledBodies)
             }.value
             response["fits"] = try json(measurements)
             response["revision"] = revision
@@ -92,12 +90,12 @@ extension MacCadMCP {
                 acceptable = acceptable && report.isComplete && report.findings.isEmpty
             }
             if base.evaluationID != model.evaluationID {
-                if let baseline = try? fits.map({ try JournalReview.inspect($0,bodies:base.assembledBodies) }) {
-                    response["baselineFits"] = try json(baseline)
-                } else { response["baselineUnavailable"] = true }
-                let impact = await Task.detached(priority:.userInitiated) {
-                    ShopImpact.changes(from:base,to:model)
+                let (baseline,impact) = await Task.detached(priority:.userInitiated) {
+                    let original = try? JournalReview.inspect(fits,bodies:base.assembledBodies)
+                    return (original,ShopImpact.changes(from:base,to:model))
                 }.value
+                if let baseline { response["baselineFits"] = try json(baseline) }
+                else { response["baselineUnavailable"] = true }
                 response["impact"] = try json(impact)
             }
             try source.validate()

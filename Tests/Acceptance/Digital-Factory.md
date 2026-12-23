@@ -76,3 +76,12 @@ python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-falco-pro.py --
 | MOD-116 | Confirm a temporary variation leaves the revision unchanged, apply the tight bore on a copy, review the proposed correction, restore and reopen. Inspect all five PDFs and the local-frame STL exports. |
 
 Verify seven parked rotor positions, all pairs involving the pivot hardware and motor/skid screws, and the carrier displacement ratio at 4 and 5.2 N. This scope excludes full-aircraft certification, continuous blade clearance and machine-specific fixture or tool-motion verification.
+
+### Regression checks for changing stock
+
+- **MOD-107/109** · Run a Ø2 mm cutter along a diagonal outside a block corner and through the center of a Ø4 mm pilot. Both should report a miss. A sweep crossing the wall must remain valid.
+- **MOD-110** · Stop a grip check one second into a two-second pass. Reverse the cutting direction. The same pad must report 0 mm and 1 mm of engagement respectively.
+- **MOD-112** · Check a stationary pad at several times, then withdraw it. Preserve every hit time while reusing the unchanged measurement. In a rotated tube, check the exact requested radial gap. Compare hits, distances and overlap volumes independently of the number of kernel probes.
+- **MOD-113** · Submit different limits for the same pin and sleeve in one review. Check the exact feasible boundary and an infeasible case in the same batch.
+
+For a repeatable comparison on 355, use a fresh headless MCP host for each build, open a disposable copy and warm each request once. Run `factory` with `action=stockContacts` on all hardware from 0 to 8 seconds at five samples and zero clearance. The local Debug comparison against `e610385e` returned the same 23 hits with 38 instead of 180 exact probes. Median request time across three alternating runs fell from 858 to 136 ms. These timings cover sampled checks on this machine only.
