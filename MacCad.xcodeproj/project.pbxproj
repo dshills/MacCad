@@ -527,9 +527,12 @@
 		3C45AB170000000000000042 /* ComponentLibraryStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C45AB170000000000000041 /* ComponentLibraryStoreTests.swift */; };
 		3C45AB170000000000000052 /* PartLibraryGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C45AB170000000000000051 /* PartLibraryGeometryTests.swift */; };
 		5D505C170000000000000012 /* PartsList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D505C170000000000000011 /* PartsList.swift */; };
+		A8D84AEA2A8326081753A5B9 /* Procurement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57E7DAB65DEA4E56483D4E65 /* Procurement.swift */; };
 		5D505C170000000000000022 /* PartsListCSV.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D505C170000000000000021 /* PartsListCSV.swift */; };
+		546661082BEB53E0C6C92FF0 /* ProcurementCSV.swift in Sources */ = {isa = PBXBuildFile; fileRef = 013894DEBD306A1B2CF34C86 /* ProcurementCSV.swift */; };
 		5D505C170000000000000032 /* PartsListPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D505C170000000000000031 /* PartsListPanel.swift */; };
 		5D505C170000000000000042 /* PartsListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D505C170000000000000041 /* PartsListTests.swift */; };
+		62F7855FA783AF4ECF29B882 /* ProcurementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21F6F1D7BDB29AEFF7366554 /* ProcurementTests.swift */; };
 		5D505C170000000000000052 /* PartsListCSVTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D505C170000000000000051 /* PartsListCSVTests.swift */; };
 		19E46A170000000000000012 /* SavedCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000011 /* SavedCameraView.swift */; };
 		19E46A170000000000000022 /* SavedCameraViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000021 /* SavedCameraViews.swift */; };
@@ -1181,9 +1184,12 @@
 		3C45AB170000000000000041 /* ComponentLibraryStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComponentLibraryStoreTests.swift; sourceTree = "<group>"; };
 		3C45AB170000000000000051 /* PartLibraryGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartLibraryGeometryTests.swift; sourceTree = "<group>"; };
 		5D505C170000000000000011 /* PartsList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartsList.swift; sourceTree = "<group>"; };
+		57E7DAB65DEA4E56483D4E65 /* Procurement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Procurement.swift; sourceTree = "<group>"; };
 		5D505C170000000000000021 /* PartsListCSV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartsListCSV.swift; sourceTree = "<group>"; };
+		013894DEBD306A1B2CF34C86 /* ProcurementCSV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcurementCSV.swift; sourceTree = "<group>"; };
 		5D505C170000000000000031 /* PartsListPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartsListPanel.swift; sourceTree = "<group>"; };
 		5D505C170000000000000041 /* PartsListTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartsListTests.swift; sourceTree = "<group>"; };
+		21F6F1D7BDB29AEFF7366554 /* ProcurementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcurementTests.swift; sourceTree = "<group>"; };
 		5D505C170000000000000051 /* PartsListCSVTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartsListCSVTests.swift; sourceTree = "<group>"; };
 		19E46A170000000000000011 /* SavedCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedCameraView.swift; sourceTree = "<group>"; };
 		19E46A170000000000000021 /* SavedCameraViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedCameraViews.swift; sourceTree = "<group>"; };
@@ -1288,6 +1294,7 @@
 				4258C90A793F7FEA5F57C9A8 /* NativePackage.swift */,
 				3C45AB170000000000000031 /* ComponentLibraryStore.swift */,
 				5D505C170000000000000021 /* PartsListCSV.swift */,
+				013894DEBD306A1B2CF34C86 /* ProcurementCSV.swift */,
 				ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */,
 				0005D97BAA15498599640498 /* DesignHistoryStore.swift */,
 				8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */,
@@ -1425,6 +1432,7 @@
 				B47E677002ED48838DB21001 /* NativeInsertionTests.swift */,
 				5D505C170000000000000051 /* PartsListCSVTests.swift */,
 				5D505C170000000000000041 /* PartsListTests.swift */,
+				21F6F1D7BDB29AEFF7366554 /* ProcurementTests.swift */,
 				19E46A170000000000000091 /* ImageExportWorkflowTests.swift */,
 				19E46A170000000000000081 /* SketchPNGTests.swift */,
 				19E46A170000000000000071 /* ViewportPNGTests.swift */,
@@ -1568,6 +1576,7 @@
 				396369579A004A8A80BCFAD3 /* WritingBank.swift */,
 				3076A1CC3F02469EB59F82F9 /* ThreadCoupon.swift */,
 				5D505C170000000000000011 /* PartsList.swift */,
+				57E7DAB65DEA4E56483D4E65 /* Procurement.swift */,
 				19E46A170000000000000011 /* SavedCameraView.swift */,
 				A5C108A50000000000000003 /* ManufacturingCorrectionPreview.swift */,
 				F110A7101C23400000000001 /* FittedPartGeometry.swift */,
@@ -2595,6 +2604,7 @@
 				E9BB1895756549C99B04153B /* WritingBank.swift in Sources */,
 				B633F21E10DA4C5BA08D6580 /* ThreadCoupon.swift in Sources */,
 				5D505C170000000000000012 /* PartsList.swift in Sources */,
+				A8D84AEA2A8326081753A5B9 /* Procurement.swift in Sources */,
 				19E46A170000000000000012 /* SavedCameraView.swift in Sources */,
 				A5C108A50000000000000004 /* ManufacturingCorrectionPreview.swift in Sources */,
 				F110A7101C23400000000002 /* FittedPartGeometry.swift in Sources */,
@@ -2758,6 +2768,7 @@
 				B47E677002ED48838DB21002 /* NativeInsertionTests.swift in Sources */,
 				5D505C170000000000000052 /* PartsListCSVTests.swift in Sources */,
 				5D505C170000000000000042 /* PartsListTests.swift in Sources */,
+				62F7855FA783AF4ECF29B882 /* ProcurementTests.swift in Sources */,
 				19E46A170000000000000092 /* ImageExportWorkflowTests.swift in Sources */,
 				19E46A170000000000000082 /* SketchPNGTests.swift in Sources */,
 				19E46A170000000000000072 /* ViewportPNGTests.swift in Sources */,
@@ -2852,6 +2863,7 @@
 				9692D13D823160CF07B348BE /* NativePackage.swift in Sources */,
 				3C45AB170000000000000032 /* ComponentLibraryStore.swift in Sources */,
 				5D505C170000000000000022 /* PartsListCSV.swift in Sources */,
+				546661082BEB53E0C6C92FF0 /* ProcurementCSV.swift in Sources */,
 				2DEE3FC16A720AC1FDA0BB1D /* RecoveryStore.swift in Sources */,
 				40027B1FBF8A4A90AB86893E /* DesignHistoryStore.swift in Sources */,
 				30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */,

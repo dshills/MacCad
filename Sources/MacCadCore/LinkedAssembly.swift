@@ -163,6 +163,7 @@ extension PartPackage {
                 throw SketchError.invalid("The source lost a solid. Restore it, replace the occurrence explicitly or detach the accepted version.")
             }
             var records = [ImportedPart](), outputs = [FeatureOutput]()
+            var purchaseGroups = [String:String]()
             for body in incoming {
                 guard let sourceRecord = sourceRecords[body.id], let path = paths[body.id] else { throw SketchError.invalid("A source solid is unavailable.") }
                 let previous = localBySource[body.id]
@@ -178,10 +179,12 @@ extension PartPackage {
                     if record.name == previous?.instanceNames.last { record.name = sourceRecord.name }
                     record.appearance = sourceRecord.appearance
                     record.densityKgM3 = sourceRecord.densityKgM3
+                    record.procurement = sourceRecord.procurement?.copied(remapping: &purchaseGroups)
                     result.manifest.bodies[position] = record
                 } else {
                     result.manifest.bodies.append(BodyRecord(id: local, name: sourceRecord.name, visible: sourceRecord.visible,
-                                                              appearance: sourceRecord.appearance, densityKgM3: sourceRecord.densityKgM3))
+                                                              appearance: sourceRecord.appearance, densityKgM3: sourceRecord.densityKgM3,
+                                                              procurement: sourceRecord.procurement?.copied(remapping: &purchaseGroups)))
                 }
             }
             feature.parameters = .importSTEP(label, records)

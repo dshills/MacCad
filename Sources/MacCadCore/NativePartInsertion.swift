@@ -516,6 +516,7 @@ public struct NativePartInsertion: Sendable {
     private func copiedBodyRecords() -> [BodyRecord] {
         let selectedBodies = Set(features.flatMap { $0.outputs.map(\.bodyId) })
         var names = Set(destination.package.manifest.bodies.map(\.name))
+        var groups = [String:String]()
         return source.package.manifest.bodies.compactMap { original in
             guard selectedBodies.contains(original.id), let id = bodyIDs[original.id] else { return nil }
             var name = original.name
@@ -526,7 +527,7 @@ public struct NativePartInsertion: Sendable {
                 copy += 1
             }
             return BodyRecord(id: id, name: name, visible: original.visible, appearance: original.appearance,
-                              densityKgM3: original.densityKgM3)
+                              densityKgM3: original.densityKgM3, procurement: original.procurement?.copied(remapping: &groups))
         }
     }
 

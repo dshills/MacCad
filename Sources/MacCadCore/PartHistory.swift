@@ -1312,6 +1312,10 @@ public final class PartHistory {
         try commitMetadata { $0.setBodyAppearance(appearance, for: ids) }
     }
 
+    public func setProcurement(_ info: PartProcurement?, for ids: Set<CADID>) throws -> Bool {
+        try commitMetadata { try $0.setProcurement(info, for: ids) }
+    }
+
     /// Assign or clear a physical density without rebuilding solid geometry.
     public func setBodyDensity(_ densityKgM3: Double?, for ids: Set<CADID>) throws -> Bool {
         try commitMetadata { try $0.setBodyDensity(densityKgM3, for: ids) }

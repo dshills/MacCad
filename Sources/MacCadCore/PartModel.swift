@@ -3987,9 +3987,11 @@ public struct BodyRecord: Identifiable, Codable, Equatable, Sendable {
     }
     /// Physical density is independent of the visual finish. Absent means unassigned.
     public var densityKgM3: Double?
+    public var procurement: PartProcurement?
 
     public init(id: CADID, name: String, visible: Bool = true, appearance: BodyAppearancePreset = .default,
-                densityKgM3: Double? = nil) {
+                densityKgM3: Double? = nil, procurement: PartProcurement? = nil) {
+        self.procurement = procurement
         self.id = id; self.name = name; self.visible = visible; self.appearance = appearance
         self.densityKgM3 = densityKgM3
     }
@@ -4000,12 +4002,13 @@ public struct BodyRecord: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
-    private static let allowedKeys: Set<String> = ["id", "name", "visible", "appearance", "densityKgM3", "faceFinishes"]
+    private static let allowedKeys: Set<String> = ["id", "name", "visible", "appearance", "densityKgM3", "faceFinishes", "procurement"]
 
     public init(from decoder: Decoder) throws {
         let o = try decoder.wireContainer(requiring: Self.allowedKeys)
         self.init(id: try o.get("id"), name: try o.get("name"), visible: try o.get("visible"),
                   appearance: try o.get("appearance", default: .default), densityKgM3: try o.getPresent("densityKgM3"))
+        procurement = try o.getPresent("procurement")
         faceFinishes = try o.get("faceFinishes", default: [:])
         try validateFaceFinishes()
         try Self.validateDensity(densityKgM3)
@@ -4015,6 +4018,8 @@ public struct BodyRecord: Identifiable, Codable, Equatable, Sendable {
         try validateFaceFinishes()
         try Self.validateDensity(densityKgM3)
         var o = encoder.container(keyedBy: WireKey.self)
+        try procurement?.validate()
+        try o.encodeIfPresent(procurement, forKey: "procurement")
         if !faceFinishes.isEmpty { try o.encode(faceFinishes, forKey: "faceFinishes") }
         try o.encode(id, forKey: "id"); try o.encode(name, forKey: "name"); try o.encode(visible, forKey: "visible")
         try o.encodeIfNotDefault(appearance, default: .default, forKey: "appearance")

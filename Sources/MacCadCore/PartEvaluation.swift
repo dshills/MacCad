@@ -235,6 +235,25 @@ public struct PartEvaluation: Sendable {
         return updateActiveBodies([id], field: \.faceFinishes, value: body.faceFinishes)
     }
     mutating func setBodyAppearance(_ appearance: BodyAppearancePreset, for ids: Set<CADID>) -> Bool { updateActiveBodies(ids, field: \.appearance, value: appearance) }
+    mutating func setProcurement(_ value: PartProcurement?, for ids: Set<CADID>) throws -> Bool {
+        try value?.validate()
+        guard !ids.isEmpty, ids.allSatisfy({ active[$0] != nil }) else {
+            throw SketchError.invalid("Choose active bodies for the order.")
+        }
+        // Updating the price of a row representing several casters must not
+        // turn all of their individual solids into independent purchases.
+        var changed = false
+        for index in package.manifest.bodies.indices where ids.contains(package.manifest.bodies[index].id) {
+            let old = package.manifest.bodies[index].procurement
+            var next = value
+            if value?.source == .buy, value?.group == nil { next?.group = old?.group }
+            if next != old {
+                package.manifest.bodies[index].procurement = next
+                changed = true
+            }
+        }
+        return changed
+    }
     mutating func setBodyDensity(_ densityKgM3: Double?, for ids: Set<CADID>) throws -> Bool {
         try BodyRecord.validateDensity(densityKgM3)
         return updateActiveBodies(ids, field: \.densityKgM3, value: densityKgM3)
@@ -3000,7 +3019,8 @@ public struct PartEvaluator: Sendable {
                 }
                 let name = initialName ?? "Body \(result.package.manifest.bodies.count + records.count + 1)"
                 records.append(BodyRecord(id: output.bodyId, name: name, appearance: sourceRecord?.appearance ?? .default,
-                                          densityKgM3: sourceRecord?.densityKgM3))
+                                          densityKgM3: sourceRecord?.densityKgM3,
+                                          procurement: sourceRecord?.procurement?.group == nil ? sourceRecord?.procurement : nil))
             }
             return output.bodyId
         }
