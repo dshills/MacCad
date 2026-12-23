@@ -112,7 +112,7 @@ class Shop(Volta):
 
     def cylinder(self, start=O, axis=Z):
         self.fixed("Stock",axis,94)
-        self.ring("Barrel blank",0,50,30,RAW,axis=axis,base=start)
+        self.ring("Barrel blank",0,50,30,RAW,23 if self.model in (352,353) else 0,axis, start)
         self.center = add(start,axis,25)
 
     def bearing(self, center, axis, compact=False):
@@ -145,7 +145,11 @@ class Shop(Volta):
             p=add(center,axis,(max(near,.15)+far)/2)
             near=max(.15,near)
             self.span(label,add(p,radial,start),add(p,radial,end),far-near,width,finish,axis)
-        portion("Soft insert",gap,gap+6,0,grip,14,PAD)
+        # The pickup clears the threaded lip and the groove. Only 37.25–42.75 is gripped.
+        pickup = recessed and axis == (-1,0,0)
+        if pickup:
+            grip = 12.75
+        portion("Soft insert",gap,gap+6,7.25 if pickup else 0,grip,14,PAD)
         portion("Low shoe",gap+6,gap+20,0,grip,16,silver)
         # Keep the socket cap behind the grip plane on the turn-mill jaws so
         # the insert can retract radially past the shoulder after roughing.

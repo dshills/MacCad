@@ -103,6 +103,9 @@ if __name__ == "__main__":
     model = json.loads(saved[0])
     assert model == json.loads(json.dumps(construct())), "Regenerate the shade from Argento and the saved barrel setup"
     with temp_client(args.executable,name="Argento shade",isolate_home=True) as (client,tmp):
+        with DocSession.open_copy(client,EXAMPLES/BARREL,tmp) as machine:
+            live = machine.edit("factory",action="inspect",detail=True)["setup"]
+            assert json.loads(json.dumps(construct(live))) == model, "MCP profile differs from the installed shade"
         with DocSession.open_copy(client,EXAMPLES/MODEL,tmp) as doc:
             verify(doc,model,args.renders)
     assert saved == [p.read_bytes() for p in sources]

@@ -11,7 +11,7 @@ from argento import MODEL as CAMERA, champagne, lens
 from maccad_mcp import EXAMPLES
 
 MODEL = "354 Argento Close Focus Shade.maccad"
-BARREL = "352 Argento Lens Barrel.maccad"
+BARREL = "353 Vettore Twin Spindle Turn Mill.maccad"
 NS = UUID("460b013a-fc30-49be-be21-070538caacec")
 
 
@@ -35,8 +35,10 @@ def sleeve(setup):
     pitch = thread["pitch"]
     root = lip - thread["depth"]
     turns = round((d-c)/pitch)
-    assert cuts["Finish"]["end"][0] == outside and c == cuts["Lip"]["end"][2]
-    assert d == c + turns*pitch and bore < min(root,groove)
+    if not (cuts["Finish"]["end"][0] == outside and c == cuts["Lip"]["end"][2]
+            and 0 < a < b-.5 and b < c < d < face and d == c + turns*pitch
+            and bore < root < lip <= outside and bore < groove < outside-.25):
+        raise ValueError("Expected Vettore's cylindrical shade with a separate band groove and whole thread turns")
     points = [(bore,0),(outside,0),(outside,a),(groove,a),(groove,b),(outside,b),
               (outside,c),(root,c)]
     for i in range(turns):
@@ -47,10 +49,11 @@ def sleeve(setup):
     return points
 
 
-def construct():
+def construct(setup=None):
     original = json.loads((EXAMPLES/CAMERA/"manifest.json").read_bytes())
-    rig = json.loads((EXAMPLES/BARREL/"manifest.json").read_bytes())
-    turned = sleeve(rig["factory"])
+    if setup is None:
+        setup = json.loads((EXAMPLES/BARREL/"manifest.json").read_bytes())["factory"]
+    turned = sleeve(setup)
     original["documentId"] = str(NS)
     identities = original["parameterIdentities"]
     for name,value in (("pilot_diameter",47.9),("shade_lift",0)):
@@ -139,8 +142,10 @@ def construct():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output",type=Path)
-    folder = parser.parse_args().output
-    doc = construct()
+    parser.add_argument("--inspect",type=Path,help="JSON result of maccad_factory inspect with detail=true")
+    args = parser.parse_args()
+    folder = args.output
+    doc = construct(json.loads(args.inspect.read_bytes())["setup"] if args.inspect else None)
     folder.mkdir()
     (folder/"manifest.json").write_text(json.dumps(doc,ensure_ascii=False,separators=(",",":"),sort_keys=True)+"\n")
     print(len(doc["bodies"]),"bodies",len(doc["features"]),"features")

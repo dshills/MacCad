@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MOD-103…108. Verify saved Digital Factory programs using an isolated native host."""
+"""MOD-103…110. Verify saved Digital Factory programs using an isolated native host."""
 import argparse
 from copy import deepcopy
 import json
@@ -9,6 +9,23 @@ import struct
 import time
 
 from maccad_mcp import DocSession, decode_png, temp_client
+
+
+def check_shade(binary, volume):
+    """Verify AS-48 against actual exported vertices, including the helical flank phase."""
+    assert abs(volume-24890.0335612744) < 1e-6
+    stations = set()
+    for record in struct.iter_unpack("<12fH",binary[84:]):
+        for i in (3,6,9):
+            x,y,z = record[i:i+3]
+            r = math.hypot(x,y)
+            assert -1e-5 <= z <= 48.00001 and 23.99999 <= r <= 27.40001
+            if 43.0001 < z < 46.9999 and r > 24.01:
+                phase = abs(math.remainder(z-47-math.atan2(y,x)/math.tau,1))
+                assert abs(r-(26.4-.45*min(1,max(0,(.4375-phase)/.375)))) < 1e-4
+            stations.add((round(z,3),round(r,3)))
+    for station in [(0,24),(0,27.4),(35,26),(37,26),(43,27.4),(47,26.4),(48,26.4),(48,24)]:
+        assert station in stations, station
 
 
 def exercise(doc, n, folder, renders, model, deep):
@@ -38,7 +55,7 @@ def exercise(doc, n, folder, renders, model, deep):
         assert check["status"] == "contact", check
         hit = check["hit"]
         assert setup["body"] in (hit["first"], hit["second"])
-        expected = {349: 0.55, 352: 1.699, 353: 6.459}[n]
+        expected = {349: 0.55, 352: 1.65, 353: 6.41}[n]
         assert abs(hit["seconds"]-expected) <= 0.002, hit
         print(f'First uncut stock contact at {hit["seconds"]:.4f} s')
     else:
@@ -94,18 +111,49 @@ def exercise(doc, n, folder, renders, model, deep):
         failure = factory("study", setup=setup)
         assert not failure["acceptable"] and sum(not p["passed"] for p in failure["study"]["readings"]) == 4
     elif n in (352, 353):
-        assert abs(study["wasteMM3"]-116481.64) < 0.05
+        assert abs(study["wasteMM3"]-33386.51) < 0.05
+        assert len(study["connections"]) == (49 if n == 353 else 37)
+        assert all(c["passed"] for c in study["connections"])
+        # MOD-109/110. An unchanged schedule is insufficient evidence of a usable setup.
+        draft = deepcopy(setup)
+        draft["blank"].pop("insideDiameter")
+        no_pilot = factory("study", setup=draft)["study"]
+        assert "pilot" in {i["code"] for i in no_pilot["issues"]}
+        short = deepcopy(setup)
+        pickup = next(op for op in short["operations"] if op["name"] == "Sub clamp")
+        for row in pickup["interfaces"]:
+            if row["kind"] == "grip":
+                row["engagement"] = 6
+        bad = factory("study", setup=short)
+        assert not bad["acceptable"] and [x["code"] for x in bad["study"]["issues"]] == ["grip"]*3
+        assert all(abs(x["engagementMM"]-5.5)<1e-6 for x in bad["study"]["connections"] if not x["passed"])
+        assert factory("compare",candidates=[short,setup],goal="time")["recommended"] == 1
         if deep:
             # Against the raw stock only. Never store these extra exemptions in the program.
             interfaces = [dict(first=setup["body"], second=b["id"]) for b in model["bodies"]
-                          if b["name"].split(" · ")[0] in {"Carbide insert", "Insert nose", "Boring bar",
-                                                           "Boring insert", "Optical probe"}
+                          if b["name"].split(" · ")[0] in {
+                              "Positive relief flank", "Honed cutting edge", "Chipbreaker valley", "Rake land",
+                              "Pressed island", "Carbide shim", "Grooving blade", "Grooving insert", "Groove edge",
+                              "Boring insert", "Boring bar", "Outfeed front shoe", "Outfeed rear shoe"}
+                          or b["name"].startswith(("Screw counter","Insert lock"))
                           or b["name"] in {"Soft insert · 4", "Soft insert · 5", "Soft insert · 6"}]
-            assert len(interfaces) == (20 if n == 353 else 17)
-            clearance = factory("collision", budget=65536, allowed=setup["contacts"]+interfaces)["collision"]
-            assert clearance["status"] == "clear", clearance
-            assert math.isclose(clearance["clearThroughSeconds"], duration)
-            print(f'{n}: {clearance["probes"]} probes clear with {len(interfaces)} extra stock pairs excluded')
+            # Bound work per call. Each window includes both endpoints, including
+            # the handoff. Never skip an interval even if a search exceeds budget.
+            windows = [(0, duration)]
+            probes = 0
+            while windows:
+                start, end = windows.pop()
+                check = factory("collision", budget=65536, allowed=setup["contacts"]+interfaces,
+                                **{"from": start, "to": end})["collision"]
+                if (check["status"] == "unresolved" and end-start > 0.25
+                        and "limit" in check.get("reason","").lower()):
+                    mid = (start+end)/2
+                    windows.extend([(mid,end),(start,mid)])
+                    continue
+                assert check["status"] == "clear", check
+                assert math.isclose(check["clearThroughSeconds"], end)
+                probes += check["probes"]
+            print(f'{n}: {probes} probes clear with {len(interfaces)} extra stock pairs excluded')
         if n == 353:
             serial = deepcopy(setup)
             for step in serial["operations"]:
@@ -127,6 +175,10 @@ def exercise(doc, n, folder, renders, model, deep):
         factory("export", path=str(stl))
         binary = stl.read_bytes()
         assert len(binary) == 84+50*struct.unpack_from("<I", binary, 80)[0] > 84
+        if n in (352,353):
+            check_shade(binary, study["remainingMM3"])
+            reference = Path(__file__).resolve().parents[1]/"Examples/drawings/354-argento-shade.stl"
+            assert binary == reference.read_bytes(), "Stock differs from the distributed AS-48 mesh"
         if n == 353 and (folder/"352.stl").exists():
             assert binary == (folder/"352.stl").read_bytes()
         print(f'{n}: {duration:.2f} s, {study["wasteMM3"]:.2f} mm³ removed, {len(binary)} STL bytes')
@@ -158,8 +210,9 @@ if __name__ == "__main__":
     with temp_client(args.executable.resolve(), name="Factory Gallery", isolate_home=True) as (client, _):
         assert "maccad_factory" in client.tool_names()
         gallery = client.call("examples", action="list", collection="factory")
-        assert sorted(item["id"] for item in gallery["examples"]) == list(range(347, 354))
-        decode_png(client.call_with_content("examples", action="read", example=353, image=True), strict=True)
+        assert sorted(item["id"] for item in gallery["examples"]) == list(range(347, 355))
+        for example in (294,339,352,353,354):
+            decode_png(client.call_with_content("examples", action="read", example=example, image=True), strict=True)
     with temp_client(args.executable.resolve(), "--mcp-tools", "motion", name="Factory", isolate_home=True, timeout=900 if args.deep else 300) as (client, tmp):
         assert "maccad_factory" in client.tool_names()
         for code in args.models:
@@ -168,5 +221,19 @@ if __name__ == "__main__":
             print("Checking", source.stem, flush=True)
             with DocSession.open_copy(client, source, tmp) as document:
                 exercise(document, code, tmp, args.renders.resolve() if args.renders else None, json.loads(original), args.deep)
+            if code == 353:
+                # Displace the entire station without changing its programmed ray.
+                data = json.loads(original)
+                for j,b in enumerate(data["bodies"]):
+                    if b["name"].startswith(("Inspection pedestal","Laser housing","Optical probe")):
+                        for station in data["features"][2*j]["parameters"]["path"]["_0"]["stations"]:
+                            station["point"][1] += 10
+                shifted = tmp/"Gauge shift.maccad"
+                shifted.mkdir()
+                (shifted/"manifest.json").write_text(json.dumps(data))
+                with DocSession.open(client,shifted,compact=True) as document:
+                    result = document.edit("factory",action="study")
+                    assert not result["acceptable"]
+                    assert abs(result["study"]["readings"][0]["measuredMM"]-14.6)<.001
             assert (source/"manifest.json").read_bytes() == original
     print("Digital Factory checks passed. Original models unchanged.")

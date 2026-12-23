@@ -72,12 +72,12 @@ def program(s, main, travel, z, cutting, full):
         # Each indexed insert reaches the same bottom dead center. For boring
         # the projecting tool tip is 70 mm left of the holder.
         passes=[
-            ("Face",48,30,48,0,360,1),
+            ("Face",48,30,48,23,360,1),
             ("Turn",48,27.4,8,27.4,720,1.35),
             ("Bore",48,24,0,24,1080,1.42),
-            ("Groove",37,26,35,26,1260,.63),
+            ("Groove",36.25,26,35.75,26,1260,.63),
             ("Lip",48,26.4,43,26.4,1440,.7),
-            ("Thread",47,26.4,43,26.4,2880,1.53)]
+            ("Thread",47,25.95,43,25.95,2880,1.53)]
         angle=0
         for i,(name,start,rs,end,re,finish,seconds) in enumerate(passes):
             index=i*30
@@ -100,7 +100,7 @@ def program(s, main, travel, z, cutting, full):
     def transfer(offset):
         return {"Sub spindle":offset,"Sub carriage":offset,**({"Saddle":offset+p,"Bed datum":p} if full else {"Saddle":offset} if cutting else {})}
     s.step("Advance sub",1.35,transfer(travel),wait="parked" if cutting else "seated")
-    s.step("Sub clamp",.38,sub(13.6 if cutting else 10),carry=1,emit="synchronized")
+    s.step("Sub clamp",.38,sub(12.6 if cutting else 10),carry=1,emit="synchronized")
     s.step("Main release",.35,jaw(0),wait="synchronized")
     s.step("Withdraw sub",1.45,transfer(0),emit="transferred")
     if cutting:
@@ -124,7 +124,7 @@ def program(s, main, travel, z, cutting, full):
         s.step("Lower to gauge",.57,loader(x1,-380,0))
         s.step("Release barrel",.3,grip(0),carry=-1,emit="ready")
         s.step("Clear gauge",.68,loader(x1,-380,210),wait="ready")
-        s.step("Inspect",.67,{"Gauge":15.6})
+        s.step("Inspect",.67,{"Gauge":11})
         s.step("Retract probe",.54,{"Gauge":0})
         s.step("Engage belt",.25,carry=len(s.axes)+len(s.slides)-1)
         s.step("Discharge",1.2,{"Discharge":110})
