@@ -124,7 +124,7 @@ struct FactoryPanel: View {
     }
 
     private func stockCheck(_ s: FactorySession) {
-        document.changeFactory { $0.comparison = nil; $0.message = "Rebuilding remaining stock…" }
+        document.changeFactory { $0.playing = false; $0.comparison = nil; $0.message = "Rebuilding remaining stock…" }
         let token = document.factorySession?.token
         let bodies = document.part.assembledBodies, geometry = document.geometry
         Task {

@@ -329,6 +329,13 @@ extension ManufacturingChecksTests {
                                                    cut:.init(kind:.turn,start:[4,0,0],end:[4,0,5]))])
         job.operations[0].verifyEndDiameter = true
         XCTAssertTrue(job.designIssues([pin]).isEmpty)
+        let half = SketchDraft(entities:[
+            SketchEntity(.arc(center:.zero,radius:4,startAngle:0,sweep:.pi)),
+            SketchEntity(.line([-4,0],[4,0]))])
+        let pieces = try await service.extrude(half,frame:SketchFrame(.xy),distance:5)
+        let halfScene = try await service.scene(for:XCTUnwrap(pieces.first?.solid))
+        let flat = EvaluatedBody(version:pin.version,scene:halfScene)
+        XCTAssertEqual(job.designIssues([flat]).first?.code,"designDiameter")
         job.operations[0].cut?.end.x = 4.1
         XCTAssertEqual(job.designIssues([pin]).first?.availableMM,8)
         job.origin.z = 1

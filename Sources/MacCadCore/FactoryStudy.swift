@@ -413,15 +413,8 @@ extension FactoryProgram {
             let local = rotary ? Point(0,0,cut.end.z) : cut.end
             let center = origin + frame * local
             let expected = 2 * (rotary ? cut.end.x : cut.radius)
-            var nearest: Double?
-            if let mesh {
-                for edge in mesh.circularEdges where
-                    simd_distance(mesh.worldPoint(edge.center),center) < 1e-5 &&
-                    abs(simd_dot(edge.normal,frame.columns.2)) > 0.999999 {
-                    let diameter = edge.radius * 2
-                    if abs(diameter-expected) < abs((nearest ?? .infinity)-expected) { nearest = diameter }
-                }
-            }
+            let diameters = mesh.map { designDiameters($0,center:center) } ?? []
+            let nearest = diameters.min { abs($0-expected) < abs($1-expected) }
             if let nearest, abs(nearest-expected) <= 1e-5 { continue }
             issues.append(.init(index:i,code:"designDiameter",
                 message:"\(op.name) · No matching Ø\(expected) design rim at the end of this cut.",
@@ -429,5 +422,43 @@ extension FactoryProgram {
                 availableMM:nearest,neededMM:expected))
         }
         return issues
+    }
+    /// A Boolean can split one rim into several arcs at a face seam. Use
+    /// analytic radii for dimensions and union their angular coverage. A
+    /// notch, or two copies of a semicircle, must not count as a full bore.
+    private func designDiameters(_ mesh: DisplayMesh, center: Point) -> [Double] {
+        let frame = basis, tau = 2 * Double.pi
+        func angle(_ local: Point) -> Double {
+            let v = mesh.worldPoint(local)-center
+            return atan2(simd_dot(v,frame.columns.1),simd_dot(v,frame.columns.0))
+        }
+        var radii = [UInt32:Double]()
+        for e in mesh.circularEdges where simd_distance(mesh.worldPoint(e.center),center) < 1e-5 &&
+            abs(simd_dot(e.normal,frame.columns.2)) > 0.999999 {
+            radii[e.key] = e.radius
+        }
+        var coverage = [Double:[ClosedRange<Double>]]()
+        for edge in mesh.edges {
+            guard let r = radii[edge.key] else { continue }
+            let diameter = coverage.keys.first { abs($0-2*r) < 1e-7 } ?? 2*r
+            mesh.forEachDisplaySegment(of:edge) { a,b in
+                let x = angle(a), y = angle(b)
+                let lo = min(x,y), hi = max(x,y)
+                if hi-lo > tau/2 {
+                    coverage[diameter,default:[]].append(-Double.pi...lo)
+                    coverage[diameter,default:[]].append(hi...Double.pi)
+                } else {
+                    coverage[diameter,default:[]].append(lo...hi)
+                }
+            }
+        }
+        return coverage.compactMap { diameter,arcs -> Double? in
+            var cursor = -Double.pi
+            for arc in arcs.sorted(by:{ $0.lowerBound < $1.lowerBound }) {
+                guard arc.lowerBound <= cursor + 1e-7 else { return nil }
+                cursor = max(cursor,arc.upperBound)
+            }
+            return cursor >= Double.pi-1e-7 ? diameter : nil
+        }
     }
 }

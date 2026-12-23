@@ -97,7 +97,7 @@ struct ManufacturingChecksEditor: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            CasePicker("Process", selection: $process, label: \.title).pickerStyle(.segmented)
+            CasePicker("Process", selection: $process, label: \.title).pickerStyle(.segmented).labelsHidden()
             Grid(horizontalSpacing: 8, verticalSpacing: 6) {
                 threshold("Minimum Wall", text: $thresholds.wall, unit: document.unit.rawValue)
                 threshold("Minimum Clearance", text: $thresholds.clearance, unit: document.unit.rawValue)
@@ -232,6 +232,7 @@ struct ManufacturingChecksEditor: View {
 
 private struct JournalFitPanel: View {
     @ObservedObject var document: SceneDocument
+    @State private var expanded: Bool
     @State private var pin: CADID?
     @State private var sleeve: CADID?
     @State private var pinLimit = 0.01
@@ -241,6 +242,21 @@ private struct JournalFitPanel: View {
     @State private var play = 0.06
     @State private var answer: JournalReview.Result?
     @State private var error: String?
+
+    init(document: SceneDocument) {
+        self.document = document
+        let definitions = document.part.package.manifest.manufacturingDefinitions
+        let pins = definitions.filter { $0.condition == .shaft }
+        let holes = definitions.filter { $0.condition == .hole }
+        let pair = pins.count == 1 && holes.count == 1 && pins[0].bodyID != holes[0].bodyID
+        _expanded = State(initialValue:pair)
+        if pair {
+            _pin = State(initialValue:pins[0].bodyID)
+            _sleeve = State(initialValue:holes[0].bodyID)
+            _pinLimit = State(initialValue:max(-pins[0].deviationsMM.x,pins[0].deviationsMM.y))
+            _boreLimit = State(initialValue:max(-holes[0].deviationsMM.x,holes[0].deviationsMM.y))
+        }
+    }
 
     private func pick(_ title: String, _ selection: Binding<CADID?>) -> some View {
         Picker(title, selection:selection) {
@@ -261,7 +277,7 @@ private struct JournalFitPanel: View {
     }
 
     var body: some View {
-        DisclosureGroup("Pin and sleeve fit") {
+        DisclosureGroup("Pin and sleeve fit",isExpanded:$expanded) {
             VStack(alignment:.leading,spacing:7) {
                 Text("Longest engaged cylindrical lands · mm").foregroundStyle(.secondary)
                 pick("Pin", $pin)
