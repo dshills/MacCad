@@ -85,3 +85,17 @@ Verify seven parked rotor positions, all pairs involving the pivot hardware and 
 - **MOD-113** · Submit different limits for the same pin and sleeve in one review. Check the exact feasible boundary and an infeasible case in the same batch.
 
 For a repeatable comparison on 355, use a fresh headless MCP host for each build, open a disposable copy and warm each request once. Run `factory` with `action=stockContacts` on all hardware from 0 to 8 seconds at five samples and zero clearance. The local Debug comparison against `e610385e` returned the same 23 hits with 38 instead of 180 exact probes. Median request time across three alternating runs fell from 858 to 136 ms. These timings cover sampled checks on this machine only.
+
+### Local regression pass on Falco Pro and Torricelli
+
+December 22, 2026 · M4 Pro · Debug · baseline `1065b67e`. These timings describe individual operations on disposable copies. They exclude document launch and GPU frame time.
+
+| Median time in ms | Falco Pro (355) | Torricelli (339) |
+| --- | ---: | ---: |
+| Save a new revision | 295 → 191 | 583 → 373 |
+| Save the same revision again | 330 → 81 | 709 → 150 |
+| Refresh unchanged display meshes | 1.66 → 0.50 | 6.06 → 0.85 |
+
+- **FILE-02, FILE-03, FILE-07** · For each persistence implementation, load a scratch copy, increment only the revision before each save, pass the previous generation and compare the final reopened manifest for equality. Run old, new, new, old with one warmup and five samples per run. Check cancellation and duplicate Unicode keys in `testOpenProfileSaveAndStrictPackageRejection`. Run `Scripts/check-file-transactions.sh` for interrupted writes and concurrent saves.
+- **UI-03** · For the two hosted timings, warm up once, then take five samples of saving the same package with its current generation and calling `setMeshes` on the same renderer with the same ordered occurrences. Compare captures before and after a rejected upload in `testAssemblyBatchPreservesMaterialsMotionAndFallbacks`.
+- **HIST-02, HIST-09** · In `testMoveStepAndReplaceWithLinkedPlane`, move a guide edit ahead of Replace Face. Incremental and cold evaluation must both block the consumed guide.

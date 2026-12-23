@@ -9160,12 +9160,23 @@ final class PhaseTwoPartETests: XCTestCase {
             XCTAssertEqual(part.current.package.manifest, committed)
         }
         let manifest = file.appendingPathComponent("manifest.json"), data = try Data(contentsOf: manifest)
-        let duplicateKey = Data("{\"revision\":0,".utf8) + Data(data.dropFirst())
-        try duplicateKey.write(to: manifest)
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await NativePackage.open(file)
+        }
         do {
-            _ = try await NativePackage.open(file)
-            XCTFail("Expected duplicate key rejection")
-        } catch { XCTAssertTrue(error.localizedDescription.contains("Duplicate")) }
+            _ = try await cancelled.value
+            XCTFail("A cancelled read should not deliver a document")
+        } catch is CancellationError {}
+
+        for prefix in ["{\"revision\":0,", "{\"extra\":{\"é\":1,\"e\u{301}\":2},",
+                       "{\"extra\":{\"é\":1,\"e\\u0301\":2},"] {
+            try (Data(prefix.utf8) + data.dropFirst()).write(to: manifest)
+            do {
+                _ = try await NativePackage.open(file)
+                XCTFail("Expected duplicate key rejection")
+            } catch { XCTAssertTrue(error.localizedDescription.contains("Duplicate"), "\(error)") }
+        }
     }
 
     @MainActor func testProjectFaceBoundaryRejectsCoincidentCapsAndAcceptsDisjointBoundary() async throws {

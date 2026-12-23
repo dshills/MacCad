@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import OSLog
+import os
 import MacCadCore
 import MacCadSketch
 
@@ -117,8 +118,36 @@ public enum NativePackage {
         }
     }
 
+    // Remember only the digests of successfully decoded manifests without external files.
+    // Every replacement still reads the bytes and checks directory contents and file versions.
+    private static let payloadFreeDigests = OSAllocatedUnfairLock(initialState: [String]())
+
+    private static func rememberPayloadFree(_ digest: String) {
+        payloadFreeDigests.withLock { entries in
+            guard !entries.contains(digest) else { return }
+            if entries.count >= 32 { entries.removeFirst() }
+            entries.append(digest)
+        }
+    }
+
+    private static func readOffThread<T: Sendable>(priority: TaskPriority,
+                                                   _ read: @escaping @Sendable () throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        let operation = Task.detached(priority: priority) {
+            try Task.checkCancellation()
+            return try read()
+        }
+        return try await withTaskCancellationHandler {
+            let value = try await operation.value
+            try Task.checkCancellation()
+            return value
+        } onCancel: {
+            operation.cancel()
+        }
+    }
+
     public static func load(_ url: URL) async throws -> (package: PartPackage, generation: Generation) {
-        try await Task.detached(priority: .userInitiated) {
+        try await readOffThread(priority: .userInitiated) {
             let span = Self.performance.beginInterval("Native package read", id: Self.performance.makeSignpostID())
             defer { Self.performance.endInterval("Native package read", span) }
             return try coordinate(url, writing: false) { access in
@@ -128,7 +157,7 @@ public enum NativePackage {
                 }
                 return (package, before)
             }
-        }.value
+        }
     }
 
     private static func matchesManifestSnapshot(_ snapshot: ManifestSnapshot, packageDevice: Int32,
@@ -142,21 +171,21 @@ public enum NativePackage {
     }
 
     public static func observedGeneration(at url: URL) async throws -> Generation? {
-        try await Task.detached(priority: .utility) {
+        try await readOffThread(priority: .utility) {
             try coordinate(url, writing: false) { access in
                 try generationIfPresent(access)
             }
-        }.value
+        }
     }
 
     static func matchesRecoverySource(at url: URL, expected: Generation) async throws -> Bool {
-        try await Task.detached(priority: .utility) {
+        try await readOffThread(priority: .utility) {
             try coordinate(url, writing: false) { access in
                 guard try generationIfPresent(access) == expected else { return false }
                 let (version, _) = try validateReplacement(access)
                 return try generation(access) == expected && matchesReplacementVersion(version, at: access)
             }
-        }.value
+        }
     }
 
     enum WriteStage: String, Sendable { case staged, beforeReplacement, afterReplacement }
@@ -220,6 +249,7 @@ public enum NativePackage {
                                 manifestDigest: hexDigest(SHA256.hash(data: data)),
                                 seconds: manifestInfo.st_mtimespec.tv_sec,
                                 nanoseconds: manifestInfo.st_mtimespec.tv_nsec)
+        if manifest.payloads.isEmpty { rememberPayloadFree(before.manifestDigest) }
         return (try package(manifest, directory), before, ManifestSnapshot(manifestInfo))
     }
 
@@ -273,7 +303,9 @@ public enum NativePackage {
 
     private static func decodeManifest(_ data: Data) throws -> PartManifest {
         guard data.count <= manifestLimit else { throw SketchError.invalid("Manifest exceeds 32 MiB.") }
+        try Task.checkCancellation()
         try JSONKeyScanner.validate(data)
+        try Task.checkCancellation()
         return try JSONDecoder().decode(PartManifest.self, from: data)
     }
 
@@ -287,6 +319,7 @@ public enum NativePackage {
             guard payloadDirectory >= 0 else { throw posixError() }
             defer { close(payloadDirectory) }
             for payload in required {
+                try Task.checkCancellation()
                 let name = String(payload.path.dropFirst("geometry/".count))
                 let digest: String
                 if retainData {
@@ -430,9 +463,17 @@ public enum NativePackage {
         guard FileVersion.regular("manifest.json", in: package) != nil else {
             throw SketchError.invalid("A package manifest is missing or is not a regular file.")
         }
-        let (existing, manifestData, manifestInfo) = try readManifestWithMetadata(from: package)
+        let (manifestData, manifestInfo) = try boundedReadWithStat("manifest.json", from: package, limit: manifestLimit)
+        let digest = hexDigest(SHA256.hash(data: manifestData))
+        let records: [PayloadRecord]
+        if payloadFreeDigests.withLock({ $0.contains(digest) }) {
+            records = []
+        } else {
+            records = try decodeManifest(manifestData).payloads
+            if records.isEmpty { rememberPayloadFree(digest) }
+        }
         let manifest = FileVersion(manifestInfo)
-        let required = existing.payloads.filter { $0.purpose == .importedBRep }
+        let required = records.filter { $0.purpose == .importedBRep }
         let requiredNames = required.map { String($0.path.dropFirst("geometry/".count)) }
         // Capture metadata before hashing. The final check can detect changes without reading payloads twice.
         let payloads = payloadVersions(requiredNames, in: package)
@@ -461,7 +502,7 @@ public enum NativePackage {
             var directoryMetadata = stat()
             guard fstat(fd, &directoryMetadata) == 0 else { throw posixError() }
             directories[name] = FileVersion(directoryMetadata)
-            var allowed = Set(existing.payloads.filter { $0.path.hasPrefix(name + "/") }
+            var allowed = Set(records.filter { $0.path.hasPrefix(name + "/") }
                 .map { String($0.path.dropFirst(name.count + 1)) })
             allowed.insert(".DS_Store")
             let leaves = try files.contentsOfDirectory(atPath: directory.path)
@@ -480,7 +521,7 @@ public enum NativePackage {
                                          directories: directories, payloads: payloads)
         let captured = captureGeneration ? Generation(
             device: packageMetadata.st_dev, inode: packageMetadata.st_ino,
-            manifestDigest: hexDigest(SHA256.hash(data: manifestData)),
+            manifestDigest: digest,
             seconds: manifestInfo.st_mtimespec.tv_sec, nanoseconds: manifestInfo.st_mtimespec.tv_nsec
         ) : nil
         return (version, captured)
@@ -590,32 +631,35 @@ struct JSONKeyScanner {
         index += 1
         return true
     }
-    private mutating func string(hash: Bool = false) throws -> (range: Range<Int>, hasEscape: Bool, digest: UInt64) {
+    private mutating func string(hash: Bool = false) throws -> (range: Range<Int>, needsDecoding: Bool, digest: UInt64) {
         let start = index
         guard index < bytes.count, bytes[index] == 34 else { throw invalid }
         index += 1
-        var hasEscape = false
+        var needsDecoding = false
         var digest: UInt64 = 14695981039346656037
         let count = bytes.count
         while index < count {
             let byte = bytes[index]
             index += 1
-            if byte == 34 { return (start..<index, hasEscape, digest) }
+            if byte == 34 { return (start..<index, needsDecoding, digest) }
             if byte == 92 {
-                hasEscape = true
+                needsDecoding = true
                 guard index < count else { throw invalid }
                 index += 1
             } else if byte < 32 {
                 throw invalid
-            } else if hash && !hasEscape {
+            } else if hash && byte >= 128 {
+                // Swift keys compare canonically equivalent Unicode spellings as equal.
+                needsDecoding = true
+            } else if hash && !needsDecoding {
                 digest = (digest ^ UInt64(byte)) &* 1099511628211
             }
         }
         throw invalid
     }
 
-    private mutating func decodeKey(_ range: Range<Int>, hasEscape: Bool) throws -> String {
-        if !hasEscape {
+    private mutating func decodeKey(_ range: Range<Int>, needsDecoding: Bool) throws -> String {
+        if !needsDecoding {
             let inner = (range.lowerBound + 1)..<(range.upperBound - 1)
             return String(decoding: bytes[inner], as: UTF8.self)
         }
@@ -644,8 +688,8 @@ struct JSONKeyScanner {
             var escapedKeys: Set<String>?
             repeat {
                 whitespace()
-                let (range, hasEscape, digest) = try string(hash: true)
-                if !hasEscape && escapedKeys == nil && keySlots.count - base < 24 {
+                let (range, needsDecoding, digest) = try string(hash: true)
+                if !needsDecoding && escapedKeys == nil && keySlots.count - base < 24 {
                     let keyStart = range.lowerBound + 1
                     let keyLen = range.count - 2
                     let ptr = bytes.baseAddress!
@@ -666,7 +710,7 @@ struct JSONKeyScanner {
                         }
                         escapedKeys = promoted
                     }
-                    let key = try decodeKey(range, hasEscape: hasEscape)
+                    let key = try decodeKey(range, needsDecoding: needsDecoding)
                     guard escapedKeys!.insert(key).inserted else {
                         throw SketchError.invalid("Duplicate manifest field.")
                     }
