@@ -933,6 +933,7 @@ public struct PartEvaluation: Sendable {
             case .face(let version, _):
                 switch feature.parameters {
                 case .bodyMirror, .bodySplit, .bodyPattern: version
+                case .localFace(let p) where p.operation == .replace: version
                 case .transform(let t) where t.faceAlignment != nil: version
                 case .extrude(let p) where p.extent == .toFace: version
                 case .hole(let p) where p.depth == .toFace: version

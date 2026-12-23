@@ -722,6 +722,21 @@ extension SurfaceShellPartBTests {
         let trimmed = try bodyFor(replace.id, in: history)
         XCTAssertEqual(trimmed.scene.properties.maximum.z, 10, accuracy: 1e-5)
         XCTAssertEqual(trimmed.scene.properties.volume, 60 * 40 * 8 + 20 * 10 * 2, accuracy: 1e-5)
+
+        // A history reorder can retire the guide version before Replace Face.
+        // Reusing the old result must give the same diagnostic as reopening.
+        let source = try bodyFor(other.id, in: history)
+        let sourceTop = try await source.topFace(at: 11, geometry: geometry).key
+        let shift = Feature(.localFace(try .init(operation: .move, distance: 2)),
+                            inputs: [.target(source.version), .face(source.version, sourceTop)])
+        try await append([shift], to: history)
+        var reordered = history.current.package
+        let last = reordered.manifest.features.count - 1
+        reordered.manifest.features.swapAt(last - 1, last)
+        let reopened = try await history.prepareOpen(reordered)
+        let incremental = try await history.prepareParameterEdit(reordered).result
+        XCTAssertNotNil(reopened.states[replace.id]?.message)
+        XCTAssertEqual(incremental.states[replace.id], reopened.states[replace.id])
     }
 }
 

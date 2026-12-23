@@ -489,7 +489,8 @@ public final class PartHistory {
 
     public func prepareParameterEdit(_ package: PartPackage) async throws -> Candidate {
         try validateLockedParameters(in: package.manifest)
-        if package.manifest.isOnlyConfigurationMetadataDifferent(from: current.package.manifest),
+        if package.manifest.parameters == current.package.manifest.parameters,
+           package.manifest.isOnlyConfigurationMetadataDifferent(from: current.package.manifest),
            package.manifest.parameterNamesByID == current.package.manifest.parameterNamesByID, package.geometry == current.package.geometry {
             try package.manifest.validateResolved()
             if package.manifest.configurations != current.package.manifest.configurations {
@@ -992,9 +993,10 @@ public final class PartHistory {
         if let removed = deletingOrSuppressing { affected.insert(removed) }
         let bodyNames = review == .move ? Dictionary(uniqueKeysWithValues: result.package.manifest.bodies.map { ($0.id, $0.name) }) : [:]
         let problems = result.package.manifest.features.compactMap { feature -> DownstreamProblem? in
-            let depends = feature.inputs.contains { $0.producer.map(affected.contains) ?? false }
+            let depends = !affected.isEmpty && feature.inputs.contains { $0.producer.map(affected.contains) ?? false }
             if depends { affected.insert(feature.id) }
             guard let state = result.states[feature.id] else { return nil }
+            guard depends || state.message != nil || (review == .move && state == .valid) else { return nil }
             let previous = base.states[feature.id]
             // An edit can reword an existing block without changing the reference that needs repair.
             let changedState = review == .edit ? state.title != previous?.title : state != previous
@@ -1082,27 +1084,26 @@ public final class PartHistory {
 
     private func preserveReferences(in package: inout PartPackage, after changed: Set<CADID>,
                                     basedOn base: PartEvaluation) async throws {
-        let previousCuts = Dictionary(uniqueKeysWithValues: base.package.manifest.features.compactMap {
-            feature -> (CADID, LegacyCutReferences)? in
-            switch feature.parameters {
-            case .extrude(let p) where p.mode == .cut: (feature.id, [.edges, .faces])
-            case .hole(let p): (feature.id, p.coincidentCircularPattern == nil ? .edges : [.edges, .faces])
-            default: nil
-            }
-        })
         func cutReferences(_ feature: Feature) -> LegacyCutReferences {
-            guard let prior = previousCuts[feature.id] else { return [] }
             switch feature.parameters {
-            case .extrude(let p) where p.mode == .cut: return prior
-            case .hole: return prior
+            case .extrude(let p) where p.mode == .cut: break
+            case .hole: break
+            default: return []
+            }
+            switch base.feature(id: feature.id)?.parameters {
+            case .extrude(let p) where p.mode == .cut: return [.edges, .faces]
+            case .hole(let p): return p.coincidentCircularPattern == nil ? .edges : [.edges, .faces]
             default: return []
             }
         }
         var affected: Set<CADID> = [], fromCut: [CADID: LegacyCutReferences] = [:]
         for index in package.manifest.features.indices {
             var feature = package.manifest.features[index]
+            guard changed.contains(feature.id) || (!affected.isEmpty && feature.inputs.contains(where: {
+                $0.producer.map(affected.contains) ?? false
+            })) else { continue }
             let producers = feature.inputs.compactMap(\.producer)
-            guard changed.contains(feature.id) || producers.contains(where: affected.contains) else { continue }
+            var rewritten = false
             affected.insert(feature.id)
             fromCut[feature.id] = producers.reduce(cutReferences(feature)) { $0.union(fromCut[$1] ?? []) }
             for inputIndex in feature.inputs.indices {
@@ -1121,12 +1122,13 @@ public final class PartHistory {
                     stable = try await evaluator.geometry.stableReference(solid, key: key, isFace: isFace)
                 } else { continue }
                 guard let stable, stable != key else { continue }
+                rewritten = true
                 feature.inputs[inputIndex] = switch input {
                 case .projectedEdge(_, _, let entity): .projectedEdge(version, stable, entity)
                 default: isFace ? .face(version, stable) : .edge(version, stable)
                 }
             }
-            package.manifest.features[index] = feature
+            if rewritten { package.manifest.features[index] = feature }
         }
     }
 
