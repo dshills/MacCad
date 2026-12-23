@@ -390,7 +390,14 @@ final class ViewportRenderer {
     var allowsStationaryReuse = true
     private(set) var reusedFrameCount = 0
     var allowsAssemblyBatch = true
-    var allowsInstancing = true
+    var allowsInstancing = true {
+        didSet {
+            if oldValue != allowsInstancing {
+                assemblyBatch = nil; triedBatch = false
+                navigationBatch = nil; triedNavigationBatch = false
+            }
+        }
+    }
     private(set) var instancedDrawCount = 0
     private(set) var batchDrawCount = 0
 
@@ -583,6 +590,7 @@ final class ViewportRenderer {
     private(set) var meshBuildCount = 0
     static let isolationBufferBudget = 32 * 1024 * 1024
     private var activeBodies: [ActiveBody] = []
+    private var activeBufferCount = 0
     private var navigationBodies: [ActiveBody] = []
     private var navigationOrigins: [SIMD3<Double>] = []
     private(set) var navigationTriangleCount = 0
@@ -698,7 +706,7 @@ final class ViewportRenderer {
         if meshes.isEmpty && context.isEmpty && comparisonIDs.isEmpty { return }
         let all = context + meshes
         let ids = all.map(\.id)
-        guard ids != comparisonIDs || contextCount != context.count else { return }
+        guard ids != comparisonIDs || contextCount != context.count || comparisonMeshes.count != all.count else { return }
         comparisonIDs = ids
         // The parent assembly can disappear without changing any active body.
         // Release its cached uploads while preserving shared instances and
@@ -1155,19 +1163,45 @@ final class ViewportRenderer {
     }
 
     func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], light: Bool = false, isolationBudget: Int = 0) throws {
-        try prepareUploads(meshes)
+        // Movie frames often change just the camera or pose. Occurrence IDs include
+        // placement, unlike buffer IDs shared by translated copies.
+        if !meshes.isEmpty, !usesVertexColor, isolationBudget == 0,
+           meshCache.count == activeBufferCount, meshes.count == activeBodies.count,
+           meshes.indices.allSatisfy({ i in
+               meshes[i].id == activeBodies[i].id &&
+                   activeBodies[i].color == (colors.indices.contains(i) ? colors[i] : nil)
+           }) {
+            selectedFaces = [:]
+            if hasNavigationMeshes { clearNavigationMeshes() }
+            if !bodyOffsets.isEmpty || !bodyRotations.isEmpty {
+                bodyRotations = [:]
+                writeBodyOrigins(using: [])
+            }
+            return
+        }
+
+        // Commit the new draw list only after every upload succeeds. On failure
+        // release incomplete uploads and keep the visible pose and selection intact.
+        var built: [ActiveBody] = []; built.reserveCapacity(meshes.count)
+        do {
+            try prepareUploads(meshes)
+            for (index, mesh) in meshes.enumerated() {
+                let cached = try cachedMesh(for: mesh)
+                built.append(ActiveBody(id: mesh.id, bufferID: mesh.bufferID, mesh: cached,
+                                        color: colors.indices.contains(index) ? colors[index] : nil,
+                                        localSurface: (mesh.origin, mesh.vertices)))
+            }
+        } catch {
+            let keep = comparisonBuffers.union(activeBodies.lazy.map(\.bufferID))
+            meshCache = meshCache.filter { keep.contains($0.key) }
+            throw error
+        }
         assemblyBatch = nil; triedBatch = false; clearNavigationMeshes()
         usesVertexColor = false; selectedFaces = [:]; bodyRotations = [:]
-        guard !meshes.isEmpty else { activeBodies = []; meshCache = [:]; writeBodyOrigins(using: []); return }
-        var built: [ActiveBody] = []; built.reserveCapacity(meshes.count)
-        for (index, mesh) in meshes.enumerated() {
-            let cached = try cachedMesh(for: mesh)
-            built.append(ActiveBody(id: mesh.id, bufferID: mesh.bufferID, mesh: cached,
-                                    color: colors.indices.contains(index) ? colors[index] : nil,
-                                    localSurface: (mesh.origin, mesh.vertices)))
-        }
-        var retained = Set(meshes.map(\.bufferID))
-        if isolationBudget > 0 {
+        var retained = Set(meshes.lazy.map(\.bufferID))
+        activeBufferCount = retained.count
+        retained.formUnion(comparisonBuffers)
+        if isolationBudget > 0 && !meshes.isEmpty {
             var remaining = isolationBudget, slots = 256
             for (id, upload) in meshCache where !retained.contains(id) {
                 if slots == 0 || remaining == 0 { break }
@@ -1397,7 +1431,7 @@ final class ViewportRenderer {
                                 edges: nil, tangentEdges: nil, origins: [.zero], faces: [:])
         assemblyBatch = nil; triedBatch = false; clearNavigationMeshes()
         activeBodies = [ActiveBody(id: UUID(), bufferID: UUID(), mesh: cached, color: nil)]
-        meshCache = [:]; usesVertexColor = true; selectedFaces = [:]; bodyRotations = [:]
+        meshCache = [:]; activeBufferCount = 0; usesVertexColor = true; selectedFaces = [:]; bodyRotations = [:]
         writeBodyOrigins(using: [])
     }
 

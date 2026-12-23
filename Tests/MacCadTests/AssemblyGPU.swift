@@ -326,6 +326,12 @@ final class AssemblyGPU: XCTestCase {
         try renderer.setMesh(active)
         renderer.setDirectComparison([active], context: [neighbor])
         XCTAssertEqual(renderer.meshBuildCount, 2)
+        // A model refresh must keep the comparison upload alive for a second window.
+        try renderer.setMesh(active)
+        let second = try ViewportRenderer()
+        try second.setMesh(neighbor)
+        XCTAssertEqual(second.meshBuildCount, 0)
+        try second.setMeshes([])
         renderer.setDirectComparison([])
         renderer.setDirectComparison([active])
         XCTAssertEqual(renderer.meshBuildCount, 2)
@@ -406,6 +412,17 @@ final class AssemblyGPU: XCTestCase {
                 blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background, contourWidth: 1, studio: studio)
             return try XCTUnwrap(image.dataProvider?.data) as Data
         }
+        renderer.allowsAssemblyBatch = false
+        let posed = try await frame(nil)
+        let invalid = DisplayMesh(stock: [], indices: [], edges: [], wire: [])
+        XCTAssertThrowsError(try renderer.setMeshes([mesh, invalid]))
+        let afterFailure = try await frame(nil)
+        XCTAssertTrue(posed == afterFailure)
+        try renderer.setMeshes(meshes)
+        let unposed = try await frame(nil)
+        XCTAssertTrue(posed != unposed)
+        renderer.allowsAssemblyBatch = true
+        renderer.setBodyTransforms(offsets: offsets, rotations: [12: spin, 77: spin])
         let studio = StudioSettings(lightRig: .gallery, showsGroundShadow: true)
         // Exercise the pre-existing packed path before using the original
         // buffers directly for mixed instances with nonzero baseInstance.
