@@ -4,7 +4,7 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
-## Unreleased · 0.45.0
+## [0.45.0](https://github.com/dshills/MacCad/releases/tag/v0.45.0) · 2026-12-23
 
 ### Features
 

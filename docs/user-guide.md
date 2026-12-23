@@ -1,6 +1,8 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.44.0 · [Printable guide for 0.39.0 (PDF, 203 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.45.0 · [Printable guide for 0.39.0 (PDF, 203 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+
+**Build a cabinet to fit your space.** [Resize Banco](engineering-library.md#fit-the-bench-to-the-room), compare the rails and drawer slides, then [add a standard component](engineering-library.md#add-a-component-to-your-own-design). [Fit a pair of M6 screws](solid-modeling.md#place-fasteners-through-plates) or [ask your AI to prepare the order](mcp.md#find-and-place-standard-parts).
 
 **Check a folding joint.** [Measure Falco Pro’s pivot](digital-factory.md#check-the-falco-pro-pivot), [find an outdated operation](digital-factory.md#catch-an-outdated-operation) and [compare a proposed change through MCP](mcp.md#review-a-falco-pro-design-change).
 

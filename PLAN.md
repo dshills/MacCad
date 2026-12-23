@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.44.0](docs/whats-new.md#maccad-0440) · Designed to be built and Falco Pro, build 47, December 2026.
+**Current release** · [MacCad 0.45.0](docs/whats-new.md#maccad-0450) · Engineering Library and Banco, build 48, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -11,11 +11,6 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
-
-## Now · 0.45.0
-
-- [x] [Engineering Library and Banco](specs/proposals/v0.45.0-engineering-library.md) · Browse standard parts, place hardware, generate purchasing and cutting lists, and repeat the workflow through MCP. [Local verification for MOD-117–122](Tests/Acceptance/Engineering-Library.md).
-- [ ] Date and link the [unreleased changelog](CHANGELOG.md) when publishing.
 
 ## Open items
 

@@ -18,13 +18,17 @@
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">356 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0440">What’s new in 0.44.0</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0450">What’s new in 0.45.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
 
-**New in 0.44 · [Falco Pro](Examples/collections/transport.md#355-falco-pro)** — Zoom in on the folding arm. Would the hinge still swing if you reduced the bore diameter by 0.04 mm? [Check the fit](docs/digital-factory.md#check-the-falco-pro-pivot), see which operation a larger pin would affect and [open the assembly sheets](Examples/drawings/355-assembly.pdf).
+**New in 0.45 · [The Engineering Library](docs/engineering-library.md)**
+
+[![Banco workshop cabinet with the drawer, slides and folding extension in motion](Examples/screenshots/356-banco-motion.png)](Examples/collections/hardware.md#356-banco)
+
+Can you fit **one more drawer in 250 mm less space**? [Resize Banco](docs/engineering-library.md#fit-the-bench-to-the-room) and watch the cut list shorten while the hardware order grows. Start your own build with **254 standard parts**, [fit fasteners to existing holes](docs/solid-modeling.md#place-fasteners-through-plates) and send the shopping list to a spreadsheet.
 
 ## Pick a model and make it yours
 
@@ -33,7 +37,7 @@
     <td width="50%" valign="top">
       <a href="Examples/collections/transport.md#338-falco"><img src="Examples/screenshots/338-falco.png" alt="Falco drone with four carbon arms and a gimbal camera"></a>
       <br><strong>Falco · Folding drone</strong><br>
-      <a href="Examples/videos/338-falco.mp4">Watch the arms fold</a>. Add 12 mm to each rotor’s radius in the <a href="docs/assembly-motion.md#rotor-clearance">clearance check</a> and the gap shrinks from 25 mm to 1 mm. In the 0.44 development build, <a href="docs/digital-factory.md#check-the-falco-pro-pivot">take apart the Falco Pro hinge</a>.
+      <a href="Examples/videos/338-falco.mp4">Watch the arms fold</a>. Add 12 mm to each rotor’s radius in the <a href="docs/assembly-motion.md#rotor-clearance">clearance check</a> and the gap shrinks from 25 mm to 1 mm. Then <a href="docs/digital-factory.md#check-the-falco-pro-pivot">take apart the Falco Pro hinge</a>.
     </td>
     <td width="50%" valign="top">
       <a href="Examples/collections/products.md#296-argento-rangefinder"><img src="Examples/screenshots/296-notte.webp" alt="Argento rangefinder in black leather with gold lens markings"></a>
@@ -67,7 +71,7 @@
   </tr>
 </table>
 
-All six models come with [MacCad 0.44.0](https://github.com/dshills/MacCad/releases/tag/v0.44.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
+All six models come with [MacCad 0.45.0](https://github.com/dshills/MacCad/releases/tag/v0.45.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
 
 ## Give your AI a CAD workbench
 
