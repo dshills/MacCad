@@ -3,19 +3,95 @@
 import argparse
 import json
 from pathlib import Path
-from math import dist
+from math import dist, radians
 
-from maccad_mcp import DocSession, EXAMPLES, decode_png, formula, temp_client
+from maccad_mcp import DocSession, EXAMPLES, decode_png, formula, temp_client, near
 from galvani import MODEL, pos
 
 
-def verify(app, source, output, views, drawings=False, whole=False):
+def verify_interfaces(s, data):
+    """MOD-96. Check actual bearing, clamp and tool contact, then break two fits."""
+    names = {}
+    for b in data["bodies"]:
+        names.setdefault(b["name"],[]).append(b["id"])
+    def fit(a,b,expected=0):
+        result = s.call("measure",kind="clearance",body=a,otherBody=b)
+        near(result["distanceMM"],expected,1e-5)
+        near(result["overlapMM3"],0,1e-6)
+
+    for letter in "XYZ":
+        def ids(label):
+            return names[letter+" "+label]
+        assert len(ids("shoe")) == 4 and len(ids("rail")) == 2
+        for i,shoe in enumerate(ids("shoe")):
+            guide = i%2 if letter=="X" else i//2
+            fit(ids("rail")[guide],shoe,.04)
+            for face in (0,1):
+                fit(ids("flange")[2*guide+face],ids("keeper")[2*i+face],.04)
+        fit(ids("magnetic track")[0],ids("forcer")[0],.8)
+    head = "T00 face mill · "
+    for a,b in [("Quill carriage","Quill clamp"),("Quill clamp","Electrospindle 8"),
+                ("Taper receiver",head+"7 in 24 taper"),("Rotor 1","Taper receiver"),
+                ("Fixture 2","Forging 1"),("Ogive","Impeller washer"),("Impeller washer","Hex head")]:
+        fit(names[a][0],names[b][0])
+    for shoe in names["Soft insert"]:
+        fit(shoe,names["Forging 1"][0])
+    for vane in range(1,16):
+        fit(names[f"Impeller vane {vane}"][0],names["Forging 3"][0])
+    fit(names["Locating sleeve"][0],names["Forging 1"][0],.02)
+    fit(names["C journal"][0],names["Direct drive 1"][0],.04)
+    fit(names["A left stub"][0],names["Trunnion journal"][0],.04)
+    for i in range(1,5):
+        fit(names[f"Stud hook {i}"][0],names[head+"retention 2"][0])
+        fit(names[f"Draw finger {i}"][0],names["Drawbar 1"][0])
+    for a,b,offset in [("X shoe","X rail",[0,.05,0]),("Locating sleeve","Forging 1",[.03,0,0])]:
+        reject = s.edit("inspect_clearance",bodyIDs=[names[a][0],names[b][0]],translationMM=offset)
+        assert reject["status"] == "overlap" and reject["overlapMM3"] > 0, reject
+    for phase,expected in [(0,[0,0,0]),(6,[4,0,-3]),(60,[0,0,0]),(90,[4,0,-3]),
+                           (120,[0,0,0]),(221,[476,-34,-14])]:
+        state = s.edit("compound_motion",action="show",angleDegrees=phase,detail=True)
+        transforms = {body["body"]:body["transform"] for body in state["transforms"]}
+        assert dist(transforms[names["Stud hook 1"][0]]["translation"],expected)<1e-6
+    s.edit("compound_motion",action="close")
+    print("12 shoes, 24 keepers, three linear drives, taper, stud capture, pilot and jaw contacts passed")
+
+
+def gallery_frames(s,data,output):
+    """Reframe the disposable model at documented stops with the sliding doors hidden."""
+    shots = [
+        ("galvani",[300,65,377],780,-103,13,154),
+        ("work",[736,65,235],163,-98,23,221),
+        ("fixture",[735,65,182],144,-102,20,0),
+        ("drive",[311,83,667],195,-75,-16,0),
+    ]
+    doors=next(g["bodyIds"] for g in data["explodedView"]["groups"] if g["name"]=="Sliding doors")
+    for b in data["bodies"]:
+        if b["id"] in doors:
+            b["visible"]=False
+    views=data["savedCameraViews"]
+    for view,(_,p,h,yaw,pitch,_) in zip(views,shots):
+        view["pose"].update(center=p,scale=h/(1500*1.14),yaw=radians(yaw),pitch=radians(pitch))
+    s.close()
+    (s.path/"manifest.json").write_text(json.dumps(data))
+    s.reopen(save=False,compact=True)
+    assert not s.opened["rebuildIssues"]
+    for view,(name,*_,angle) in zip(views,shots):
+        s.call("saved_view",action="recall",viewID=view["id"])
+        if angle:
+            s.edit("compound_motion",action="show",angleDegrees=angle)
+        s.call("export_image",subject="studio",resolution="hd",overwrite=True,path=str(output/f"294-{name}.png"))
+        if angle:
+            s.edit("compound_motion",action="close")
+
+
+def verify(app, source, output, views, drawings=False, whole=False, gallery=False):
     output.mkdir(exist_ok=True)
     data = json.loads((source / "manifest.json").read_text())
     with temp_client(app, name="galvani", isolate_home=True) as (client, folder), \
             DocSession.open_copy(client,source,folder) as s:
         print("Opened",s.opened["activeBodyCount"],str(s.opened.get("rebuildIssues"))[:310])
         assert s.opened["activeBodyCount"] == len(data["bodies"]) and not s.opened["rebuildIssues"]
+        verify_interfaces(s,data)
         def axis(action,**kw):
             return s.edit("five_axis",action=action,**kw)
         setup = axis("inspect")["setup"]
@@ -53,6 +129,13 @@ def verify(app, source, output, views, drawings=False, whole=False):
             assert not sheets["issues"] and len(sheets["sections"]) == 3
             s.edit("export_exploded_pdf",style="presentation",path=str(output/"galvani-exploded.pdf"),overwrite=True)
         if whole:
+            scope = {"X saddle","Y carriage","Z quill","Drawbar","Spindle tool","Motor spindle",
+                     "Duplex bearings","Low profile vise","C platter","Impeller","A pedestals","Tilt cradle"}
+            ids_to_check = [bid for group in data["explodedView"]["groups"] if group["name"] in scope
+                            for bid in group["bodyIds"]]
+            static = s.edit("check_assembly",bodyIDs=ids_to_check)
+            print("Home pose",len(ids_to_check),static["scopePairCount"],static["solidProbes"])
+            assert static["complete"] and static["passed"], (static["overlaps"],static["issues"])
             complete = axis("sweep")["clearance"]
             print("Whole axis program",complete)
             assert complete["status"] == "clear"
@@ -69,6 +152,8 @@ def verify(app, source, output, views, drawings=False, whole=False):
         print("Search",trial.get("found"),trial["trials"][:1])
         assert trial["found"]
         axis("show",position=trial["selected"]["position"])
+        up = axis("show",position={**p,"z":p["z"]+10})["solution"]
+        near(up["tip"][2]-result["tip"][2],10)
         s.edit("compound_motion",action="close")
         report = axis("sweep",**scope)["clearance"]
         print("Program",report)
@@ -112,6 +197,8 @@ def verify(app, source, output, views, drawings=False, whole=False):
         axis("save",setup=setup)
         assert axis("inspect")["setup"] == setup
         s.save()
+        if gallery:
+            gallery_frames(s,data,output)
 
 
 if __name__ == "__main__":
@@ -122,5 +209,6 @@ if __name__ == "__main__":
     parser.add_argument("--views",type=int,default=0)
     parser.add_argument("--drawings",action="store_true")
     parser.add_argument("--whole",action="store_true")
+    parser.add_argument("--gallery",action="store_true",help="Export native Studio stills on a temporary copy")
     args = parser.parse_args()
-    verify(args.app,args.source,args.output,args.views,args.drawings,args.whole)
+    verify(args.app,args.source,args.output,args.views,args.drawings,args.whole,args.gallery)
