@@ -14,6 +14,9 @@ final class LearningGalleryTests: XCTestCase {
         XCTAssertTrue(rows.allSatisfy { $0["collection"] as? String == "machine-tools" })
         XCTAssertEqual(result.value["total"] as? Int, LearningGallery.shared.search("", collection: "machine-tools").count)
         XCTAssertTrue(try XCTUnwrap(result.value["featured"] as? [Int]).contains(339))
+        // MOD-122. The packaged gallery must expose Banco through the same offline MCP route.
+        let cabinet = try await api.call("maccad_examples", ["action": "read", "example": 356, "image": true])
+        XCTAssertFalse(cabinet.value.isEmpty)
         let drone = try await api.call("maccad_examples", ["action": "list", "query": "folding drone", "collection": "transport"])
         XCTAssertEqual(drone.value["total"] as? Int, 2)
         XCTAssertEqual(drone.value["featured"] as? [Int], [338])
@@ -21,7 +24,7 @@ final class LearningGalleryTests: XCTestCase {
 
     func testOfflineGalleryResourcesAndCombinedSearch() throws {
         let gallery = LearningGallery.shared
-        XCTAssertTrue(Set(1...355).isSubset(of: Set(gallery.examples.map(\.id))))
+        XCTAssertTrue(Set(1...356).isSubset(of: Set(gallery.examples.map(\.id))))
         XCTAssertEqual(Set(gallery.search("", tag: "3D printing").map(\.id)), Set(298...307))
         XCTAssertEqual(Set(gallery.search("", tag: "Toymaker").map(\.id)), Set(308...318))
         XCTAssertEqual(Set(gallery.search("", tag: "Inventor").map(\.id)), Set(319...325))

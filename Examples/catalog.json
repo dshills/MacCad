@@ -9597,6 +9597,52 @@
         "journal",
         "tolerance"
       ]
+    },
+    {
+      "id": 356,
+      "title": "Banco",
+      "difficulty": "Advanced",
+      "fileName": "356 Banco.maccad",
+      "tags": [
+        "Assembly",
+        "Part Library",
+        "Fasteners",
+        "Cut list",
+        "Configurations",
+        "Motion",
+        "Exploded view"
+      ],
+      "exercise": "Apply Garage in Product Configurations. In Parts List → Purchasing, check that the six long T40 rails shorten from 1,120 to 870 mm and the drawer slide count rises from ten to twelve.",
+      "bodyCount": 1433,
+      "featureCount": 3058,
+      "linkedIDs": [],
+      "collection": "hardware",
+      "image": "screenshots/356-banco.png",
+      "thumbnail": "thumbnails/356.jpg",
+      "anchor": "356-banco",
+      "guide": "collections/hardware.md#356-banco",
+      "media": [
+        "screenshots/356-banco.png",
+        "screenshots/356-banco-motion.png",
+        "screenshots/356-banco-hardware.png",
+        "screenshots/356-banco-service.png",
+        "screenshots/356-banco-wall.png",
+        "drawings/356-banco.pdf",
+        "drawings/356-banco-presentation.pdf",
+        "drawings/356-banco-buy.csv",
+        "drawings/356-banco-cut.csv",
+        "drawings/356-banco-make.csv"
+      ],
+      "keywords": [
+        "workbench",
+        "mobile workshop cabinet",
+        "drawer slides",
+        "caster",
+        "T-slot",
+        "standard parts",
+        "bill of materials",
+        "purchasing"
+      ]
     }
   ]
 }

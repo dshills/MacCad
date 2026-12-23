@@ -1,0 +1,7 @@
+source,code,part,quantity,length_mm,width_mm,thickness_mm,total_length_mm,material,finish,manufacturer,part_number,supplier_url,unit_price_usd,subtotal_usd,total_mass_kg,drawing_items,body_ids
+make,"SADDLE","128 × 108 × 12 mounting saddle",4,,,,,"Aluminum","","","","",,,,"73 126 179 232","27ba9deb-ae1a-50f9-9330-819854af890d 26228c06-684f-531e-bf5e-1f2ad4a1c089 7d15f6d5-1964-52e9-ac2e-eb4838244d9e 3246c7c5-b07f-50bb-8fc9-6f63bfc5f8a8"
+make,"DOOR","Folded cabinet door",1,,,,,"Graphite powder coat","","","","",,,,"285","bde035cc-f99f-5572-8d82-4efa0f894c47"
+make,"REVEAL","Rolled drawer lip",5,,,,,"Red powder coat","","","","",,,,"321 346 372 399 427","37810903-b4a1-5f7b-ad5d-9f6632332066 01d438d6-0b42-5242-97c5-5e6461b9fd60 9380e29e-97e5-58cc-bbbe-57dba72afb47 66426785-294c-5844-b201-1142146c4b68 ed841d22-1be6-5b6b-b0c4-291e63b555b7"
+make,"MAT","Cut liner",5,,,,,"Foam","","","","",,,,"326 351 377 404 432","ee0fe40b-4a42-5fb0-8b4f-2d131d2f1fca aa00b557-8cd1-5b67-a88e-fe17a61a3c5d 2e002d2e-084e-557e-87a5-ed2f273f8302 63822207-746f-5b35-9a0a-b87ba8cd1b84 b67e018d-386b-5671-b644-88604778d50a"
+make,"GRID","Punched backboard",1,,,,,"Graphite sheet","","","","",,,,"530","63068051-2d27-577d-860a-c6307642951b"
+make,"GRID-BACK","Tool wall liner",1,,,,,"Black sheet","","","","",,,,"531","de5fff0a-9403-522f-8c85-716e1f41ee24"

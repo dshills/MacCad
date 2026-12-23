@@ -2,7 +2,7 @@
 
 [All examples](../README.md) · [Find by task](../by-task.md)
 
-Test fits, springs, splines and keyed connections.
+Build a mobile cabinet from stock hardware or test fits, springs, splines and keyed connections.
 
 | Model | Model | Model |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Test fits, springs, splines and keyed connections.
 | [167 Hamal Strip Spring](#167-hamal-strip-spring) | [186 Alzirr Indexed Coupling](#186-alzirr-indexed-coupling) | [187 Celaeno Keyed Rotor](#187-celaeno-keyed-rotor) |
 | [210 Spica Bearing Showcase](#210-spica-bearing-showcase) | [217 Capella Bearing Carrier](#217-capella-bearing-carrier) | [226 Porrima Inertia Wheel](#226-porrima-inertia-wheel) |
 | [234 Kraz Adapter](#234-kraz-adapter) | [235 Atlas Input Coupling](#235-atlas-input-coupling) | [236 Atlas Bearing Cartridge](#236-atlas-bearing-cartridge) |
-| [252 Vesta Spring Bench](#252-vesta-spring-bench) |
+| [252 Vesta Spring Bench](#252-vesta-spring-bench) | [356 Banco](#356-banco) |
 
 ### 36 Kepler Fit Kit
 
@@ -448,3 +448,15 @@ Recall **Thrust face**. On a copy, change `front_wall` in **Model → Parameters
 [Inspect the spring load](../screenshots/252-vesta-load.webp) · [Set up a spring follower](../../docs/assembly-motion.md#tune-a-spring-follower)
 
 Recall **Twin indicators** and play the drive. At 0.6 seconds the 3 N spring force cannot overcome 4 N of dry friction. In **Motion → Edit Motor Drive → Stages**, select **Load carriage** and change **Spring · N/mm** from **2** to **3**. In **Simulate**, scrub to 3 seconds. The force rises from 20 to 30 N and the carriage stays at the 30 mm stop. Separate moving discs illustrate compression.
+
+### 356 Banco
+
+[![Banco mobile workshop cabinet with a maple top and folding extension](../thumbnails/356.jpg)](../screenshots/356-banco.png)
+
+[Open the editable cabinet](../356%20Banco.maccad) · [Engineering Library](../../docs/engineering-library.md) · [Assembly drawing](../drawings/356-banco.pdf) · [Exploded PDF](../drawings/356-banco-presentation.pdf)
+
+Apply Garage in Product Configurations. In Parts List → Purchasing, check that the six long T40 rails shorten from 1,120 to 870 mm and the drawer slide count rises from ten to twelve. The cabinet narrows from 1,200 to 950 mm and gains a sixth drawer. Play the motion to see the runners telescope, the door swing out and the side leaf fold.
+
+[Motion](../screenshots/356-banco-motion.png) · [Caster assembly](../screenshots/356-banco-hardware.png) · [Tool wall](../screenshots/356-banco-wall.png) · [Service view](../screenshots/356-banco-service.png)
+
+Workshop lists · [Buy](../drawings/356-banco-buy.csv) · [Cut](../drawings/356-banco-cut.csv) · [Make](../drawings/356-banco-make.csv)

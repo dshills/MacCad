@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | Check measured holes | [Blind Counterbore Grid](14%20Blind%20Counterbore%20Grid.maccad) | [Align a rotated fixture](../docs/shop-drawings.md#align-a-rotated-fixture) |
 | Export an assembly to another CAD app | [Gemini Twin Screws](collections/mechanisms.md#24-gemini-twin-screws) | [Preserve the STEP hierarchy](../docs/inspection-and-exchange.md#keep-components-in-one-step-file) |
+| Price hardware and revise a cut list | [Banco](collections/hardware.md#356-banco) | [Engineering Library](../docs/engineering-library.md) |
 | Estimate material for a frame | [Galileo Reflector](collections/products.md#286-galileo-reflector) | [Plan cuts](../docs/skeleton-frames.md#plan-cuts-from-stock-bars) |
 | Measure bump steer and compare rack heights | [Ascari Front Suspension](collections/transport.md#270-ascari-front-suspension) | [Suspension Study](../docs/assembly-motion.md#measure-bump-steer-on-ascari) · [MCP](../docs/mcp.md#study-bump-steer-through-mcp) |
 | Drag a closed linkage | [Rivola Four Bar](collections/mechanisms.md#271-rivola-four-bar) | [Assembly Constraints](../docs/assembly-motion.md#close-a-four-bar-linkage) |
