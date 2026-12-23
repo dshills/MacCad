@@ -1,0 +1,75 @@
+import XCTest
+import MacCadCore
+import MacCadSketch
+
+final class FactoryProgramTests: XCTestCase {
+    typealias Job = FactoryProgram
+    let blank = CADID(), left = CADID(), right = CADID(), arm = CADID()
+    var ids: Set<CADID> { [blank,left,right,arm] }
+    var machine: RobotCell {
+        .init(arm:.init(joints:[.init(name:"Ram",kind:.prismatic,pivot:.zero,axis:[0,0,1],lower:-50,upper:50)],
+                        toolTip:.zero),links:[[arm]],
+              slides:[.init(name:"Left",bodies:[left],parent:nil,axis:[1,0,0],lower:0,upper:20),
+                      .init(name:"Right",bodies:[right],parent:nil,axis:[-1,0,0],lower:0,upper:20)],
+              steps:[.init(name:"Move",seconds:2,values:[20],slides:[0,0])])
+    }
+    var vise: Job {
+        .init(body:blank,blank:.init(width:60,depth:40,length:25),origin:.zero,
+              fixture:.init(kind:.viseX,slides:[0,1],opening:80,engagement:8,minimumGrip:6),
+              operations:[.init(name:"Seat",station:"Vise",seconds:1,emit:"held",clamp:true),
+                          .init(name:"Ram",station:"Slide",seconds:2,motion:0,parallel:true),
+                          .init(name:"Probe",station:"Gauge",seconds:1,waitFor:"held",
+                                probe:.init(start:[0,0,30],direction:[0,0,-1],nominal:5,tolerance:0.01))])
+    }
+    // MOD-105/106. Unequal-duration simultaneous axes and a gated probe.
+    func testSynchronizedGripAndInspection() throws {
+        var p = vise
+        let schedule = try p.schedule(cell:machine,members:ids)
+        XCTAssertEqual(schedule.seconds,3)
+        XCTAssertEqual(schedule.serialSeconds,4)
+        XCTAssertEqual(schedule.grip?.travelMM,10)
+        XCTAssertEqual(schedule.active(at:0.2),[0,1])
+        XCTAssertNil(schedule.gate(inputs:[]).waiting)
+        let pose = try schedule.machine.frame(at:1)
+        XCTAssertEqual(pose.pose.tip.z,10)
+        XCTAssertEqual(pose.slides,[10,10])
+        XCTAssertTrue(try p.study(schedule).acceptable)
+        p.blank.width = 50
+        p.operations[0].waitFor = "door"
+        let changed = try p.schedule(cell:machine,members:ids)
+        XCTAssertEqual(changed.grip?.travelMM,15)
+        XCTAssertEqual(changed.gate(inputs:[]).waiting,"door")
+        XCTAssertNil(changed.gate(inputs:["door"]).waiting)
+        p.blank.width = 39
+        XCTAssertThrowsError(try p.schedule(cell:machine,members:ids))
+        p = vise; p.operations[1].waitFor = "held"
+        XCTAssertThrowsError(try p.schedule(cell:machine,members:ids))
+        p = vise; p.operations[1].clamp = false
+        XCTAssertThrowsError(try p.schedule(cell:machine,members:ids))
+    }
+
+    // MOD-107/108. An invalid faster alternative must not win.
+    func testStudyRejectsUnreachableFeatureAndChangedSize() throws {
+        var a = vise
+        a.operations.append(.init(name:"Pocket",station:"Mill",seconds:2,
+                                  cut:.init(kind:.mill,start:[0,0,25],end:[0,0,14],radius:4),
+                                  tool:.init(name:"End mill",reach:15,diameter:8,cornerRadius:4,accessWidth:10)))
+        var b = a
+        b.operations[3].seconds = 1
+        b.operations[3].tool = .init(name:"Bad mill",reach:9,diameter:8,cornerRadius:3,accessWidth:6)
+        b.finishedSize = [60,40,25]; b.allowance = 1
+        var c = a
+        c.operations[3].seconds = 1.5
+        var d = a
+        d.operations[0].motion = 999
+        let ranked = try Job.compare([a,b,c,d],cell:machine,members:ids,goal:.time)
+        XCTAssertEqual(ranked.map(\.index),[2,0,1,3])
+        let first = try XCTUnwrap(ranked[0].study)
+        XCTAssertGreaterThan(first.wasteMM3,500)
+        XCTAssertTrue(first.acceptable)
+        XCTAssertEqual(Set(try XCTUnwrap(ranked[2].study).issues.map(\.code)),["access","reach","corner","allowance"])
+        XCTAssertNotNil(ranked[3].failure)
+        c.operations[2].probe?.nominal = 3
+        XCTAssertFalse(try c.study(c.schedule(cell:machine,members:ids)).acceptable)
+    }
+}
