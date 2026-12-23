@@ -10,6 +10,8 @@ enum MechanismPart: String, CaseIterable {
     case cardan = "UJ", flexible = "FX", compression = "SC", extensionSpring = "SE", torsion = "ST"
     case ratchet = "RP", clutch = "OC", cam = "EC", hydraulic = "HY", pneumatic = "PN", roller = "RB"
 
+    case pivot = "FP8", spacer = "FS8", seal = "OR8", clip = "RC8"
+
     struct Field {
         let key, label: String
         let sample: Double
@@ -56,6 +58,10 @@ enum MechanismPart: String, CaseIterable {
         case .hydraulic: "Hydraulic cylinder"
         case .pneumatic: "Pneumatic cylinder"
         case .roller: "Roller bearing"
+        case .pivot: "Grooved hinge pin"
+        case .spacer: "Thrust spacer"
+        case .seal: "Metric O-ring seal"
+        case .clip: "External retaining ring"
         }
     }
 
@@ -72,6 +78,10 @@ enum MechanismPart: String, CaseIterable {
         case .clutch: "Ramp pockets and rollers in the released pose. Ideal locked ratio. No friction or load rating."
         case .cam: "Offset disc and translating roller at full lift. Lift is the total stroke along local X."
         case .hydraulic, .pneumatic: "Double acting. Center at retracted piston. Static differential pressure, ignoring seals and friction."
+        case .pivot: "Ø8 journal with a Ø7.6 × 0.9 groove and a headed shoulder. Center at the middle of the grip."
+        case .spacer: "Thrust washer with an adjustable bore and thickness. Center on the shaft."
+        case .seal: "Round cord in the free state. Check installed squeeze and gland fill separately."
+        case .clip: "Ø8 shaft, installed envelope in a Ø7.6 × 0.9 groove. Simplified open band, omitting the plier lugs."
         case .roller: "Uncaged cylindrical rollers. Ideal pitch kinematics with a stationary outer race. No load rating."
         }
     }
@@ -80,6 +90,11 @@ enum MechanismPart: String, CaseIterable {
         let bore = Field("boreMM", "Bore (mm)", 12, 4...18)
         let teeth = Field("teeth", "Teeth", 20, 12...28, integer:true)
         switch self {
+        case .pivot: return [Field("gripMM", "Grip (mm)", 20, 4...120)]
+        case .spacer: return [Field("boreMM","Bore (mm)",8.2,2...60), Field("odMM","Outside (mm)",14,4...90),
+                              Field("widthMM","Thickness (mm)",1,0.2...20)]
+        case .seal: return [Field("boreMM","Free ID (mm)",8,2...120),Field("cordMM","Cord (mm)",1.5,0.5...6)]
+        case .clip: return [Field("openingDegrees","Opening (°)",32,15...65)]
         case .straight, .spiral:
             return [teeth, Field("mateTeeth", "Mate teeth", 24, 12...60, integer:true),
                     Field("moduleMM", "Outer module (mm)", 2, 1...5), bore]
@@ -111,7 +126,7 @@ enum MechanismPart: String, CaseIterable {
 
     func bodyCount(_ dimensions: [String:Double]) -> Int {
         switch self {
-        case .straight, .spiral, .compression: 1
+        case .straight, .spiral, .compression, .pivot, .spacer, .seal, .clip: 1
         case .hydraulic, .pneumatic, .ratchet, .cam: 2
         case .chain: 18 + 2 * Int(dimensions["spanPitches"] ?? 12)
         case .roller: 14
@@ -140,6 +155,7 @@ enum MechanismPart: String, CaseIterable {
         }
         var design = Design(recipe:MechanicalRecipe(prefix:prefix), dimensions:d)
         switch self {
+        case .pivot, .spacer, .seal, .clip: try hardware(&design,frame)
         case .hydraulic, .pneumatic: try cylinder(&design, frame)
         case .cam, .ratchet, .idler: try indexer(&design, frame)
         case .clutch, .roller: try rolling(&design, frame)
@@ -198,6 +214,63 @@ private extension MechanismPart {
         let body = "$\(key)stock.bodyID"
         place(&recipe, frame, body, title, finish)
         return body
+    }
+
+    // MOD-114. Metric service parts. The pivot shoulder sits at +grip/2.
+    func hardware(_ result: inout Design, _ frame: PartFrame) throws {
+        let d = result.dimensions
+        switch self {
+        case .pivot:
+            let g = d["gripMM"]! / 2
+            let grip = try result.recipe.length("grip",g*2)
+            let profile = [Vertex(-g-2,0),Vertex(-g-2,3.7),Vertex(-g-1.7,4),Vertex(-g-0.9,4),
+                           Vertex(-g-0.9,3.8),Vertex(-g,3.8),Vertex(-g,4),Vertex(g,4),Vertex(g,6),
+                           Vertex(g+1.6,6),Vertex(g+2,5.6),Vertex(g+2,0)]
+            let bound = profile.map { v in
+                let delta = v.x > 0 ? v.x-g : v.x+g
+                let prefix = (v.x > 0 ? "" : "-") + grip + " / 2"
+                let suffix = String(format:" %c %.3f mm",locale:Locale(identifier:"en_US_POSIX"),delta < 0 ? 45 : 43,abs(delta))
+                return Vertex(v.x,v.r,prefix+suffix)
+            }
+            turn(&result.recipe,frame,"FP8",bound,"groundSteel")
+            result.metrics = ["shaftMM":8,"overallMM":2*g+4,"grooveDiameterMM":7.6,"grooveWidthMM":0.9]
+            result.summary = "Ø8   ·   Grip \(number(2*g)) mm   ·   RC8 retainer"
+        case .spacer:
+            let id = d["boreMM"]!, od = d["odMM"]!, w = d["widthMM"]!
+            guard od >= id+1 else { throw MCPFailure("Leave at least 0.5 mm radial spacer wall.") }
+            let hole = try result.recipe.length("bore",id)
+            let outside = try result.recipe.length("outside",od)
+            plate(&result.recipe,frame,"Spacer",w,[circle(outside),circle(hole)],finish:"turnedBrass")
+            result.metrics = ["wallMM":(od-id)/2,"volumeMM3":Double.pi*(od*od-id*id)*w/4]
+            result.summary = "\(number((od-id)/2)) mm radial wall"
+        case .seal:
+            let id = d["boreMM"]!, cord = d["cordMM"]!
+            let center = (id+cord)/2
+            result.recipe.add("create_sketch_geometry",["name":"Seal section","plane":"XZ","entities":[],
+                "profiles":[["shape":"circle","id":"section","x":0,"y":center,"diameter":cord]]],as:"cord")
+            result.recipe.add("revolve",["sketch":"$cord","axis":["type":"sketchX"],"angleDegrees":360],as:"seal")
+            let axis = frame.axis
+            result.recipe.add("move_body",["body":"$seal.bodyID","pivot":"origin",
+                "rotationDegrees":[0.0,axis.z == 1 ? -90.0 : 0,axis.y == 1 ? 90.0 : 0],
+                "translationMM":[frame.center.x,frame.center.y,frame.center.z]])
+            result.recipe.add("set_body",["body":"$seal.bodyID","name":name,"appearance":"rubber","densityKgM3":1200])
+            result.metrics = ["outsideMM":id+2*cord,"sectionMM2":Double.pi*cord*cord/4]
+            result.summary = "Free OD \(number(id+2*cord)) mm"
+        case .clip:
+            let opening = d["openingDegrees"]!
+            let a = opening/2, sweep = 360-opening
+            let arcs: [Object] = [["id":"rim","type":"arc","center":[0,0],"radius":5.3,"startAngleDegrees":a,"sweepDegrees":sweep],
+                                  ["id":"seat","type":"arc","center":[0,0],"radius":3.8,"startAngleDegrees":a,"sweepDegrees":sweep]]
+            let ends: [Object] = [a,-a].enumerated().map { i, angle in
+                ["id":"end\(i)","type":"line","start":polar(3.8,angle * .pi/180),"end":polar(5.3,angle * .pi/180)]
+            }
+            result.recipe.add("create_sketch_geometry",["name":"Open ring","plane":"XY","offset":-0.4,"entities":arcs+ends],as:"ring")
+            result.recipe.add("extrude",["sketch":"$ring","distance":0.8],as:"band")
+            place(&result.recipe,frame,"$band.bodyID","RC8","turnedSteel")
+            result.metrics = ["shaftMM":8,"grooveDiameterMM":7.6,"grooveWidthMM":0.9,"axialPlayMM":0.1]
+            result.summary = "0.8 mm ring   ·   0.1 mm nominal axial play"
+        default: preconditionFailure()
+        }
     }
 
     func cylinder(_ result: inout Design, _ frame: PartFrame) throws {
