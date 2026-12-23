@@ -23,11 +23,11 @@ extension MacCadMCP {
 
     func procurementSummary(in doc: SceneDocument) throws -> Object {
         guard doc.canShowPartsList else { throw MCPFailure("Close the active edit and choose a document with solids.") }
-        let list = ProcurementList(part: doc.part)
-        var result = try json(list) as? Object ?? [:]
-        result["complete"] = list.complete
-        result["currency"] = "USD"
-        return result
+        let list = doc.purchaseOrder
+        return ["revision": list.revision, "complete": list.complete, "currency": "USD",
+                "pricedSubtotalUSD": list.pricedSubtotalUSD, "unpricedPurchases": list.unpricedPurchases,
+                "unassignedQuantity": list.unassignedQuantity, "incompleteReasons": list.incompleteReasons,
+                "rows": try MCPServer.EncodedMember(list.rows)]
     }
 
     func updateProcurement(_ args: Arguments, in doc: SceneDocument) throws -> Object {
@@ -36,7 +36,7 @@ extension MacCadMCP {
         let info: PartProcurement? = try args.optional("procurement")
         let clear: Bool = try args.optional("clear") ?? false
         guard doc.canShowPartsList, clear == (info == nil), info?.group == nil,
-              let row = ProcurementList(part: doc.part).rows.first(where: { $0.id == member }) else {
+              let row = doc.purchaseOrder.rows.first(where: { $0.id == member }) else {
             throw MCPFailure("Choose a current row and either supply procurement without a group or set clear.")
         }
         guard doc.setProcurement(info, for: Set(row.memberIDs)) else {
@@ -50,7 +50,7 @@ extension MacCadMCP {
         guard doc.canShowPartsList else { throw MCPFailure("Finish editing before exporting a purchasing list.") }
         let scope: ProcurementCSV.Scope = try args.optional("scope") ?? .all
         let url = try args.path(extensions: ["csv"]), overwrite = try args.overwrite()
-        let list = ProcurementList(part: doc.part)
+        let list = doc.purchaseOrder
         try await withModelExportTicket(in: window) { ticket in
             try await ProcurementCSV.write(list, scope: scope, to: url, replacingExisting: overwrite,
                                           beforeReplacement: { try ticket.validate() })

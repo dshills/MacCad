@@ -19,7 +19,7 @@ struct PartsListPanel: View {
 
     init(document: SceneDocument, focusDocument: @escaping () -> Void = {}) {
         self.document = document; self.focusDocument = focusDocument
-        _list = State(initialValue: PartsList.build(from: document.part))
+        _list = State(initialValue: document.inventory)
     }
 
     @State private var purchasing = false

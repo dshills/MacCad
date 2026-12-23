@@ -67,21 +67,20 @@ struct StandardPartsBrowser: View {
     @State private var selection: String? = "SHCS-M6"
     @State private var query = ""
     @State private var category: StandardPart.Category?
-    private static let featured = ["SHCS-M6", "6205", "CAST100", "T40", "PULL128", "FP8", "NUT-M6", "LR15", "FAN40"]
+    private static let featuredFirst: [StandardPart] = {
+        let codes = ["SHCS-M6", "6205", "CAST100", "T40", "PULL128", "FP8", "NUT-M6", "LR15", "FAN40"]
+        let featured = Set(codes)
+        return codes.compactMap { StandardPart.byCode[$0] } + StandardPart.all.filter { !featured.contains($0.code) }
+    }()
 
     private var matches: [StandardPart] {
-        let all: [StandardPart]
-        switch shelf {
-        case .favorites: all = store.items("favorites")
-        case .recent: all = store.items("recent")
-        default: all = StandardPart.all
+        if shelf == .standard && category == nil && query.isEmpty { return Self.featuredFirst }
+        let all = switch shelf {
+        case .favorites: store.items("favorites")
+        case .recent: store.items("recent")
+        default: StandardPart.all
         }
-        let list = all.filter { (category == nil || $0.category == category) && $0.matches(query) }
-        if shelf == .standard && query.isEmpty && category == nil {
-            let featured = Self.featured.compactMap { code in list.first { $0.code == code } }
-            return featured + list.filter { !Self.featured.contains($0.code) }
-        }
-        return list
+        return StandardPart.matching(all, category: category, query: query)
     }
 
     var body: some View {

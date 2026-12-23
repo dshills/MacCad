@@ -33,7 +33,7 @@ struct ProcurementPanel: View {
     init(document: SceneDocument, back: @escaping () -> Void) {
         self.document = document
         self.back = back
-        _list = State(initialValue: ProcurementList(part: document.part))
+        _list = State(initialValue: document.purchaseOrder)
     }
 
     private var rows: [ProcurementList.Row] { list.rows.filter(scope.includes) }

@@ -12,7 +12,7 @@ extension MacCadMCP {
 
     func partsList(in doc: SceneDocument) throws -> PartsList {
         guard doc.canShowPartsList else { throw MCPFailure("Finish editing and create or import a part before inspecting its parts list.") }
-        return PartsList.build(from: doc.part)
+        return doc.inventory
     }
 
     private func partsListTotals(_ list: PartsList) -> Object {

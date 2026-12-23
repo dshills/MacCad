@@ -72,6 +72,35 @@ final class ProcurementTests: XCTestCase {
         }
     }
 
+    @MainActor func testInventoryWireRowsFollowMetadataEditsAndUndo() async throws {
+        let (history, body, _) = try await makeStockHistory(thickness: 8)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        let client = MacCadMCP(application: Application(documentRecoveryRoot: try temporaryFolder()))
+        func firstRow(_ report: MCPServer.Object) throws -> MCPServer.Object {
+            let bytes = try MCPServer.ToolResult(value: report, pngs: []).serialized()
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? MCPServer.Object)
+            return try XCTUnwrap((object["rows"] as? [MCPServer.Object])?.first)
+        }
+        func check(_ code: String?, hidden: Int) throws {
+            let row = try firstRow(doc.inventoryReport(using: client))
+            XCTAssertEqual(row["procurementCode"] as? String, code)
+            XCTAssertEqual(row["hiddenQuantity"] as? Int, hidden)
+            let purchase = try firstRow(client.procurementSummary(in: doc))
+            XCTAssertEqual((purchase["part"] as? MCPServer.Object)?["code"] as? String, code)
+            XCTAssertEqual(purchase["quantity"] as? Int, 1)
+        }
+        try check(nil, hidden: 0)
+        XCTAssertTrue(doc.setProcurement(.init(code: "Plate", source: .make), for: [body.id]))
+        try check("Plate", hidden: 0)
+        doc.setBodyVisibility(false, for: [body.id])
+        try check("Plate", hidden: 1)
+        doc.undo()
+        try check("Plate", hidden: 0)
+        doc.undo()
+        try check(nil, hidden: 0)
+    }
+
     func testInvalidSourceFieldsNeverEnterTheOrder() throws {
         for fields in [#""unitPrice":-1"#, #""supplierURL":"file:///tmp/test""#, #""lengthAxis":"x""#,
                        #""currency":"XYZ""#, #""unitPrice":null"#, #""description":"two\nlines""#] {

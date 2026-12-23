@@ -797,7 +797,7 @@ struct MacCadMCP {
         case "maccad_export_procurement_csv":
             try requireRevision(args, in: doc)
             return try await exportProcurementCSV(args, in: window)
-        case "maccad_parts_list": return try partsListSummary(partsList(in: doc))
+        case "maccad_parts_list": return try doc.inventoryReport(using: self)
         case "maccad_export_parts_list_csv": try requireRevision(args, in: doc); return try await exportPartsListCSV(args, in: window)
         case "maccad_motor": return try await motor(args, in: doc)
         case "maccad_export_animation": return try await exportAnimation(args, in: window)

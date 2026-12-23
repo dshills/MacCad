@@ -118,10 +118,21 @@ struct StandardPart: Identifiable {
         }
         return "\(code) · \(name)"
     }
-    func matches(_ text: String) -> Bool {
-        let searchable = "\(code) \(name) \(category.rawValue) \(mounting)"
-        return text.split(whereSeparator: \.isWhitespace).allSatisfy { searchable.localizedCaseInsensitiveContains(String($0)) }
+    static let byCode = Dictionary(uniqueKeysWithValues: all.map { ($0.code, $0) })
+    private static let searchText = byCode.mapValues {
+        "\($0.code) \($0.name) \($0.category.rawValue) \($0.mounting)"
     }
+
+    static func matching(_ parts: [Self], category: Category?, query: String) -> [Self] {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard category != nil || !words.isEmpty else { return parts }
+        return parts.filter { part in
+            guard category == nil || part.category == category else { return false }
+            guard !words.isEmpty, let text = searchText[part.code] else { return words.isEmpty }
+            return words.allSatisfy { text.localizedCaseInsensitiveContains($0) }
+        }
+    }
+
     var info: Object {
         var result: Object = ["code": code, "name": name, "category": category.rawValue, "mounting": mounting,
                               "details": levels.map(\.rawValue), "dimensions": defaults, "fields": fields.map(\.info),
@@ -252,7 +263,7 @@ final class StandardPartsShelf: ObservableObject {
     func items(_ shelf: String) -> [StandardPart] {
         switch shelf {
         case "favorites": return StandardPart.all.filter { favorites.contains($0.code) }
-        case "recent": return recent.compactMap { key in StandardPart.all.first { $0.code == key } }
+        case "recent": return recent.compactMap { StandardPart.byCode[$0] }
         default: return StandardPart.all
         }
     }
@@ -275,22 +286,25 @@ extension MacCadMCP {
         let shelf: String = try args.optional("shelf") ?? "standard", query: String = try args.optional("query") ?? ""
         let category = try args.choice("category", as: StandardPart.Category.self)
         let offset: Int = try args.optional("offset") ?? 0, limit: Int = try args.optional("limit") ?? 40
-        let code: String? = try args.optional("code"), favorite: Bool? = try args.optional("favorite")
+        let code = (try args.optional("code") as String?)?.uppercased(), favorite: Bool? = try args.optional("favorite")
         let clear = try args.optional("clearRecent") ?? false
         guard offset >= 0, (1...100).contains(limit), ["standard","favorites","recent"].contains(shelf) else {
             throw MCPFailure("Choose a valid shelf, nonnegative offset and limit from 1 to 100.")
         }
         let store = StandardPartsShelf.shared
         if let favorite {
-            guard !clear, let item = StandardPart.all.first(where: { $0.code == code?.uppercased() }) else {
+            guard !clear, let code, let item = StandardPart.byCode[code] else {
                 throw MCPFailure("Provide a single catalog code for favorite, separately from clearRecent.")
             }
             store.favorite(item, value: favorite)
         }
         if clear { store.remember(nil) }
-        let rows = store.items(shelf).filter {
-            (code == nil || $0.code == code?.uppercased()) && (category == nil || $0.category == category) && $0.matches(query)
-        }
+        let candidates: [StandardPart]
+        if let code {
+            let included = shelf == "standard" || (shelf == "favorites" ? store.favorites.contains(code) : store.recent.contains(code))
+            candidates = included ? StandardPart.byCode[code].map { [$0] } ?? [] : []
+        } else { candidates = store.items(shelf) }
+        let rows = StandardPart.matching(candidates, category: category, query: query)
         let items = rows.dropFirst(min(offset, rows.count)).prefix(limit).map { item in
             item.info.merging(["favorite": store.favorites.contains(item.code)]) { _, new in new }
         }
@@ -300,7 +314,7 @@ extension MacCadMCP {
     func insertStandardPart(_ args: Arguments, in doc: SceneDocument) throws -> Object {
         try requireRevision(args, in: doc)
         let code = (try args.required("code") as String).uppercased()
-        guard let item = StandardPart.all.first(where: { $0.code == code }) else {
+        guard let item = StandardPart.byCode[code] else {
             throw MCPFailure("Choose a code from standard_parts.")
         }
         let frame = try PartFrame(args)

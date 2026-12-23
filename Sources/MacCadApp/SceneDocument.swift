@@ -263,6 +263,9 @@ final class SceneDocument: ObservableObject {
     // An in-flight export can only populate the old snapshot's cache.
     private struct ManifestCache {
         let drawings = AssemblyProjectionCache()
+        var inventory: PartsList?
+        var order: ProcurementList?
+        var partsReport: MCPServer.Object?
         var hierarchy: ComponentHierarchy?
         var inspection: (bodies: MCPServer.EncodedMember, features: MCPServer.EncodedMember)?
         var parameterResolution: DocumentParameterResolution?, bodyDisplayNames: BodyDisplayNames?, visibleBodyIDs: Set<CADID>?
@@ -844,6 +847,33 @@ final class SceneDocument: ObservableObject {
                           MCPServer.EncodedMember(bytes: JSONSerialization.data(withJSONObject: features)))
         manifestCache.inspection = result
         return result
+    }
+
+    var inventory: PartsList {
+        if let saved = manifestCache.inventory { return saved }
+        let value = PartsList.build(from: part)
+        manifestCache.inventory = value
+        return value
+    }
+
+    var purchaseOrder: ProcurementList {
+        if let saved = manifestCache.order { return saved }
+        let value = ProcurementList(part: part)
+        manifestCache.order = value
+        return value
+    }
+
+    /// Keep the rows in wire format. The snapshot cache is replaced even for
+    /// metadata edits and undo, which may leave geometry identities unchanged.
+    func inventoryReport(using api: MacCadMCP) throws -> MCPServer.Object {
+        let list = try api.partsList(in: self)
+        if let saved = manifestCache.partsReport { return saved }
+        var report = api.partsListSummary(list)
+        if let rows = report["rows"] {
+            report["rows"] = MCPServer.EncodedMember(bytes: try JSONSerialization.data(withJSONObject: rows))
+        }
+        manifestCache.partsReport = report
+        return report
     }
 
     var drawingProjections: AssemblyProjectionCache { manifestCache.drawings }
