@@ -31,7 +31,15 @@ final class FactoryCollisionTests: XCTestCase {
         XCTAssertTrue(hit.hasWitness)
         // At the first touch, 20 * (3t² − 2t³) = 5.
         XCTAssertEqual(hit.seconds, 0.326352, accuracy: 0.0001)
-        XCTAssertLessThanOrEqual(hit.seconds-result.clearThroughSeconds, 0.0001)
+        XCTAssertEqual(result.timeToleranceSeconds, 0.0001)
+        XCTAssertLessThanOrEqual(hit.seconds-result.clearThroughSeconds, result.timeToleranceSeconds)
+        var slow = cell
+        slow.steps[0].seconds = 30
+        let cycle = try await Collision.check(bodies: bodies, cell: slow, using: g)
+        XCTAssertEqual(cycle.timeToleranceSeconds, 0.001)
+        let arrival = try XCTUnwrap(cycle.hit)
+        XCTAssertEqual(arrival.seconds, 30 * 0.326352, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(arrival.seconds-cycle.clearThroughSeconds, cycle.timeToleranceSeconds)
         let allowed = Collision.Pair(first: first.id, second: moving.id)
         let next = try await Collision.check(bodies: bodies, cell: cell, allowed: [allowed], using: g)
         XCTAssertEqual(next.status, .contact)

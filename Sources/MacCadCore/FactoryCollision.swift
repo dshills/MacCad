@@ -32,6 +32,9 @@ public enum FactoryCollision {
         /// Closest exact probe only. The broad phase can certify an interval with no probes.
         public let closest: Hit?
         public let clearThroughSeconds: Double
+        /// Maximum bracket width for the first confirmed contact. Short
+        /// windows refine to 0.1 ms, long machine cycles to 1 ms.
+        public let timeToleranceSeconds: Double
         public let reason: String?
         public let pair: Pair?
         public let probes: Int
@@ -79,7 +82,6 @@ public enum FactoryCollision {
     private typealias P = SIMD3<Double>
     private typealias Frame = RobotCell.Frame
     private static let distanceTolerance = 1e-6
-    private static let timeTolerance = 1e-4
 
     private struct Body {
         let source: EvaluatedBody
@@ -241,6 +243,8 @@ public enum FactoryCollision {
         guard !owners.isEmpty || !include.isEmpty else {
             throw SketchError.invalid("Assign bodies to the machine or select specific body pairs.")
         }
+        let byID = Dictionary(uniqueKeysWithValues: objects.map { ($0.id, $0) })
+        let timeTolerance = min(0.001, max(0.0001, (end - from) / 20_000))
         var probes = 0, intervals = 0, clearThrough = from
         var hit: Hit?, closest: Hit?, pendingPair: Pair?
         var hits = [Hit]()
@@ -249,7 +253,8 @@ public enum FactoryCollision {
             let status: Status = reason != nil ? .unresolved : hit == nil ? .clear : .contact
             let pair = hit.map { Pair(first: $0.first, second: $0.second) }
             return (Report(status: status, hit: hit, closest: closest, clearThroughSeconds: clearThrough,
-                          reason: reason, pair: reason == nil ? pair : pendingPair, probes: probes,
+                          timeToleranceSeconds: timeTolerance, reason: reason,
+                          pair: reason == nil ? pair : pendingPair, probes: probes,
                           from: from, to: end, clearanceMM: clearanceMM), hits)
         }
         let last = try cell.frame(at: end, signals: signals)
@@ -265,9 +270,9 @@ public enum FactoryCollision {
         for (index, t) in times.enumerated() {
             let final = try cell.frame(at: t, signals: signals)
             // Test each key explicitly, so grazing exactly at a limit is detected.
-            var stack = [(initial, final)]
-            if index > 0 { stack.append((final, final)) }
-            while let (left, right) = stack.popLast() {
+            var stack = [(initial, final, include)]
+            if index > 0 { stack.append((final, final, include)) }
+            while let (left, right, candidates) = stack.popLast() {
                 try Task.checkCancellation()
                 if let hit, hit.seconds - left.seconds <= timeTolerance { return report() }
                 intervals += 1
@@ -275,11 +280,19 @@ public enum FactoryCollision {
                 let instant = left.seconds == right.seconds
                 let mid = instant ? left : try cell.frame(at: (left.seconds+right.seconds)/2, signals: signals)
                 let span = Span(cell: cell, start: left, middle: mid, end: right)
-                let boxes = objects.map { span.bounds($0, cell: cell) }.sorted {
+                // A pair certified for the parent interval is also clear on
+                // both halves. Rebuild only the remaining swept bounds.
+                let active = candidates.isEmpty ? objects :
+                    Set(candidates.flatMap { [$0.first, $0.second] }).compactMap { byID[$0] }
+                let boxes = active.map { span.bounds($0, cell: cell) }.sorted {
                     let x = $0.low.x, y = $1.low.x
                     return x == y ? $0.body.id < $1.body.id : x < y
                 }
-                var split: Pair?
+                var split = Set<Pair>()
+                // A long rotary stroke can briefly bring hundreds of
+                // thousands of swept boxes together. Bound the worklist,
+                // falling back to the parent scan if it fills up.
+                let limitPairs = 2048
                 var solids = [CADID: Solid]()
                 func positioned(_ box: Envelope) async throws -> Solid {
                     if let cached = solids[box.body.id] { return cached }
@@ -296,8 +309,6 @@ public enum FactoryCollision {
                         if b.low.x > limit { break }
                         if include.isEmpty && a.body.group == b.body.group { continue }
                         if !selected.isEmpty && !selected.contains(a.body.id) && !selected.contains(b.body.id) { continue }
-                        let pair = Pair(first: a.body.id, second: b.body.id).key
-                        if !include.isEmpty && !include.contains(pair) || exclude.contains(pair) { continue }
                         let delta = simd_abs(a.center - b.center) - a.half - b.half
                         let residual = simd_max(.zero, delta - a.shift - b.shift)
                         if simd_length(residual) > pad + a.radius + b.radius { continue }
@@ -306,15 +317,17 @@ public enum FactoryCollision {
                         let drift = simd_length(travel.shift) + travel.radius
                         let distance = simd_length(simd_max(.zero, delta))
                         if distance > pad + drift { continue }
+                        let pair = Pair(first: a.body.id, second: b.body.id).key
+                        if !candidates.isEmpty && !candidates.contains(pair) || exclude.contains(pair) { continue }
                         pendingPair = pair
+                        // Large remote pairs need local bounds first, not an expensive common solid.
+                        if !instant && distance > pad && drift > 2 {
+                            if split.count < limitPairs { split.insert(pair) }
+                            continue
+                        }
                         let relative = pair.first == a.body.id ? a.pose.inverse.composed(with: b.pose)
                                                                : b.pose.inverse.composed(with: a.pose)
                         if clearances[pair]?.contains(where: { $0.covers(relative, margin: pad + drift + 1e-8) }) == true { continue }
-                        // Large remote pairs need local bounds first, not an expensive common solid.
-                        if !instant && distance > pad && drift > 2 {
-                            split = pair
-                            continue
-                        }
                         guard probes < budget else { return report("Solid probe limit reached. Narrow the range or increase the budget.") }
                         probes += 1
                         let gap: BodyClearance
@@ -334,26 +347,33 @@ public enum FactoryCollision {
                         if probe.gapMM <= pad || probe.overlapMM3 > 0 {
                             if mid.seconds < (hit?.seconds ?? .infinity) { hit = probe }
                             if collect { hits.append(probe); continue }
-                            split = pair
+                            // The scan stopped early. Include all unvisited
+                            // pairs in the search for an earlier collision.
+                            split.insert(pair)
                             break scan
                         }
                         if !collect, (clearances[pair]?.count ?? 0) < 512 {
                             clearances[pair, default: []].append(Certificate(pose: relative, gap: probe.gapMM))
                         }
-                        if probe.gapMM <= pad + drift { split = pair }
+                        if probe.gapMM <= pad + drift && split.count < limitPairs { split.insert(pair) }
                     }
                 }
                 if instant { continue }
-                if split == nil {
+                if split.isEmpty {
                     clearThrough = right.seconds
                 } else if let hit, hit.seconds - left.seconds <= timeTolerance {
                     return report()
                 } else if right.seconds - left.seconds < 1e-7 {
-                    pendingPair = split
+                    pendingPair = split.first
                     return report("Possible grazing contact below time resolution.")
                 } else {
-                    if mid.seconds < (hit?.seconds ?? .infinity) { stack.append((mid, right)) }
-                    stack.append((left, mid))
+                    if mid.seconds < (hit?.seconds ?? .infinity) {
+                        let remaining = split.count < limitPairs ? split : candidates
+                        stack.append((mid, right, remaining))
+                        stack.append((left, mid, remaining))
+                    } else {
+                        stack.append((left, mid, candidates))
+                    }
                 }
             }
             if hit != nil { return report() }
