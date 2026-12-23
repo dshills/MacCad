@@ -272,7 +272,6 @@ private extension FactoryStock {
         func at(_ z: Double) -> Double { radius + slope*(z-origin) }
     }
 
-    /// Straight, unthreaded outside lands on the remaining turned stock.
     static func bands(_ radius: Double, _ length: Double, _ cuts: [Cut]) throws -> [Band] {
         var passes = [Pass(a:0,b:length,origin:0,radius:radius,slope:0,bore:false),
                       Pass(a:0,b:length,origin:0,radius:0,slope:0,bore:true)]

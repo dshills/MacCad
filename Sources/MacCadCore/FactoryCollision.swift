@@ -111,6 +111,7 @@ public enum FactoryCollision {
         let angles: [Double]
         let shifts: [P]
         let links: Int
+        let inverseTurn: [Int]
 
         init(cell: RobotCell, start: Frame, middle: Frame, end: Frame) {
             frame = middle
@@ -136,13 +137,41 @@ public enum FactoryCollision {
                 let delta = max(abs(start.slides[i]-value), abs(end.slides[i]-value))
                 displacements.append(translation(direction, delta, (slide.parent ?? -1) + 1))
             }
+            // A spindle followed by its inverse datum is a stationary branch.
+            // Only cancel exact counter-turns about one line. An intervening axial
+            // slide commutes with both. Never use matching end poses as proof.
+            var mates = Array(repeating:-1,count:links)
+            let joints = cell.arm.joints
+            for i in joints.indices where turns[i] > 0 && mates[i] < 0 {
+                let a = joints[i]
+                // Restrict the exact test to coordinate axes. A near-parallel
+                // pair still gets the full rotational travel bound.
+                guard simd_abs(a.axis).sum() == 1, simd_length_squared(a.axis) == 1 else { continue }
+                for j in (i+1)..<links {
+                    let b = joints[j]
+                    guard b.axis == a.axis || b.axis == -a.axis else { break }
+                    if b.kind == .prismatic { continue }
+                    let sign: Double = b.axis == a.axis ? -1 : 1
+                    if simd_cross(b.pivot-a.pivot,a.axis) == .zero,
+                       start.pose.values[i] == sign * start.pose.values[j],
+                       end.pose.values[i] == sign * end.pose.values[j],
+                       middle.pose.values[i] == sign * middle.pose.values[j] {
+                        mates[i] = j
+                        mates[j] = i
+                    }
+                    break
+                }
+            }
+            inverseTurn = mates
             axes = directions
             angles = turns
             shifts = displacements
         }
 
-        func turnRadius(_ center: P, _ half: P, _ i: Int) -> Double {
+        func turnRadius(_ center: P, _ half: P, _ i: Int, from first: Int, through last: Int) -> Double {
             guard angles[i] > 0 else { return 0 }
+            let mate = inverseTurn[i]
+            if mate >= first && mate <= last { return 0 }
             return angles[i] * (simd_length(simd_cross(center - pivots[i], axes[i])) + simd_length(half))
         }
 
@@ -165,7 +194,7 @@ public enum FactoryCollision {
             var radius = 0.0
             var shift = slide < 0 ? P.zero : shifts[slide]
             for i in 0..<(link+1) {
-                radius += turnRadius(center, half, i)
+                radius += turnRadius(center, half, i, from:0, through:link)
                 shift += shifts[i]
             }
             return Envelope(body: body, pose: pose, center: center, half: half, link: link,
@@ -182,7 +211,7 @@ public enum FactoryCollision {
             for box in [a, b] {
                 if box.slide >= 0 { shift += shifts[box.slide] }
                 for i in first..<(box.link+1) {
-                    radius += turnRadius(box.center, box.half, i)
+                    radius += turnRadius(box.center, box.half, i, from:first, through:box.link)
                     shift += shifts[i]
                 }
             }

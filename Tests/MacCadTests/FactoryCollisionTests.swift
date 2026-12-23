@@ -130,9 +130,35 @@ extension FactoryCollisionTests {
         let fail = try await check([pad,guide,stock,.init(version:sensor.version,scene:moved.scene)])
         XCTAssertFalse(fail.acceptable)
         XCTAssertEqual(try XCTUnwrap(fail.readings.first?.measuredMM),12,accuracy:1e-6)
+        let offAxis = try await cube([2,0.01,0])
+        let shifted = try await check([.init(version:pad.version,scene:offAxis.scene),guide,stock,sensor])
+        XCTAssertFalse(shifted.acceptable)
+        XCTAssertEqual(shifted.connections.last?.engagementMM,0)
         job.operations[0].interfaces?[0].second = sensor.id
         job.operations[0].interfaces?[1].engagement = 1.1
         let bad = try await check(bodies)
         XCTAssertEqual(bad.issues.map(\.code),["support","grip"])
+    }
+}
+
+extension FactoryCollisionTests {
+    // MOD-104. Axial counter-rotation cancels only beyond the second joint.
+    func testInverseDatumBoundsRetainTheRealSpindleSweep() async throws {
+        let moving = try await cube([50,0,0]), fixed = try await cube([50,1.01,0])
+        let spindle = RobotKinematics.Joint(name:"Spindle",pivot:.zero,axis:[0,0,1],lower:0,upper:360)
+        let slide = RobotKinematics.Joint(name:"Slide",kind:.prismatic,pivot:.zero,axis:[0,0,1],lower:0,upper:10)
+        let datum = RobotKinematics.Joint(name:"Datum",pivot:[0,0,4],axis:[0,0,-1],lower:0,upper:360)
+        var rig = RobotCell(arm:.init(joints:[spindle,slide,datum],toolTip:.zero), links:[[],[],[moving.id]],
+                            steps:[.init(name:"Turn",seconds:1,values:[360,0,360],slides:[])])
+        let bodies = [moving,fixed]
+        let clear = try await Collision.check(bodies:bodies,cell:rig,budget:4,using:g)
+        XCTAssertEqual(clear.status,.clear)
+        rig.steps[0].values[2] = 0
+        let hit = try await Collision.check(bodies:bodies,cell:rig,using:g)
+        XCTAssertEqual(hit.status,.contact)
+        rig.steps[0].values[2] = 360
+        rig.links = [[moving.id],[],[]]
+        let beforeDatum = try await Collision.check(bodies:bodies,cell:rig,using:g)
+        XCTAssertEqual(beforeDatum.status,.contact)
     }
 }

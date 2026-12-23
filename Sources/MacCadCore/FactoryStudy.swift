@@ -308,14 +308,14 @@ extension FactoryProgram {
                         return [simd_dot(v,outward),simd_dot(v,tangent),simd_dot(v,stockAxis)]
                     }
                     guard let distance = points.map(\.x).min() else { throw ModelInputError("The pad has no contact face.") }
-                    let face = points.filter { $0.x-distance < 1e-6 }
-                    var low = face[0], high = low
-                    for p in face { low = simd_min(low,p); high = simd_max(high,p) }
+                    // Intersect actual contact triangles with the axial tangent line.
+                    // A split pad or central relief must never count as a continuous seat.
+                    let lines = Self.contactSpans(points,indices:mesh.indices,distance:distance)
                     let cuts = schedule.slots.filter { $0.end <= slot.end }.compactMap { operations[$0.index].cut }
                     var gap: Double?, engagement = 0.0
-                    if low.y <= 0, high.y >= 0 {
-                        for land in try blank.plainLands(after:cuts) {
-                            let width = min(high.z,land.end)-max(low.z,land.start)
+                    for land in try blank.plainLands(after:cuts) {
+                        for line in lines {
+                            let width = min(line.upperBound,land.end)-max(line.lowerBound,land.start)
                             guard width > 0 else { continue }
                             let delta = distance - land.radius
                             gap = min(gap ?? delta,delta)
@@ -333,11 +333,10 @@ extension FactoryProgram {
         result.connections = results
         for c in results where !c.passed {
             let op = operations[c.index]
-            let name = "Interface"
             let correction = c.engagementMM == nil ? "Check bearing seating, mounting faces and drive alignment." :
                 "Check the pad position and length of the plain land on the turned stock."
             result.issues.append(.init(index:c.index,code:c.kind.rawValue,
-                message:"\(op.name) · \(name) fails its \(c.kind.rawValue) check.",correction:correction,
+                message:"\(op.name) · Required \(c.kind.rawValue) connection failed.",correction:correction,
                 availableMM:c.engagementMM ?? c.gapMM,neededMM:nil))
         }
         return result
@@ -360,5 +359,29 @@ extension FactoryProgram {
             catch { results.append(.init(index:i,feasible:false,study:nil,failure:error.localizedDescription)) }
         }
         return ordered(results,goal:goal)
+    }
+}
+
+extension FactoryProgram {
+    private static func contactSpans(_ points: [Point], indices: [UInt32], distance: Double) -> [ClosedRange<Double>] {
+        var segments = [ClosedRange<Double>]()
+        for i in stride(from:0,to:indices.count,by:3) {
+            let triangle = (0..<3).map { points[Int(indices[i+$0])] }
+            guard triangle.allSatisfy({ abs($0.x-distance) < 1e-6 }) else { continue }
+            var z = [Double]()
+            for j in 0..<3 {
+                let a = triangle[j], b = triangle[(j+1)%3]
+                if abs(a.y) < 1e-8 { z.append(a.z) }
+                if a.y * b.y < 0 { z.append(a.z - a.y * (b.z-a.z)/(b.y-a.y)) }
+            }
+            if let low = z.min(), let high = z.max(), high > low { segments.append(low...high) }
+        }
+        var spans = [ClosedRange<Double>]()
+        for next in segments.sorted(by:{ $0.lowerBound < $1.lowerBound }) {
+            if let last = spans.last, next.lowerBound <= last.upperBound + 1e-6 {
+                spans[spans.count-1] = last.lowerBound...max(last.upperBound,next.upperBound)
+            } else { spans.append(next) }
+        }
+        return spans
     }
 }
