@@ -147,7 +147,7 @@ Open **File → Print Studio** to compare bed orientations, highlight risks, ins
 
 ## MacCad 0.33.0
 
-**Build 36** · [Installation](getting-started.md#install-maccad) · [Printable exercises, pages 67–70](../output/pdf/MacCad-Users-Guide.pdf#page=67)
+**Build 36** · [Installation](getting-started.md#install-maccad) · [Print guide · Argento, page 215](../output/pdf/MacCad-Users-Guide.pdf#page=215)
 
 [![Argento’s focus scale and hood in the Calibre view](../Examples/screenshots/296-calibre.webp)](../Examples/videos/296-cinema.mp4)
 
@@ -162,13 +162,13 @@ Open **296 Argento** or **297 Sestante** in **Help → Example Gallery**. Both m
 
 ## MacCad 0.32.0
 
-**Build 35** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.32.0) · [Printable walkthrough, page 66](../output/pdf/MacCad-Users-Guide.pdf#page=66) · [Try Live Preview on Breguet](mcp.md#live-preview)
+**Build 35** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.32.0) · [Print guide · Live Preview, page 230](../output/pdf/MacCad-Users-Guide.pdf#page=230) · [Try Live Preview on Breguet](mcp.md#live-preview)
 
 Watch your AI build in a read-only window. Ask it to highlight a part, move closer and compare finishes. Choose **Point** to correct a target or request local approval. A circle marks an area for discussion. Only a confirmed pin identifies an edit target. Speak or type in your AI app.
 
 ## MacCad 0.31.0
 
-**Build 34** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.31.0) · [Printable clock exercise, page 65](../output/pdf/MacCad-Users-Guide.pdf#page=65) · [Watch Breguet](../Examples/videos/295-breguet.mp4) · [Try the editable clock](../Examples/collections/clocks.md#295-breguet-astronomical-clock) · [Follow along with MCP](mcp.md#photograph-and-test-breguet)
+**Build 34** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.31.0) · [Print guide · Breguet, page 193](../output/pdf/MacCad-Users-Guide.pdf#page=193) · [Watch Breguet](../Examples/videos/295-breguet.mp4) · [Try the editable clock](../Examples/collections/clocks.md#295-breguet-astronomical-clock) · [Follow along with MCP](mcp.md#photograph-and-test-breguet)
 
 [![The dial, hands and balance of the astronomical clock under Midnight light](../Examples/screenshots/295-midnight.webp)](../Examples/videos/295-breguet.mp4)
 
@@ -183,7 +183,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.30.0
 
-**Build 33** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.30.0) · [Printable face exercise, page 11](../output/pdf/MacCad-Users-Guide.pdf#page=11)
+**Build 33** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.30.0) · [Print guide · face editing, page 15](../output/pdf/MacCad-Users-Guide.pdf#page=15)
 
 [![Select the mounting plate’s top face to reveal Edit Depth, Sketch, Hole and Move Face](screenshots/direct-depth.png)](solid-modeling.md#edit-a-face-on-the-model)
 
@@ -195,7 +195,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.29.0
 
-**Build 32** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.29.0) · [Printable exercises, pages 61–64](../output/pdf/MacCad-Users-Guide.pdf#page=61) · [Galvani](../Examples/collections/machine-tools.md#294-galvani-five-axis-machining-center) · [83-sheet drawing set](../Examples/drawings/294-assembly.pdf)
+**Build 32** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.29.0) · [Print guide · Galvani, page 162](../output/pdf/MacCad-Users-Guide.pdf#page=162) · [Galvani](../Examples/collections/machine-tools.md#294-galvani-five-axis-machining-center) · [83-sheet drawing set](../Examples/drawings/294-assembly.pdf)
 
 [![Galvani, with the doors hidden to show the tool changer and five-axis mechanism](../Examples/screenshots/294-galvani.webp)](assembly-motion.md#drive-a-five-axis-machining-center)
 
@@ -208,7 +208,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.28.0
 
-**Build 31** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.28.0) · [Printable exercises, pages 57–60](../output/pdf/MacCad-Users-Guide.pdf#page=57) · [Run the tool changer](project-engineering.md#run-the-stradivari-tool-changer) · [Open its 70-sheet drawing set](../Examples/drawings/292-stradivari.pdf) · [Control it with MCP](mcp.md#verify-a-tool-change)
+**Build 31** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.28.0) · [Print guide · Stradivari, page 130](../output/pdf/MacCad-Users-Guide.pdf#page=130) · [Run the tool changer](project-engineering.md#run-the-stradivari-tool-changer) · [Open its 70-sheet drawing set](../Examples/drawings/292-stradivari.pdf) · [Control it with MCP](mcp.md#verify-a-tool-change)
 
 [![Stradivari’s 24-pocket rotary magazine](../Examples/screenshots/292-carousel.webp)](../Examples/collections/machine-tools.md#292-stradivari-automatic-tool-changer)
 
@@ -221,7 +221,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.27.0
 
-**Build 30** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.27.0) · [Printable exercises, pages 53–56](../output/pdf/MacCad-Users-Guide.pdf#page=53) · [Open the Leonardo Precision Tool Grinder](../Examples/collections/machine-tools.md#289-leonardo-precision-tool-grinder) · [Follow the bearing change](project-engineering.md#run-the-leonardo-grinder)
+**Build 30** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.27.0) · [Print guide · Leonardo, page 128](../output/pdf/MacCad-Users-Guide.pdf#page=128) · [Open the Leonardo Precision Tool Grinder](../Examples/collections/machine-tools.md#289-leonardo-precision-tool-grinder) · [Follow the bearing change](project-engineering.md#run-the-leonardo-grinder)
 
 [![The helical cutter, workhead and shielded wheel on Leonardo](../Examples/screenshots/289-leonardo-grinder.webp)](../Examples/drawings/289-leonardo-grinder.pdf)
 
@@ -234,7 +234,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.26.0
 
-**From model to workshop** · [Printable guide, pages 47–52](../output/pdf/MacCad-Users-Guide.pdf#page=47) · [Five workshop projects](../Examples/highlights.md#in-the-workshop--0260) · [Download MacCad](https://github.com/dshills/MacCad/releases/latest)
+**From model to workshop** · [Print guide · frame design, page 44](../output/pdf/MacCad-Users-Guide.pdf#page=44) · [Five workshop projects](../Examples/highlights.md#in-the-workshop--0260) · [Download MacCad](https://github.com/dshills/MacCad/releases/latest)
 
 [![The blue mirror cell and open truss of the Galileo reflector](../Examples/screenshots/286-galileo.webp)](skeleton-frames.md#fit-a-saddle-to-a-round-rail)
 
@@ -249,7 +249,7 @@ In [timed assembly checks](development.md#measure-assembly-and-model-queries), 1
 
 ## MacCad 0.25.0
 
-**Project engineering** · [Printable guide, pages 41–46](../output/pdf/MacCad-Users-Guide.pdf#page=41) · [Universal Dividing Head](project-engineering.md) · [Project automation](mcp.md#review-a-project-with-mcp)
+**Project engineering** · [Print guide · the Universal Dividing Head, page 124](../output/pdf/MacCad-Users-Guide.pdf#page=124) · [Universal Dividing Head](project-engineering.md) · [Project automation](mcp.md#review-a-project-with-mcp)
 
 [![The dividing head with its worm, spindle and scroll chuck separated](../Examples/screenshots/283-service.png)](project-engineering.md)
 
@@ -262,7 +262,7 @@ In [timed assembly checks](development.md#measure-assembly-and-model-queries), 1
 
 ## MacCad 0.24.0
 
-**Precision engineering** · [Printable guide, pages 35–40](../output/pdf/MacCad-Users-Guide.pdf#page=35) · [Astronomical Regulator](astronomical-regulator.md) · [Run it through MCP](mcp.md#run-the-astronomical-regulator)
+**Precision engineering** · [Print guide · the Astronomical Regulator, page 190](../output/pdf/MacCad-Users-Guide.pdf#page=190) · [Astronomical Regulator](astronomical-regulator.md) · [Run it through MCP](mcp.md#run-the-astronomical-regulator)
 
 [![The regulator’s chapter ring, hands and registers lifted off the movement](screenshots/regulator-exploded.png)](astronomical-regulator.md)
 

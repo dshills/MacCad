@@ -1,8 +1,8 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.45.0 · [Printable guide for 0.39.0 (PDF, 203 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.45.0 · [Printable guide for 0.45.0 (PDF, 232 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-**Build a cabinet to fit your space.** [Resize Banco](engineering-library.md#fit-the-bench-to-the-room), compare the rails and drawer slides, then [add a standard component](engineering-library.md#add-a-component-to-your-own-design). [Fit a pair of M6 screws](solid-modeling.md#place-fasteners-through-plates) or [ask your AI to prepare the order](mcp.md#find-and-place-standard-parts).
+**Build a cabinet to fit your space.** [Print the Banco lessons on pages 134–139](../output/pdf/MacCad-Users-Guide.pdf#page=134). [Resize Banco](engineering-library.md#fit-the-bench-to-the-room), compare the rails and drawer slides, then [add a standard component](engineering-library.md#add-a-component-to-your-own-design). [Fit a pair of M6 screws](solid-modeling.md#place-fasteners-through-plates) or [ask your AI to prepare the order](mcp.md#find-and-place-standard-parts).
 
 **Check a folding joint.** [Measure Falco Pro’s pivot](digital-factory.md#check-the-falco-pro-pivot), [find an outdated operation](digital-factory.md#catch-an-outdated-operation) and [compare a proposed change through MCP](mcp.md#review-a-falco-pro-design-change).
 
@@ -24,7 +24,7 @@
 
 [![Argento with its 42 mm lens and raised script](../Examples/screenshots/296-notte.webp)](../Examples/videos/296-cinema.mp4)
 
-Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, open **Help → Example Gallery**, search for **296** and [run the Argento camera](argento.md). The [printable walkthrough starts on page 67](../output/pdf/MacCad-Users-Guide.pdf#page=67).
+Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, open **Help → Example Gallery**, search for **296** and [run the Argento camera](argento.md). The [printable walkthrough starts on page 215](../output/pdf/MacCad-Users-Guide.pdf#page=215).
 
 - **Print Studio** · [Choose a bed and calibrate fits](print-studio.md) · [Make a part fit](maker-tools.md) · [Print a mechanism](printable-examples.md) · [Assemble Cascata](cascata.md)
 - **New in 0.33.0** · [Light the camera](argento-studio.md) · [Compare finishes](argento-studio.md#explore-alternatives) · [Shape a dial](industrial-design.md) · [Direct a film](cinema.md)
