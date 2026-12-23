@@ -195,7 +195,7 @@ def enclosure(s):
     s.shot("Operator",(0,-94,746),997,-89,11)
     s.shot("Spindles",(0,0,793),478,-79,15)
     s.shot("Grip",(-185,-374,869),203,-57,23)
-    s.shot("Tooling",(-115,0,888),233,-59,8)
+    s.shot("Tooling",(-155,0,800),74,-62,16)
     s.shot("Console",(695,-409,989),287,-73,14)
     s.shot("Inspection",(274,-375,794),205,-123,14)
     s.shot("Service",(0,-35,743),1261,-61,25,explodedPercent=81)
