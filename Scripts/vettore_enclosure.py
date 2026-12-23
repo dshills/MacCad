@@ -1,10 +1,50 @@
 """The guarded production machine, bridge loader and optical gauge for Vettore."""
 
-from nautilus import X, Y, Z, steel, silver, chrome, black, rubber
+from math import cos, radians, tan
+from nautilus import X, Y, Z, steel, silver, chrome, black, rubber, bronze, navy
 from torricelli import FRONT, RED, LIME, TEAL, AMBER, TITANIUM
 from volta_cell import DOWN, PEARL, WHITE, GRAPHITE, NAVY, LENS
 from vettore import AZURE, RAW, ICE, DARK, RUBY
 from vettore_machine import badge, readout
+
+
+def swarf(s):
+    # A folded apron drops chips over the bed edge onto a removable screen.
+    # The return duct runs below the screen to the sump at the left end.
+    apron=[(-160,678),(-205,561),(-205,556),(-160,673)]
+    s.loft("Sloping splash apron",[(-448,0,0),(469,0,0)],45,steel,
+           "polygon",polygon=apron,up=Y,ruled=True)
+    s.block("Return duct",10,-215,514,964,42,46,GRAPHITE,4)
+    s.block("Coolant sump",-480,-212,454,98,36,74,TITANIUM,5)
+    for y in (-239,-176):
+        s.block("Trough lip",10,y,550,970,6,24,steel,1)
+    s.block("Swarf screen",10,-207.5,539,970,57,2,black)
+    for k in range(-23,24):
+        s.block("Screen rib",10+20*k,-207.5,544,4,57,8,TITANIUM,1)
+    for x in (-452,472):
+        s.block("Tray latch",x,-247,550,36,10,9,AZURE,2)
+
+
+def nest(s, center, feed):
+    # 120° V with replaceable tangent shoes. The profile changes with stock
+    # diameter so the gripper center remains at 780 mm on both conveyors.
+    angle=radians(30)
+    radius=30 if feed else 27.4
+    depth=2.5 if feed else 3.5
+    def height(y):
+        return 780-radius/cos(angle)+y*tan(angle)
+    def span(name,points,finish):
+        s.loft(name,[(center-25,-380,750),(center+28,-380,750)],48,finish,
+               "polygon",polygon=[(y,z-750) for y,z in points],up=Y,ruled=True)
+    half=[(26,742),(26,height(22)-depth-1.5),(24.5,height(22)-depth),
+          (22,height(22)-depth),(3,height(3)-depth),(3,743)]
+    label="Feed" if feed else "Outfeed"
+    span(label+" V nest",half+[(-y,z) for y,z in half[::-1]],navy)
+    for sign,side in [(1," rear"),(-1," front")]:
+        shoe=[(3,height(3)-depth),(22,height(22)-depth),(22,height(22)-.9),
+              (21,height(21)),(4,height(4)),(3,height(3)-1)]
+        span(label+side+" shoe",[(sign*y,z) for y,z in shoe[::sign]],bronze)
+    s.block(label+" end locator",center-28,-380,754,6,52,24,steel,1)
 
 
 def shell(s):
@@ -13,6 +53,7 @@ def shell(s):
     s.block("Plinth",0,120,108,1610,564,80,black,23)
     s.block("Service base",0,120,307,1680,628,318,GRAPHITE,36)
     s.block("Chip tray",0,120,502,1680,628,72,DARK,36)
+    swarf(s)
     s.block("Bed accent",0,-196,477,1576,9,16,AZURE,5,True)
     for x in [-414,414]:
         s.block("Access reveal",x,-196,310,785,10,282,black,16,True)
@@ -23,7 +64,7 @@ def shell(s):
     s.fixed("Shell",Y,382)
     s.block("Machine back",0,441,948,1668,108,954,GRAPHITE,22)
     for dx in [-345,345]:
-        s.block("Rear liner",dx,382,894,296,10,660,TITANIUM,9,True)
+        s.block("Rear liner",dx,382,810,296,10,492,TITANIUM,9,True)
     for side in [-1,1]:
         x=side*696
         s.block("Side tower",x,93,946,291,648,955,PEARL,26)
@@ -60,9 +101,10 @@ def shell(s):
     s.block("Safety edge",0,-288,543,951,5,10,AZURE,4,True)
     s.block("Lower stile",0,-280,55,966,10,64,GRAPHITE,5,True)
     for x in [-455,455]:
-        s.block("Door upright",x,-271,295,54,10,420,GRAPHITE,6,True)
-        s.block("Smoked sidelight",x*0.84,-280,295,89,11,421,LENS,5,True)
-    s.block("Guard mullion",0,-280,299,19,10,426,DARK,2)
+        s.block("Door upright",x,-280,295.5,54,10,417,GRAPHITE,6,True)
+        s.block("Smoked sidelight",x*383.5/455,-280,295.5,89,11,417,LENS,5,True)
+        s.block("Guard glazing",x*174.25/455,-280,295.5,329.5,8,417,"glass")
+    s.block("Guard mullion",0,-280,295.5,19,10,417,DARK,2)
     for k in range(-11,12):
         s.block("Screen edge",k*29,-286,114,15,2,3,TEAL)
     s.block("Guard badge",0,-289,520,233,7,42,black,5,True)
@@ -132,9 +174,9 @@ def belt(s,side):
         center=x+j*side*90
         s.fixed("Infeed index" if feed else "Discharge",X,90)
         s.block("Pallet",center,-380,735,80,89,14,black,3)
-        s.block("Pallet cap",center,-380,746,62,58,8,TITANIUM,3)
+        nest(s,center,feed)
         if j:
-            s.ring("Feed billet",-25,25,30,RAW,axis=X,base=(center,-380,780))
+            s.ring("Feed billet",-25,25,30,RAW,23,X,(center,-380,780))
     s.fixed("Feed" if feed else "Outfeed",FRONT,125)
     if not feed:
         x-=21  # Measure 4 mm from the back face, outside the finger sweep.
@@ -179,8 +221,9 @@ def bridge(s):
     s.block("Gripper",-155,-380,1038,18,115,24,GRAPHITE,4)
     for i in (-1,1):
         s.fixed("Finger A" if i==-1 else "Finger B",(0,i,0),83)
-        s.block("Finger",-155,-380+i*46,997,18,8,58,chrome,1)
-        s.block("Grip pad",-155,-380+i*49,990,20,6,23,black,1)
+        # The soft pad faces inward. Only the compliant pad reaches the work.
+        s.block("Finger",-155,-380+i*50,997,18,8,58,chrome,1)
+        s.block("Grip pad",-155,-380+i*44,990,20,4,23,black,1)
         s.bolt((-146,-380+i*46,1014),X,3)
 
 
