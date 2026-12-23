@@ -3,17 +3,19 @@
 
 Use python3 Scripts/vettore.py OUT [--models 347 348 ...]. Each model has one
 named Stock component and a zero-travel assembly frame in millimetres.
+Attach the manufacturing programs with Scripts/factory_programs.py OUT followed
+by the same model numbers. Body and component IDs are deterministic.
 """
 import argparse
 import json
 from math import sin, cos, pi
 from pathlib import Path
 
-from nautilus import uid, angles, add, vector, X, Y, Z, O, steel, chrome, silver, black, rubber
+from nautilus import uid, angles, add, vector, X, Y, Z, O, steel, chrome, silver, black
 from torricelli import FRONT
-from volta_cell import Volta, TITANIUM, LEFT, LENS, SLATE, GRAPHITE, NAVY, PEARL, BLUE, DOWN
-from torricelli import TEAL, LIME, RED, AMBER, BRASS
-from volta_cell import ORANGE, COPPER, WHITE
+from volta_cell import Volta, TITANIUM, LENS, SLATE, GRAPHITE, PEARL, BLUE, DOWN
+from torricelli import TEAL, BRASS
+from volta_cell import ORANGE
 
 MODELS = {
     347: "Three Jaw Centering Chuck",
@@ -22,6 +24,7 @@ MODELS = {
     350: "Twin Spindle Transfer",
     351: "Automatic Inspection Gauge",
     352: "Argento Lens Barrel",
+    353: "Vettore Twin Spindle Turn Mill",
 }
 AZURE = dict(hex="#0674E3", metallic=.43, roughness=.23, texture="enamel")
 RAW = dict(hex="#CDDCE7", metallic=.91, roughness=.29, texture="turned")
@@ -64,7 +67,7 @@ class Shop(Volta):
         self.steps.append(step)
 
     def construct(self):
-        if self.model in (350,352):
+        if self.model in (350,352,353):
             from vettore_machine import machine
             machine(self)
         elif self.model == 347:

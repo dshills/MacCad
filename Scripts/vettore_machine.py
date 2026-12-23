@@ -1,31 +1,31 @@
 """Twin spindle machine kinematics and editable Vettore machinery."""
 from math import cos, sin, pi
 
-from nautilus import X, Y, Z, O, angles, add, steel, chrome, silver, black, rubber
-from torricelli import LEFT, FRONT, TEAL, LIME, RED, AMBER, TITANIUM, BRASS, digits, strokes
-from volta_cell import DOWN, GRAPHITE, NAVY, PEARL, BLUE, LENS, WHITE, COPPER, ORANGE
-from vettore import AZURE, RAW, ICE, DARK, PAD
+from nautilus import X, Y, Z, angles, add, steel, chrome, silver, black
+from torricelli import LEFT, FRONT, TEAL, TITANIUM, BRASS, digits, strokes
+from volta_cell import DOWN, GRAPHITE, NAVY, PEARL, WHITE, ORANGE
+from vettore import AZURE, ICE, DARK, PAD
 
 # Main, sub and turret each have their own machine reference. Compensating
 # axes return the frame to the base before starting the next kinematic branch.
-TURRET_RADIUS = 225
+TURRET_RADIUS = 255
 
 
 def program(s, main, travel, z, cutting, full):
     x0=main+25
     x1=x0+travel
-    home=main+travel/2+25
+    home=main+travel/2+25+(104 if full else 0)
     s.axis("Main spindle",X,(0,3600),(main,0,z),True)
     s.axis("Sub spindle",LEFT,(0,travel),(main+50+travel,0,z))
     if cutting:
         s.axis("Spindle datum",LEFT,(0,3600),(0,0,z),True)
-        s.axis("Saddle",X,(-280,650),(home,0,z))
+        s.axis("Saddle",X,(-360,650),(home,0,z))
         s.axis("Turret slide",DOWN,(0,165),(home,0,z+156+TURRET_RADIUS))
         s.axis("Turret",X,(0,360),(home,0,z+156+TURRET_RADIUS),True)
     if full:
         s.axis("Tool datum",LEFT,(0,360),(home,0,z+156+TURRET_RADIUS),True)
         s.axis("Retract datum",Z,(0,165),(home,0,z))
-        s.axis("Bed datum",LEFT,(-270,270),(home,0,z))
+        s.axis("Bed datum",LEFT,(-350,350),(home,0,z))
         s.axis("Bridge",X,(0,400),(x0,-380,z+520))
         s.axis("Carriage",Y,(0,435),(x0,-380,z+420))
         s.axis("Ram",DOWN,(0,222),(x0,-380,z+305))
@@ -81,8 +81,8 @@ def program(s, main, travel, z, cutting, full):
         angle=0
         for i,(name,start,rs,end,re,finish,seconds) in enumerate(passes):
             index=i*30
-            x=main+start
-            y=main+end
+            x=main+start+(70 if i==2 else 0)
+            y=main+end+(70 if i==2 else 0)
             s.step("Index "+name.lower(),.8 if i==0 else .38,head(x,140,index,angle))
             if i==2:
                 s.step("Approach bore",.35,head(x+10,140,index,angle))
@@ -95,9 +95,10 @@ def program(s, main, travel, z, cutting, full):
                 y=x+10
                 s.step("Withdraw bar",.48,head(y,rs,index,angle))
             s.step("Lift "+name.lower(),.47,head(y,140,index,angle))
-        s.step("Park turret",.6,head(home,156,180,angle),emit="parked")
+        s.step("Park turret",.6,head(home-104 if full else home,156,180,angle),emit="parked")
+    p = -104 if full else 0
     def transfer(offset):
-        return {"Sub spindle":offset,"Sub carriage":offset,**({"Saddle":offset} if cutting else {})}
+        return {"Sub spindle":offset,"Sub carriage":offset,**({"Saddle":offset+p,"Bed datum":p} if full else {"Saddle":offset} if cutting else {})}
     s.step("Advance sub",1.35,transfer(travel),wait="parked" if cutting else "seated")
     s.step("Sub clamp",.38,sub(13.6 if cutting else 10),carry=1,emit="synchronized")
     s.step("Main release",.35,jaw(0),wait="synchronized")
@@ -107,7 +108,7 @@ def program(s, main, travel, z, cutting, full):
         s.step("Touch finish",.45,head(main+travel,27.4,180,2880))
         s.step("Finish",.8,head(main+travel+8,27.4,180,3240))
         s.step("Lift finish",.4,head(main+travel+8,156,180,3240))
-        s.step("Home turret",.75,head(home,156,180,3240),emit="machined")
+        s.step("Home turret",.75,head(home+p,156,180,3240),emit="machined")
     if full:
         # Park the traverser by the feed belt before crossing to the other spindle.
         s.step("Open door",.8,{"Door":0},wait="machined")
@@ -123,7 +124,7 @@ def program(s, main, travel, z, cutting, full):
         s.step("Lower to gauge",.57,loader(x1,-380,0))
         s.step("Release barrel",.3,grip(0),carry=-1,emit="ready")
         s.step("Clear gauge",.68,loader(x1,-380,210),wait="ready")
-        s.step("Inspect",.67,{"Gauge":62.6})
+        s.step("Inspect",.67,{"Gauge":15.6})
         s.step("Retract probe",.54,{"Gauge":0})
         s.step("Engage belt",.25,carry=len(s.axes)+len(s.slides)-1)
         s.step("Discharge",1.2,{"Discharge":110})
@@ -200,12 +201,12 @@ def readout(s,value,x,y,z,h,finish=TEAL):
 def turret(s,x,z):
     c=(x,0,z+156+TURRET_RADIUS)
     s.fixed("Saddle",Y,115)
-    s.block("Cross slide",x-112,253,c[2]-43,110,40,352,GRAPHITE,18)
-    for off in [-148,-76]:
-        s.block("Ram ways",x+off,222,c[2]-43,23,22,334,chrome,2)
+    s.block("Cross slide",x-118,288,c[2]-43,90,28,352,GRAPHITE,10)
+    for off in [-148,-88]:
+        s.block("Ram ways",x+off,263,c[2]-43,23,22,334,chrome,2)
     s.fixed("Turret slide",Y,185)
-    s.block("Toolpost ram",x-112,193,c[2]+18,107,36,129,PEARL,13,True)
-    s.block("Index housing",x-110,85,c[2],76,214,93,TITANIUM,13)
+    s.block("Toolpost ram",x-118,234,c[2]+18,107,36,129,PEARL,13,True)
+    s.block("Index housing",x-112,96,c[2],76,240,93,TITANIUM,13)
     s.discs("Index barrel",c,X,[(-81,-59,62,black),(-59,-49,66,chrome)])
     s.fixed("Turret",X,132)
     s.discs("Twelve tool turret",c,X,[(-48,-41,124,steel,75),(-41,-32,128,GRAPHITE,71),
@@ -218,7 +219,7 @@ def turret(s,x,z):
         radial=(0,-sin(a),-cos(a))
         tangent=(0,cos(a),-sin(a))
         p=lambda r,dx=0,u=0:add(add(add(c,radial,r),X,dx),tangent,u)
-        dx=-10 if i==6 else 10
+        dx=-21 if i==6 else 21
         if i==2:
             dx=60
         s.span("Tool station",p(133),p(163),77,62,DARK,X)
@@ -227,26 +228,27 @@ def turret(s,x,z):
         for t in [-18,18]:
             s.bolt(p(157,39,t),X,4)
         if i==2:
-            s.span("Boring holder",p(167,31),p(205,31),72,29,steel,X)
-            s.span("Boring head",p(205,60),p(217,60),25,22,GRAPHITE,X)
-            s.ring("Boring bar",0,60,6,TITANIUM,axis=X,base=p(218))
-            s.ring("Boring insert",0,6,5.8,PAD,axis=X,base=p(219))
+            s.span("Boring holder",p(167),p(251),18,21,steel,X)
+            s.span("Boring head",p(251),p(268),18,22,GRAPHITE,X)
+            s.ring("Boring bar",0,61,6,TITANIUM,axis=X,base=p(263,-70))
+            s.ring("Boring insert",0,6,5.8,PAD,axis=X,base=p(261,-70))
         elif i<7:
-            s.span("Tool shank",p(167,dx),p(208,dx),18,18,TITANIUM,X)
-            s.span("Insert seat",p(208,dx),p(218,dx),18,15,black,X)
-            s.span("Carbide insert",p(217,dx),p(224,0),4,5,PAD,tangent)
-            s.ring("Insert nose",0,2,1,PAD,axis=tangent,base=p(224))
-            s.bolt(p(212,dx+9),X,3)
+            s.span("Tool shank",p(167,dx),p(238,dx),16,18,TITANIUM,X)
+            s.span("Insert seat",p(238,dx),p(248,dx),18,15,black,X)
+            s.span("Carbide insert",p(247,dx),p(254,0),3,1.1,PAD,tangent)
+            s.ring("Insert nose",0,2,.95,PAD,axis=tangent,base=p(254))
+            s.bolt(p(242,dx+9),X,3)
         else:
             s.discs("Driven head",p(167),radial,[(0,17,17,TITANIUM),(17,20,18,AZURE),
                       (20,26,14,black),(26,35,11,silver),(35,52,4+1.2*(i%3),BRASS)])
+    x=29 if z else x
     s.fixed("Tool bridge",Y,160)
-    s.block("Turret rail",x,350,c[2]-47,706,75,334,GRAPHITE,20,True)
+    s.block("Turret rail",x,384,c[2]-47,706,75,334,GRAPHITE,20,True)
     for dz in [-123,24]:
-        s.block("Tool guide",x,309,c[2]+dz,686,8,23,chrome,2)
+        s.block("Tool guide",x,343,c[2]+dz,686,8,23,chrome,2)
     for j in range(-16,17):
-        s.block("Accordion cover",x+19*j,298,c[2]-46,9,10,79,TITANIUM,2)
-    s.ring("Turret screw",-345,345,10,steel,axis=X,base=(x,290,c[2]+69))
+        s.block("Accordion cover",x+19*j,332,c[2]-46,9,10,79,TITANIUM,2)
+    s.ring("Turret screw",-345,345,10,steel,axis=X,base=(x,321,c[2]+69))
 
 
 def machine(s):
@@ -263,19 +265,19 @@ def machine(s):
             s.fixed("Column",Y,146)
             s.block("Foot extension",mid,259,z-196,708,217,77,GRAPHITE,8)
             for q in [-291,291]:
-                s.block("Bed upright",mid+q,346,z+26,100,81,439,PEARL,14)
-                s.block("Column band",mid+q,302,z+26,80,7,359,DARK,3)
-                s.block("Vertical accent",mid+q,297,z+26,16,4,328,AZURE)
-        turret(s,mid,z)
+                s.block("Bed upright",mid+q,360,z+42,100,81,489,PEARL,14)
+                s.block("Column band",mid+q,316,z+26,80,7,359,DARK,3)
+                s.block("Vertical accent",mid+q,311,z+26,16,4,328,AZURE)
+        turret(s,mid+(104 if full else 0),z)
     program(s,main,travel,z,cutting,full)
     if full:
         from vettore_enclosure import enclosure
         enclosure(s)
     elif cutting:
-        s.shot("Argento",(146,36,132),574,-63,16)
+        s.shot("Argento",(146,36,165),609,-63,16)
         s.shot("Barrel",(11,0,22),115,-57,18)
         s.shot("Counterspindle",(264,0,19),133,-124,15)
-        s.shot("Turret",(155,0,367),274,-29,12)
+        s.shot("Turret",(155,0,400),311,-29,12)
     else:
         s.shot("Transfer",(150,0,-81),372,-61,23)
         s.shot("Main",(0,0,0),111,-43,14)
