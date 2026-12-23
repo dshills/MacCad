@@ -247,6 +247,15 @@ Use `--observational` before the app path for displayed-frame timings on a diffe
 
 The distribution path uses the release owner's Developer ID Application identity and notarization profile. Before distribution, retain the OCCT redistribution record with the candidate and complete the reference-hardware and clean-Mac checks. [Phase 4 release evidence](../Tests/Acceptance/Phase-4.md) · [OCCT distribution guidance](https://github.com/Open-Cascade-SAS/OCCT/discussions/1748)
 
+## Website gallery handoff
+
+The [public gallery](https://maccad.org/examples/) ships from a separate MacCad-Website snapshot. Publishing the app on GitHub leaves that snapshot unchanged.
+
+1. Coordinate with **Mac CAD Marketing** for each public release. Include the published tag, commit, model and collection counts, and the names and IDs of new or revised examples.
+2. Ask Marketing to refresh the gallery and check its guide links against the same tag, build and test the site, and confirm the production deployment. In MacCad-Website, use `npm run examples:sync -- TAG` and `npm run guide:sync -- TAG`. Keep the catalog, preview images and model ZIPs together.
+3. Run `python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-published-gallery.py TAG` in MacCad. This compares every live model ID and collection with the tag and checks the newest example’s download, including linked models. Pass extra IDs after the tag to select specific examples instead.
+4. Open [the gallery in verification mode](https://maccad.org/examples/?verify=1) to check search, collection filters, the featured example and its guide links without adding visitor downloads. Record the live example URL and website commit with the release results. Report any pending site work separately.
+
 [Phase 3 acceptance evidence](../Tests/Acceptance/Phase-3.md)
 
 [Product specification](../SPEC.md) · [Implementation plan](../PLAN.md)

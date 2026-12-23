@@ -34,3 +34,5 @@ When the release check requires downloading MacCad.zip, use the same helper with
 `--download NEW_PATH` in place of `--local PATH_TO_ZIP` and continue the usual
 bundle checks. This records a completed verification download in the shared Git
 directory for daily metrics. Avoid unlogged ZIP downloads during release checks.
+
+For each public MacCad release, coordinate the [website gallery handoff](docs/development.md#website-gallery-handoff) with the Mac CAD Marketing thread. Send the published tag, commit, catalog counts and new examples. Verify the live gallery and model download separately from the app ZIP. If the gallery is still pending, say so in the release report.
