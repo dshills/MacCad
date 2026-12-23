@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.43.0](docs/whats-new.md#maccad-0430) · Digital Factory and Vettore, build 46, December 2026.
+**Current release** · [MacCad 0.44.0](docs/whats-new.md#maccad-0440) · Designed to be built and Falco Pro, build 47, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -9,16 +9,12 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What MacCad must do, by requirement ID | [SPEC.md](SPEC.md) and its area files in [specs/requirements](specs/requirements/) |
 | How to verify a shipped workflow | [Verification catalog](specs/verification.md) and [Tests/Acceptance](Tests/Acceptance/) |
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
-| What shipped in each release | [What’s new](docs/whats-new.md) |
+| What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
-## In flight · 0.44.0
-
-- [ ] **Before the release commit, remind Davin to start `CHANGELOG.md`.** Group each dated release under Features, Bug fixes and Performance. Backfill recent releases from tags, commit history and verified release notes.
-- [x] **[Designed to be built](specs/proposals/v0.44.0-designed-to-be-built.md)** · Falco Pro, changing stock, CNC checks, assembled fit limits, pivot hardware, manufacturing change impact and MCP review. [Local acceptance](Tests/Acceptance/Digital-Factory.md#falco-pro--mod-111-through-mod-116).
-- [ ] Validate production fixtures, indexed tool motion and secondary operations before treating the Falco bench studies as machine cycles.
-
 ## Open items
+
+- [ ] Validate production fixtures, indexed tool motion and secondary operations before treating the Falco bench studies as machine cycles.
 
 - [ ] **Check [Live Preview](docs/mcp.md#live-preview) on a visible desktop.** Try ambiguous parts and broad regions with a live AI client. Check keyboard access, VoiceOver and Reduce Motion. See the [verification catalog](specs/verification.md#modeling-workspace).
 

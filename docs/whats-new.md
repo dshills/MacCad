@@ -1,6 +1,18 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.44.0
+
+**Designed to be built** · Build 47 · December 2026
+
+[![Falco Pro with its folding arm hardware exposed](../Examples/screenshots/355-service.png)](../Examples/drawings/355-assembly.pdf)
+
+Open **Help → Example Gallery**, search for **355 Falco Pro** and recall **Pivot**. [Measure the pin and sleeve](digital-factory.md#measure-the-fit-before-changing-a-part). Change `sleeve_bore` from 8.06 to 8.02 mm. Under the exercise’s tolerances, minimum radial clearance falls from +0.01 to −0.01 mm. Restore the bore before continuing.
+
+[Check the remaining stock](digital-factory.md#catch-an-outdated-operation) before and after turning. Change the pin diameter instead and find the finishing pass that still targets the old dimension. [Review the change through MCP](mcp.md#review-a-falco-pro-design-change) or [follow the service sequence](digital-factory.md#follow-the-service-sequence) with the part drawings.
+
+[See fixes and performance measurements](../CHANGELOG.md) for document saves, model history and large assemblies.
 
 ## MacCad 0.43.0
 

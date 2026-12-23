@@ -18,10 +18,13 @@
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">355 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0430">What’s new in 0.43.0</a>
+  <a href="docs/whats-new.md#maccad-0440">What’s new in 0.44.0</a> &nbsp; · &nbsp;
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
+
+**New in 0.44 · [Falco Pro](Examples/collections/transport.md#355-falco-pro)** — Zoom in on the folding arm. Would the hinge still swing if you reduced the bore diameter by 0.04 mm? [Check the fit](docs/digital-factory.md#check-the-falco-pro-pivot), see which operation a larger pin would affect and [open the assembly sheets](Examples/drawings/355-assembly.pdf).
 
 ## Pick a model and make it yours
 
@@ -64,7 +67,7 @@
   </tr>
 </table>
 
-All six models come with [MacCad 0.43.0](https://github.com/dshills/MacCad/releases/tag/v0.43.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
+All six models come with [MacCad 0.44.0](https://github.com/dshills/MacCad/releases/tag/v0.44.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
 
 ## Give your AI a CAD workbench
 

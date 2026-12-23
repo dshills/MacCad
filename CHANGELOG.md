@@ -1,0 +1,97 @@
+# MacCad changelog
+
+[Download the latest release](https://github.com/dshills/MacCad/releases/latest) · [Illustrated walkthroughs](docs/whats-new.md) · [Earlier releases](https://github.com/dshills/MacCad/releases)
+
+Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
+
+## [0.44.0](https://github.com/dshills/MacCad/releases/tag/v0.44.0) · 2026-12-22
+
+### Features
+
+- Open [Falco Pro](Examples/collections/transport.md#355-falco-pro) to inspect a folding drone arm, explore its service sequence and follow the assembly and four part drawings.
+- Measure pin and sleeve engagement and radial clearance in the assembly. Include diameter tolerances, eccentricity and position error. Compare a proposed bore before editing the part.
+- Check turned walls down to the thread root, screen cutter access and look for interference with the stock remaining at selected times.
+- Add editable pins, spacers, O-rings and retaining rings in Mechanical Design.
+- [Review a change through MCP](docs/mcp.md#review-a-falco-pro-design-change) to identify affected machining operations, workholding, drawings and inspection targets.
+
+### Bug fixes
+
+- Replace Face now reports a consumed guide after a history reorder, matching a fresh open.
+- Cancelling an open discards the pending document. The native reader also rejects duplicate field names with equivalent Unicode spellings.
+- Failed mesh uploads preserve the visible pose. Refreshing a model keeps active comparison geometry available to other windows.
+- Corrected false cutter hits at block corners and pilot holes, partial grip measurements and the feasible bore limits shown by fit checks.
+
+### Performance
+
+- Reuse validation for unchanged manifests without external payloads. The save path still reads the on-disk bytes and checks for conflicting changes.
+- Reuse unchanged viewport uploads, assembled visibility lists, stock contact results and journal measurements. Skip redundant reference checks during edits.
+- In [local M4 Pro Debug comparisons](Tests/Acceptance/Digital-Factory.md#local-regression-pass-on-falco-pro-and-torricelli), saving a new revision took 35% less time on Falco Pro and 36% less on Torricelli. Refreshing unchanged Torricelli display meshes fell from 6.06 to 0.85 ms. These are operation timings, not frame rates.
+
+## [0.43.0](https://github.com/dshills/MacCad/releases/tag/v0.43.0) · 2026-12-22
+
+### Features
+
+- Added [Digital Factory](docs/digital-factory.md) with reversible material removal, spindle transfers, workholding, gauging, cycle comparisons, simulated stock STL export and MCP controls.
+- Added eight factory examples. Vettore turns an Argento lens shade. Torricelli and Galvani gained editable tooling and fixtures.
+
+### Bug fixes
+
+- Kept cutter progress aligned across split moves. Repaired small cutter facets after STL rounding and rejected inaccessible bores in hollow stock.
+
+### Performance
+
+- Skipped machine-motion intervals already proven clear and bounded the search for contact.
+
+## [0.42.0](https://github.com/dshills/MacCad/releases/tag/v0.42.0) · 2026-12-22
+
+### Features
+
+- Added [Robot Cell](docs/robot-cell.md), six-axis pose solving, path planning, moving service lines, reversible handoffs and MCP playback. Seven examples include Volta and a lathe loader.
+
+### Bug fixes
+
+- Distinguished singular poses from structural constraints. Reported collapsed service-line spans without aborting playback and guarded against stale setup references.
+
+## [0.41.0](https://github.com/dshills/MacCad/releases/tag/v0.41.0) · 2026-12-22
+
+### Features
+
+- Organized 339 editable examples into 20 searchable collections shared by the offline gallery and MCP.
+
+### Bug fixes
+
+- Split Blueprint checks visibility independently in each pane. Closing a comparison releases its unused GPU buffers.
+
+### Performance
+
+- Prepared dense assembly uploads in parallel and shared geometry between windows.
+
+## [0.40.0](https://github.com/dshills/MacCad/releases/tag/v0.40.0) · 2026-12-22
+
+### Features
+
+- Added [Torricelli and Machine Controls](docs/toolroom.md) with selectable transmissions, synchronized jaws, backlash, spindle-driven cutting, digital readouts and fixture clearance checks. Exposed setup and playback through MCP.
+
+### Bug fixes
+
+- Aligned turning transitions before clipping the thread mesh so the cut follows the spindle phase.
+
+## [0.39.0](https://github.com/dshills/MacCad/releases/tag/v0.39.0) · 2026-12-22
+
+### Features
+
+- Added the folding Falco drone and [Rotor Clearance](docs/assembly-motion.md#rotor-clearance). Check spinning discs or parked blades through Compound Motion and MCP.
+
+## [0.38.0](https://github.com/dshills/MacCad/releases/tag/v0.38.0) · 2026-12-22
+
+### Features
+
+- Added [Mechanical Score](docs/mechanical-score.md), Bellagio and five companion studies. Simulate torque-driven shafts and export motion with synchronized audio.
+
+### Bug fixes
+
+- Reset playback when seeking, preserved 36 BPM MIDI timing and required hammers to reset between strikes. Protected edited cartridges from stale updates.
+
+### Performance
+
+- Accelerated mechanical sweeps and audio processing. Compressed offline examples at build time and restored each model on demand.

@@ -1,8 +1,8 @@
 # Digital Factory
 
-[MacCad](../README.md) · [Eight editable examples](../Examples/collections/factory.md) · [Control through MCP](mcp.md#run-a-machining-cycle)
+[MacCad](../README.md) · [Falco Pro pivot](#check-the-falco-pro-pivot) · [Eight factory examples](../Examples/collections/factory.md) · [Control through MCP](mcp.md#run-a-machining-cycle)
 
-Turn a Ø60 × Ø46 mm tube into a close-focus shade for Argento. Follow the gripper into Vettore, watch the bore open, then slow down the exchange between spindles. Rewind to see exactly which pass removed the material. Available in MacCad 0.43.0.
+Turn a Ø60 × Ø46 mm tube into a close-focus shade for Argento. Follow the gripper into Vettore, watch the bore open, then slow down the exchange between spindles. Rewind to see exactly which pass removed the material. Digital Factory debuted in 0.43.0. The Falco Pro study requires 0.44.0 or later.
 
 [![Vettore twin-spindle machining cell with its guards open](../Examples/screenshots/353-vettore-twin-spindle-turn-mill.png)](../Examples/353%20Vettore%20Twin%20Spindle%20Turn%20Mill.maccad)
 
@@ -97,7 +97,7 @@ Round profiles and threads use analytic volumes. Milling and drilling subtract c
 
 ## Check the Falco Pro pivot
 
-In the local 0.44 build, open [355 Falco Pro](../Examples/collections/transport.md#355-falco-pro). Recall **Pivot** for the working joint and **Service** for the exploded assembly. Use **Motor service**, **Stabilizer** and **Flight deck** to inspect the removable motors, three-axis camera and battery latches.
+In **Help → Example Gallery**, open [355 Falco Pro](../Examples/collections/transport.md#355-falco-pro). Recall **Pivot** for the working joint and **Service** for the exploded assembly. Use **Motor service**, **Stabilizer** and **Flight deck** to inspect the removable motors, three-axis camera and battery latches.
 
 [![FP8 pivot and carbon tube on Falco Pro](../Examples/screenshots/355-pivot.png)](../Examples/drawings/355-assembly.pdf)
 
@@ -132,7 +132,7 @@ Follow the [assembly sheets](../Examples/drawings/355-assembly.pdf) and open the
 
 ### Reproduce the shop studies
 
-Run [verify-falco-pro.py](../Scripts/verify-falco-pro.py) with the development app. It checks the aircraft in place and repeats the material operations on disposable machine copies. Specify `--output` to save native views, PDFs and local-frame stock meshes.
+Run [verify-falco-pro.py](../Scripts/verify-falco-pro.py) from the repository with the installed release using `python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-falco-pro.py --app /Applications/MacCad.app`. It checks the aircraft in place and repeats the material operations on disposable machine copies. Specify `--output` to save native views, PDFs and local-frame stock meshes.
 
 | Machine | Study | Remaining work |
 | --- | --- | --- |

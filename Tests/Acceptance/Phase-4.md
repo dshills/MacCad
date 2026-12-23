@@ -11,7 +11,7 @@ These are internal Release checks on an Apple M4 Pro Mac16,11 with 64 GB of RAM,
 
 ## Reproduction
 
-Before each release commit, remind Davin to update `CHANGELOG.md` with the version and release date. Separate new features, bug fixes and performance improvements. For the first edition, check recent tags against the release notes and backfill verified changes. Identify the workload and build for any speed comparisons.
+Before each release commit, remind Davin to update the [changelog](../../CHANGELOG.md) with the version and release date. Separate new features, bug fixes and performance improvements. Check the entries against commits since the previous tag. Identify the workload and build for any speed comparisons.
 
 1. Run the hosted tests with `Scripts/test-maccad.sh`. Run `Scripts/check-file-transactions.sh` for the process-termination checkpoints.
 2. Set `MACCAD_DEVELOPMENT_ID` to an authorized Apple Development identity and run `Scripts/release-candidate.sh`. The script builds the optimized application, signs the app and every bundled dylib with the same team, and emits a local archive, build and linkage inventory, source archive, and checksums. The app retains Hardened Runtime and normal library validation. A hardened ad hoc Xcode product cannot load these embedded dylibs on the test host.

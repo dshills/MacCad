@@ -1,6 +1,8 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.43.0 · [Printable guide for 0.39.0 (PDF, 203 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.44.0 · [Printable guide for 0.39.0 (PDF, 203 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+
+**Check a folding joint.** [Measure Falco Pro’s pivot](digital-factory.md#check-the-falco-pro-pivot), [find an outdated operation](digital-factory.md#catch-an-outdated-operation) and [compare a proposed change through MCP](mcp.md#review-a-falco-pro-design-change).
 
 **Turn a tube into a lens shade.** [Run Vettore](digital-factory.md), rewind a cut and [compare two cycle times](digital-factory.md#compare-process-choices). [Check the fit on Argento](digital-factory.md#make-the-argento-shade).
 

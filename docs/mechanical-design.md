@@ -2,6 +2,12 @@
 
 [MacCad](../README.md) · [MCP connection](mcp.md#connect-a-client) · [Fit a coupling](mcp.md#fit-a-coupling-to-two-shafts)
 
+## Build a serviceable pivot
+
+Open **Help → Example Gallery → 355 Falco Pro** and recall **Service**. Follow the [assembly drawing](../Examples/drawings/355-assembly.pdf) to locate the FP8 pin, FS8 spacer, OR8 O-ring and RC8 retaining ring. Use **Model → Mechanical Design** to insert editable versions in your own project. The ring is a simplified band and the seal shows its free shape.
+
+Recall **Pivot** and [measure the assembled fit](digital-factory.md#measure-the-fit-before-changing-a-part). Compare the engagement and worst-case clearance before changing a bore. [Try the same study with MCP](mcp.md#review-a-falco-pro-design-change).
+
 ## Resize the Atlas servo
 
 [Atlas Rotary Indexer](../Examples/collections/machine-tools.md#238-atlas-rotary-indexer) packages a single-start worm, 60-tooth wheel, hollow spindle and opposed bearings inside a split housing. The inspection window exposes the worm. The encoder is underneath the slotted table. The motor, adapter and coupling pull apart in the saved exploded view.

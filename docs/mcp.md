@@ -1585,7 +1585,7 @@ Use `travel` separately to check physical interference. Both types of motion req
 
 ### Run a machining cycle
 
-Use `maccad_factory` in the full, `motion`, `turning` or `studies` catalog in 0.43.0. Open a disposable copy of [353 Vettore](../Examples/collections/factory.md#353-vettore-twin-spindle-turn-mill). Give the client a goal like this.
+Use `maccad_factory` in the full, `motion`, `turning` or `studies` catalog in 0.43.0 or later. For fit, stock and change reviews in 0.44.0, see [Falco Pro](#review-a-falco-pro-design-change). Open a disposable copy of [353 Vettore](../Examples/collections/factory.md#353-vettore-twin-spindle-turn-mill). Give the client a goal like this.
 
 > Show me the threaded barrel. Compare the programmed cycle with running every step in sequence. Tell me the earliest uncut stock contact. Leave the program unchanged.
 
@@ -6560,7 +6560,7 @@ To export a complete, nonempty list, send `maccad_export_parts_list_csv` the doc
 
 ## Review a Falco Pro design change
 
-Open a disposable copy of [355 Falco Pro](../Examples/collections/transport.md#355-falco-pro) in the local 0.44 build. The [workshop guide](digital-factory.md#check-the-falco-pro-pivot) explains the fits. The [host exercise](../Scripts/verify-falco-pro.py) runs all four pins, saves a correction and checks it again after reopening.
+Open a disposable copy of [355 Falco Pro](../Examples/collections/transport.md#355-falco-pro) in MacCad 0.44.0 or later. The [workshop guide](digital-factory.md#check-the-falco-pro-pivot) explains the fits. The [host exercise](../Scripts/verify-falco-pro.py) runs all four pins, saves a correction and checks it again after reopening.
 
 Get the document handle and current revision from `maccad_get_model`. Find **Port fore FP8 pin** and **Port fore sleeve** by name in `manifest.bodies`. Supply their IDs, the document handle and the live revision to `maccad_manufacturing_checks`. The following is the argument fragment after those lookups. These two body IDs belong to example 355.
 
