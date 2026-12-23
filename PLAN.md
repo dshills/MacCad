@@ -12,6 +12,10 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What shipped in each release | [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
+## In flight · 0.43.0
+
+- [ ] **[Digital Factory](specs/proposals/v0.43.0-digital-factory.md) (MOD-103–108).** Run Vettore from blank to inspected lens barrel. Verify the six supporting machines, stock removal, whole-machine clearance, automatic gripping, concurrent scheduling, manufacturability and comparison through both the workspace and MCP.
+
 ## Open items
 
 - [ ] **Check [Live Preview](docs/mcp.md#live-preview) on a visible desktop.** Try ambiguous parts and broad regions with a live AI client. Check keyboard access, VoiceOver and Reduce Motion. See the [verification catalog](specs/verification.md#modeling-workspace).

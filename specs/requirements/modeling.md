@@ -195,3 +195,17 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-101.** Attach a workpiece to a moving link or slide, transfer and release it without discontinuity. Validate pickup tolerance when specified and preserve the authored solids.
 
 **MOD-102.** Display reach, trajectory, proximity and route diagnostics. Offer the same controls and numerical results through MCP with revision checks. Distinguish sampled or proxy clearance from exact solid interference. Simulation produces no machine commands.
+
+### Digital Factory
+
+**MOD-103.** Rehearse progressive turning, boring, facing, grooving, threading, milling and drilling on round or rectangular stock. Restore earlier stock when scrubbing backward. Report initial, removed and remaining volume with the method and resolution.
+
+**MOD-104.** Check coordinated moving solids across a machine cycle including independent mechanisms and payloads. Identify affected pairs and the earliest conflict or unresolved interval. Make intentional contacts, geometric assumptions and incomplete checks explicit.
+
+**MOD-105.** Center a cylindrical blank in a three-jaw chuck or a prismatic blank in a vise, drive jaw travel from stock dimensions and flag insufficient engagement, overtravel and blocked tools.
+
+**MOD-106.** Schedule operations with dependencies, parallel independent resources, interlocks and handoffs. Show active operations, elapsed and total time and the effect of retiming. Reject inconsistent schedules.
+
+**MOD-107.** Diagnose inaccessible features, incompatible cutter or corner sizes, tool reach and stock allowance. Locate each issue by operation and suggest a concrete correction.
+
+**MOD-108.** Compare process alternatives by validity, time, tooling and stock use. Provide native controls and MCP queries, previews and revision-checked edits for all six workflows. Store the setup with the editable assembly. Never emit machine control code.
