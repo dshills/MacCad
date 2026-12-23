@@ -19,7 +19,9 @@ MODELS = {
     347: "Three Jaw Centering Chuck",
     348: "Adaptive Milling Vise",
     349: "Progressive Pocket Milling",
+    350: "Twin Spindle Transfer",
     351: "Automatic Inspection Gauge",
+    352: "Argento Lens Barrel",
 }
 AZURE = dict(hex="#0674E3", metallic=.43, roughness=.23, texture="enamel")
 RAW = dict(hex="#CDDCE7", metallic=.91, roughness=.29, texture="turned")
@@ -62,7 +64,10 @@ class Shop(Volta):
         self.steps.append(step)
 
     def construct(self):
-        if self.model == 347:
+        if self.model in (350,352):
+            from vettore_machine import machine
+            machine(self)
+        elif self.model == 347:
             self.scroll()
         elif self.model in (348,349):
             self.vise(self.model == 349)
@@ -120,7 +125,7 @@ class Shop(Volta):
         v = Y if axis==Z else Z
         for i,a in enumerate(angles(3,pi/2)):
             radial=tuple(x*cos(a)+y*sin(a) for x,y in zip(u,v))
-            self.span("Jaw way",add(center,radial,35),add(center,radial,86),2,21,black,axis)
+            self.span("Jaw way",add(add(center,axis,-1),radial,35),add(add(center,axis,-1),radial,86),2,21,black,axis)
             for da in (-.41,.41):
                 pos=add(add(center,u,60*cos(a+da)),v,60*sin(a+da))
                 self.bolt(pos,axis,5)
@@ -134,7 +139,8 @@ class Shop(Volta):
     def jaw(self, center, axis, radial, gap, grip=14, detailed=True):
         # Machined jaw steps. The first step provides the clamping face.
         def portion(label, start, end, near, far, width, finish):
-            p=add(center,axis,(near+far)/2)
+            p=add(center,axis,(max(near,.15)+far)/2)
+            near=max(.15,near)
             self.span(label,add(p,radial,start),add(p,radial,end),far-near,width,finish,axis)
         portion("Soft insert",gap,gap+6,0,grip,14,PAD)
         portion("Low shoe",gap+6,gap+20,0,grip,16,silver)
@@ -189,7 +195,8 @@ class Shop(Volta):
         if not mill:
             self.axis("Handle",Y,(-540,540),pivot=(0,0,-10),spin=True)
             self.fixed("Handle",FRONT,58)
-            self.ring("T bar",-40,40,3,chrome,axis=X,base=(0,-120,-10))
+            for a,b in ((-40,-10),(10,40)):
+                self.ring("T bar",a,b,3,chrome,axis=X,base=(0,-120,-10))
             for s in [-1,1]:
                 self.ring("Knob",38,48,5,GRAPHITE,axis=(s,0,0),base=(0,-120,-10))
         for i,s in enumerate([-1,1],1):
@@ -224,15 +231,17 @@ class Shop(Volta):
         self.axis("Spindle",Z,(-60,21),pivot=(-30,-14,160))
         self.axis("Tool index",Z,(0,180),pivot=(-11,-14,115),spin=True)
         self.discs("Milling quill",(-11,-14,0),Z,
-                   [(127,133,29,steel),(133,137,28,BLUE),(137,160,25,PEARL),(160,176,23,black)])
+                   [(163,169,29,steel),(169,173,28,BLUE),(173,196,25,PEARL),(196,212,23,black)])
         self.fixed("Tool index",Z,25)
         self.slide("Mill sleeve",Z,36,3)
         self.slide("Drill sleeve",DOWN,36,3)
-        self.discs("Index head",(-11,-14,0),Z,[(116,124,33,GRAPHITE),(124,127,30,silver)])
+        self.discs("Index head",(-11,-14,0),Z,[(152,160,33,GRAPHITE),(160,163,30,silver)])
         for x,t in [(-30,8),(8,4)]:
-            self.discs("ER collet",(x,-14,0),Z,[(92,100,10,black),(100,108,11,chrome),(108,116,12,steel)])
+            self.discs("ER collet",(x,-14,0),Z,[(128,136,10,black,t+1),(136,144,11,chrome,t+1),(144,152,12,steel,t+1)])
+            self.ring("Fixed sleeve",114,128,t+2,TITANIUM,t+1,base=(x,-14,0))
             self.fixed("Mill sleeve" if t==8 else "Drill sleeve",DOWN,30)
             z = 56 if t == 8 else 92
+            self.ring("Retracting quill",z+36,z+59.5,t+.75,chrome,base=(x,-14,0))
             self.ring("Cutter" if t==8 else "Spot drill",z,z+36,t,BRASS,base=(x,-14,0))
             for k in angles(4 if t==8 else 2):
                 pts=[(x+(t-.4)*cos(k+i*.4),-14+(t-.4)*sin(k+i*.4),z+.5+i*2.45) for i in range(11)]
@@ -254,7 +263,7 @@ class Shop(Volta):
             move("Drill "+str(i),(x,y,-1),.8)
             move("Lift "+str(i),(x,y,60),.47)
         move("Clear pocket",(82,34,70),.8)
-        self.shot("Mill",(0,-9,52),161,-64,33)
+        self.shot("Mill",(0,-9,66),180,-64,33)
         self.shot("Pocket",(0,0,39),93,-85,42)
         self.shot("Fixture",(0,-10,49),161,-129,46,explodedPercent=55)
 
@@ -270,7 +279,7 @@ class Shop(Volta):
             self.block("Linear guide",x,0,-9,32,183,10,steel,4)
             self.block("Guide strip",x,0,-3,14,167,2,chrome,1)
             for y in [-76,76]:
-                self.bolt((x,y,-2),Z,4)
+                self.bolt((x,y,-4),Z,4)
         for x in [-70,70]:
             for y in [-69,-37,0,37,69]:
                 self.ring("Grid bore",-14,-13.8,4.2,black,base=(x,y,0))
@@ -279,23 +288,26 @@ class Shop(Volta):
         self.axis("Carriage",X,(-46,46),pivot=(0,0,141))
         self.axis("Stylus",Z,(-46,7),pivot=(0,0,112))
         for s in [-1,1]:
-            self.block("Bearing foot",99*s,0,6,39,61,16,black,4)
-            self.block("Bearing belt",99*s,0,15,40,62,3,BLUE,4)
-            self.column("Bridge leg",99*s,0,16.5,40,61,114,6,PEARL,.8)
-            self.block("Bridge index",99*s,-28,47,13,4,32,AZURE,3,True)
-        self.block("Bridge cross member",0,0,145,230,45,30,PEARL,5,True)
-        self.block("Optical scale",0,-24,145,181,4,13,black,1)
+            self.block("Bearing foot",99*s,28,6,39,61,16,black,4)
+            self.block("Bearing belt",99*s,28,15,40,62,3,BLUE,4)
+            self.column("Bridge leg",99*s,28,16.5,40,61,114,6,PEARL,.8)
+            self.block("Bridge index",99*s,0,47,13,4,32,AZURE,3,True)
+        self.block("Bridge cross member",0,54,145,230,38,30,PEARL,5,True)
+        self.block("Optical scale",0,34,145,181,4,13,black,1)
         for i in range(49):
-            self.block("Scale division",(i-24)*3.4,-26,144,1,1,9 if i%4==0 else 4,silver)
+            self.block("Scale division",(i-24)*3.4,31.5,144,1,1,9 if i%4==0 else 4,silver)
         self.fixed("Carriage",X,63)
-        self.block("Carriage",0,0,154,54,62,66,SLATE,6)
-        self.block("Carriage lip",0,-32,155,48,5,56,PEARL,4,True)
+        for side in (-1,1):
+            self.block("Carriage flank",side*20,0,154,14,60,66,SLATE,2)
+            self.block("Quill guide",0,side*21.5,154,26,17,66,SLATE,1)
+        self.ring("Bearing",121,187,13,chrome,12.2)
+        self.block("Carriage lip",0,-32.5,155,48,5,56,PEARL,4,True)
         self.block("Probe panel",0,-35,155,39,3,43,LENS,3,True)
         self.block("Reading",0,-37,164,31,1,3,TEAL)
         self.sensors(-14,-37,147,FRONT)
         self.fixed("Stylus",Z,61)
         self.discs("Stylus",O,Z,[(77,94,1.4,chrome),(94,101,5,black),(101,108,8,TITANIUM),
-            (108,110,8,TEAL),(110,120,11,black),(120,218,12,chrome),(218,226,14,BLUE)])
+            (108,110,8,TEAL),(110,120,11,black),(120,218,12,chrome),(218,226,11.95,BLUE)])
         # Balls are short circular frusta matching a 2 mm radius ruby.
         for i in range(-4,4):
             lower=75+2*sin(i*pi/8)
