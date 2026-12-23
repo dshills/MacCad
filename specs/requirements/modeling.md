@@ -209,3 +209,7 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-107.** Diagnose inaccessible features, incompatible cutter or corner sizes, tool reach and stock allowance. Locate each issue by operation and suggest a concrete correction.
 
 **MOD-108.** Compare process alternatives by validity, time, tooling and stock use. Provide native controls and MCP queries, previews and revision-checked edits for all six workflows. Store the setup with the editable assembly. Never emit machine control code.
+
+**MOD-109.** Model tube stock with a through inside diameter. Subtract only the remaining wall, preserve the opening on rewind, and flag boring without a sufficiently wide, deep coaxial opening.
+
+**MOD-110.** Evaluate declared mechanical interfaces at station endpoints through the workspace and MCP. Check support and drive gaps and overlap on posed solids. Measure continuous plain-land contact on turned round stock with flat gripping or locating pads. Attach a measuring ray to a moving sensor and compare its stand-off against the simulated stock. Report unsuccessful checks in candidate ranking even when collision exemptions exist.

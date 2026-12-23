@@ -14,7 +14,7 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## In flight · 0.43.0
 
-- [x] **[Digital Factory](specs/proposals/v0.43.0-digital-factory.md) (MOD-103–108).** Local build 46 includes Vettore and six supporting machines. [Verification](Tests/Acceptance/Digital-Factory.md) covers the workspace, stock, collision sweeps, gripping, scheduling, tooling checks, comparison and MCP. Awaiting release.
+- [x] **[Digital Factory](specs/proposals/v0.43.0-digital-factory.md) (MOD-103–110).** Local build 46 includes Vettore, six supporting machines and the fitted Argento shade. [Verification](Tests/Acceptance/Digital-Factory.md) covers the workspace, stock, collision sweeps, gripping, scheduling, tooling checks, comparison and MCP. Awaiting release.
 
 ## Open items
 

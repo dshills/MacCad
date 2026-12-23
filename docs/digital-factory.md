@@ -1,8 +1,8 @@
 # Digital Factory
 
-[MacCad](../README.md) · [Seven editable examples](../Examples/collections/factory.md) · [Control through MCP](mcp.md#run-a-machining-cycle)
+[MacCad](../README.md) · [Eight editable examples](../Examples/collections/factory.md) · [Control through MCP](mcp.md#run-a-machining-cycle)
 
-Watch a 60 mm billet become an Argento lens barrel. Follow the gripper into Vettore, watch the bore open, then slow down the exchange between spindles. Rewind to see exactly which pass removed the material. Available in the local 0.43.0 build.
+Turn a Ø60 × Ø46 mm tube into a close-focus shade for Argento. Follow the gripper into Vettore, watch the bore open, then slow down the exchange between spindles. Rewind to see exactly which pass removed the material. Available in the local 0.43.0 build.
 
 [![Vettore twin-spindle machining cell with its guards open](../Examples/screenshots/353-vettore-twin-spindle-turn-mill.png)](../Examples/353%20Vettore%20Twin%20Spindle%20Turn%20Mill.maccad)
 
@@ -21,6 +21,26 @@ Watch a 60 mm billet become an Argento lens barrel. Follow the gripper into Vett
 For a closer look at the finished barrel, open **352 Argento Lens Barrel**, recall **Counterspindle** and seek to the end. The shorter rig cuts the same part without the loader.
 
 ![Bored and grooved barrel held in the counterspindle](../Examples/screenshots/352-argento-lens-barrel.png)
+
+## Make the Argento shade
+
+[![Argento with its new shade](../Examples/screenshots/354-argento-close-focus-shade.png)](../Examples/collections/factory.md#354-argento-close-focus-shade)
+
+**Follow the metal.** Example 352 has the same turning program as 353 without the loader. The cycle starts with a 50 mm tube. The bar enters the Ø46 pilot and enlarges it to Ø48. Facing leaves 48 mm of length. Vettore removes 33,386.51 mm³. The displayed spindle turns and seconds compress the sequence for playback. This job uses turning tools only.
+
+1. In 353, choose **Setup → Study** and compare. Check all 49 required connections. In **Stock**, turn off **Tube inside diameter**. Run the comparison again. **Bore** now needs an existing opening. Restore 46 mm.
+2. In **Operations**, select **Sub clamp** and expand **Required connections**. The Ø54.8 land between groove and thread runs from 37 to 43 mm. The relieved pads engage 5.5 mm on that land. Requiring 6 mm on a pad fails the check. **Main release** follows the handoff in the animated program.
+3. At **Release barrel** the two bronze shoes support the smaller diameter. In **Inspect**, select the measuring face to attach the ray to a sensor. Its home direction is in world axes. The reading follows the body's leading face when the hardware moves. The saved 4.60 ±0.05 mm measures stand-off at one location. Use separate instruments to verify the bore and runout.
+4. At **Discharge**, export the finished stock. Compare the [helical STL](../Examples/drawings/354-argento-shade.stl) and [section and setup sheets](../Examples/drawings/354-argento-shade.pdf) with [354 Argento Close Focus Shade](../Examples/collections/factory.md#354-argento-close-focus-shade). The camera uses a revolved axial section derived from the same operations, with annular thread detail. Regenerate the variant with `Scripts/argento_shade.py` after changing the supported profile. Changes to one open document do not update another.
+5. In 354 recall **Axial fit**. Set **shade_lift** to 1 mm to clear the shoulder. Measure **Shade barrel** against **Shade pilot** in **Measure → Interference**. Changing **pilot_diameter** from 47.90 to 47.80 mm takes the radial gap from 0.05 to 0.10 mm. At 48.10 mm the parts overlap. Restore 47.90 and zero lift before running **Compound Motion**. The camera's replacement front ring supports a proposed bonded joint. Check adhesion, finish and image coverage on a physical sample before use.
+
+[Inspect the separated parts](../Examples/screenshots/354-axial-fit.png) · [Inspect the two supports](screenshots/vettore-nest.png) · [Inspect the pickup](screenshots/vettore-pickup.png)
+
+### Check a connection on your own machine
+
+Under **Setup → Operations**, select a step, expand **Required connections** and filter the body list. **Support** and **Drive** check two posed solids for a gap within tolerance and no volumetric interference. **Grip** and **Seat** take a flat pad, an outward world direction from the spindle to the pad and a minimum continuous axial length. Use turned round stock for these checks. Add the connection and choose **Study** to compare. To change an existing requirement, remove the row and add the replacement.
+
+These are declared checks at step ends. They can reveal a missing bearing contact or a floating part even when a collision sweep passes. Unlisted joints, load capacity, controller interlocks and intermediate engagement remain outside the check. A study flags failures for review and allows the animation to be inspected.
 
 ## Change a setup
 
@@ -56,7 +76,7 @@ Choose **Check → Sweep all moving solids**. The sweep follows rigid bodies inc
 Use **Setup → Contacts** to search by body name, specify a minimum gap, list contacts at a time or sweep a pair. Review intentional interfaces such as guide slides and roller beds. **Allow** excludes that pair for the entire cycle. Remove the allowance to check it again.
 
 - **Clear** covers the requested scope at the stated clearance and search tolerance.
-- **Contact** identifies a confirmed pair. An intended cutter touching the raw billet is a real contact. On 349 the first touch is at 0.55 s. On Vettore, expect the insert nose to reach the raw stock at about 6.46 s in the parallel program.
+- **Contact** identifies a confirmed pair. An intended cutter touching the raw billet is a real contact. On 349 the first touch is at 0.55 s. On Vettore, expect the insert nose to reach the raw stock at about 6.41 s in the parallel program.
 - **Unresolved** means the search could not certify the entire interval. Check the reason and the time reached. Narrow the scope or use a higher probe budget through MCP.
 
 For a repeatable second pass on Vettore, see the [extended verification](../Tests/Acceptance/Digital-Factory.md#extended-sweep). It checks the rest of the machine past the first touch without changing the saved allowances.

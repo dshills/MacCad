@@ -28,6 +28,37 @@ def check_shade(binary, volume):
         assert station in stations, station
 
 
+def check_envelopes(client, tmp, raw):
+    """Check insert fasteners, shims and bar against cylindrical stage envelopes."""
+    ids = {b["id"]:b["name"] for b in raw["bodies"]}
+    body = raw["factory"]["body"]
+    pairs = [dict(first=body,second=b) for b,name in ids.items()
+             if name.startswith(("Screw counter","Insert lock","Carbide shim","Boring bar"))]
+    assert len(pairs) == 36
+    for od,ops in [(60,["Face"]), (54.8,["Turn","Bore","Groove","Lip","Thread","Finish"])]:
+        model = deepcopy(raw)
+        axis, tube = model["features"][:2]
+        assert tube["outputs"][0]["bodyId"] == body
+        stations = axis["parameters"]["path"]["_0"]["stations"]
+        stations[1]["point"][0] = stations[0]["point"][0] + 48
+        tube["parameters"]["loft"]["_0"].update(width=od,wall=(od-46)/2)
+        # Change only the rigid collision solid, preserving the saved axis program.
+        path = tmp/f"Stage {od}.maccad"
+        path.mkdir()
+        (path/"manifest.json").write_text(json.dumps(model))
+        with DocSession.open(client,path,compact=True) as d:
+            assert not d.opened["rebuildIssues"]
+            study = d.edit("factory",action="inspect",detail=True)
+            assert set(ops) <= {slot["name"] for slot in study["slots"]}
+            for slot in study["slots"]:
+                if slot["name"] not in ops:
+                    continue
+                for t in [slot["start"],(slot["start"]+slot["end"])/2,slot["end"]]:
+                    result = d.edit("factory",action="collision",pairs=pairs,allowed=[],**{"from":t,"to":t})["collision"]
+                    assert result["status"] == "clear", (slot["name"], t, result)
+    print("Vettore mounting hardware and boring bar clear at 21 sampled poses.")
+
+
 def exercise(doc, n, folder, renders, model, deep):
     def factory(action, **args):
         return doc.edit("factory", action=action, **args)
@@ -224,6 +255,7 @@ if __name__ == "__main__":
             if code == 353:
                 # Displace the entire station without changing its programmed ray.
                 data = json.loads(original)
+                check_envelopes(client, tmp, data)
                 for j,b in enumerate(data["bodies"]):
                     if b["name"].startswith(("Inspection pedestal","Laser housing","Optical probe")):
                         for station in data["features"][2*j]["parameters"]["path"]["_0"]["stations"]:

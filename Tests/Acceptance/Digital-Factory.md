@@ -1,6 +1,6 @@
 # Vettore · Digital Factory
 
-[Modeling contract](../../specs/requirements/modeling.md) · [Guide](../../docs/digital-factory.md) · [Examples 347–353](../../Examples/collections/factory.md)
+[Modeling contract](../../specs/requirements/modeling.md) · [Guide](../../docs/digital-factory.md) · [Examples 347–354](../../Examples/collections/factory.md)
 
 Run the hosted FactoryStockTests, FactoryProgramTests, FactoryCollisionTests, FactorySessionTests and LearningGalleryTests. To capture the native controls, set the test process environment variable `MACCAD_FACTORY_CAPTURE` to an existing folder. Run the native host on disposable copies.
 
@@ -9,18 +9,29 @@ python3 Scripts/with-maccad-scratch.py python3 -B Scripts/example-catalog.py
 python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-factory.py \
   .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad \
   --renders .build/factory43
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-argento-shade.py
 ```
 
-The first host checks discovery and a gallery image. The motion host checks that the source manifests are unchanged after every exercise. Inspect the native images for the pocket floor, four open holes, clear bore, threaded lip and gauge position.
+The first host checks discovery and the gallery images for 294, 339, 352, 353 and 354. The motion host checks that the source manifests are unchanged after every exercise. Inspect the native images for the pocket floor, four open holes, clear bore, threaded lip and gauge position.
 
 | Requirement | Acceptance |
 | --- | --- |
-| MOD-103 | Rewind a partially milled pocket to a full block. At 96 sectors expect about 45,494.42 mm³ removed on 349 and 116,481.64 mm³ on both 352 and 353. Require identical finished binary STL files from the two barrel programs. Reject open surfaces. |
-| MOD-104 | Find the obstacle between clear end poses and reject an incomplete search as unresolved. Check all seven rigs. With the saved allowances 347, 348, 350 and 351 clear. Expect raw stock contact at 0.55 s on 349, around 1.699 s on 352 and 6.459 s on parallel 353. Override 347 with an empty allowance list and verify all three contacts at clamp. |
+| MOD-103 | Rewind a partially milled pocket to a full block. At 96 sectors expect about 45,494.42 mm³ removed on 349 and 33,386.51 mm³ on both 352 and 353. Require identical finished binary STL files from the two barrel programs. Reject open surfaces. |
+| MOD-104 | Find the obstacle between clear end poses and reject an incomplete search as unresolved. Check all seven rigs. With the saved allowances 347, 348, 350 and 351 clear. Expect raw stock contact at 0.55 s on 349, 1.65 s on 352 and 6.41 s on parallel 353. Override 347 with an empty allowance list and verify all three contacts at clamp. |
 | MOD-105 | Change a 60 mm billet to 56 mm for 12 mm of jaw travel, and an 80 mm block to 72 mm for 16 mm of vise travel. Reject a 90 mm blank in the 80 mm chuck. Check the gripped world position after the loader transfer. |
 | MOD-106 | Verify 67 operations on Vettore. Compare 41.69 s serial with 38.49 s parallel. Confirm continuity at transfer in 350, stop at a missing input, supply it, resume and rewind. Compare cutting progress with the actual axis between unequal station completions. |
 | MOD-107 | In 349 deliberately reduce reach, radius and access, and request more material than available. Require all four issue codes. In 351, check all six readings on the 60 mm billet. At 59 mm only the four radial readings fail. |
 | MOD-108 | Rank a shorter valid program above the original and keep an infeasible alternative out of first place. Verify preview isolation, edits, stale revision rejection, reopen, clear and undo. Test play, pause, seek, signals, close, contacts, collision, export, inspect, study and compare. |
+| MOD-109 | Remove the Ø46 pilot opening and require a bore issue. Check the finished volume of 24,890.03 mm³, shoulder stations and helical flank phase on the exported mesh. |
+| MOD-110 | Require 37 passing connections in 352 and 49 in 353. Increase the required contact on all three counterspindle pads to 6 mm. Each reports only 5.5 mm. Move the whole sensor station 10 mm. The reading changes from 4.60 to 14.60 mm and fails. |
+
+## Follow the part to the camera
+
+Use the detailed MCP inspection of 353 to reconstruct 354. Require the camera package to agree with the saved result and the two stock exports to match the [distributed mesh](../../Examples/drawings/354-argento-shade.stl) byte for byte. The [setup sheets](../../Examples/drawings/354-argento-shade.pdf) are supplemental drawings. The camera uses annular thread detail, while the mesh carries the lead.
+
+Check all 3,621 pairs involving the sleeve, shoulder pilot and split band for overlap. Lift the sleeve 1 mm to isolate the radial clearance. Changing the pilot from Ø47.90 to Ø47.80 increases clearance from 0.05 to 0.10 mm. Reopen, measure again and then verify interference at Ø48.10. Test the hood edit and six focus poses, including 6 mm of travel. Leave the source examples untouched.
+
+See also [Galvani tool retention](Galvani.md) and [Torricelli cartridge removal](Torricelli.md).
 
 ## Extended sweep
 
@@ -32,11 +43,17 @@ python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-factory.py \
   --models 352 353 --deep
 ```
 
-For this run only, add the raw billet against each carbide insert, insert nose, boring bar, boring insert and three counterspindle pads to the saved allowances. On Vettore also exclude the three optical probe components against that same billet. These pairs interact with material removed on earlier passes or intentionally contact the stock. All other tool-to-machine checks remain enabled. The command uses a 65,536-probe budget and requires coverage through the end of each cycle.
+The extended run temporarily exempts the original, uncut stock against the modeled insert components, boring tooling, three counterspindle pads and, on 353, the outfeed shoes. The pads and shoes are checked separately against the changing turned lands at the specified operations. Machine-to-machine checks keep their saved scope. Each call has a 65,536-probe budget. If necessary, subdivide and require both halves to clear, including their shared endpoint.
 
-Check **Lift turn** for the jaw shoulder against the insert and **Park turret** for the boring insert against the ram. These are mid-move regressions that endpoint inspection alone missed. A clear result is scoped to the rigid solids, motion, allowances and clearance requested. It does not check cutting forces, controller behavior or arbitrary deformations.
+The standard run also checks 36 Vettore insert fastener, shim and boring bar solids against two simplified stock shapes with no pair exemptions. Test the beginning, midpoint and end of each cut. Use the faced tube (Ø60 × 48 mm) for Face and a Ø54.8 × 48 mm cylinder for the other six cuts, both with a Ø46 opening. These 21 poses check space around the retained part. They omit the oversize strip during turning and do not represent the changing cut front or prove continuous tool clearance.
 
+Check **Lift turn** for the jaw shoulder against the insert and **Park turret** for the boring insert against the ram. The inverse-datum regression requires a full spindle turn to collide before the compensating joint while the downstream branch remains stationary. A clear result covers only the specified rigid solids, motion, allowances and clearance. Cutting forces, controller behavior, adhesive strength and image coverage require separate validation.
 
 ### Local verification · build 46
 
-The hosted suite passed 2,213 tests with five opt-in checks skipped. After the two geometry corrections, the native MCP walkthrough produced identical 305,584-byte stock STLs for 352 and 353. The extended MCP runs cleared 23.64 s on 352 with 13,597 probes and 38.49 s on 353 with 13,872 probes. They excluded 17 and 20 extra original-stock pairs respectively. The saved programs retain the default first contacts at 1.6988 s and 6.4588 s.
+The hosted suite passed 2,214 tests with seven skips. The Debug build used the standalone Metal compiler for the viewport library. Native MCP produced matching 305,584-byte STLs from 352 and 353. The saved programs register first contact between the honed edge and blank at 1.65 s and 6.41 s respectively.
+
+| Extended sweep | Time covered | Exact probes | Extra original-stock pairs excluded |
+| --- | ---: | ---: | ---: |
+| 352 Argento Lens Barrel | 23.64 s | 15,031 | 68 |
+| 353 Vettore | 38.49 s | 15,150 | 70 |

@@ -1603,6 +1603,21 @@ Add the document ID and current revision to each call. Times are seconds, dimens
 | `export` | Write the current workpiece to an absolute `.stl` path in its stock frame. To replace an existing file, include `overwrite:true`. Use `maccad_export_image` with `subject:"viewport"` for a picture of the complete machine. |
 | `save`, `clear` | Close playback first. Save a complete `setup` or remove it. Try `preview:true` before applying and use the resulting revision for subsequent calls. Save the document to persist it. |
 
+**Check the actual machine.** Use `setup.blank.insideDiameter` for a round tube. Supplying an inside diameter at least as large as the outside diameter fails validation. A boring pass needs a suitable coaxial opening through its depth. Run `study` on the saved program and again after removing the pilot in a draft. Look for `pilot` in `study.issues`.
+
+An operation can carry an `interfaces` array. Each row has `kind`, `first` (body ID) and `tolerance` in mm. A `support` or `drive` row takes a `second` body. A `grip` or `seat` row takes an outward world `normal` and positive `engagement` in mm. Use up to 256 rows per setup. For example, copy Vettore's **Sub clamp** and set each grip row's engagement to 6. Check the three failed `study.connections` against the measured 5.5 mm. `compare` ranks this draft behind the saved setup. These endpoint checks run independently of collision allowances.
+
+Set `probe.sensor` to the ID of a flat-faced sensor and `direction` to the home world direction. Keep `start` for the local-ray fallback when detaching the sensor. The body supplies the origin for attached measurements. Read `study.readings` for pass, measured distance and deviation. [Check the pilot fit](digital-factory.md#make-the-argento-shade) with `maccad_measure` using `kind:"clearance"`, `body` and `otherBody`. The [editable shade verification](../Scripts/verify-argento-shade.py) demonstrates parameter edits, interference checks, focus and restoration.
+
+**Carry Vettore's profile into Argento.** In 353, call `maccad_factory` with `action:"inspect", detail:true`. Save the structured result containing `setup` as `vettore.json`. From the repository root, run the following with a fresh output path.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/argento_shade.py \
+  --inspect vettore.json "Argento study.maccad"
+```
+
+Open the new package with `maccad_open_document`. This example generator reads the named cylindrical passes and whole-turn thread of the AS-48 program. The editable revolve represents the thread as rings. Export the stock through `maccad_factory` for the helical mesh. Recheck the pilot, band and shoulder after changing a dimension.
+
 For a concrete comparison, duplicate the returned setup and set every operation’s `parallel` to false in the copy. Send the two setups to `compare` with goal `time`. Vettore takes 38.49 s versus 41.69 s in series. Recall **Tooling** before preview, then send these action fields in order.
 
 ```json

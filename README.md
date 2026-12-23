@@ -16,7 +16,7 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">353 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">354 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0420">What’s new in 0.42.0</a>
 </p>
@@ -35,7 +35,7 @@
     <td width="50%" valign="top">
       <a href="Examples/collections/products.md#296-argento-rangefinder"><img src="Examples/screenshots/296-notte.webp" alt="Argento rangefinder in black leather with gold lens markings"></a>
       <br><strong>Argento · Rangefinder camera</strong><br>
-      <a href="Examples/videos/296-cinema.mp4">Look inside the lens</a>. Close the twelve-blade iris or <a href="docs/argento-studio.md#explore-alternatives">compare three finishes</a> under the same light.
+      <a href="Examples/videos/296-cinema.mp4">Look inside the lens</a>. Turn a <a href="docs/digital-factory.md#make-the-argento-shade">close-focus shade on Vettore</a>, fit it to the camera and follow it through focus.
     </td>
   </tr>
   <tr>
@@ -59,7 +59,7 @@
     <td valign="top">
       <a href="Examples/collections/machine-tools.md#294-galvani-five-axis-machining-center"><img src="Examples/screenshots/294-galvani.webp" alt="Galvani machining center with a tool carousel and tilting rotary table"></a>
       <br><strong>Galvani · Five-axis machining center</strong><br>
-      <a href="docs/assembly-motion.md#drive-a-five-axis-machining-center">Tilt the table</a>, check the cutter against the vise and explore the <a href="Examples/drawings/294-assembly.pdf">83-sheet drawing set</a>.
+      <a href="docs/assembly-motion.md#drive-a-five-axis-machining-center">Tilt the table</a>, inspect the impeller fixture and explore the <a href="Examples/drawings/294-assembly.pdf">84-sheet drawing set</a>.
     </td>
   </tr>
 </table>
