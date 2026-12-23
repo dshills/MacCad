@@ -142,4 +142,13 @@ final class FactoryStockTests: XCTestCase {
         let empty = try plate.evaluate(cuts:[],progress:[],mesh:false)
         XCTAssertThrowsError(try empty.binarySTL())
     }
+
+    /// Example 349, partway through the second bridge. A thin facet at the
+    /// intersection of the circular and straight paths collapses in STL Float32.
+    func testPartialPocketExportSurvivesSinglePrecision() throws {
+        let path: [FactoryStock.Point] = [[-30,-14,32],[-30,-14,20],[30,-14,20],[30,0,20],[-30,0,20],[-30,14,20]]
+        let cuts = zip(path,path.dropFirst()).map { Cut(kind:.mill,start:$0,end:$1,radius:8) }
+        let r = try plate.evaluate(cuts:cuts,progress:[1,1,1,1,0.35])
+        XCTAssertGreaterThan(try r.binarySTL().count,84)
+    }
 }

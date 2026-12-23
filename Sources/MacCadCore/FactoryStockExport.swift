@@ -34,6 +34,7 @@ extension FactoryStock.Result {
             soup.faces.append(ids)
         }
         try soup.conform()
+        try soup.roundForSTL()
         return try soup.encode()
     }
 }
@@ -105,6 +106,21 @@ private struct StockTriangles {
         }
         faces = triangles
         guard try boundary().isEmpty else { throw Self.invalid }
+    }
+
+    /// The two sides of a very thin cutter fragment can round to one line
+    /// in an STL. Its triangles have no area there. Subdivide the surviving
+    /// neighbour along that line and require a closed surface again.
+    mutating func roundForSTL() throws {
+        let p = points.map { V(SIMD3<Float>(($0*1e9).rounded(.toNearestOrEven)/1e9)) }
+        let previous = faces.count
+        faces.removeAll { f in
+            simd_length_squared(simd_cross(p[f.y]-p[f.x],p[f.z]-p[f.x])) == 0
+        }
+        if previous != faces.count {
+            points = p
+            try conform()
+        }
     }
 
     func encode() throws -> Data {

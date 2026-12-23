@@ -369,6 +369,7 @@ private extension FactoryStock.Shell {
                 }
                 if let t = land.thread, let pitch = t.pitch, let depth = t.depth {
                     helical(land,a,b,pitch,depth,t.start.z)
+                    try checkSize()
                 } else {
                     let slope = (land.outer.y-land.outer.x)/(land.b-land.a)
                     quad(a.wall(land.a,land.outer.x,slope), b.wall(land.a,land.outer.x,slope),
@@ -451,7 +452,7 @@ private extension FactoryStock.Shell {
         guard !lines.isEmpty else { return }
         let sorted = lines.sorted { $0.x < $1.x }
         let stops = Set(lines.flatMap { [$0.x,$0.end] }).sorted()
-        var active = [Span](), cursor = 0
+        var active = [Span](), cursor = 0, strips = 0
         for (a,b) in zip(stops,stops.dropFirst()) where b-a > 1e-9 {
             let middle = (a+b)/2
             active.removeAll { $0.end <= middle }
@@ -460,6 +461,10 @@ private extension FactoryStock.Shell {
                 cursor += 1
             }
             active.sort { $0.at(middle) > $1.at(middle) }
+            strips += (active.count+1)/2
+            guard strips <= 250_000 else {
+                throw ModelInputError("Use fewer machining passes or lower the stock display resolution.")
+            }
             for i in stride(from: 0, to: active.count, by: 2) {
                 body(a,b,active[i],i+1 < active.count ? active[i+1] : nil)
             }
@@ -500,7 +505,11 @@ private extension FactoryStock.Shell {
     /// this prism are clipped. Close exposed side walls before filling the floor.
     mutating func subtract(_ cut: FactoryStock.Cut, sectors: Int) throws {
         let floor = cut.end.z <= 0 ? -1 : cut.end.z
-        let p = Point(cut.start.x,cut.start.y,floor), q = Point(cut.end.x,cut.end.y,floor)
+        let p = Point(cut.start.x,cut.start.y,floor)
+        let end = Point(cut.end.x,cut.end.y,floor)
+        // Very early in a stroke the round-off at a cutter's rim can exceed
+        // the programmed movement. Use one end circle until the sides separate.
+        let q = simd_distance(p,end) < 1e-8 ? p : end
         let count = max(12,sectors + sectors%2)
         let r = cut.radius
         let dir = p == q ? 0 : atan2(q.y-p.y,q.x-p.x) + .pi/2
@@ -530,6 +539,10 @@ private extension FactoryStock.Shell {
         result.indices.reserveCapacity(indices.count)
         var affected = false
         for i in stride(from: 0, to: indices.count, by: 3) {
+            if i.isMultiple(of:3072) {
+                try Task.checkCancellation()
+                try result.checkSize()
+            }
             let a = vertices[Int(indices[i])], b = vertices[Int(indices[i+1])], c = vertices[Int(indices[i+2])]
             let lo = simd_min(a.position,simd_min(b.position,c.position))
             let hi = simd_max(a.position,simd_max(b.position,c.position))
