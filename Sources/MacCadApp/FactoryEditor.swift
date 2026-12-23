@@ -293,6 +293,9 @@ struct FactoryEditor: View {
                 else { value("Width",maybe($job.blank.width,60)); value("Depth",maybe($job.blank.depth,60)) }
                 value("Length", $job.blank.length)
             }
+            if let diameter = job.blank.diameter {
+                optional("Tube inside diameter", $job.blank.insideDiameter, diameter * 0.75)
+            }
             vector("Base center",$job.origin); vector("Spindle Z",$job.axis); vector("Radial X",$job.radial)
             Divider()
             Toggle("Check minimum starting allowance",isOn:Binding(get:{job.finishedSize != nil},set:{ on in

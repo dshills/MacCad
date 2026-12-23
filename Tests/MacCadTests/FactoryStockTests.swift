@@ -24,6 +24,33 @@ final class FactoryStockTests: XCTestCase {
         XCTAssertEqual(sum,r.volumeMM3,accuracy:accuracy,file:file,line:line)
     }
 
+    // MOD-109. The starting hole survives rewind and contributes no waste.
+    func testTubePilotAndBoringAccess() throws {
+        let tube = FactoryStock(diameter:60,length:50,insideDiameter:46)
+        let bore = Cut(kind:.bore,start:[24,0,50],end:[24,0,0])
+        let raw = try tube.evaluate(cuts:[bore],progress:[0])
+        XCTAssertEqual(raw.volumeMM3, .pi * 371 * 50, accuracy:1e-7)
+        XCTAssertTrue(raw.rayHits(origin:[0,0,60],direction:[0,0,-1]).isEmpty)
+        let end = try tube.evaluate(cuts:[bore],progress:[1])
+        XCTAssertEqual(end.removedMM3,.pi * 47 * 50,accuracy:1e-7)
+        checkMesh(end,accuracy:50)
+        for d in [0.0,60,61] { XCTAssertThrowsError(try FactoryStock(diameter:60,length:50,insideDiameter:d).validate()) }
+        var job = FactoryProgram(body:.init(),blank:tube,origin:.zero,operations:[
+            .init(name:"Bore",station:"Head",seconds:1,cut:bore,tool:.init(name:"Bar",reach:60,diameter:12))])
+        func codes() throws -> [String] {
+            try job.study(job.schedule(cell:nil,members:[job.body])).issues.map(\.code)
+        }
+        XCTAssertEqual(try codes(),[])
+        job.blank = blank
+        XCTAssertEqual(try codes(),["pilot"])
+        job.operations.insert(.init(name:"Pilot",station:"Head",seconds:1,
+            cut:.init(kind:.drill,start:[0,0,50],end:[0,0,0],radius:8),
+            tool:.init(name:"Drill",reach:55,diameter:16)),at:0)
+        XCTAssertEqual(try codes(),[])
+        job.operations[0].cut?.end.z = 4
+        XCTAssertEqual(try codes(),["pilot"])
+    }
+
     func testPartialFaceTaperAndBoreIntegrateOnlyRemainingMaterial() throws {
         let face = Cut(kind:.face,start:[30,0,48],end:[0,0,48])
         let turn = Cut(kind:.turn,start:[10,0,48],end:[20,0,18])

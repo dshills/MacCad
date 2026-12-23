@@ -108,6 +108,24 @@ extension FactoryProgram {
                     flag(i,"jaw","Cut enters the clamping zone.","Reverse the part or shorten the grip for this pass.",z,g.contactMM)
                 }
             }
+            // MOD-109. Require an existing coaxial opening throughout the proposed bore.
+            if c.kind == .bore {
+                let required = op.tool?.diameter ?? 0
+                let prior = schedule.slots.filter { $0.end <= slot.start }.compactMap { operations[$0.index].cut }
+                let openings = prior.compactMap { cut -> Double? in
+                    guard min(cut.start.z,cut.end.z) <= z, max(cut.start.z,cut.end.z) >= max(c.start.z,c.end.z) else { return nil }
+                    if cut.kind == .bore { return 2 * min(cut.start.x,cut.end.x) }
+                    if cut.kind == .drill, cut.start.x == 0, cut.start.y == 0 { return 2 * cut.radius }
+                    return nil
+                }
+                let access = max(blank.insideDiameter ?? 0, openings.max() ?? 0)
+                if access <= required {
+                    flag(i,"pilot","The boring bar needs an existing opening through this pass.",
+                         "Start with tube or drill a coaxial pilot wider than the bar first.",access,required)
+                } else if access >= 2 * max(c.start.x,c.end.x) {
+                    flag(i,"emptyBore","The bore removes no material.","Reduce the pilot or increase the finished bore.",access,2 * max(c.start.x,c.end.x))
+                }
+            }
             guard let tool = op.tool else {
                 flag(i,"tool","No tool specification.","Select a cutter to check reach and access.")
                 continue

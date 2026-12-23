@@ -6,7 +6,7 @@ extension MacCadMCP {
     static let factoryTool: Tool = {
         let bodyPair = modelingObject(["first":string,"second":string],requiring:["first","second"])
         let pairs = array(bodyPair,max:2048)
-        let stock = modelingObject(["diameter":number,"width":number,"depth":number,"length":number],requiring:["length"])
+        let stock = modelingObject(["diameter":number,"insideDiameter":number,"width":number,"depth":number,"length":number],requiring:["length"])
         let grip = modelingObject(["kind":choice(FactoryProgram.Fixture.Kind.self),"slides":array(integer,min:2,max:3),
                                    "opening":number,"engagement":number,"minimumGrip":number],
                                   requiring:["kind","slides","opening","engagement","minimumGrip"])
@@ -24,7 +24,7 @@ extension MacCadMCP {
                                     "contacts":pairs],requiring:["body","blank","origin","axis","radial","operations"])
         return tool("factory","""
         Digital Factory in mm and seconds. Inspect detail:true returns the program. Save/clear edit it, preview:true validates.
-        Local stock is centered in XY starting at Z=0. Set axis to world Z direction of the blank and radial to its X.
+        Set blank.insideDiameter for tube stock. Local stock is centered in XY starting at Z=0. Set axis to world Z direction of the blank and radial to its X.
         Cut coordinates are [radius,0,z] for lathe passes, XYZ tip for flat mills and drills. Probe by ray with nominal distance.
         Motion is a zero-based Robot Cell step. Parallel operations share a start and require independent stations and axes.
         Fixture slide indices are zero-based. Clamp closes or releases the jaws. Wait for or emit named signals.

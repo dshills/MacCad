@@ -39,9 +39,10 @@ public struct FactoryStock: Codable, Equatable, Sendable {
         }
     }
 
-    public var diameter, width, depth: Double?
+    public var diameter, insideDiameter, width, depth: Double?
     public var length: Double
-    public init(diameter: Double, length: Double) {
+    public init(diameter: Double, length: Double, insideDiameter: Double? = nil) {
+        self.insideDiameter = insideDiameter
         self.diameter = diameter; self.length = length
     }
     public init(width: Double, depth: Double, length: Double) {
@@ -49,12 +50,20 @@ public struct FactoryStock: Codable, Equatable, Sendable {
     }
 
     public var initialVolumeMM3: Double {
-        if let diameter { return Double.pi * diameter * diameter * 0.25 * length }
+        if let diameter {
+            let bore = insideDiameter ?? 0
+            return Double.pi * (diameter - bore) * (diameter + bore) * 0.25 * length
+        }
         return (width ?? 0) * (depth ?? 0) * length
     }
 
     public func validate() throws {
         let size = 0.01...100_000.0
+        if let bore = insideDiameter {
+            guard let diameter, size.contains(bore), bore < diameter else {
+                throw ModelInputError("Use an inside diameter smaller than the round stock diameter.")
+            }
+        }
         guard size.contains(length),
               diameter.map({ size.contains($0) && width == nil && depth == nil }) ??
               (size.contains(width ?? 0) && size.contains(depth ?? 0)) else {
@@ -145,6 +154,9 @@ public struct FactoryStock: Codable, Equatable, Sendable {
             throw ModelInputError("Use 12–256 sectors and one progress fraction from zero to one for each of up to 256 cuts.")
         }
         var lathe = [Cut](), milling = [Cut]()
+        if let bore = insideDiameter {
+            lathe.append(.init(kind:.bore,start:[bore/2,0,length],end:[bore/2,0,0]))
+        }
         for (source, fraction) in zip(cuts,progress) {
             try validate(source)
             if fraction == 0 { continue }
