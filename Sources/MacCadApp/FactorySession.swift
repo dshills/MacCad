@@ -69,7 +69,12 @@ extension SceneDocument {
         do {
             let schedule = try job.schedule(cell:part.package.manifest.robotCell,members:Set(part.assembledBodies.map(\.id)))
             try presentFactory(FactorySession(job,schedule:schedule))
-        } catch { report(error) }
+        } catch {
+            // The setup may outlive an axis, step, contact or stock body.
+            factoryEditorPage = .stock
+            factoryEditorTime = 0
+            factoryEditorOpen = true
+        }
     }
 
     func closeFactory() {

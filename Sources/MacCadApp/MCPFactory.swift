@@ -87,7 +87,17 @@ extension MacCadMCP {
             if action == "inspect" { return result }
             throw MCPFailure("Create a Digital Factory setup first.")
         }
-        let schedule = try program.schedule(cell:rig,members:members)
+        let schedule: FactoryProgram.Schedule
+        do {
+            if supplied == nil, let running = doc.factorySession { schedule = running.schedule }
+            else { schedule = try program.schedule(cell:rig,members:members) }
+        } catch {
+            // Keep broken references inspectable after a body or rig edit.
+            guard action == "inspect" else { throw error }
+            result["setupError"] = error.localizedDescription
+            if try args.optional("detail") == true { result["setup"] = try json(program) }
+            return result
+        }
         result["duration"] = schedule.seconds
         if let grip = schedule.grip { result["grip"] = try json(grip) }
         if action == "study" {
@@ -164,6 +174,8 @@ extension MacCadMCP {
         result["centers"] = try json(state.frame.centers)
         result["pose"] = try json(state.frame.pose)
         result["resolution"] = state.resolution
+        result["volumeMethod"] = program.volumeMethod
+        result["initialMM3"] = state.stock.initialVolumeMM3
         result["remainingMM3"] = state.stock.volumeMM3
         result["removedMM3"] = state.stock.removedMM3
         if let gate = state.waiting { result["waiting"] = gate }

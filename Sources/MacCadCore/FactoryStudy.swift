@@ -8,9 +8,20 @@ extension FactoryProgram {
         guard seconds >= 0, seconds <= schedule.seconds + 1e-7, operations.count == schedule.slots.count else {
             throw ModelInputError("Choose a time within the scheduled cycle.")
         }
+        // The machine eases each interval between station completions. A longer
+        // cutter move must pass through those same intermediate positions.
+        var elapsed = 0.0, position = seconds
+        for step in schedule.machine.steps {
+            if elapsed + step.seconds > seconds {
+                let u = (seconds-elapsed)/step.seconds
+                position = elapsed + step.seconds*u*u*(3-2*u)
+                break
+            }
+            elapsed += step.seconds
+        }
         return schedule.slots.map { slot in
-            let u = max(0,min(1,(seconds - slot.start)/(slot.end - slot.start)))
-            return u*u*(3-2*u)
+            if seconds >= slot.end - 1e-9 { return 1 }
+            return max(0,min(1,(position - slot.start)/(slot.end - slot.start)))
         }
     }
 
@@ -118,7 +129,13 @@ extension FactoryProgram {
         return issues
     }
 
+    public var volumeMethod: String {
+        let milling = operations.contains { $0.cut?.kind == .mill || $0.cut?.kind == .drill }
+        return milling ? "Analytic stock with clipped polygonal cutter sweeps" : "Analytic stock and revolved profiles"
+    }
+
     public struct Study: Encodable, Sendable {
+        public let volumeMethod: String
         public let seconds, serialSeconds, savedSeconds, initialMM3, remainingMM3, wasteMM3: Double
         public let tools: [String]
         public let toolChanges: Int
@@ -140,7 +157,7 @@ extension FactoryProgram {
             inputs.formUnion(Set(slot.waits).subtracting(emitted))
             emitted.formUnion(slot.sends)
         }
-        return .init(seconds:schedule.seconds,serialSeconds:schedule.serialSeconds,
+        return .init(volumeMethod:volumeMethod,seconds:schedule.seconds,serialSeconds:schedule.serialSeconds,
                      savedSeconds:max(0,schedule.serialSeconds-schedule.seconds),
                      initialMM3:finish.initialVolumeMM3,remainingMM3:finish.volumeMM3,wasteMM3:finish.removedMM3,
                      tools:Set(tools).sorted(),toolChanges:zip(tools,tools.dropFirst()).filter { $0 != $1 }.count,

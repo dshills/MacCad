@@ -59,6 +59,10 @@ struct FactoryEditor: View {
         var initial = Job(body:id,blank:.init(diameter:60,length:50),origin:.zero,operations:steps)
         if saved == nil, let body = bodies.first(where:{ $0.id == id }) { Self.fit(body,to:&initial) }
         _job = State(initialValue:saved ?? initial)
+        if let saved {
+            do { _ = try saved.schedule(cell:model.robotCell,members:ids) }
+            catch { _message = State(initialValue:error.localizedDescription) }
+        }
         _page = State(initialValue:document.factoryEditorPage)
         _at = State(initialValue:document.factoryEditorTime)
     }
@@ -370,6 +374,7 @@ struct FactoryEditor: View {
             if let sweep {
                 Text("Sweep · \(sweep.status.rawValue) · \(sweep.probes) probes").font(.headline)
                     .foregroundStyle(sweep.status == .clear ? style.valid : style.invalid)
+                Text(String(format:"Checked through %.4f s · time tolerance %.4f s",sweep.clearThroughSeconds,sweep.timeToleranceSeconds)).font(.caption)
                 if let reason = sweep.reason { Text(reason) }
                 if let h = sweep.hit { hit(h) }
             }
@@ -444,7 +449,9 @@ struct FactoryEditor: View {
                 }.padding(10).background(.quaternary,in:RoundedRectangle(cornerRadius:8))
             }
             if let s = options.first(where: { $0.index == 0 })?.study {
-                Text("Draft · \(s.tools.count) tools · \(s.savedSeconds.formatted()) s saved").font(.headline)
+                Text(String(format:"Draft · %d tools · %.2f s saved",s.tools.count,s.savedSeconds)).font(.headline)
+                Text(String(format:"%.2f cm³ initial · %.2f cm³ remaining",s.initialMM3/1000,s.remainingMM3/1000))
+                Text("\(s.volumeMethod) · \(s.resolution) sectors").font(.caption).foregroundStyle(.secondary)
                 if !s.requiredSignals.isEmpty { Text("External inputs · \(s.requiredSignals.joined(separator:", "))") }
                 ForEach(s.issues.indices,id:\.self) { i in
                     let issue = s.issues[i]
@@ -454,7 +461,7 @@ struct FactoryEditor: View {
                             Text(issue.correction).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if let j = issue.index { Button(job.operations[j].name) { index = j; page = .program } }
+                        if let j = issue.index, job.operations.indices.contains(j) { Button(job.operations[j].name) { index = j; page = .program } }
                     }
                 }
                 ForEach(s.readings,id:\.index) { r in

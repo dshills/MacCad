@@ -33,6 +33,11 @@ final class FactoryProgramTests: XCTestCase {
         let pose = try schedule.machine.frame(at:1)
         XCTAssertEqual(pose.pose.tip.z,10)
         XCTAssertEqual(pose.slides,[10,10])
+        for t in [0.25, 0.8, 1.3, 1.9] {
+            let partway = try p.fractions(schedule,at:t)
+            let frame = try schedule.machine.frame(at:t)
+            XCTAssertEqual(partway[1]*20,frame.pose.tip.z,accuracy:1e-8)
+        }
         XCTAssertTrue(try p.study(schedule).acceptable)
         p.blank.width = 50
         p.operations[0].waitFor = "door"
