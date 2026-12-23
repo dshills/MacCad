@@ -23,24 +23,25 @@ final class PartLibraryWindow: NSWindowController, NSWindowDelegate {
 
     private let model: PartLibraryModel
 
-    init(store: ComponentLibraryStore,
+    init(store: ComponentLibraryStore, client: MacCadMCP? = nil,
          capture: @escaping @MainActor (SceneDocument, Set<CADID>) async throws -> Capture,
          captureComponent: @escaping @MainActor (SceneDocument, CADID) async throws -> Capture,
          insert: @escaping @MainActor (SceneDocument, ComponentLibraryStore.Entry) -> Bool) {
         model = PartLibraryModel(store: store, capture: capture, captureComponent: captureComponent, insert: insert)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 610, height: 556),
+        model.application = client?.application
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 698),
                               styleMask: [.titled, .closable, .resizable, .miniaturizable],
                               backing: .buffered, defer: false)
         super.init(window: window)
         window.tabbingMode = .disallowed
         window.title = "Part Library"
-        window.minSize = NSSize(width: 465, height: 390)
+        window.minSize = NSSize(width: 660, height: 460)
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentViewController = NSHostingController(rootView: PartLibraryEditor(
             model: model, choosePack: { [weak self] in self?.choosePack() },
             exportPack: { [weak self] in self?.exportPack() }, exportPart: { [weak self] in self?.exportPart($0) }))
-        window.setContentSize(NSSize(width: 610, height: 556))
+        window.setContentSize(NSSize(width: 860, height: 698))
         window.center()
     }
 
@@ -49,6 +50,7 @@ final class PartLibraryWindow: NSWindowController, NSWindowDelegate {
     var canClose: Bool { window?.attachedSheet == nil && model.canClose }
 
     func show(for document: SceneDocument?, capturing: Bool = false, capturingComponent: Bool = false) {
+        if capturing || capturingComponent || model.application == nil { model.shelf = .saved }
         setTarget(document); showWindow(nil); window?.makeKeyAndOrderFront(nil)
         model.reload(captureAfterLoad: capturingComponent ? .component : capturing ? .bodies : nil)
     }
@@ -158,7 +160,9 @@ private final class PartLibraryModel: ObservableObject {
     private let capture: @MainActor (SceneDocument, Set<CADID>) async throws -> PartLibraryWindow.Capture
     private let captureComponent: @MainActor (SceneDocument, CADID) async throws -> PartLibraryWindow.Capture
     private let insert: @MainActor (SceneDocument, Entry) -> Bool
-    private weak var target: SceneDocument?
+    private(set) weak var target: SceneDocument?
+    weak var application: Application?
+    @Published var shelf: LibraryShelf = .standard
     private var targetChanges: AnyCancellable?
     private var task: Task<Void, Never>?
 
@@ -448,7 +452,7 @@ private final class PartLibraryModel: ObservableObject {
 
     private func replaceCatalog(_ refreshed: ComponentLibraryStore.Catalog) {
         catalog = refreshed
-        if needsRecovery { packReview = nil }
+        if needsRecovery { packReview = nil; shelf = .saved }
         if selectedEntry == nil { selection = nil }
     }
 }
@@ -460,7 +464,24 @@ private struct PartLibraryEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let review = model.packReview { packPreview(review) } else { browser }
+            if let review = model.packReview { packPreview(review) }
+            else {
+                if model.application != nil {
+                    Picker("Library", selection: $model.shelf) {
+                        ForEach(LibraryShelf.allCases, id: \.self) { item in
+                            Label(item.rawValue, systemImage: item.symbol).tag(item)
+                        }
+                    }
+                    .labelsHidden().pickerStyle(.segmented).padding(.horizontal, 18).padding(.vertical, 12)
+                    .disabled(!model.canManage)
+                    Divider()
+                }
+                if model.shelf == .saved || model.application == nil { browser }
+                else if let application = model.application {
+                    StandardPartsBrowser(shelf: model.shelf, host: .init(application), document: model.target,
+                                         destination: model.targetName, enabled: model.canManage)
+                }
+            }
         }
         .drawingWindowBackground(style)
         .sheet(item: $model.nameEditor, onDismiss: { if !model.didLoad && model.error == nil { model.reload() } }) { editor in

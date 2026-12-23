@@ -22,7 +22,17 @@ struct PartsListPanel: View {
         _list = State(initialValue: PartsList.build(from: document.part))
     }
 
+    @State private var purchasing = false
+
     var body: some View {
+        if purchasing {
+            ProcurementPanel(document: document) { purchasing = false }
+        } else {
+            inventory
+        }
+    }
+
+    private var inventory: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Parts List").font(.headline)
@@ -31,6 +41,8 @@ struct PartsListPanel: View {
                     ProgressView().controlSize(.small).accessibilityLabel("Exporting parts list")
                     Button("Cancel Export") { exporting?.cancel() }
                 } else {
+                    Button("Purchasing…", systemImage: "cart") { purchasing = true }
+                        .disabled(!document.canShowPartsList)
                     Button("Edit Densities…", systemImage: "scalemass", action: editDensities)
                         .disabled(!document.canShowPartsList || document.commandSearch || list.rows.isEmpty)
                         .help("Open Measure → Mass Properties → Saved for the first body missing a density, including hidden bodies.")

@@ -9,25 +9,29 @@ public struct BodyPointPatternParameters: Codable, Equatable, Sendable {
     public let centers: [CADID]
     public let result: BodyCopyResult
 
-    public init(centers: [CADID], result: BodyCopyResult = .newBody) throws {
+    public let samePurchase: Bool
+
+    public init(centers: [CADID], result: BodyCopyResult = .newBody, samePurchase: Bool = false) throws {
         guard Self.countRange.contains(centers.count) else {
             throw ModelInputError("Choose 2 to \(Self.countRange.upperBound) centers including the seed.", fields: .instances)
         }
         guard Set(centers).count == centers.count else {
             throw ModelInputError("Choose each layout center only once.", fields: .profile)
         }
-        self.centers = centers; self.result = result
+        self.centers = centers; self.result = result; self.samePurchase = samePurchase
     }
 
-    private static let allowedKeys: Set<String> = ["centers", "result"]
+    private static let allowedKeys: Set<String> = ["centers", "result", "samePurchase"]
     public init(from decoder: Decoder) throws {
         let o = try decoder.wireContainer(requiring: Self.allowedKeys)
-        try self.init(centers: o.get("centers"), result: o.get("result", default: .newBody))
+        try self.init(centers: o.get("centers"), result: o.get("result", default: .newBody),
+                      samePurchase: o.get("samePurchase", default: false))
     }
 
     public func encode(to encoder: Encoder) throws {
         var o = encoder.container(keyedBy: WireKey.self)
         try o.encode(centers, forKey: "centers")
+        try o.encodeIfTrue(samePurchase, forKey: "samePurchase")
         try o.encodeIfNotDefault(result, default: .newBody, forKey: "result")
     }
 

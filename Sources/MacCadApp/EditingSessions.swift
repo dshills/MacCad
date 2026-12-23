@@ -2608,7 +2608,7 @@ struct ModelCommand: Equatable {
         case .pathPattern:
             return .pathPattern(try pathPatternParameters(unit: unit))
         case .pointPattern:
-            return .pointPattern(try BodyPointPatternParameters(centers: pointPatternCenters, result: patternResult))
+            return .pointPattern(try BodyPointPatternParameters(centers: pointPatternCenters, result: patternResult, samePurchase: samePurchase))
         case .bodyPattern:
             guard let pattern = try repetitionPattern(unit: unit) else { throw ModelInputError("Choose a rectangular, circular or helical pattern.") }
             let parallel = patternKind == .circular && keepPatternOrientation

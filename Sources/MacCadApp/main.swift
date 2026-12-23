@@ -541,7 +541,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var libraryController: PartLibraryWindow?
     private var partLibraryWindow: PartLibraryWindow {
         if let libraryController { return libraryController }
-        let controller = PartLibraryWindow(store: componentLibrary, capture: { document, bodies in
+        let controller = PartLibraryWindow(store: componentLibrary, client: MacCadMCP(application: self), capture: { document, bodies in
             try await document.captureLibraryPart(bodyIDs: bodies)
         }, captureComponent: { document, component in
             try await document.captureLibraryComponent(component)
@@ -1676,6 +1676,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Move Joint", to: modeling, when: \.canMoveJoint) { $0.beginMovingJoint() }
         docCmd("Recover Turning…", to: modeling, noSheet: true, when: \.canRecoverSolid) { [weak self] _ in self?.presentRecovery(.turning) }
         docCmd("Recover Plate…", to: modeling, noSheet: true, when: \.canRecoverSolid) { [weak self] _ in self?.presentRecovery(.plate) }
+        sheetCmd("Place Fasteners…", to: modeling, when: \.canStartFeature, extra: { !$0.part.active.isEmpty },
+                 min: NSSize(width: 680, height: 530), pref: NSSize(width: 780, height: 630)) { [weak self] doc, close in
+            FastenerPlacementSheet(document: doc, client: MacCadMCP(application: self ?? Application())) { _ = close() }
+        }
         sheetCmd("Mechanical Design…", to: modeling, when: \.canStartFeature, min: NSSize(width: 780, height: 530), pref: NSSize(width: 900, height: 620)) { [weak self] doc, close in
             MechanicalDesignSheet(document: doc, client: MacCadMCP(application: self ?? Application())) { _ = close() }
         }

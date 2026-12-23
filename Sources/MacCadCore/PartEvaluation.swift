@@ -3002,9 +3002,11 @@ public struct PartEvaluator: Sendable {
             }
         }
         // Seed only new records. Replayed and suppressed outputs keep independent finishes and densities.
-        let samePurchase: Bool = if case .bodyPattern(let parameters) = feature.parameters {
-            parameters.samePurchase
-        } else { false }
+        let samePurchase: Bool = switch feature.parameters {
+        case .bodyPattern(let p): p.samePurchase
+        case .pointPattern(let p): p.samePurchase
+        default: false
+        }
         var sourceRecord: BodyRecord?
         // Keep the persisted order, including omitted positions, while matching a batch in one pass.
         var slotByKey: [String: Int] = [:]

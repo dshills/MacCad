@@ -223,3 +223,38 @@ extension MacCadMCP {
         return feature
     }
 }
+
+extension MacCadMCP {
+    static var fastenerPlacementTool: Tool {
+        tool("place_fasteners", "Measure a through hole and touching plates with equal coaxial bores. Use its authored entry rim selector from get_topology, or the small rim on a counterbore floor. Suggest a socket-head size and length in mm. Optional washer goes under the head. Nut adds two pitches of projection. Both default off. gripMM can add unmodeled stack thickness. matching includes up to 16 coplanar equal holes on the same body. Report only unless preview is true. Wait for plan_status and use apply_plan or cancel_plan. Preview checks interference. Nominal, smooth geometry only.",
+             ["revision": integer, "seat": topologySelector, "size": choice(HolePreset.Size.self),
+              "gripMM": number, "lengthMM": number, "washer": boolean, "nut": boolean, "matching": boolean, "preview": boolean],
+             requiring: ["revision", "seat"])
+    }
+
+    func placeFasteners(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        try requireRevision(args, in: doc)
+        let part = doc.part, seat = try args.sub("seat")
+        let body = try activeBody(seat.required("body"), in: part, authored: true)
+        let feature: CADID = try seat.required("featureID")
+        let key = try body.scene.mesh.preferredEdgeReference(seat.required("reference"))
+        guard feature == body.version.featureId, let rim = FastenerPlacement.rims(of: body).first(where: { $0.key == key }) else {
+            throw MCPFailure("Select a complete circular entry rim from the current authored topology.")
+        }
+        let stacks = try await FastenerPlacement.survey(rim, matching: args.optional("matching") ?? false,
+                                                        part: part, geometry: doc.geometry)
+        try Task.checkCancellation()
+        try requireRevision(args, in: doc)
+        let proposal = try FastenerPlacement(seats: stacks, size: args.optional("size"), grip: args.optional("gripMM"),
+                                             length: args.optional("lengthMM"), washer: args.optional("washer") ?? false,
+                                             nut: args.optional("nut") ?? false)
+        let revision = part.package.manifest.revision
+        var report = proposal.report
+        report["revision"] = revision
+        if try args.optional("preview") ?? false {
+            try proposal.preview(in: doc, client: self, revision: revision)
+            report.merge(planStatus(in: doc, compact: true)) { _, v in v }
+        }
+        return report
+    }
+}

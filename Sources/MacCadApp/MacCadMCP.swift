@@ -329,7 +329,7 @@ struct MacCadMCP {
         briefTool, visualPickTool, probeStackTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
         recognitionTool, topologyTool, measureGeometryTool, exportWallMapTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, exportMillTool, recoverPlateTool, matchPlateTool, designAdapterTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool, printStudioTool, makerToolsTool,
-        sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
+        sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool, fastenerPlacementTool,
         spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
              faceArguments.merging(["hinges": modelingObject(["offset": integer, "limit": integer], requiring: [])]) { _, value in value }, requiring: ["body"], readOnly: true),
@@ -436,8 +436,9 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "distance"]),
         tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset. \(formulaFunctionHelp)",
              ["revision": integer, "parameters": array(object)], requiring: ["revision", "parameters"]),
-        tool("set_body", "Set a body's name, appearance, visibility or density as one undoable edit. To coat one face, give faceReference from the current mesh plus one opaque appearance or customFinish. Use clearFaceFinish:true with the reference to remove it. For custom finishes, reflectivity controls reflected light, opacity controls whole-body transparency, and wood supports grainAngleDegrees. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), optionally texture and grainScale (0.25–8), with grainAngleDegrees (−180 to 180) for twill, milled, wood, satin, hairline and lacquer, or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
+        tool("set_body", "Set a body's name, appearance, visibility, density or procurement as one undoable edit. procurement replaces the source record on one body. Use a unique group per multi-body purchase with identical fields, lengthAxis for cut stock only, optional unitPrice in USD. Use clearProcurement to remove. To coat one face, give faceReference from the current mesh plus one opaque appearance or customFinish. Use clearFaceFinish:true with the reference to remove it. For custom finishes, reflectivity controls reflected light, opacity controls whole-body transparency, and wood supports grainAngleDegrees. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), optionally texture and grainScale (0.25–8), with grainAngleDegrees (−180 to 180) for twill, milled, wood, satin, hairline and lacquer, or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
              ["revision": integer, "body": string, "name": string, "visible": boolean, "densityKgM3": densitySchema, "clearDensity": boolean,
+              "procurement": procurementSchema, "clearProcurement": boolean,
               "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish,
               "copyAppearanceFrom": string, "additionalBodies": array(string, max: 255), "faceReference": string, "clearFaceFinish": boolean],
              requiring: ["revision", "body"]),
@@ -549,7 +550,7 @@ struct MacCadMCP {
     static let tools: [Tool] = [
         primaryTools, [exportConfigurationDrawingsTool], designStudyTools, parameterTools,
         dimensionLinkTools, assemblyLinkTools, projectTools, configurationTools, libraryTools,
-        explodedTools, partsListTools, motorTools
+        explodedTools, partsListTools, procurementTools, standardPartsTools, motorTools
     ].flatMap { $0 }
 
     private static let toolsByName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
@@ -650,6 +651,7 @@ struct MacCadMCP {
             }
             return fitReport(try ShopShaftFit(shaft: limits("shaft"), bore: limits("bore")))
         case "maccad_engineering": return try engineering(args, pngs: &pngs)
+        case "maccad_standard_parts": return try standardParts(args)
         case "maccad_mechanical_catalog": return try mechanicalCatalog(args)
         case "maccad_hardware_catalog": return try hardwareCatalog(args)
         case "maccad_list_documents":
@@ -752,6 +754,8 @@ struct MacCadMCP {
                                                     includeBaseline: args.optional("includeBaseline") ?? true, preset: preset, in: doc)
             pngs = [png]
             return info
+        case "maccad_insert_standard_part": return try insertStandardPart(args, in: doc)
+        case "maccad_place_fasteners": return try await placeFasteners(args, in: doc)
         case "maccad_insert_mechanical_part": return try insertMechanicalPart(args, in: doc)
         case "maccad_design_motion_enclosure": return try await designMotionEnclosure(args, in: doc)
         case "maccad_design_coupling": return try designCoupling(args, in: doc)
@@ -788,6 +792,11 @@ struct MacCadMCP {
         case "maccad_get_sketch_regions": return try await sketchRegions(args, in: doc.part)
         case "maccad_edit_feature": return try await evaluate(nativeFeatureEdit(args, in: doc.part), args: args, in: doc)
         case "maccad_reference_repair": return try referenceRepair(args, in: doc)
+        case "maccad_set_procurement": return try updateProcurement(args, in: doc)
+        case "maccad_procurement": return try procurementSummary(in: doc)
+        case "maccad_export_procurement_csv":
+            try requireRevision(args, in: doc)
+            return try await exportProcurementCSV(args, in: window)
         case "maccad_parts_list": return try partsListSummary(partsList(in: doc))
         case "maccad_export_parts_list_csv": try requireRevision(args, in: doc); return try await exportPartsListCSV(args, in: window)
         case "maccad_motor": return try await motor(args, in: doc)
@@ -1790,6 +1799,11 @@ struct MacCadMCP {
             let body = try activeBody(args, in: part); bodyID = body.id
             guard let index = package.manifest.bodies.firstIndex(where: { $0.id == body.id }) else { throw MCPFailure("Unknown body.") }
             var record = package.manifest.bodies[index]
+            let clearProcurement: Bool = try args.optional("clearProcurement") ?? false
+            if let info: PartProcurement = try args.optional("procurement") {
+                guard !clearProcurement else { throw MCPFailure("Choose procurement or clearProcurement.") }
+                record.procurement = info
+            } else if clearProcurement { record.procurement = nil }
             let clearDensity: Bool = try args.optional("clearDensity") ?? false
             if let density: Double = try args.optional("densityKgM3") {
                 guard !clearDensity else { throw MCPFailure("Choose exactly one of densityKgM3 or clearDensity.") }
@@ -1872,7 +1886,7 @@ struct MacCadMCP {
         return candidate.result
     }
 
-    private func execute(_ plan: MacCadModelingPlan, in history: PartHistory, geometry: GeometryService, componentID: CADID?,
+    func execute(_ plan: MacCadModelingPlan, in history: PartHistory, geometry: GeometryService, componentID: CADID?,
                          progress: (Int) -> Void) async throws -> [Object] {
         var results: [Object] = []
         var aliases: [String: Int] = [:]

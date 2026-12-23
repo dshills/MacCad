@@ -8441,7 +8441,7 @@ final class SceneDocument: ObservableObject {
                 }
             }
         case .bodyScale(let p): return configured(.bodyScale, amount: ModelCommand.numberText(p.factor)) { $0.loadTransformPivot(p.pivot, unit: unit) }
-        case .pointPattern(let p): return configured(.pointPattern) { $0.pointPatternCenters = p.centers; $0.patternResult = p.result }
+        case .pointPattern(let p): return configured(.pointPattern) { $0.pointPatternCenters = p.centers; $0.patternResult = p.result; $0.samePurchase = p.samePurchase }
         case .pathPattern(let p):
             return configured(.pathPattern) { draft in
                 draft.pathPatternEntity = p.entity; draft.connectedPathPattern = !p.continuation.isEmpty; draft.pathPatternContinuation = p.continuation

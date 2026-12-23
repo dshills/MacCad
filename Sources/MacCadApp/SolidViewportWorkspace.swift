@@ -3014,7 +3014,7 @@ extension Feature.Parameters {
         case .helicalCoil: "tornado"
         case .matchingNut: "nut"
         case .sheetMetal: "angle"
-        case .socketHeadFastener: "screw.fill"
+        case .socketHeadFastener: "wrench.and.screwdriver.fill"
         case .boolean: "square.on.square"
         case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "triangle"
         case .transform: "move.3d"

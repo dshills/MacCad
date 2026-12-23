@@ -168,8 +168,8 @@ extension MacCadMCP {
 
     static var pointPatternTool: Tool {
         let count = BodyPointPatternParameters.countRange
-        return tool("point_pattern", "Preview a linked body pattern at ordered sketch centers. Supply target, sketch and centers with 2–100 distinct point, circle or arc entity IDs. The first is the datum for the stationary source. Later centers translate copies by their displacement from the first, preserving orientation and offset. Default newBody returns copyBodyIDs in center order after the first. Use joinSource for connected copies. To edit, supply replace with the pattern feature ID. Keep the source and supply centers when changing sketches. Omitted fields retain their values.",
-                    solidTarget.merging(["sketch": string, "centers": array(string, min: count.lowerBound, max: count.upperBound, unique: true),
+        return tool("point_pattern", "Preview a linked body pattern at ordered sketch centers. Supply target, sketch and centers with 2–100 distinct point, circle or arc entity IDs. The first is the datum for the stationary source. Later centers translate copies by their displacement from the first, preserving orientation and offset. Default newBody returns copyBodyIDs in center order after the first. Use joinSource for connected copies. On creation, use samePurchase only for components within one grouped purchase. To edit, supply replace with the pattern feature ID. Keep the source and supply centers when changing sketches. Omitted fields retain their values.",
+                    solidTarget.merging(["samePurchase": boolean, "sketch": string, "centers": array(string, min: count.lowerBound, max: count.upperBound, unique: true),
                                          "result": choice(BodyCopyResult.self), "replace": string]) { $1 },
                     requiring: ["revision"])
     }
@@ -262,6 +262,15 @@ extension MacCadMCP {
         throw MCPFailure("Repair the pattern plane before editing the layout.")
     }
 
+    private func sharedPurchase(_ args: Arguments, target: BodyVersion, in part: PartEvaluation) throws -> Bool {
+        guard try args.optional("samePurchase") ?? false else { return false }
+        let mode: BodyCopyResult = try args.optional("result") ?? .newBody
+        guard mode == .newBody, part.package.manifest.bodies.first(where: { $0.id == target.bodyId })?.procurement?.group != nil else {
+            throw MCPFailure("Same purchase requires a grouped purchased body and a new-body pattern.")
+        }
+        return true
+    }
+
     func bodyPattern(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Feature {
         let target = try solidTarget(args, in: part)
         guard args.has("plane") != args.has("face") else { throw MCPFailure("Choose exactly one datum plane or planar face for Body Pattern.") }
@@ -275,13 +284,7 @@ extension MacCadMCP {
             faceFrame = try await geometry.patternFaceFrame(of: face.key, on: face.body.scene.solid)
             inputs.append(face.input)
         }
-        let samePurchase: Bool = try args.optional("samePurchase") ?? false
-        if samePurchase {
-            let mode: BodyCopyResult = try args.optional("result") ?? .newBody
-            guard mode == .newBody, part.package.manifest.bodies.first(where: { $0.id == target.bodyId })?.procurement?.group != nil else {
-                throw MCPFailure("Same purchase requires a grouped purchased body and a new-body pattern.")
-            }
-        }
+        let samePurchase = try sharedPurchase(args, target: target, in: part)
         let parameters = try bodyPatternParameters(plane: plane, faceFrame: faceFrame, pattern: pattern,
             result: args.optional("result") ?? .newBody, keepOrientation: args.optional("keepOrientation") ?? false,
             axialStep: axialStep, omitted: bodyPatternOmissions(args) ?? [], samePurchase: samePurchase)
@@ -337,7 +340,9 @@ extension MacCadMCP {
         guard let centers: [CADID] = try args.optional("centers") ?? (saved?.sketch == sketch ? saved?.parameters.centers : nil) else {
             throw MCPFailure("Supply ordered point, circle or arc entity IDs from the selected sketch.")
         }
-        let layout = try BodyPointPatternParameters(centers: centers, result: args.optional("result") ?? saved?.parameters.result ?? .newBody)
+        if saved != nil && args.has("samePurchase") { throw MCPFailure("Set samePurchase only when creating a pattern.") }
+        let layout = try BodyPointPatternParameters(centers: centers, result: args.optional("result") ?? saved?.parameters.result ?? .newBody,
+                                                   samePurchase: saved?.parameters.samePurchase ?? sharedPurchase(args, target: target, in: part))
         _ = try layout.stationPoints(in: draft)
         return try finalizePattern(saved?.feature, .pointPattern(layout), target: target, sketch: sketch, result: layout.result,
                                    expressions: saved?.feature.expressions ?? [], args: args, in: part)
