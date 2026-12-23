@@ -40,6 +40,34 @@ The physical display has separate machine coordinates. **X** shows diameter, beg
 
 Recall **Turning** and choose **Chuck**. On **Scroll**, set 2 mm radial offset to move all three jaws outward together. Switch to **Independent** and set only jaw 2 to 2 mm. Try **Collet** for a synchronized grip. Changing the assembly resets the offsets. **Home** returns the selected jaw or synchronized set to its original seat. These are geometric constraints. The preview does not calculate clamping force or move the billet to match an off-center grip.
 
+## Set the T16 cutting edge on center
+
+[![Torricelli's T16 cartridge with three clamp screws and two recessed mounting bolts](../Examples/screenshots/339-t16.png)](../Examples/drawings/339-t16-cartridge.pdf)
+
+Recall **T16**. The blue carrier bolts to the tool post. A shim supports the removable shank, three grub screws press against it, and a recessed lock holds the carbide insert against the ground step. Recall **Seat** for the chipbreaker and retaining screw.
+
+Open the [six-sheet T16 drawing packet](../Examples/drawings/339-t16-cartridge.pdf). Sheets 1–3 give machining dimensions, tolerance targets and a blank inspection record for this prototype. Sheets 4–6 are native MacCad part drawings. The insert has a custom profile. Thread envelopes represent the mating sizes. Check the actual fasteners and insert before using the drawings.
+
+1. Close Machine Controls with **Done**. In **Parameters**, change `tool_shim` from 1 to 1.25 mm. The slot floor is 17 mm below center. The shim, 12.5 mm seat height and 3.5 mm insert now add up to 17.25 mm. The cutting edge and all three screws rise 0.25 mm. The carrier stays fixed.
+2. Restore `tool_shim` to 1 mm. Set `clamp_lift` to 1 mm to raise the screws and jam nuts. Then set `tool_pull` to 32 mm. The shank, shim, insert and lock clear the open side of the carrier. The nearest gap from shim to carrier is 10.5 mm.
+3. Set `tool_pull` back to 0, then `clamp_lift` back to 0. The turning rehearsal uses a fixed nominal tip. Restore the original setup before running it.
+
+![A 32 mm withdrawal leaves the shank and insert together beside the carrier](screenshots/torricelli-released.png)
+
+**Try the same change through MCP.** With the full catalog, use `maccad_design_brief` with `query` set to `T16` and `limit` set to 20 to find the three components whose names start with T16. Pass the 13 body IDs to `maccad_check_assembly` with the current revision. Include `"variation":[{"name":"tool_shim","value":3.1}]` to see the holder overlap the carrier by about 105 mm³ without editing the part. Replace this variation with `[{"name":"clamp_lift","value":1},{"name":"tool_pull","value":32}]` to check the withdrawn pose. A clear pose covers that position only.
+
+On a copy, use `maccad_set_parameters` with the current document and revision and these parameters to see the withdrawal.
+
+```json
+{"parameters":[
+  {"name":"tool_shim","kind":"length","formula":{"text":"1 mm","lengthUnit":"mm"}},
+  {"name":"clamp_lift","kind":"length","formula":{"text":"1 mm","lengthUnit":"mm"}},
+  {"name":"tool_pull","kind":"length","formula":{"text":"32 mm","lengthUnit":"mm"}}
+]}
+```
+
+Use `maccad_measure` with `kind: "clearance"` for the shim and carrier. Use [shop drawing export](mcp.md#export-a-shop-drawing) on **Tool holder**, **T16 carrier** and **Carbide insert** to regenerate individual projections after edits. The separate machining notes and inspection form describe the nominal design.
+
 ## Watch a cut
 
 Recall **Turning**. In **Drive** select **General** and **Metric 1.5**, then **Turning → Run cut**. The cycle advances, feeds in, turns and retracts on each pass. The selected feed and pitch determine shaft rotation. The duration changes playback speed. Try these positions with the stock slider.
@@ -64,6 +92,6 @@ Choose **Done**, then **Setup… → Turning passes**. The lengths run from the 
 
 ## Check the holder against the fixtures
 
-On the original setup, choose **Check travel**, leave 24 intervals, enter a 2 mm gap and choose **Check travel** in the popover. MacCad adds pass transitions for 34 distinct poses. Change the required gap to 15 mm. The first shortfall is between the tool holder and live center, about 13.54 mm apart. Choose **Show first conflict** to move to that pose.
+On the original setup, choose **Check travel**, leave 24 intervals, enter a 2 mm gap and choose **Check travel** in the popover. MacCad adds pass transitions for 34 distinct poses. Change the required gap to 15 mm. The first shortfall is between the carbide insert and live center, about 13.86 mm apart. Choose **Show first conflict** to move to that pose.
 
 A shortfall means the requested gap was missed. An overlap means the solids intersect. An incomplete check leaves some pairs unresolved. The check covers the configured tool group against the selected fixture bodies, including the chuck hood and active workholding. It omits the stock, internal fits and motion between samples. This is a design rehearsal. It produces no controller instructions and cannot establish machine safety.

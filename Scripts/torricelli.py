@@ -742,9 +742,8 @@ class Torricelli(Nautilus):
             bodies[bid]["name"]=f["name"]=label
             if f["type"]=="spatial":
                 self.features[i-1].update(name=label+" axis",componentId=owners[bid])
-        model["parameters"]=[self.holderParameter]
-        key=self.holderParameter["name"]
-        model["parameterIdentities"]={key:uid(key)}
+        model["parameters"]=self.holderParameters
+        model["parameterIdentities"]={p["name"]:uid(p["name"]) for p in self.holderParameters}
         # Cutters belong to history only. Omit them from live motion and explosion.
         for ids in [*[j["bodies"] for j in self.joints],*self.groups.values()]:
             ids[:]=[b for b in ids if b not in self.holderCutters]

@@ -4,6 +4,8 @@ from nautilus import X, Z, angles, uid, steel
 from maccad_mcp import param
 
 SHIM = "tool_shim"
+LIFT = "clamp_lift"
+PULL = "tool_pull"
 CLAMPS = (-123, -98, -73)
 BOLTS = (-111, -85)
 OUTLINE = [(178,-130), (194,-130), (194,-34), (185.8,-24.5), (184.2,-24.5), (178,-34)]
@@ -17,21 +19,27 @@ OXIDE = dict(hex="#222E39", metallic=.7, roughness=.25)
 def build(s):
     """Use native booleans for every pocket, clamp bore and socket."""
     s.holderCutters = set()
-    s.holderParameter = param(SHIM, 1)
+    s.holderParameters = [param(SHIM, 1), param(LIFT, 0), param(PULL, 0)]
     live = {}
-    adjustable = False
+    shim = lift = pull = False
 
     def finish(stations=(0,1)):
         b = s.bodies[-1]["id"]
         live[b] = s.features[-1]["id"]
-        if adjustable:
+        if shim or lift or pull:
             path = s.features[-2]
             points = path["parameters"]["path"]["_0"]["stations"]
-            path["expressions"] = [
-                dict(field=dict(stationCoordinate={"_0":i+1, "_1":2}),
-                     formula=dict(lengthUnit="mm", parameterBindings={SHIM:uid(SHIM)},
-                                  text=f"{SHIM} + ({points[i]['point'][2]-1:.5f} mm)"))
-                for i in stations]
+            path["expressions"] = []
+            def bind(i,coord,keys,text):
+                path["expressions"].append(dict(field=dict(stationCoordinate={"_0":i+1, "_1":coord}),
+                    formula=dict(lengthUnit="mm", parameterBindings={k:uid(k) for k in keys},text=text)))
+            z_keys = ([SHIM] if shim else []) + ([LIFT] if lift else [])
+            if z_keys:
+                for i in stations:
+                    bind(i,2,z_keys," + ".join(z_keys)+f" + ({points[i]['point'][2]-int(shim):.5f} mm)")
+            if pull:
+                for i,p in enumerate(points):
+                    bind(i,0,[PULL],f"{p['point'][0]} mm - {PULL}")
         return b
 
     def modify(label, target, *tools, op="cut"):
@@ -71,17 +79,20 @@ def build(s):
         bolt = axial("Carrier bolt",0,y,10,173,181,6.5,OXIDE,X)
         modify("Mount screw shank",bolt,axial("M8 shank",0,y,10,180.8,216,3.99,axis=X),op="union")
         modify("6 AF drive",bolt,socket("Drive mill",0,y,10,172,177,6,X))
+    lift = True
     for y in CLAMPS:
         nut = axial("Jam nut",186,y,0,18,22,7.5,steel,profile="polygon",
                     polygon=[(13*cos(a)/sqrt(3),13*sin(a)/sqrt(3)) for a in angles(6)],up=X)
         modify("Nut thread",nut,axial("Nut tap envelope",186,y,0,17,23,4))
-    adjustable = True
+    shim = True
     for y in CLAMPS:
         stud = axial("M8 clamp",186,y,0,-1,24,3.99,OXIDE)
         modify("4 AF socket",stud,socket("Hex broach",186,y,0,18,25,4))
 
     s.group = "T16 tool"
-    s.explode[s.group] = ((0,1,0),82)
+    s.explode[s.group] = ((-1,0,0),146)
+    lift = False
+    pull = True
     s.block("Setting shim",186,-92,-16.5,16,76,1,"turnedBrass")
     finish((1,))
     # The seat height is 12.5 above the foot. The back of the insert

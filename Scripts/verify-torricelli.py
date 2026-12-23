@@ -8,12 +8,26 @@ from pathlib import Path
 
 from maccad_mcp import (DEFAULT_APP, EXAMPLES, PNG_SIGNATURE, DocSession,
                         check_joint_rotation, expect_error, near, param, temp_client)
-from torricelli_holder import SHIM
+from torricelli_holder import SHIM, LIFT, PULL
 
 
 def holder(s, views, out):
     """MOD-94…96. Exercise actual seats and a shim swap on the saved compound."""
-    ids = {b["name"]:b["id"] for b in s.manifest()["bodies"]}
+    model = s.manifest()
+    ids = {b["name"]:b["id"] for b in model["bodies"]}
+    scope = [b for b in model["compoundMotion"]["turning"]["tools"] if b != ids["Quick change post"]]
+    assert len(scope) == 13
+
+    def check_assembly(**changes):
+        args = dict(bodyIDs=scope)
+        if changes:
+            args["variation"] = [dict(name=k,value=v) for k,v in changes.items()]
+        report = s.edit("check_assembly", **args)
+        assert report["complete"], report["issues"]
+        return report
+
+    def set_stack(shim=1, lift=0, pull=0):
+        s.edit("set_parameters", parameters=[param(SHIM,shim), param(LIFT,lift), param(PULL,pull)])
 
     def check_fit(a, b, gap=0):
         result = s.call("measure", kind="clearance", body=ids[a], otherBody=ids[b])
@@ -40,6 +54,14 @@ def holder(s, views, out):
         check_fit("Carrier bolt"+suffix, "Quick change post", .01)
         check_fit("Carrier bolt"+suffix, "T16 carrier")
     check_stack(0)
+    home = check_assembly()
+    assert home["passed"], home["overlaps"]
+    oversize = check_assembly(**{SHIM:3.1})
+    assert not oversize["passed"]
+    hit, = oversize["overlaps"]
+    assert set(hit["names"]) == {"T16 carrier", "Tool holder"}
+    near(hit["volumeMM3"],104.92,.01)
+    print(f"T16 fit passed over {home['scopePairCount']} pairs. 3.1 mm shim blocked the slot.")
     if out:
         for name in ("Torricelli", "Seat", "T16"):
             s.call("saved_view", action="recall", viewID=views[name])
@@ -49,7 +71,17 @@ def holder(s, views, out):
             pdf = out / f"t16-{i}.pdf"
             s.edit("shop_drawing", action="export", body=ids[name], path=str(pdf), overwrite=True)
             assert pdf.read_bytes().startswith(b"%PDF-")
-    s.edit("set_parameters", parameters=[param(SHIM,1.25)])
+    for travel in (0,12,24,32):
+        pose = check_assembly(**{LIFT:1,PULL:travel})
+        assert pose["passed"], pose["overlaps"]
+    set_stack(lift=1,pull=32)
+    check_fit("Setting shim", "T16 carrier", 10.5)
+    check_fit("Carbide insert", "Tool holder")
+    check_fit("Jam nut", "T16 carrier", 1)
+    if out:
+        s.call("export_image", subject="viewport", resolution="hd",
+               path=str(out / "Released.png"), overwrite=True)
+    set_stack(shim=1.25)
     assert not s.reopen(compact=True)["rebuildIssues"]
     check_stack(.25)
     print("T16 carrier, screw clearances, clamp and seat contacts passed at center and +0.25 mm.")
