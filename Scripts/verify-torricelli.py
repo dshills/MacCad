@@ -7,7 +7,52 @@ import time
 from pathlib import Path
 
 from maccad_mcp import (DEFAULT_APP, EXAMPLES, PNG_SIGNATURE, DocSession,
-                        check_joint_rotation, expect_error, near, temp_client)
+                        check_joint_rotation, expect_error, near, param, temp_client)
+from torricelli_holder import SHIM
+
+
+def holder(s, views, out):
+    """MOD-94…96. Exercise actual seats and a shim swap on the saved compound."""
+    ids = {b["name"]:b["id"] for b in s.manifest()["bodies"]}
+
+    def check_fit(a, b, gap=0):
+        result = s.call("measure", kind="clearance", body=ids[a], otherBody=ids[b])
+        near(result["distanceMM"], gap, .0001)
+        near(result["overlapMM3"], 0, .0001)
+
+    def check_stack(lift):
+        insert, = s.call("design_brief",query="Carbide insert")["items"]
+        near(insert["maximumMM"][2], lift)
+        near(insert["maximumMM"][1], -22)
+        check_fit("Setting shim", "T16 carrier")
+        check_fit("Tool holder", "Setting shim")
+        check_fit("Tool holder", "T16 carrier")
+        check_fit("Carbide insert", "Tool holder")
+        check_fit("Insert lock", "Carbide insert")
+        check_fit("Insert lock", "Tool holder", .01)
+        for suffix in ("", " · 2", " · 3"):
+            check_fit("M8 clamp"+suffix, "T16 carrier", .01)
+            check_fit("M8 clamp"+suffix, "Tool holder")
+            check_fit("M8 clamp"+suffix, "Jam nut"+suffix, .01)
+
+    check_fit("T16 carrier", "Quick change post")
+    for suffix in ("", " · 2"):
+        check_fit("Carrier bolt"+suffix, "Quick change post", .01)
+        check_fit("Carrier bolt"+suffix, "T16 carrier")
+    check_stack(0)
+    if out:
+        for name in ("Torricelli", "Seat", "T16"):
+            s.call("saved_view", action="recall", viewID=views[name])
+            s.call("export_image", subject="viewport", resolution="hd",
+                   path=str(out / (name+".png")), overwrite=True)
+        for i,name in enumerate(("Tool holder", "T16 carrier", "Carbide insert")):
+            pdf = out / f"t16-{i}.pdf"
+            s.edit("shop_drawing", action="export", body=ids[name], path=str(pdf), overwrite=True)
+            assert pdf.read_bytes().startswith(b"%PDF-")
+    s.edit("set_parameters", parameters=[param(SHIM,1.25)])
+    assert not s.reopen(compact=True)["rebuildIssues"]
+    check_stack(.25)
+    print("T16 carrier, screw clearances, clamp and seat contacts passed at center and +0.25 mm.")
 
 
 def axis(result, name):
@@ -200,7 +245,7 @@ def turning(s, run, view, render):
     conflict = short["firstConflict"]
     assert conflict["tool"] in profile["tools"] and conflict["obstacle"] in profile["obstacles"]
     near(conflict["fraction"], .2 / 3)
-    near(conflict["gapMM"], 13.5366, .01)
+    near(conflict["gapMM"], 13.86375, .01)
     assert run("inspect")["machine"] == manual
     print(f"Tool-to-fixture survey passed at {clear['posesChecked']} poses. "
           f"Raised clearance detected {conflict['gapMM']:.2f} mm gap.")
@@ -249,6 +294,9 @@ if __name__ == "__main__":
     source = args.model / "manifest.json"
     original = source.read_bytes()
     views = {v["name"]: v["id"] for v in json.loads(original)["savedCameraViews"]}
+    with temp_client(args.app, name="T16 fit", isolate_home=True) as (client,tmp):
+        with DocSession.open_copy(client, args.model, tmp) as doc:
+            holder(doc, views, args.renders)
     for exercise in (motion, turning):
         with temp_client(args.app, "--mcp-tools", exercise.__name__, name="Torricelli",
                          isolate_home=True, timeout=300) as (client, tmp):

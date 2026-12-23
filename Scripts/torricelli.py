@@ -467,8 +467,9 @@ class Torricelli(Nautilus):
         self.wheel("Compound wheel",(323,-88,-44),X,30,"compoundWheel",rest)
         self.fixed("Quick change",Z,278)
         self.joint=rest
-        self.block("Quick change post",237,-96,4,75,72,61,black,6)
-        self.tools.append(self.bodies[-1]["id"])
+        from torricelli_holder import build
+        build(self)
+        self.group="Quick change"
         self.block("Clamp plate",237,-96,38,77,74,7,TITANIUM,5)
         self.discs("Cam lock",(237,-96,0),Z,[(41,51,19,black),(51,55,18,chrome),(55,68,12,steel)])
         self.loft("Lock spindle",[(237,-96,60),(255,-159,78)],9,chrome)
@@ -477,22 +478,6 @@ class Torricelli(Nautilus):
         for x in (211,263):
             for y in (-121,-71):
                 self.bolt((x,y,41.5),Z,5)
-        self.block("Cartridge",186,-96,8,27,83,20,SLATE,2)
-        self.tools.append(self.bodies[-1]["id"])
-        self.block("Holder gib",186,-96,-21,27,83,10,SLATE,2)
-        self.tools.append(self.bodies[-1]["id"])
-        self.block("Side cheek",175,-96,-9,5,83,14,black,1)
-        self.tools.append(self.bodies[-1]["id"])
-        self.block("Mount",197,-96,-9,5,83,14,black,1)
-        for y in (-123,-98,-73):
-            self.ring("Clamp stud",18,25,6,steel,base=(186,y,0))
-            self.bolt((186,y,25),Z,4)
-        self.block("Tool holder",186,-78,-11,17,105,10,steel,1)
-        self.tools.append(self.bodies[-1]["id"])
-        self.ring("Carbide insert",-6,0,8,BRASS,base=TIP,
-                  profile="polygon",polygon=[(0,0),(-7,-13),(0,-21),(7,-13)],up=X)
-        self.tools.append(self.bodies[-1]["id"])
-        self.bolt((185,-35,0),Z,3)
         self.joint=cross
         for i in range(32):
             a=i*pi/16
@@ -691,13 +676,15 @@ class Torricelli(Nautilus):
                       keyIntensity=153,fillIntensity=88,rimIntensity=158,softboxSize=142,
                       exposure=.83,occlusionRadiusMM=14,rayTracing=True,softboxShape="tall",softboxLift=12)
         def shot(name,center,h,yaw,pitch,**kw):
-            return dict(name=name,id=uid("view "+name),pose=dict(center=center,radius=780,scale=h/(780*1.14),
+            return dict(name=name,id=uid("view "+name),pose=dict(center=center,radius=min(780,5*h),scale=h/(min(780,5*h)*1.14),
                         yaw=radians(yaw),pitch=radians(pitch),projection="perspective",studio={**studio,**kw}))
         return [shot("Torricelli",[209,0,-295],873,-68,12),
                 shot("Operator",[211,-13,-18],543,-83,11),
                 shot("Toolroom",[140,-7,2],536,-48,21),
                 shot("Turning",[89,-26,-9],151,-87,38),
-                shot("Insert",[185,-24,0],75,-64,57),
+                shot("Insert",[185,-24,0],42,-126,53),
+                shot("T16",[186,-74,-2],88,-145,31),
+                shot("Seat",[185,-31,-1],18,-157,58),
                 shot("Chuck",[-57,-23,5],127,-53,4),
                 shot("Gearbox",[-302,-136,-40],301,-65,11),
                 shot("Transmission",[-363,65,0],171,-56,59),
@@ -748,13 +735,19 @@ class Torricelli(Nautilus):
             output=f["outputs"][0]
             bid=output["bodyId"]
             f["componentId"]=owners[bid]
-            if f["type"]=="transform":continue
+            if f["type"] in ("transform", "boolean"):continue
             name=bodies[bid]["name"]
             counts[name]=counts.get(name,0)+1
             label=name+(" · "+str(counts[name]) if counts[name]>1 else "")
             bodies[bid]["name"]=f["name"]=label
             if f["type"]=="spatial":
                 self.features[i-1].update(name=label+" axis",componentId=owners[bid])
+        model["parameters"]=[self.holderParameter]
+        key=self.holderParameter["name"]
+        model["parameterIdentities"]={key:uid(key)}
+        # Cutters belong to history only. Omit them from live motion and explosion.
+        for ids in [*[j["bodies"] for j in self.joints],*self.groups.values()]:
+            ids[:]=[b for b in ids if b not in self.holderCutters]
         return model
 
 
