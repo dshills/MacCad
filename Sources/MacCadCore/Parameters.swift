@@ -733,6 +733,9 @@ extension Feature.Parameters {
         case .spatial(.member(let member)): return member.dimensions.map { (.frame($0), $0.kind) }
         case .spatial(.loft(let loft)) where loft.profile == .circle:
             return loft.wall > 0 ? [(.diameter, .length), (.amount, .length)] : [(.diameter, .length)]
+        case .spatial(.loft(let loft)) where loft.profile == .rectangle:
+            return optionals([(true, .profileWidth, .length), (true, .profileHeight, .length),
+                              (loft.wall > 0, .amount, .length)])
         case .spatial(.path(let path)): return stationFields(path.stations.count)
         case .spatial, .loft, .boolean, .importSTEP, .pointPattern, .localFace: return []
         }
@@ -1057,11 +1060,12 @@ extension Feature.Parameters {
             for (field, v) in values { if case .frame(let key) = field { member.set(key,to:v) } }
             try member.validate()
             return .spatial(.member(member))
-        case .spatial(.loft(var loft)) where loft.profile == .circle:
-            loft.width = value(.diameter, loft.width)
+        case .spatial(.loft(var loft)) where loft.profile == .circle || loft.profile == .rectangle:
+            loft.width = value(loft.profile == .circle ? .diameter : .profileWidth, loft.width)
+            if loft.profile == .rectangle { loft.height = value(.profileHeight, loft.height) }
             if loft.wall > 0 {
                 loft.wall = value(.amount, loft.wall)
-                guard loft.wall > 0 else { throw ModelInputError("Keep the circular wall above zero.") }
+                guard loft.wall > 0 else { throw ModelInputError("Keep the section wall above zero.") }
             }
             try loft.validate(count: 1)
             return .spatial(.loft(loft))

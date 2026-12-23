@@ -75,6 +75,24 @@ final class SpatialSketchTests: XCTestCase {
 }
 
 extension SpatialSketchTests {
+    @MainActor func testBancoRectangularSectionTracksPanelDimensions() async throws {
+        let history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let span = try DocumentParameter(name: "span", kind: .length, formula: .init("40 mm", unit: .mm))
+        try await setParameters([span], in: history)
+        let path = SpatialSketch([.init(.zero), .init([0,0,20])], smooth: false)
+        let source = Feature(.spatial(.path(path)), inputs: [])
+        let rail = Feature(.spatial(.loft(.init(profile: .rectangle, width: 40, height: 20, wall: 2))),
+                           inputs: [.featureSource(source.id)], expressions: [
+                            .init(field: .profileWidth, formula: try .init("span", unit: .mm)),
+                            .init(field: .profileHeight, formula: try .init("span / 2", unit: .mm))])
+        try await append([source, rail], to: history)
+        let resized = try DocumentParameter(name: "span", kind: .length, formula: .init("60 mm", unit: .mm))
+        try await setParameters([resized], in: history)
+        let restored = try await roundTrip(history)
+        let body = try bodyFor(rail.id, in: restored)
+        XCTAssertEqual(body.scene.properties.volume, (60 * 30 - 56 * 26) * 20, accuracy: 1e-4)
+    }
+
     @MainActor func testHollowSweepReplaysWhenSpineLengthChanges() async throws {
         var path = SpatialSketch([.init(.zero), .init([0,0,20])], smooth:false)
         let source = Feature(.spatial(.path(path)), inputs:[])
