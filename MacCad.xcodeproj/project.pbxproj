@@ -102,6 +102,10 @@
 		AB14AAAE2CD04C90DB4E4CDC /* ToolroomPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18B14EEDBDC7BBD12D258CA /* ToolroomPanel.swift */; };
 		50C1F76776BCF60EA70AD2C1 /* ToolroomCut.swift in Sources */ = {isa = PBXBuildFile; fileRef = C08E9F6272548F8C93D1F4D7 /* ToolroomCut.swift */; };
 		E99C752FC92C4A14778CD62D /* ToolroomSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A3864DF8AD5529DC7A014B5 /* ToolroomSession.swift */; };
+		C2DD48E471D7BA129F16833F /* MCPFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA22ABDD1D5AE6E9CB1B28D9 /* MCPFactory.swift */; };
+		731EC615C5E83912012CA676 /* FactorySession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54A43E1C15D2848535FBB9C2 /* FactorySession.swift */; };
+		D074CF08CBDEE472A53F2E1E /* FactoryPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 947361FB696955BF6EFD9113 /* FactoryPanel.swift */; };
+		E59E991E0ECE193B299B2BAD /* FactoryEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 234DD092931BB153C4BC8E96 /* FactoryEditor.swift */; };
 		BF43DC24A0736C52B6634668 /* RobotPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C32F3BA4CC2E7700375BD3C /* RobotPanel.swift */; };
 		C8C2276007B4C21AE3913A89 /* RobotSetupEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDE5C52FAA88AE6922C3E030 /* RobotSetupEditor.swift */; };
 		1F46CDADA713AC3C0DCF6CC4 /* RobotPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09BE0430204755E81FD2883C /* RobotPlayback.swift */; };
@@ -229,6 +233,11 @@
 		EFF3F5302F584F319D1B2BA5 /* FiveAxisMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74C0CC862E4B4D258B434FD1 /* FiveAxisMachine.swift */; };
 		E65245D6C62975798796E842 /* ToolroomTurning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CDEB65C2D04B77BE8EE8EE5 /* ToolroomTurning.swift */; };
 		E37F58EE78827D0AE493AD5F /* ToolroomDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FCD19A20ECDD3D73E36179A /* ToolroomDrive.swift */; };
+		5E8963DAFB6DAA31959D6E1E /* FactoryStudy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C46BB82A87939312D4EF8E8 /* FactoryStudy.swift */; };
+		0E83D8513C84D935026A6861 /* FactoryStockExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E3BA526B95AC6A351BA431E /* FactoryStockExport.swift */; };
+		6219C137C0185C5CA6135E70 /* FactoryStock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6613A23E9FD5D671D4C29CA9 /* FactoryStock.swift */; };
+		843060F68FA47EF4A2D96E8E /* FactoryProgram.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D6F666CBBE3D66C013492D9 /* FactoryProgram.swift */; };
+		6936D0F2BC1EB9FE57D52BA7 /* FactoryCollision.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CFE7AA6DB8E7ECD90C1F778 /* FactoryCollision.swift */; };
 		9C093BD46585B0A95F329303 /* RobotRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62CABF47D8955FCC6084C471 /* RobotRouting.swift */; };
 		4BC5B7EB92C0AAEE793E5175 /* RobotKinematics.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8073A729A0E243D4D185406 /* RobotKinematics.swift */; };
 		ECA3FCE53D96A7EED80465A4 /* RobotCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10F63271706C3BFA8FFE5D90 /* RobotCell.swift */; };
@@ -393,6 +402,10 @@
 		D1E8758BAE0B04D7A167CD54 /* PrecisionInspectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */; };
 		D0FA31263D5B89AC06EA267D /* CompoundMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6034885E02D8039B91972B7E /* CompoundMotionTests.swift */; };
 		C569EDD35F450BA791A7A381 /* ToolroomSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31982B512AB7F229AF816D93 /* ToolroomSessionTests.swift */; };
+		22824C2FEA4D6A61639AA84F /* FactoryStockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5DDED1A831AEEF9767ECC6E /* FactoryStockTests.swift */; };
+		A9FF637363FC3CD98A432ACF /* FactorySessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F791916573B07C2D42BFF410 /* FactorySessionTests.swift */; };
+		895DFB903A4919A6E00749FB /* FactoryProgramTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6EB67D15B10F695CD0EECFA /* FactoryProgramTests.swift */; };
+		892DBE3FAC58409291889F58 /* FactoryCollisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300756BB39269A6877D0DC35 /* FactoryCollisionTests.swift */; };
 		0C1054042506F4BAF4DFE9DA /* RobotPlaybackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66B3A3D356311FD41B77AD71 /* RobotPlaybackTests.swift */; };
 		DA7CE5BDF8BE7FEE614B5467 /* RobotRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FA9BCB6A8F7B5708E9B1AE9 /* RobotRoutingTests.swift */; };
 		108BBD64E19B5BB666C85B90 /* RobotKinematicsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76AE4FCA47C3E1F1C1CE6767 /* RobotKinematicsTests.swift */; };
@@ -736,6 +749,10 @@
 		A18B14EEDBDC7BBD12D258CA /* ToolroomPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomPanel.swift; sourceTree = "<group>"; };
 		C08E9F6272548F8C93D1F4D7 /* ToolroomCut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomCut.swift; sourceTree = "<group>"; };
 		2A3864DF8AD5529DC7A014B5 /* ToolroomSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomSession.swift; sourceTree = "<group>"; };
+		EA22ABDD1D5AE6E9CB1B28D9 /* MCPFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPFactory.swift; sourceTree = "<group>"; };
+		54A43E1C15D2848535FBB9C2 /* FactorySession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactorySession.swift; sourceTree = "<group>"; };
+		947361FB696955BF6EFD9113 /* FactoryPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactoryPanel.swift; sourceTree = "<group>"; };
+		234DD092931BB153C4BC8E96 /* FactoryEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactoryEditor.swift; sourceTree = "<group>"; };
 		7C32F3BA4CC2E7700375BD3C /* RobotPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotPanel.swift; sourceTree = "<group>"; };
 		FDE5C52FAA88AE6922C3E030 /* RobotSetupEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotSetupEditor.swift; sourceTree = "<group>"; };
 		09BE0430204755E81FD2883C /* RobotPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotPlayback.swift; sourceTree = "<group>"; };
@@ -863,6 +880,11 @@
 		74C0CC862E4B4D258B434FD1 /* FiveAxisMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FiveAxisMachine.swift; sourceTree = "<group>"; };
 		2CDEB65C2D04B77BE8EE8EE5 /* ToolroomTurning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomTurning.swift; sourceTree = "<group>"; };
 		9FCD19A20ECDD3D73E36179A /* ToolroomDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomDrive.swift; sourceTree = "<group>"; };
+		4C46BB82A87939312D4EF8E8 /* FactoryStudy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactoryStudy.swift; sourceTree = "<group>"; };
+		4E3BA526B95AC6A351BA431E /* FactoryStockExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactoryStockExport.swift; sourceTree = "<group>"; };
+		6613A23E9FD5D671D4C29CA9 /* FactoryStock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactoryStock.swift; sourceTree = "<group>"; };
+		3D6F666CBBE3D66C013492D9 /* FactoryProgram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactoryProgram.swift; sourceTree = "<group>"; };
+		5CFE7AA6DB8E7ECD90C1F778 /* FactoryCollision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactoryCollision.swift; sourceTree = "<group>"; };
 		62CABF47D8955FCC6084C471 /* RobotRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotRouting.swift; sourceTree = "<group>"; };
 		B8073A729A0E243D4D185406 /* RobotKinematics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotKinematics.swift; sourceTree = "<group>"; };
 		10F63271706C3BFA8FFE5D90 /* RobotCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotCell.swift; sourceTree = "<group>"; };
@@ -1070,6 +1092,10 @@
 		20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionInspectionTests.swift; sourceTree = "<group>"; };
 		6034885E02D8039B91972B7E /* CompoundMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundMotionTests.swift; sourceTree = "<group>"; };
 		31982B512AB7F229AF816D93 /* ToolroomSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomSessionTests.swift; sourceTree = "<group>"; };
+		C5DDED1A831AEEF9767ECC6E /* FactoryStockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactoryStockTests.swift; sourceTree = "<group>"; };
+		F791916573B07C2D42BFF410 /* FactorySessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactorySessionTests.swift; sourceTree = "<group>"; };
+		B6EB67D15B10F695CD0EECFA /* FactoryProgramTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactoryProgramTests.swift; sourceTree = "<group>"; };
+		300756BB39269A6877D0DC35 /* FactoryCollisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactoryCollisionTests.swift; sourceTree = "<group>"; };
 		66B3A3D356311FD41B77AD71 /* RobotPlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotPlaybackTests.swift; sourceTree = "<group>"; };
 		8FA9BCB6A8F7B5708E9B1AE9 /* RobotRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotRoutingTests.swift; sourceTree = "<group>"; };
 		76AE4FCA47C3E1F1C1CE6767 /* RobotKinematicsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotKinematicsTests.swift; sourceTree = "<group>"; };
@@ -1295,6 +1321,10 @@
 				20130DA96924814C7D0CBB02 /* PrecisionInspectionTests.swift */,
 				6034885E02D8039B91972B7E /* CompoundMotionTests.swift */,
 				31982B512AB7F229AF816D93 /* ToolroomSessionTests.swift */,
+				C5DDED1A831AEEF9767ECC6E /* FactoryStockTests.swift */,
+				F791916573B07C2D42BFF410 /* FactorySessionTests.swift */,
+				B6EB67D15B10F695CD0EECFA /* FactoryProgramTests.swift */,
+				300756BB39269A6877D0DC35 /* FactoryCollisionTests.swift */,
 				66B3A3D356311FD41B77AD71 /* RobotPlaybackTests.swift */,
 				8FA9BCB6A8F7B5708E9B1AE9 /* RobotRoutingTests.swift */,
 				76AE4FCA47C3E1F1C1CE6767 /* RobotKinematicsTests.swift */,
@@ -1550,6 +1580,11 @@
 				74C0CC862E4B4D258B434FD1 /* FiveAxisMachine.swift */,
 				2CDEB65C2D04B77BE8EE8EE5 /* ToolroomTurning.swift */,
 				9FCD19A20ECDD3D73E36179A /* ToolroomDrive.swift */,
+				4C46BB82A87939312D4EF8E8 /* FactoryStudy.swift */,
+				4E3BA526B95AC6A351BA431E /* FactoryStockExport.swift */,
+				6613A23E9FD5D671D4C29CA9 /* FactoryStock.swift */,
+				3D6F666CBBE3D66C013492D9 /* FactoryProgram.swift */,
+				5CFE7AA6DB8E7ECD90C1F778 /* FactoryCollision.swift */,
 				62CABF47D8955FCC6084C471 /* RobotRouting.swift */,
 				B8073A729A0E243D4D185406 /* RobotKinematics.swift */,
 				10F63271706C3BFA8FFE5D90 /* RobotCell.swift */,
@@ -1748,6 +1783,10 @@
 				A18B14EEDBDC7BBD12D258CA /* ToolroomPanel.swift */,
 				C08E9F6272548F8C93D1F4D7 /* ToolroomCut.swift */,
 				2A3864DF8AD5529DC7A014B5 /* ToolroomSession.swift */,
+				EA22ABDD1D5AE6E9CB1B28D9 /* MCPFactory.swift */,
+				54A43E1C15D2848535FBB9C2 /* FactorySession.swift */,
+				947361FB696955BF6EFD9113 /* FactoryPanel.swift */,
+				234DD092931BB153C4BC8E96 /* FactoryEditor.swift */,
 				7C32F3BA4CC2E7700375BD3C /* RobotPanel.swift */,
 				FDE5C52FAA88AE6922C3E030 /* RobotSetupEditor.swift */,
 				09BE0430204755E81FD2883C /* RobotPlayback.swift */,
@@ -2355,6 +2394,10 @@
 				AB14AAAE2CD04C90DB4E4CDC /* ToolroomPanel.swift in Sources */,
 				50C1F76776BCF60EA70AD2C1 /* ToolroomCut.swift in Sources */,
 				E99C752FC92C4A14778CD62D /* ToolroomSession.swift in Sources */,
+				C2DD48E471D7BA129F16833F /* MCPFactory.swift in Sources */,
+				731EC615C5E83912012CA676 /* FactorySession.swift in Sources */,
+				D074CF08CBDEE472A53F2E1E /* FactoryPanel.swift in Sources */,
+				E59E991E0ECE193B299B2BAD /* FactoryEditor.swift in Sources */,
 				BF43DC24A0736C52B6634668 /* RobotPanel.swift in Sources */,
 				C8C2276007B4C21AE3913A89 /* RobotSetupEditor.swift in Sources */,
 				1F46CDADA713AC3C0DCF6CC4 /* RobotPlayback.swift in Sources */,
@@ -2564,6 +2607,11 @@
 				EFF3F5302F584F319D1B2BA5 /* FiveAxisMachine.swift in Sources */,
 				E65245D6C62975798796E842 /* ToolroomTurning.swift in Sources */,
 				E37F58EE78827D0AE493AD5F /* ToolroomDrive.swift in Sources */,
+				5E8963DAFB6DAA31959D6E1E /* FactoryStudy.swift in Sources */,
+				0E83D8513C84D935026A6861 /* FactoryStockExport.swift in Sources */,
+				6219C137C0185C5CA6135E70 /* FactoryStock.swift in Sources */,
+				843060F68FA47EF4A2D96E8E /* FactoryProgram.swift in Sources */,
+				6936D0F2BC1EB9FE57D52BA7 /* FactoryCollision.swift in Sources */,
 				9C093BD46585B0A95F329303 /* RobotRouting.swift in Sources */,
 				4BC5B7EB92C0AAEE793E5175 /* RobotKinematics.swift in Sources */,
 				ECA3FCE53D96A7EED80465A4 /* RobotCell.swift in Sources */,
@@ -2606,6 +2654,10 @@
 				D1E8758BAE0B04D7A167CD54 /* PrecisionInspectionTests.swift in Sources */,
 				D0FA31263D5B89AC06EA267D /* CompoundMotionTests.swift in Sources */,
 				C569EDD35F450BA791A7A381 /* ToolroomSessionTests.swift in Sources */,
+				22824C2FEA4D6A61639AA84F /* FactoryStockTests.swift in Sources */,
+				A9FF637363FC3CD98A432ACF /* FactorySessionTests.swift in Sources */,
+				895DFB903A4919A6E00749FB /* FactoryProgramTests.swift in Sources */,
+				892DBE3FAC58409291889F58 /* FactoryCollisionTests.swift in Sources */,
 				0C1054042506F4BAF4DFE9DA /* RobotPlaybackTests.swift in Sources */,
 				DA7CE5BDF8BE7FEE614B5467 /* RobotRoutingTests.swift in Sources */,
 				108BBD64E19B5BB666C85B90 /* RobotKinematicsTests.swift in Sources */,
@@ -2886,12 +2938,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 45;
+				CURRENT_PROJECT_VERSION = 46;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.42.0;
+				MARKETING_VERSION = 0.43.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -3016,13 +3068,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 45;
+				CURRENT_PROJECT_VERSION = 46;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.42.0;
+				MARKETING_VERSION = 0.43.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",

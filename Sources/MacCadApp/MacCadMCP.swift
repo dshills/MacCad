@@ -300,7 +300,7 @@ struct MacCadMCP {
     }
 
     private static let primaryTools: [Tool] = [
-        driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, robotCellTool, toolroomTool, fiveAxisTool, stackAnalysisTool,
+        driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, factoryTool, robotCellTool, toolroomTool, fiveAxisTool, stackAnalysisTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
         sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, motionDesignerTool, camDesignerTool, motionSequenceTool, drivePlaygroundTool, constructionPlannerTool, roseEngineTool, dynamicDriveTool, acousticsTool, flexibleMotionTool, mechanicalScoreTool, ornamentalGeometryTool, connectedDriveTool, writingMachineTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry. includePresentation:true reports the launch mode and preview visibility.", ["compact": boolean, "includePresentation": boolean], readOnly: true),
@@ -704,6 +704,7 @@ struct MacCadMCP {
         case "maccad_manufacturing_definition": return try await manufacturingDefinition(args, in: doc, pngs: &pngs)
         case "maccad_precision", "maccad_cutter_access": return try await precisionCall(name, args: args, in: doc, pngs: &pngs)
         case "maccad_stack_analysis": return try await stackAnalysis(args, in: doc, pngs: &pngs)
+        case "maccad_factory": return try await factory(args, in: window)
         case "maccad_robot_cell": return try await robotCell(args, in: doc)
         case "maccad_toolroom": return try await toolroom(args, in: doc)
         case "maccad_five_axis": return try await fiveAxis(args, in: doc, pngs: &pngs)

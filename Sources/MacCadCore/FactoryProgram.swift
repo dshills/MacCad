@@ -158,7 +158,7 @@ public struct FactoryProgram: Codable, Sendable, Equatable {
         // A bench study has no moving links. Its clock uses a stationary datum.
         var rig = cell ?? RobotCell(arm:.init(joints:[.init(name:"Datum",pivot:.zero,axis:[0,0,1],lower:-1,upper:1)],toolTip:.zero),links:[[]])
         try rig.validate(members:members)
-        let grip = try fixture.map { try closing($0,cell:rig) }
+        var grip = try fixture.map { try closing($0,cell:rig) }
         let source = rig.steps
         rig.steps = []
         var slots = [Slot](), elapsed = 0.0
@@ -179,9 +179,9 @@ public struct FactoryProgram: Codable, Sendable, Equatable {
                       op.motion.map(source.indices.contains) ?? true else {
                     throw ModelInputError("Check step \(i+1), its duration, motion reference and station. Parallel moves need different stations.")
                 }
-                if op.probe != nil || op.cut != nil {
-                    guard !action, !(op.probe != nil && op.cut != nil) else {
-                        throw ModelInputError("Finish cutting or probing the blank before the next tool touches it.")
+                if op.probe != nil || op.cut != nil || op.clamp != nil {
+                    guard !action, [op.probe != nil, op.cut != nil, op.clamp != nil].filter({ $0 }).count == 1 else {
+                        throw ModelInputError("Finish clamping, cutting or probing before the next operation on the blank.")
                     }
                     action = true
                 }
@@ -243,6 +243,12 @@ public struct FactoryProgram: Codable, Sendable, Equatable {
             elapsed += previous
         }
         try rig.validate(members:members)
+        if let g = grip, let load = rig.loads.firstIndex(where:{ $0.bodies.contains(body) }),
+           let clamp = slots.first(where:{ operations[$0.index].clamp == true }) {
+            let pose = try rig.frame(at:clamp.end).workpieces[load]
+            grip = Grip(travelMM:g.travelMM,openingMM:g.openingMM,contactMM:g.contactMM,marginMM:g.marginMM,
+                        surface:g.surface,center:pose.point(g.center),points:g.points.map { pose.point($0) })
+        }
         return Schedule(machine:rig,slots:slots,grip:grip,serialSeconds:operations.reduce(0) { $0 + $1.seconds })
     }
 }

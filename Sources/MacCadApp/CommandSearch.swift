@@ -48,7 +48,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case frameDesigner, rolledSheet, gussetPlate, flexibleComponents, linkageStudy, motionDesigner, camDesigner, motionSequence, drivePlayground, constructionPlanner, connectedDrive, ornamentalGeometry, acoustics, flexibleMotion, mechanicalScore, roseEngine, writingMachine, synthesis, rightAngleDrive, driveEngineering, precisionInspection, robotCell, compoundMotion
+        case frameDesigner, rolledSheet, gussetPlate, flexibleComponents, linkageStudy, motionDesigner, camDesigner, motionSequence, drivePlayground, constructionPlanner, connectedDrive, ornamentalGeometry, acoustics, flexibleMotion, mechanicalScore, roseEngine, writingMachine, synthesis, rightAngleDrive, driveEngineering, precisionInspection, digitalFactory, robotCell, compoundMotion
         case vertexPlaneSketch, explodedView, assemblyMotion, mechanism, suspension, structural, loadOptimization, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
@@ -180,6 +180,7 @@ struct CommandSearch: View {
             case .rightAngleDrive: Spec("Right-Angle Drive", "bevel pair differential worm set spiral", { $0.part.package.manifest.features.isEmpty ? nil : "Open a blank part first" }) { $0.studyAfterCommandSearch = #selector(Application.rightAngleDrive) }
             case .driveEngineering: Spec("Drive Engineering", "torque power backlash bearing shaft preload loss optimization") { $0.studyAfterCommandSearch = #selector(Application.driveEngineering) }
             case .precisionInspection: Spec("Precision Inspection", "GD&T datum position tolerance cutter tool access setup", needActive) { $0.studyAfterCommandSearch = #selector(Application.precisionInspection) }
+            case .digitalFactory: Spec("Digital Factory", "vettore manufacturing machining milling workholding jaws billet", { $0.canOpenFactory ? nil : "Open a solid in Model" }) { $0.openFactory() }
             case .robotCell: Spec("Robot Cell", "volta robotics IK inverse kinematics gripper conveyor routes hoses cables transfer", { $0.canOpenRobot ? nil : "Open an assembly in Model" }) { $0.openRobot() }
             case .compoundMotion: Spec("Compound Motion", "nautilus steer propeller pitch lathe toolroom machine controls torricelli handwheel", { $0.canOpenCompound ? nil : "Open a rigged assembly in Model" }) { $0.showMachineControls() }
             case .structural: Spec("Structural Study", "stress strain displacement safety factor yield FEA force", needActive) { $0.openStructuralStudy() }
@@ -320,7 +321,7 @@ struct CommandSearch: View {
             case .precisionInspection: "scope"
             case .structural: "arrow.down.to.line.compact"
             case .loadOptimization: "chart.dots.scatter"
-            case .robotCell, .compoundMotion, .motorDrive, .playDrive, .playExplosion: "play.circle"
+            case .digitalFactory, .robotCell, .compoundMotion, .motorDrive, .playDrive, .playExplosion: "play.circle"
             case .exportAnimation: "film"
             case .productConfigurations: "slider.horizontal.3"
             case .fit, .fitSelection: "viewfinder"
@@ -388,7 +389,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .playDrive, .playExplosion, .explodedView,
-                       .frameDesigner, .rolledSheet, .gussetPlate, .flexibleComponents, .linkageStudy, .motionDesigner, .camDesigner, .motionSequence, .drivePlayground, .constructionPlanner, .connectedDrive, .ornamentalGeometry, .acoustics, .flexibleMotion, .mechanicalScore, .roseEngine, .writingMachine, .synthesis, .rightAngleDrive, .driveEngineering, .precisionInspection, .robotCell, .compoundMotion,
+                       .frameDesigner, .rolledSheet, .gussetPlate, .flexibleComponents, .linkageStudy, .motionDesigner, .camDesigner, .motionSequence, .drivePlayground, .constructionPlanner, .connectedDrive, .ornamentalGeometry, .acoustics, .flexibleMotion, .mechanicalScore, .roseEngine, .writingMachine, .synthesis, .rightAngleDrive, .driveEngineering, .precisionInspection, .digitalFactory, .robotCell, .compoundMotion,
                        .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .printStudio, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []

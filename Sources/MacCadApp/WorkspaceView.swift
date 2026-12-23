@@ -642,7 +642,8 @@ struct WorkspaceView: View {
                 AssemblyContextBar(document: document, context: context)
                 Divider()
             }
-            RobotPanel(document: document)
+            FactoryPanel(document: document)
+            if document.part.package.manifest.factory == nil || document.robotPlayback != nil { RobotPanel(document: document) }
             CompoundMotionPanel(document: document)
             LinkagePanel(document: document)
             if let insertion = document.featureInsertion {
@@ -8036,6 +8037,7 @@ private struct ModelingSheets: ViewModifier {
             .sheet(isPresented: $document.shapeStudyOpen) { ShapeStudyPanel(document: document) }
             .sheet(item: $document.sculptEditor) { SculptEditor(document: document, item: $0) }
             .sheet(item: $document.surfaceEditor) { SurfaceEditor(document: document, item: $0) }
+            .sheet(isPresented: $document.factoryEditorOpen) { FactoryEditor(document: document) }
             .sheet(isPresented: $document.robotSetupOpen) { RobotSetupEditor(document: document) }
             .sheet(isPresented: $document.flexibleOpen) { FlexibleEditor(document: document) }
             .sheet(isPresented: $document.linkageOpen) { LinkageEditor(document: document) }

@@ -547,7 +547,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let holeSelectionGuide = document.showsHoleSelectionGuide
         let rose=document.part.package.manifest.compoundMotion?.roseEngine
         let cutting = rose == nil ? nil : document.connectedStudy?.spindleDegrees ?? document.compoundState?.angle
-        let stock = document.toolroomSession?.frame?.mesh
+        let stock = document.factorySession?.mesh ?? document.toolroomSession?.frame?.mesh
         let hidden = document.toolroomSession?.hidden ?? []
         let rebuild = stock?.id != displayedStock || hidden != hiddenMachineBodies
             || cutting != displayedCut || displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
@@ -581,7 +581,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             let baseParts = document.visibleGeometry
             var parts = refinements.isEmpty ? baseParts : baseParts.map { $0.usingDisplayMesh(in: refinements) }
             if let rose, let cutting { parts = rose.displaying(parts,through:cutting) }
-            if let stock, let id = document.part.package.manifest.compoundMotion?.turning?.stock,
+            if let stock, let id = document.factorySession?.program.body ?? document.part.package.manifest.compoundMotion?.turning?.stock,
                let index = parts.firstIndex(where: { $0.id == id }) {
                 let blank = parts[index]
                 parts[index] = EvaluatedBody(version: blank.version, scene: blank.scene.replacingDisplayMesh(with: stock), rgba: blank.rgba)

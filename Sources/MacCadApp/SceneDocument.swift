@@ -508,6 +508,11 @@ final class SceneDocument: ObservableObject {
     @Published var sequenceDraft: CompoundMotion?
     @Published var sequenceStudy: MotionSequence.Study?
     @Published var sequenceBox = true
+    @Published var factoryEditorOpen = false
+    var factoryEditorPage: FactoryEditor.Page = .program
+    var factoryEditorTime = 0.0
+    @Published var factorySession: FactorySession?
+    var factoryTask: Task<Void,Never>?
     @Published var robotSetupOpen = false
     @Published var robotPlayback: RobotPlayback?
     var robotTask: Task<Void, Never>?
@@ -1474,14 +1479,14 @@ final class SceneDocument: ObservableObject {
     var canStartFeature: Bool {
         if case .none = editingMode {
             return !isWorking && confirmation == nil && pendingImport == nil && !fileFinalizing
-                && explodedEditorID == nil && !isShowingExplodedView && robotPlayback == nil && compoundState == nil && linkageState == nil && !suspensionOpen && assemblyMotionEditorID == nil && motorEditorID == nil
+                && explodedEditorID == nil && !isShowingExplodedView && factorySession == nil && robotPlayback == nil && compoundState == nil && linkageState == nil && !suspensionOpen && assemblyMotionEditorID == nil && motorEditorID == nil
                 && modelingPlan?.isActive != true
         }
         return false
     }
     var canInspectTimelineChange: Bool { !editing && workspace == .solid && !showsStudio && !commandSearch }
     var editing: Bool { featureInsertion != nil || !canStartFeature }
-    var hasCloseableDraft: Bool { editing && robotPlayback == nil && linkageState == nil && compoundState == nil && (explodedEditorID != nil || !isShowingExplodedView) }
+    var hasCloseableDraft: Bool { editing && factorySession == nil && robotPlayback == nil && linkageState == nil && compoundState == nil && (explodedEditorID != nil || !isShowingExplodedView) }
     private var canTraverseSketchHistory: Bool {
         showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil && !hasSketchPreviewCommand
     }
@@ -4463,7 +4468,7 @@ final class SceneDocument: ObservableObject {
     func cancelOperations() {
         scorePlayer?.stop(); scorePlayer=nil
         assemblyEditingContext?.task?.cancel(); assemblyEditingContext = nil
-        closeRobot(); closeLinkage(); closeCompound(); designStudy?.cancel(); studioBatchJob?.task?.cancel(); closeMotor()
+        closeFactory(); closeRobot(); closeLinkage(); closeCompound(); designStudy?.cancel(); studioBatchJob?.task?.cancel(); closeMotor()
         movieTicket?.stop(.closed); movieTask?.cancel(); stopExplosion(); timelineBuildStory.reset()
         saveOrExportRequest = nil; pendingSaveOrExport = false
         cancelEditing(); finishMeasurement(); stopCameraTurn(); cancelProjectionTransition(); cancelExport(); recoveryTask?.cancel()
@@ -10297,6 +10302,7 @@ final class SceneDocument: ObservableObject {
         if commandSearch { commandSearch = false; return }
         if motorEditorID != nil { closeMotor(); return }
         if linkageState != nil { closeLinkage(); return }
+        if factorySession != nil { closeFactory(); return }
         if robotPlayback != nil { closeRobot(); return }
         if compoundState != nil { closeCompound(); return }
         if suspensionOpen { closeSuspension(); return }
@@ -10408,6 +10414,7 @@ final class SceneDocument: ObservableObject {
 
     /// Exact candidates already contain the transforms. Never draw them twice.
     var viewportMotion: [CADID: MotorDrive.Motion] {
+        if let factorySession { return factorySession.motion }
         if let robotPlayback { return robotPlayback.motion }
         if linkageState != nil { return linkagePose }
         if compoundState != nil { return compoundPose }
