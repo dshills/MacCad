@@ -11,6 +11,8 @@ These are internal Release checks on an Apple M4 Pro Mac16,11 with 64 GB of RAM,
 
 ## Reproduction
 
+Before each release commit, remind Davin to update `CHANGELOG.md` with the version and release date. Separate new features, bug fixes and performance improvements. For the first edition, check recent tags against the release notes and backfill verified changes. Identify the workload and build for any speed comparisons.
+
 1. Run the hosted tests with `Scripts/test-maccad.sh`. Run `Scripts/check-file-transactions.sh` for the process-termination checkpoints.
 2. Set `MACCAD_DEVELOPMENT_ID` to an authorized Apple Development identity and run `Scripts/release-candidate.sh`. The script builds the optimized application, signs the app and every bundled dylib with the same team, and emits a local archive, build and linkage inventory, source archive, and checksums. The app retains Hardened Runtime and normal library validation. A hardened ad hoc Xcode product cannot load these embedded dylibs on the test host.
 3. Run `Scripts/qualify-release.sh /path/to/MacCad.app` from an interactive desktop. The runner verifies the fixture and candidate digests, runs one warm-up and five measurements, and records the worst launch, recompute, import, responsiveness, and orbit p95 values. Timing ends on actual Metal presentation. The orbit uses the fixed 238,080-triangle mesh in a 1,440 × 900 point viewport. Use `--observational` before the app path on a development Mac outside the reference configuration. App signposts expose package read, sketch solve, recompute, tessellation, STEP decode and viewport buffer time without document data or paths.
