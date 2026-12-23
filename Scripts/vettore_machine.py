@@ -134,33 +134,63 @@ def program(s, main, travel, z, cutting, full):
 def bed(s,main,travel,z,full):
     center=main+25+travel/2
     width=travel+566
+    driven=s.model!=350
     s.fixed("Bed",DOWN,145)
     s.block("Mineral bed",center,0,z-200,width,342,84,DARK,21)
-    s.block("Way guard",center,0,z-153,width-37,302,10,GRAPHITE,4)
+    if driven:
+        # Recess the middle for the moving nut's outer shoulders.
+        for y in (-85,85):
+            s.block("Way guard",center,y,z-153,width-37,123,10,GRAPHITE,4)
+    else:
+        s.block("Way guard",center,0,z-153,width-37,302,10,GRAPHITE,4)
     for y in [-109,109]:
         s.block("Linear race",center,y,z-140,width-60,28,16,chrome,1)
         s.block("Guide insert",center,y,z-130,width-60,20,4,steel)
         for i in range(-6,7):
             s.ring("Guide bolt",0,1,4,black,base=(center+i*52,y,z-132))
-    s.discs("Ball screw",(center,0,z-130),X,[(-width/2+51,width/2-51,13,chrome)])
-    for i in range(-15,16):
-        s.ring("Ball return",-1.3,1.3,13.3,steel,axis=X,base=(center+9*i,0,z-130))
+    if driven:
+        # The screw is stationary in this simplified rotating-nut assembly.
+        # Both journals have shoulders on the bed, outside the slide stroke.
+        start=main+118
+        end=main+50+travel+232
+        s.ring("Ball screw",start,end,11,chrome,axis=X,base=(0,0,z-130))
+        for x in (start,end):
+            s.ring("Screw support",-12,12,18,GRAPHITE,11,X,(x,0,z-130))
+            s.block("Support base",x,0,z-153,30,47,10,steel,1)
+            for y in [-21,21]:
+                s.block("Bearing foot",x,y,z-136,22,6,24,TITANIUM,2)
+        for y in [-1,1]:
+            s.block("Way lip",center,153*y,z-127,width-18,13,62,GRAPHITE,3)
+            s.block("Way wiper",center,145*y,z-112,width-22,3,12,black)
+    else:
+        s.discs("Ball screw",(center,0,z-130),X,[(-width/2+51,width/2-51,13,chrome)])
+        for i in range(-15,16):
+            s.ring("Ball return",-1.3,1.3,13.3,steel,axis=X,base=(center+9*i,0,z-130))
     for side in [-1,1]:
         x=main if side<0 else main+50+travel
         orientation=X if side<0 else LEFT
         s.fixed("Headstock" if side<0 else "Sub carriage",(side,0,0),180)
         b=x+side*157
         for y in [-109,109]:
-            s.block("Runner block",b,y,z-120,129,47,16,GRAPHITE,3)
+            s.block("Runner block",b,y,z-121.5 if driven else z-120,129,47,13 if driven else 16,GRAPHITE,3)
             s.block("Seal",b,y,z-113,133,48,4,AZURE,2)
+        if driven and side>0:
+            # Ø22 through bore. The shoulders register against the underside
+            # of the moving saddle and the center sleeve houses the drive.
+            s.discs("Counterspindle nut",(b,0,z-130),X,[
+                (-56,-49,17,steel,11),(-49,-40,19,AZURE,11),(-40,40,18,GRAPHITE,11),
+                (40,49,19,AZURE,11),(49,56,17,steel,11)])
+            for y in (-26,26):
+                s.block("Nut mount",b,y,z-120,90,14,18,steel,2)
         s.block("Saddle casting",b,0,z-101,156,281,20,steel,7)
-        s.block("Servo housing",b,0,z-3,146,239,201,PEARL,27)
+        s.block("Servo housing",b,0,z+3 if driven else z-3,146,239,188 if driven else 201,PEARL,27)
         s.block("Spindle panel",b,-122,z,118,7,157,GRAPHITE,14,True)
         s.block("Cooling detail",b,-126,z,108,3,147,WHITE,12,True)
         for h in range(-48,49,12):
             s.block("Intake",b,-128,z+h,82,2,5,NAVY,2,True)
         s.discs("Motor cover",(x,0,z),orientation,[(-264,-251,71,black),(-251,-243,75,AZURE),
-                                                 (-243,-228,89,GRAPHITE),(-87,-81,94,black)])
+                                                 (-243,-230 if driven else -228,89,GRAPHITE),
+                                                 (-84 if driven else -87,-81,90 if driven else 94,black)])
         s.fixed("Main spindle" if side<0 else "Sub spindle",(side,0,0),100)
         s.bearing((x,0,z),orientation,compact=True)
         for i,a in enumerate(angles(3,pi/2),1):
@@ -199,13 +229,26 @@ def readout(s,value,x,y,z,h,finish=TEAL):
 
 
 def turret(s,x,z):
+    from vettore_tools import tool
     c=(x,0,z+156+TURRET_RADIUS)
     s.fixed("Saddle",Y,115)
     s.block("Cross slide",x-118,288,c[2]-43,90,28,352,GRAPHITE,10)
+    # Bridge the full 37 mm from slide to rail. Bearings stay on the guides
+    # throughout the stroke, including the rear finish on the counterspindle.
+    guides=(-102,24)
+    for dz in guides:
+        s.block("Turret runner",x-118,320.5,c[2]+dz,72,37,32,steel,3,True)
+    s.discs("Turret nut",(x-118,321,c[2]+69),X,[
+        (-34,-29,19,AZURE,10),(-29,29,18,steel,10),(29,34,19,AZURE,10)])
     for off in [-148,-88]:
         s.block("Ram ways",x+off,263,c[2]-43,23,22,334,chrome,2)
+    s.ring("Ram screw",-209,103,7,steel,axis=Z,base=(x-118,263,c[2]))
+    s.discs("Ram drive",(x-118,263,c[2]),Z,[
+        (-210,-202,10,TITANIUM,7),(96,103,10,TITANIUM,7),
+        (103,108,11,AZURE),(108,151,11,GRAPHITE)])
     s.fixed("Turret slide",Y,185)
     s.block("Toolpost ram",x-124,234,c[2]+18,92,36,129,PEARL,13,True)
+    s.ring("Ram nut",-23,23,11,TITANIUM,7,Z,(x-118,263,c[2]+18))
     s.block("Index housing",x-115,96,c[2],72,240,93,TITANIUM,13)
     s.discs("Index barrel",c,X,[(-81,-59,62,black),(-59,-49,66,chrome)])
     s.fixed("Turret",X,132)
@@ -219,36 +262,31 @@ def turret(s,x,z):
         radial=(0,-sin(a),-cos(a))
         tangent=(0,cos(a),-sin(a))
         p=lambda r,dx=0,u=0:add(add(add(c,radial,r),X,dx),tangent,u)
-        dx=-21 if i==6 else 21
-        if i==2:
-            dx=60
         s.span("Tool station",p(133),p(163),77,62,DARK,X)
         s.span("Station insert",p(163),p(167),68,54,steel,X)
         s.span("Station stripe",p(146,39),p(151,39),2,58,AZURE if i<7 else ORANGE,X)
         for t in [-18,18]:
             s.bolt(p(157,39,t),X,4)
-        if i==2:
-            s.span("Boring holder",p(167),p(251),18,21,steel,X)
-            s.span("Boring head",p(251),p(268),18,22,GRAPHITE,X)
-            s.ring("Boring bar",0,61,6,TITANIUM,axis=X,base=p(263,-70))
-            s.ring("Boring insert",0,6,5.8,PAD,axis=X,base=p(261,-70))
-        elif i<7:
-            s.span("Tool shank",p(167,dx),p(238,dx),16,18,TITANIUM,X)
-            s.span("Insert seat",p(238,dx),p(248,dx),18,15,black,X)
-            s.span("Carbide insert",p(247,dx),p(254,0),3,1.1,PAD,tangent)
-            s.span("Insert nose",p(253),p(254.8),1.65,2,PAD,X)
-            s.bolt(p(242,dx+9),X,3)
+        if i<7:
+            tool(s,p,tangent,i)
         else:
             s.discs("Driven head",p(167),radial,[(0,17,17,TITANIUM),(17,20,18,AZURE),
                       (20,26,14,black),(26,35,11,silver),(35,52,4+1.2*(i%3),BRASS)])
-    x=29 if z else x
+    # Center the rail with respect to the work zone, not the parked spindle.
+    x=-90 if z else 32
     s.fixed("Tool bridge",Y,160)
-    s.block("Turret rail",x,384,c[2]-47,706,75,334,GRAPHITE,20,True)
-    for dz in [-123,24]:
-        s.block("Tool guide",x,343,c[2]+dz,686,8,23,chrome,2)
-    for j in range(-16,17):
+    s.block("Turret rail",x,367,c[2]-2.25,760,40,244.5,GRAPHITE,8,True)
+    for dz in guides:
+        s.block("Tool guide",x,343,c[2]+dz,728,8,23,chrome,2)
+    for j in range(-17,18):
         s.block("Accordion cover",x+19*j,332,c[2]-46,9,10,79,TITANIUM,2)
     s.ring("Turret screw",-345,345,10,steel,axis=X,base=(x,321,c[2]+69))
+    for side in (-1,1):
+        sx=x+side*334
+        s.ring("Turret bearing",-11,11,22,TITANIUM,10,X,(sx,321,c[2]+69))
+        s.block("Turret bearing foot",sx,345,c[2]+69,22,4,42,steel)
+    s.discs("Axis servo",(x,321,c[2]+69),X,[
+        (345,354,18,chrome),(354,359,23,AZURE),(359,430,24,GRAPHITE),(430,436,23,black)])
 
 
 def machine(s):
