@@ -103,4 +103,43 @@ final class FactoryStockTests: XCTestCase {
         XCTAssertThrowsError(try blank.validate(.init(kind:.drill,start:turn.start,end:turn.end,radius:-1)))
         XCTAssertThrowsError(try FactoryStock(diameter:.infinity,length:1).validate())
     }
+
+    func testExportSealsMillingJunctionsAndRejectsOpenMeshes() throws {
+        let cuts = [Cut(kind:.mill,start:[-30,-14,20],end:[30,-14,20],radius:8),
+                    Cut(kind:.mill,start:[30,-14,20],end:[30,0,20],radius:8),
+                    Cut(kind:.drill,start:[48,28,32],end:[48,28,-1],radius:4)]
+        let r = try plate.evaluate(cuts:cuts,progress:[1,1,1],resolution:32)
+        let data = try r.binarySTL()
+        struct Edge: Hashable { let a,b: SIMD3<Float> }
+        var edges = Set<Edge>()
+        let volume = data.withUnsafeBytes { bytes -> Double in
+            let count = Int(UInt32(littleEndian:bytes.loadUnaligned(fromByteOffset:80,as:UInt32.self)))
+            guard count*50+84 == data.count else { XCTFail("Incorrect binary facet count"); return 0 }
+            var sum = 0.0
+            for i in 0..<count {
+                func point(_ k: Int) -> SIMD3<Float> {
+                    let start = 84+i*50+k*12
+                    func read(_ i: Int) -> Float {
+                        Float(bitPattern:UInt32(littleEndian:bytes.loadUnaligned(fromByteOffset:start+i*4,as:UInt32.self)))
+                    }
+                    return [read(0),read(1),read(2)]
+                }
+                let a = point(1), b = point(2), c = point(3)
+                let cross = simd_cross(SIMD3<Double>(b)-SIMD3<Double>(a),SIMD3<Double>(c)-SIMD3<Double>(a))
+                XCTAssertGreaterThan(simd_dot(SIMD3<Double>(point(0)),cross),0)
+                for edge in [Edge(a:a,b:b),Edge(a:b,b:c),Edge(a:c,b:a)] {
+                    XCTAssertTrue(edges.insert(edge).inserted)
+                }
+                sum += simd_dot(SIMD3<Double>(a),cross)/6
+            }
+            return sum
+        }
+        XCTAssertTrue(edges.allSatisfy { edges.contains(Edge(a:$0.b,b:$0.a)) })
+        XCTAssertEqual(volume,r.volumeMM3,accuracy:0.02)
+        let damaged = FactoryStock.Result(vertices:r.vertices,indices:Array(r.indices.dropFirst(3)),
+                                          initialVolumeMM3:r.initialVolumeMM3,volumeMM3:r.volumeMM3)
+        XCTAssertThrowsError(try damaged.binarySTL())
+        let empty = try plate.evaluate(cuts:[],progress:[],mesh:false)
+        XCTAssertThrowsError(try empty.binarySTL())
+    }
 }
