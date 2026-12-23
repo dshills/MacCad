@@ -272,6 +272,7 @@ private extension FactoryStock {
         func at(_ z: Double) -> Double { radius + slope*(z-origin) }
     }
 
+    /// Straight, unthreaded outside lands on the remaining turned stock.
     static func bands(_ radius: Double, _ length: Double, _ cuts: [Cut]) throws -> [Band] {
         var passes = [Pass(a:0,b:length,origin:0,radius:radius,slope:0,bore:false),
                       Pass(a:0,b:length,origin:0,radius:0,slope:0,bore:true)]
@@ -614,5 +615,22 @@ private extension FactoryStock.Shell {
         }
         try result.checkSize()
         self = result
+    }
+}
+
+extension FactoryStock {
+    func plainLands(after cuts: [Cut]) throws -> [(start:Double,end:Double,radius:Double)] {
+        guard let diameter, cuts.allSatisfy({ $0.kind != .mill && $0.kind != .drill }) else {
+            throw ModelInputError("Flat contact checks need a turned profile. Split the study before milling.")
+        }
+        var profile = cuts
+        if let d = insideDiameter { profile.append(.init(kind:.bore,start:[d/2,0,length],end:[d/2,0,0])) }
+        var result = [(start:Double,end:Double,radius:Double)]()
+        for b in try Self.bands(diameter/2,length,profile) where b.thread == nil && b.outer.x == b.outer.y {
+            if let last = result.last, last.end == b.a, last.radius == b.outer.x {
+                result[result.count-1].end = b.b
+            } else { result.append((b.a,b.b,b.outer.x)) }
+        }
+        return result
     }
 }

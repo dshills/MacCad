@@ -106,3 +106,33 @@ final class FactoryCollisionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(explicit.hit).overlapMM3, 1, accuracy: 1e-6)
     }
 }
+
+extension FactoryCollisionTests {
+    // MOD-110. Changing a physical interface must change the result, even with the same commanded motion.
+    func testRequiredSupportAndSensorFollowSolids() async throws {
+        let pad = try await cube([2,-0.5,0]), guide = try await cube([3,-0.5,0])
+        let stock = try await cube(.zero), sensor = try await cube([4,-0.5,0])
+        var op = FactoryProgram.Operation(name:"Seat",station:"Fixture",seconds:1,
+            probe:.init(start:[99,0,0],direction:[-1,0,0],nominal:2,tolerance:0.01))
+        op.probe?.sensor = sensor.id
+        op.interfaces = [.init(kind:.support,first:pad.id,second:guide.id),
+                         .init(kind:.grip,first:pad.id,normal:[1,0,0],engagement:0.9)]
+        var job = FactoryProgram(body:stock.id,blank:.init(diameter:4,length:2),origin:.zero,operations:[op])
+        let bodies = [pad,guide,stock,sensor]
+        func check(_ bodies: [EvaluatedBody]) async throws -> FactoryProgram.Study {
+            let schedule = try job.schedule(cell:nil,members:Set(bodies.map(\.id)))
+            return try await job.measuredStudy(schedule,bodies:bodies,using:g)
+        }
+        let pass = try await check(bodies)
+        XCTAssertTrue(pass.acceptable)
+        XCTAssertEqual(pass.connections.count,2)
+        let moved = try await cube([14,-0.5,0])
+        let fail = try await check([pad,guide,stock,.init(version:sensor.version,scene:moved.scene)])
+        XCTAssertFalse(fail.acceptable)
+        XCTAssertEqual(try XCTUnwrap(fail.readings.first?.measuredMM),12,accuracy:1e-6)
+        job.operations[0].interfaces?[0].second = sensor.id
+        job.operations[0].interfaces?[1].engagement = 1.1
+        let bad = try await check(bodies)
+        XCTAssertEqual(bad.issues.map(\.code),["support","grip"])
+    }
+}

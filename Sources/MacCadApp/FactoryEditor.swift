@@ -215,6 +215,7 @@ struct FactoryEditor: View {
                 }
                 Divider()
                 operation(op)
+                interfaceControls(op)
             }
         }
     }
@@ -241,7 +242,13 @@ struct FactoryEditor: View {
             HStack { optional("Inside radius",t.cornerRadius,5); optional("Access width",t.accessWidth,16) }
         } else if let probe = op.wrappedValue.probe {
             let p = maybe(op.probe,probe)
-            vector("Ray origin",p.start); vector("Direction",p.direction)
+            TextField("Filter sensor bodies",text:$filter)
+            chooseBody("Measuring face",p.sensor,empty:"Local ray")
+            if probe.sensor != nil {
+                Text("The leading face sets the origin. Enter the measuring direction at home in world axes.").font(.caption)
+            }
+            if probe.sensor == nil { vector("Ray origin",p.start) }
+            vector("Direction",p.direction)
             HStack { value("Nominal distance",p.nominal); value("Tolerance",p.tolerance) }
         } else if op.wrappedValue.cut != nil {
             Button("Specify cutter") { op.wrappedValue.tool = .init(name:"Cutter",reach:30,diameter:8) }
@@ -352,9 +359,53 @@ struct FactoryEditor: View {
         }
     }
 
-    private func chooseBody(_ label:String, _ field:Binding<CADID?>) -> some View {
+    @State private var interfaceKind = Job.Interface.Kind.support
+    @State private var outward = Job.Point(0,0,1)
+    @State private var minimum = 1.0
+    @State private var tolerance = 0.01
+    private func label(_ id: CADID) -> String { records.first { $0.id == id }?.name ?? "Missing body" }
+    private func interfaceControls(_ op: Binding<Job.Operation>) -> some View {
+        DisclosureGroup("Required connections at end of step (\(op.wrappedValue.interfaces?.count ?? 0))") {
+            let rows = op.wrappedValue.interfaces ?? []
+            ForEach(rows.indices,id:\.self) { j in
+                let row = rows[j]
+                HStack {
+                    Text(row.kind.rawValue.capitalized)
+                    Text(label(row.first) + " → " + (row.second.map(label) ?? "Turned stock"))
+                    Spacer()
+                    Text(String(format:"± %.3f mm",row.tolerance))
+                    Button("Remove") {
+                        guard op.wrappedValue.interfaces?.indices.contains(j) == true else { return }
+                        op.wrappedValue.interfaces?.remove(at:j)
+                    }
+                }
+            }
+            let pad = interfaceKind == .grip || interfaceKind == .seat
+            Picker("Check",selection:$interfaceKind) {
+                ForEach(Job.Interface.Kind.allCases,id:\.self) { Text($0.rawValue.capitalized).tag($0) }
+            }.pickerStyle(.segmented)
+            TextField("Filter bodies",text:$filter)
+            chooseBody(pad ? "Flat pad" : "First", $first,empty:"Select body")
+            if pad {
+                Text("Point from the spindle toward the pad in world axes. Only a straight, unthreaded land counts.").font(.caption)
+                vector("Outward",$outward)
+                value("Minimum contact length",$minimum)
+            } else { chooseBody("Second",$other,empty:"Select body") }
+            HStack {
+                value("Gap tolerance",$tolerance)
+                Button("Require connection") {
+                    guard let first else { return }
+                    let pin = Job.Interface(kind:interfaceKind,first:first,second:pad ? nil : other,
+                        normal:pad ? outward : nil,tolerance:tolerance,engagement:pad ? minimum : nil)
+                    op.wrappedValue.interfaces = rows + [pin]
+                }.disabled(first == nil || (pad ? first == job.body : other == nil || other == first))
+            }
+        }
+    }
+
+    private func chooseBody(_ label:String, _ field:Binding<CADID?>,empty:String = "All") -> some View {
         Picker(label,selection:field) {
-            Text("All").tag(CADID?.none)
+            Text(empty).tag(CADID?.none)
             ForEach(records.filter { $0.id == field.wrappedValue || filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }) {
                 Text($0.name).tag(Optional($0.id))
             }
@@ -467,6 +518,22 @@ struct FactoryEditor: View {
                         if let j = issue.index, job.operations.indices.contains(j) { Button(job.operations[j].name) { index = j; page = .program } }
                     }
                 }
+                if !s.connections.isEmpty {
+                    Text("Required connections · step endpoints").font(.headline)
+                    ForEach(s.connections.indices,id:\.self) { j in
+                        let row = s.connections[j]
+                        HStack {
+                            Image(systemName:row.passed ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .foregroundStyle(row.passed ? style.valid : style.invalid)
+                            Text(job.operations.indices.contains(row.index) ? job.operations[row.index].name : "Step")
+                            Text(label(row.first) + " → " + label(row.second)).lineLimit(1)
+                            Spacer()
+                            Text(row.gapMM.map { String(format:"Gap %.3f", $0) } ?? "Off land")
+                            if let width = row.engagementMM { Text(String(format:"Contact %.2f",width)) }
+                            if let overlap = row.overlapMM3, overlap > 0 { Text(String(format:"Overlap %.3f mm³",overlap)) }
+                        }.font(.caption).monospacedDigit()
+                    }
+                }
                 ForEach(s.readings,id:\.index) { r in
                     HStack {
                         Text(r.name); Spacer()
@@ -484,11 +551,11 @@ struct FactoryEditor: View {
         var series = job
         for i in series.operations.indices { series.operations[i].parallel = false }
         let variants = [job,series] + (saved.map { [$0] } ?? [])
-        let cell = self.cell, ids = members, goal = self.goal
+        let cell = self.cell, bodies = document.part.assembledBodies, geometry = document.geometry, goal = self.goal
         Task {
             defer { busy = false }
             do {
-                options = try await Task.detached { try Job.compare(variants,cell:cell,members:ids,goal:goal) }.value
+                options = try await Task.detached { try await Job.compareMeasured(variants,cell:cell,bodies:bodies,using:geometry,goal:goal) }.value
             } catch { message = error.localizedDescription }
         }
     }

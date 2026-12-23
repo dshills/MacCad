@@ -14,10 +14,13 @@ extension MacCadMCP {
                                   "pitch":number,"depth":number],requiring:["kind","start","end"])
         let cutter = modelingObject(["name":string,"reach":number,"diameter":number,"cornerRadius":number,"accessWidth":number],
                                      requiring:["name","reach","diameter"])
-        let probe = modelingObject(["start":xyz,"direction":xyz,"nominal":number,"tolerance":number],
+        let link = modelingObject(["kind":choice(FactoryProgram.Interface.Kind.self),"first":string,
+                                   "second":string,"normal":xyz,"tolerance":number,"engagement":number],
+                                  requiring:["kind","first","tolerance"])
+        let probe = modelingObject(["sensor":string,"start":xyz,"direction":xyz,"nominal":number,"tolerance":number],
                                     requiring:["start","direction","nominal","tolerance"])
         let op = modelingObject(["name":string,"station":string,"seconds":number,"motion":integer,"parallel":boolean,
-                                 "waitFor":string,"emit":string,"clamp":boolean,"cut":cut,"tool":cutter,"probe":probe],
+                                 "waitFor":string,"emit":string,"clamp":boolean,"cut":cut,"tool":cutter,"probe":probe,"interfaces":array(link,max:256)],
                                 requiring:["name","station","seconds"])
         let setup = modelingObject(["body":string,"blank":stock,"origin":xyz,"axis":xyz,"radial":xyz,"fixture":grip,
                                     "operations":array(op,min:1,max:128),"finishedSize":xyz,"allowance":number,
@@ -28,6 +31,9 @@ extension MacCadMCP {
         Cut coordinates are [radius,0,z] for lathe passes, XYZ tip for flat mills and drills. Probe by ray with nominal distance.
         Motion is a zero-based Robot Cell step. Parallel operations share a start and require independent stations and axes.
         Fixture slide indices are zero-based. Clamp closes or releases the jaws. Wait for or emit named signals.
+        At step end check support/drive interfaces between first and second solids, tolerance in mm.
+        For grip/seat use first pad, world normal from stock toward pad and minimum axial engagement in mm.
+        Probe sensor anchors the ray to a body tip along the home world direction, replacing local start.
         Study a supplied or saved setup for grip, timing, DFM and inspection. Compare up to 12 complete programs by goal.
         Contacts lists posed solid contacts. Collision checks the full motion or explicit pairs/selection, including hidden bodies,
         excluding supplied allowed contacts and using authored uncut solids. Empty allowed overrides saved contact allowances.
@@ -60,7 +66,8 @@ extension MacCadMCP {
         try current()
         let manifest = doc.part.package.manifest
         var result: Object = ["revision":revision,"configured":manifest.factory != nil,"active":doc.factorySession != nil]
-        let members = Set(doc.part.assembledBodies.map(\.id)), rig = manifest.robotCell
+        let bodies = doc.part.assembledBodies, geometry = doc.geometry
+        let members = Set(bodies.map(\.id)), rig = manifest.robotCell
         let resolution: Int = try args.optional("resolution") ?? doc.factorySession?.resolution ?? 96
         if action == "save" || action == "clear" {
             try requireRevision(args,in:doc)
@@ -74,12 +81,12 @@ extension MacCadMCP {
             let candidates: [FactoryProgram] = try args.required("candidates")
             let goal: FactoryProgram.Goal = try args.optional("goal") ?? .time
             let ranking = try await Task.detached(priority:.userInitiated) {
-                try FactoryProgram.compare(candidates,cell:rig,members:members,goal:goal,resolution:resolution)
+                try await FactoryProgram.compareMeasured(candidates,cell:rig,bodies:bodies,using:geometry,goal:goal,resolution:resolution)
             }.value
             try current()
             result["ranking"] = try json(ranking)
             if let first = ranking.first, first.feasible { result["recommended"] = first.index }
-            result["scope"] = "Declared dimensions, programmed cutting and probes. Check collisions separately."
+            result["scope"] = "Declared dimensions, cutting, probes and required station interfaces. Check collisions separately."
             return result
         }
         let supplied: FactoryProgram? = try args.optional("setup")
@@ -102,7 +109,7 @@ extension MacCadMCP {
         if let grip = schedule.grip { result["grip"] = try json(grip) }
         if action == "study" {
             let report = try await Task.detached(priority:.userInitiated) {
-                try program.study(schedule,resolution:resolution)
+                try await program.measuredStudy(schedule,bodies:bodies,using:geometry,resolution:resolution)
             }.value
             try current()
             result["study"] = try json(report); result["acceptable"] = report.acceptable

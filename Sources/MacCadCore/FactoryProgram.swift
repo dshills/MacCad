@@ -25,9 +25,25 @@ public struct FactoryProgram: Codable, Sendable, Equatable {
             self.cornerRadius = cornerRadius; self.accessWidth = accessWidth
         }
     }
+    /// MOD-110. The normal points from the spindle toward a flat stock contact in world space.
+    public struct Interface: Codable, Sendable, Equatable {
+        public enum Kind: String, Codable, CaseIterable, Sendable { case support, drive, grip, seat }
+        public var kind: Kind
+        public var first: CADID
+        public var second: CADID?
+        public var normal: Point?
+        public var tolerance: Double
+        public var engagement: Double?
+        public init(kind: Kind, first: CADID, second: CADID? = nil, normal: Point? = nil,
+                    tolerance: Double = 0.01, engagement: Double? = nil) {
+            self.kind = kind; self.first = first; self.second = second; self.normal = normal
+            self.tolerance = tolerance; self.engagement = engagement
+        }
+    }
     public struct Probe: Codable, Sendable, Equatable {
         public var start, direction: Point
         public var nominal, tolerance: Double
+        public var sensor: CADID?
         public init(start: Point, direction: Point, nominal: Double, tolerance: Double) {
             self.start = start; self.direction = direction; self.nominal = nominal; self.tolerance = tolerance
         }
@@ -42,6 +58,7 @@ public struct FactoryProgram: Codable, Sendable, Equatable {
         public var cut: FactoryStock.Cut?
         public var tool: Tool?
         public var probe: Probe?
+        public var interfaces: [Interface]?
         public init(name: String, station: String, seconds: Double, motion: Int? = nil, parallel: Bool = false,
                     waitFor: String? = nil, emit: String? = nil, clamp: Bool? = nil,
                     cut: FactoryStock.Cut? = nil, tool: Tool? = nil, probe: Probe? = nil) {
@@ -97,7 +114,7 @@ public struct FactoryProgram: Codable, Sendable, Equatable {
         }
     }
 
-    private var basis: simd_double3x3 {
+    var basis: simd_double3x3 {
         let z = simd_normalize(axis), y = simd_normalize(simd_cross(z,radial))
         return .init(simd_cross(y,z),y,z)
     }
@@ -155,6 +172,9 @@ public struct FactoryProgram: Codable, Sendable, Equatable {
               finishedSize.map({ positive($0.x) && positive($0.y) && positive($0.z) }) ?? true else {
             throw ModelInputError("Check the stock body, frame, finished dimensions, contact pairs and 1–128 operations.")
         }
+        guard operations.reduce(0, { $0 + ($1.interfaces?.count ?? 0) }) <= 256 else {
+            throw ModelInputError("Use at most 256 mechanical interfaces per program.")
+        }
         // A bench study has no moving links. Its clock uses a stationary datum.
         var rig = cell ?? RobotCell(arm:.init(joints:[.init(name:"Datum",pivot:.zero,axis:[0,0,1],lower:-1,upper:1)],toolTip:.zero),links:[[]])
         try rig.validate(members:members)
@@ -193,8 +213,24 @@ public struct FactoryProgram: Codable, Sendable, Equatable {
                     }
                 }
                 if let p = op.probe {
-                    guard simd_length(p.start) < 1e7, positive(simd_length(p.direction)), p.nominal >= 0,
+                    guard p.sensor.map({ members.contains($0) && $0 != body }) ?? true,
+                          simd_length(p.start) < 1e7, positive(simd_length(p.direction)), p.nominal >= 0,
                           p.nominal < 1e7, (0...1e6).contains(p.tolerance) else { throw ModelInputError("Check probe position, direction and tolerance.") }
+                }
+                for pin in op.interfaces ?? [] {
+                    let stockContact = pin.kind == .grip || pin.kind == .seat
+                    let validContact: Bool
+                    if stockContact {
+                        validContact = pin.first != body && pin.second == nil && blank.diameter != nil &&
+                            pin.normal.map { positive(simd_length($0)) } == true &&
+                            pin.engagement.map(positive) == true
+                    } else {
+                        validContact = pin.second.map { $0 != pin.first && members.contains($0) } == true &&
+                            pin.normal == nil && pin.engagement == nil
+                    }
+                    guard members.contains(pin.first), (0...1e4).contains(pin.tolerance), validContact else {
+                        throw ModelInputError("Check interface bodies, tolerance and contact direction at \(op.name).")
+                    }
                 }
                 let motion = op.motion.map { source[$0] }
                 var moves = [Int:Double]()

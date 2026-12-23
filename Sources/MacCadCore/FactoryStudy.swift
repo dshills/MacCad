@@ -159,7 +159,8 @@ extension FactoryProgram {
         public let toolChanges: Int
         public let slots: [Slot]
         public let grip: Grip?
-        public let issues: [Issue]
+        public fileprivate(set) var issues: [Issue]
+        public fileprivate(set) var connections: [Connection] = []
         public let readings: [Reading]
         public let requiredSignals: [String]
         public let resolution: Int
@@ -168,6 +169,9 @@ extension FactoryProgram {
 
     /// A design study assumes all external signals eventually arrive. Time excludes their waiting delays.
     public func study(_ schedule: Schedule, resolution: Int = 96) throws -> Study {
+        guard operations.allSatisfy({ $0.probe?.sensor == nil && $0.interfaces?.isEmpty != false }) else {
+            throw ModelInputError("Run the study with assembled geometry to measure attached interfaces.")
+        }
         let finish = try material(schedule,at:schedule.seconds,resolution:resolution,mesh:false)
         let tools = operations.compactMap { $0.tool?.name }
         var inputs = Set<String>(), emitted = Set<String>()
@@ -206,6 +210,10 @@ extension FactoryProgram {
             } catch is CancellationError { throw CancellationError() }
             catch { return Option(index:i,feasible:false,study:nil,failure:error.localizedDescription) }
         }
+        return ordered(results,goal:goal)
+    }
+
+    static func ordered(_ results: [Option], goal: Goal) -> [Option] {
         func rank(_ s: Study) -> Double {
             switch goal {
             case .time: s.seconds
@@ -220,5 +228,137 @@ extension FactoryProgram {
             }
             return a.index < b.index
         }
+    }
+}
+
+// MARK: - MOD-110. Required connections and sensor datums
+
+extension FactoryProgram {
+    public struct Connection: Sendable, Encodable {
+        public let index: Int
+        public let kind: Interface.Kind
+        public let first, second: CADID
+        public let gapMM: Double?
+        public let overlapMM3, engagementMM: Double?
+        public let passed: Bool
+    }
+
+    /// Resolve contacts at the actual station stop. Clearance exceptions never suppress a required joint.
+    public func measuredStudy(_ schedule: Schedule, bodies: [EvaluatedBody], using geometry: GeometryService,
+                              resolution: Int = 96) async throws -> Study {
+        var resolved = self
+        let machine = schedule.machine
+        let groups = machine.links + machine.slides.map(\.bodies) + machine.loads.map(\.bodies)
+        let objects = Dictionary(uniqueKeysWithValues:bodies.map { ($0.id,$0) })
+        var results = [Connection]()
+        for slot in schedule.slots {
+            let i = slot.index, op = operations[i]
+            guard op.probe?.sensor != nil || op.interfaces?.isEmpty == false else { continue }
+            let frame = try machine.frame(at:slot.end)
+            let poses = frame.transforms + frame.workpieces
+            func pose(_ id: CADID) -> AssemblyRigidPose {
+                guard let j = groups.firstIndex(where:{ $0.contains(id) }) else { return .identity }
+                return poses[j]
+            }
+            func object(_ id: CADID) throws -> EvaluatedBody {
+                guard let b = objects[id] else { throw ModelInputError("Restore the missing interface body at \(op.name).") }
+                return b
+            }
+            func positioned(_ id: CADID) async throws -> Solid {
+                let source = try object(id).scene.solid, p = pose(id)
+                return p.isIdentity ? source : try await geometry.transform(source,by:p.editableTransform)
+            }
+            let work = pose(body)
+            if var probe = op.probe, let id = probe.sensor {
+                // Probe direction is specified on the home sensor. Find the centre of its leading face.
+                let mesh = try object(id).scene.mesh
+                let ray = simd_normalize(probe.direction)
+                let tip = mesh.vertices.map { $0.position }
+                guard let limit = tip.map({ simd_dot($0,ray) }).max() else {
+                    throw ModelInputError("The probe has no measuring face.")
+                }
+                let face = tip.filter { limit-simd_dot($0,ray) < 1e-6 }
+                guard face.count >= 3 else { throw ModelInputError("Aim the sensor along the normal to a flat measuring face.") }
+                var low = face[0], high = low
+                for p in face { low = simd_min(low,p); high = simd_max(high,p) }
+                let sensor = pose(id)
+                let start = sensor.point(mesh.origin + (low+high)/2)
+                probe.start = basis.transpose * (work.inverse.point(start) - origin)
+                probe.direction = basis.transpose * work.inverse.rotation.act(sensor.rotation.act(ray))
+                probe.sensor = nil
+                resolved.operations[i].probe = probe
+            }
+            for pin in op.interfaces ?? [] {
+                try Task.checkCancellation()
+                if let other = pin.second {
+                    let a = try await positioned(pin.first), b = try await positioned(other)
+                    let gap = try await geometry.clearance(between:a,and:b)
+                    results.append(.init(index:i,kind:pin.kind,first:pin.first,second:other,
+                                         gapMM:gap.distance,overlapMM3:gap.overlapVolume,engagementMM:nil,
+                                         passed:gap.distance <= pin.tolerance + 1e-6 && gap.overlapVolume <= 1e-7))
+                } else if let normal = pin.normal, let needed = pin.engagement {
+                    let stockAxis = work.rotation.act(simd_normalize(axis)), outward = simd_normalize(normal)
+                    guard abs(simd_dot(stockAxis,outward)) < 1e-6 else {
+                        throw ModelInputError("Aim the contact normal radially outward at \(op.name).")
+                    }
+                    let tangent = simd_cross(stockAxis,outward), center = work.point(origin)
+                    let mesh = try object(pin.first).scene.mesh, pad = pose(pin.first)
+                    let points = mesh.vertices.map { vertex -> Point in
+                        let v = pad.point(mesh.origin + vertex.position) - center
+                        return [simd_dot(v,outward),simd_dot(v,tangent),simd_dot(v,stockAxis)]
+                    }
+                    guard let distance = points.map(\.x).min() else { throw ModelInputError("The pad has no contact face.") }
+                    let face = points.filter { $0.x-distance < 1e-6 }
+                    var low = face[0], high = low
+                    for p in face { low = simd_min(low,p); high = simd_max(high,p) }
+                    let cuts = schedule.slots.filter { $0.end <= slot.end }.compactMap { operations[$0.index].cut }
+                    var gap: Double?, engagement = 0.0
+                    if low.y <= 0, high.y >= 0 {
+                        for land in try blank.plainLands(after:cuts) {
+                            let width = min(high.z,land.end)-max(low.z,land.start)
+                            guard width > 0 else { continue }
+                            let delta = distance - land.radius
+                            gap = min(gap ?? delta,delta)
+                            if abs(delta) <= pin.tolerance + 1e-6 { engagement = max(engagement,width) }
+                        }
+                    }
+                    results.append(.init(index:i,kind:pin.kind,first:pin.first,second:body,gapMM:gap,
+                                         overlapMM3:nil,engagementMM:engagement,
+                                         passed:abs(gap ?? .infinity) <= pin.tolerance + 1e-6 && engagement + 1e-6 >= needed))
+                }
+            }
+            resolved.operations[i].interfaces = nil
+        }
+        var result = try resolved.study(schedule,resolution:resolution)
+        result.connections = results
+        for c in results where !c.passed {
+            let op = operations[c.index]
+            let name = "Interface"
+            let correction = c.engagementMM == nil ? "Check bearing seating, mounting faces and drive alignment." :
+                "Check the pad position and length of the plain land on the turned stock."
+            result.issues.append(.init(index:c.index,code:c.kind.rawValue,
+                message:"\(op.name) · \(name) fails its \(c.kind.rawValue) check.",correction:correction,
+                availableMM:c.engagementMM ?? c.gapMM,neededMM:nil))
+        }
+        return result
+    }
+}
+
+extension FactoryProgram {
+    public static func compareMeasured(_ jobs: [Self], cell: RobotCell?, bodies: [EvaluatedBody],
+                                       using geometry: GeometryService, goal: Goal, resolution: Int = 96) async throws -> [Option] {
+        guard (1...12).contains(jobs.count) else { throw ModelInputError("Compare 1–12 setups.") }
+        let ids = Set(bodies.map(\.id))
+        var results = [Option]()
+        for (i,job) in jobs.enumerated() {
+            try Task.checkCancellation()
+            do {
+                let schedule = try job.schedule(cell:cell,members:ids)
+                let study = try await job.measuredStudy(schedule,bodies:bodies,using:geometry,resolution:resolution)
+                results.append(.init(index:i,feasible:study.acceptable,study:study,failure:nil))
+            } catch is CancellationError { throw CancellationError() }
+            catch { results.append(.init(index:i,feasible:false,study:nil,failure:error.localizedDescription)) }
+        }
+        return ordered(results,goal:goal)
     }
 }

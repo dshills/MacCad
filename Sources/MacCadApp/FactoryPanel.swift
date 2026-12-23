@@ -127,7 +127,10 @@ struct FactoryPanel: View {
         let token = document.factorySession?.token
         Task {
             do {
-                let report = try await Task.detached { try s.program.study(s.schedule,resolution:s.resolution) }.value
+                let bodies = document.part.assembledBodies, geometry = document.geometry
+                let report = try await Task.detached {
+                    try await s.program.measuredStudy(s.schedule,bodies:bodies,using:geometry,resolution:s.resolution)
+                }.value
                 guard document.factorySession?.token == token else { return }
                 document.changeFactory { $0.study = report }
             } catch { if document.factorySession?.token == token { document.changeFactory { $0.message = error.localizedDescription } } }
