@@ -129,10 +129,13 @@ public struct PartEvaluation: Sendable {
     private final class DerivedCache: @unchecked Sendable {
         struct State: Sendable {
             var assembledBodies: [EvaluatedBody]?
+            var visibleAssembledBodies: [EvaluatedBody]?
             var encodedManifest: Data?
         }
         private let state = OSAllocatedUnfairLock<State>(initialState: State())
-        var isPopulated: Bool { state.withLock { $0.assembledBodies != nil || $0.encodedManifest != nil } }
+        var isPopulated: Bool {
+            state.withLock { $0.assembledBodies != nil || $0.visibleAssembledBodies != nil || $0.encodedManifest != nil }
+        }
 
         private func cached<T: Sendable>(_ build: () throws -> T,
                                          read: @Sendable (State) -> T?,
@@ -147,6 +150,9 @@ public struct PartEvaluation: Sendable {
         }
         func assembledBodies(_ build: () -> [EvaluatedBody]) -> [EvaluatedBody] {
             cached(build, read: { $0.assembledBodies }, store: { $0.assembledBodies = $1 })
+        }
+        func visibleAssembledBodies(_ build: () -> [EvaluatedBody]) -> [EvaluatedBody] {
+            cached(build, read: { $0.visibleAssembledBodies }, store: { $0.visibleAssembledBodies = $1 })
         }
         func encodedManifest(_ build: () throws -> Data) throws -> Data {
             try cached(build, read: { $0.encodedManifest }, store: { $0.encodedManifest = $1 })
@@ -398,7 +404,13 @@ public struct PartEvaluation: Sendable {
     }
 
     public var visibleAssembledBodies: [EvaluatedBody] {
-        package.manifest.bodies.filter(\.visible).compactMap { active[$0.id].flatMap(assembledBody) }
+        // Only persisted visibility belongs to the evaluation. Isolation and
+        // temporary hiding are applied by each window after this lookup.
+        derivedCache.visibleAssembledBodies {
+            let records = package.manifest.bodies
+            if records.allSatisfy(\.visible) { return assembledBodies }
+            return records.compactMap { $0.visible ? active[$0.id].flatMap(assembledBody) : nil }
+        }
     }
 
     /// Follows a produced copy to the exact source version and applied placement.

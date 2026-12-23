@@ -813,9 +813,14 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(ids.count, 6); XCTAssertEqual(group.bodies.count, 3)
         XCTAssertEqual(matches.count, 2); XCTAssertEqual(firstGroupMatches.count, 1)
         let camera = document.camera
+        let snapshot = document.part
+        let originalOrder = snapshot.visibleAssembledBodies.map(\.id)
+        XCTAssertEqual(originalOrder,bodies.map(\.id))
 
         document.setBodyVisibility(false, for: firstGroupMatches)
         let filtered = ids.subtracting(firstGroupMatches)
+        XCTAssertEqual(document.part.visibleAssembledBodies.map(\.id),originalOrder.filter(filtered.contains))
+        XCTAssertEqual(snapshot.visibleAssembledBodies.map(\.id),originalOrder)
         XCTAssertEqual(Set(document.exportScope().visibleBodies.map(\.id)), filtered)
         XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
         XCTAssertFalse(document.canSetBodyVisibility(false, for: firstGroupMatches))

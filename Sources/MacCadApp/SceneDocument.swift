@@ -2670,8 +2670,10 @@ final class SceneDocument: ObservableObject {
             return faceRepair.body.map { [$0] } ?? []
         }
         if let preview = constructionRepair?.preview { return preview.candidate.result.visibleAssembledBodies.filter { isCanvasBodyVisible($0.id) } }
-        var visible = authoringVisibleBodyIDs.subtracting(temporarilyHiddenBodyIDs)
-        if !hiddenComponentIDs.isEmpty { visible = visible.filter(isBodyComponentVisible) }
+        lazy var visible: Set<CADID> = {
+            let ids = authoringVisibleBodyIDs.subtracting(temporarilyHiddenBodyIDs)
+            return hiddenComponentIDs.isEmpty ? ids : ids.filter(isBodyComponentVisible)
+        }()
         if let projection = sketchEdgeProjection, let sketch {
             return authoringPart.bodies(before: sketch.id).filter { visible.contains($0.id) || projection.body == $0.version }
         }
