@@ -160,8 +160,8 @@ extension MacCadMCP {
     }
 
     static var bodyPatternTool: Tool {
-        tool("body_pattern", "Preview a rectangular, circular or helical pattern of a solid on one datum plane or planar face. Counts include the source. Use omittedPositions with one-based row/column or instance addresses. Keep the source and at least one copy. Use pattern.angleDegrees or formulas.gridAngle to rotate a rectangular grid without turning the copies. A circle takes center, count and total sweepDegrees. A helix takes center, count, signed angleStepDegrees and signed axialStep in mm along the support normal per position. Use those same step names in formulas. Set keepOrientation true on circles or helices to orbit the source bounds center without rotating copies. Default newBody, or joinSource for overlapping copies.",
-             supportFields.merging(["pattern": bodyPatternSelector, "keepOrientation": boolean, "omittedPositions": patternOmissions,
+        tool("body_pattern", "Preview a rectangular, circular or helical pattern of a solid on one datum plane or planar face. Counts include the source. Use samePurchase only when new bodies belong to the same grouped purchase as the source, such as balls inside one bearing. Use omittedPositions with one-based row/column or instance addresses. Keep the source and at least one copy. Use pattern.angleDegrees or formulas.gridAngle to rotate a rectangular grid without turning the copies. A circle takes center, count and total sweepDegrees. A helix takes center, count, signed angleStepDegrees and signed axialStep in mm along the support normal per position. Use those same step names in formulas. Set keepOrientation true on circles or helices to orbit the source bounds center without rotating copies. Default newBody, or joinSource for overlapping copies.",
+             supportFields.merging(["samePurchase": boolean, "pattern": bodyPatternSelector, "keepOrientation": boolean, "omittedPositions": patternOmissions,
                                     "result": choice(BodyCopyResult.self), "formulas": bodyPatternFormulas]) { $1 },
              requiring: ["revision", "target", "pattern"])
     }
@@ -250,14 +250,14 @@ extension MacCadMCP {
     }
 
     private func bodyPatternParameters(plane: DatumPlane?, faceFrame: SketchFrame?, pattern: CutPattern, result: BodyCopyResult,
-                                       keepOrientation: Bool, axialStep: Double?, omitted: Set<HolePatternPosition>) throws -> Feature.Parameters {
+                                       keepOrientation: Bool, axialStep: Double?, omitted: Set<HolePatternPosition>, samePurchase: Bool) throws -> Feature.Parameters {
         if let plane {
             return .bodyPattern(try .init(plane: plane, pattern: pattern, result: result, keepOrientation: keepOrientation,
-                                          axialStep: axialStep, omittedPositions: omitted))
+                                          axialStep: axialStep, omittedPositions: omitted, samePurchase: samePurchase))
         }
         if let faceFrame {
             return .bodyPattern(try .init(faceFrame: faceFrame, pattern: pattern, result: result, keepOrientation: keepOrientation,
-                                          axialStep: axialStep, omittedPositions: omitted))
+                                          axialStep: axialStep, omittedPositions: omitted, samePurchase: samePurchase))
         }
         throw MCPFailure("Repair the pattern plane before editing the layout.")
     }
@@ -275,9 +275,16 @@ extension MacCadMCP {
             faceFrame = try await geometry.patternFaceFrame(of: face.key, on: face.body.scene.solid)
             inputs.append(face.input)
         }
+        let samePurchase: Bool = try args.optional("samePurchase") ?? false
+        if samePurchase {
+            let mode: BodyCopyResult = try args.optional("result") ?? .newBody
+            guard mode == .newBody, part.package.manifest.bodies.first(where: { $0.id == target.bodyId })?.procurement?.group != nil else {
+                throw MCPFailure("Same purchase requires a grouped purchased body and a new-body pattern.")
+            }
+        }
         let parameters = try bodyPatternParameters(plane: plane, faceFrame: faceFrame, pattern: pattern,
             result: args.optional("result") ?? .newBody, keepOrientation: args.optional("keepOrientation") ?? false,
-            axialStep: axialStep, omitted: bodyPatternOmissions(args) ?? [])
+            axialStep: axialStep, omitted: bodyPatternOmissions(args) ?? [], samePurchase: samePurchase)
         return try Feature(parameters, inputs: inputs, name: args.optional("name"),
                            expressions: dimensionExpressions(args, parameters: parameters,
                                                              fields: axialStep == nil ? Self.patternFields : Self.helicalPatternFields),
@@ -402,7 +409,8 @@ extension MacCadMCP {
         let parallel: Bool = if let fixed: Bool = try args.optional("keepOrientation") { fixed }
             else if case .circular = pattern { prior.keepOrientation } else { false }
         feature.parameters = try bodyPatternParameters(plane: prior.plane, faceFrame: prior.faceFrame, pattern: pattern, result: result,
-            keepOrientation: parallel, axialStep: axialStep, omitted: bodyPatternOmissions(args) ?? (replacement == nil ? prior.omittedPositions : []))
+            keepOrientation: parallel, axialStep: axialStep, omitted: bodyPatternOmissions(args) ?? (replacement == nil ? prior.omittedPositions : []),
+            samePurchase: prior.samePurchase)
         let updates = try dimensionExpressions(args, parameters: feature.parameters,
                                                fields: axialStep == nil ? Self.patternFields : Self.helicalPatternFields)
         let changed = Set(updates.map(\.field))

@@ -1046,6 +1046,8 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
     public let pattern: CutPattern
     public let result: Result
     public let keepOrientation: Bool
+    /// A pattern of rolling elements may belong to one purchased bearing.
+    public let samePurchase: Bool
     /// A signed rise per position along the pattern normal. In helical mode
     /// the circular angle specifies the rotation between consecutive positions.
     public let axialStep: Double?
@@ -1056,19 +1058,19 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
     public var orderedOmissions: [HolePatternPosition] { omittedPositions.sorted { $0.archiveOrder < $1.archiveOrder } }
 
     public init(plane: DatumPlane, pattern: CutPattern, result: Result = .newBody, keepOrientation: Bool = false,
-                axialStep: Double? = nil, omittedPositions: Set<HolePatternPosition> = []) throws {
+                axialStep: Double? = nil, omittedPositions: Set<HolePatternPosition> = [], samePurchase: Bool = false) throws {
         try self.init(plane: plane, faceFrame: nil, pattern: pattern, result: result,
-                      keepOrientation: keepOrientation, axialStep: axialStep, omittedPositions: omittedPositions)
+                      keepOrientation: keepOrientation, axialStep: axialStep, omittedPositions: omittedPositions, samePurchase: samePurchase)
     }
 
     public init(faceFrame: SketchFrame, pattern: CutPattern, result: Result = .newBody, keepOrientation: Bool = false,
-                axialStep: Double? = nil, omittedPositions: Set<HolePatternPosition> = []) throws {
+                axialStep: Double? = nil, omittedPositions: Set<HolePatternPosition> = [], samePurchase: Bool = false) throws {
         try self.init(plane: nil, faceFrame: faceFrame, pattern: pattern, result: result,
-                      keepOrientation: keepOrientation, axialStep: axialStep, omittedPositions: omittedPositions)
+                      keepOrientation: keepOrientation, axialStep: axialStep, omittedPositions: omittedPositions, samePurchase: samePurchase)
     }
 
     private init(plane: DatumPlane?, faceFrame: SketchFrame?, pattern: CutPattern, result: Result,
-                 keepOrientation: Bool, axialStep: Double?, omittedPositions: Set<HolePatternPosition>) throws {
+                 keepOrientation: Bool, axialStep: Double?, omittedPositions: Set<HolePatternPosition>, samePurchase: Bool) throws {
         guard (plane == nil) != (faceFrame == nil) else { throw SketchError.invalid("A body pattern requires one datum plane or face frame.") }
         if let faceFrame, !faceFrame.isValid { throw SketchError.invalid("Invalid body pattern face frame.") }
         if case .circular(let circular) = pattern { try circular.validateCenter(in: plane == nil ? .planarFace : .datum) }
@@ -1085,13 +1087,14 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
                 throw ModelInputError("Enter an axial step with magnitude from 0.001 to 100,000 mm.", fields: .axialStep)
             }
         }
+        self.samePurchase = samePurchase
         self.axialStep = axialStep
         self.keepOrientation = keepOrientation
         self.omittedPositions = omittedPositions
         self.plane = plane; self.faceFrame = faceFrame; self.pattern = pattern; self.result = result
     }
 
-    private static let allowedKeys: Set<String> = ["plane", "faceFrame", "pattern", "result", "keepOrientation", "axialStep", "omittedPositions"]
+    private static let allowedKeys: Set<String> = ["plane", "faceFrame", "pattern", "result", "keepOrientation", "axialStep", "omittedPositions", "samePurchase"]
 
     public init(from decoder: Decoder) throws {
         let o = try decoder.wireContainer(requiring: Self.allowedKeys)
@@ -1099,13 +1102,15 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
         guard Set(omissions).count == omissions.count else { throw SketchError.invalid("Duplicate body pattern omission.") }
         try self.init(plane: o.getPresent("plane"), faceFrame: o.getPresent("faceFrame"), pattern: o.get("pattern"),
                       result: o.get("result", default: .newBody), keepOrientation: o.get("keepOrientation", default: false),
-                      axialStep: o.getPresent("axialStep"), omittedPositions: Set(omissions))
+                      axialStep: o.getPresent("axialStep"), omittedPositions: Set(omissions),
+                      samePurchase: o.get("samePurchase", default: false))
     }
 
     public func encode(to encoder: Encoder) throws {
         var o = encoder.container(keyedBy: WireKey.self)
         try o.encodeIfPresent(plane, forKey: "plane"); try o.encodeIfPresent(faceFrame, forKey: "faceFrame")
         try o.encode(pattern, forKey: "pattern"); try o.encodeIfTrue(keepOrientation, forKey: "keepOrientation")
+        try o.encodeIfTrue(samePurchase, forKey: "samePurchase")
         try o.encodeIfPresent(axialStep, forKey: "axialStep")
         try o.encodeIfNonEmpty(orderedOmissions, forKey: "omittedPositions")
         try o.encodeIfNotDefault(result, default: .newBody, forKey: "result")

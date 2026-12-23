@@ -1384,6 +1384,7 @@ struct ModelCommand: Equatable {
     var pathPitch: String { get { fields[.pathDistance] } set { fields[.pathDistance] = newValue } }
     var pathEndPitch: String { get { fields[.pathEndPitch] } set { fields[.pathEndPitch] = newValue } }
     var omittedPathInstances: Set<Int> = []
+    var samePurchase = false
     var omittedBodyPositions: Set<HolePatternPosition> = []
     var patternKind = PatternKind.none, patternPlane: DatumPlane = .xy, patternFace: FeatureInput?
     var helicalPattern = false
@@ -2616,10 +2617,10 @@ struct ModelCommand: Equatable {
                 guard let patternFaceFrame else { throw ModelInputError("Replace the unavailable pattern face.", fields: .support) }
                 inputs.append(patternFace)
                 return .bodyPattern(try .init(faceFrame: authoredPatternFaceFrame ?? patternFaceFrame, pattern: pattern,
-                                              result: patternResult, keepOrientation: parallel, axialStep: step, omittedPositions: omittedBodyPositions))
+                                              result: patternResult, keepOrientation: parallel, axialStep: step, omittedPositions: omittedBodyPositions, samePurchase: samePurchase))
             }
             return .bodyPattern(try .init(plane: patternPlane, pattern: pattern, result: patternResult,
-                                          keepOrientation: parallel, axialStep: step, omittedPositions: omittedBodyPositions))
+                                          keepOrientation: parallel, axialStep: step, omittedPositions: omittedBodyPositions, samePurchase: samePurchase))
         case .bodyMirror, .bodySplit:
             inputs.append(solidPlane)
             let offset = try dimensionValue(.amount, unit: unit)

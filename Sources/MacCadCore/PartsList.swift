@@ -17,6 +17,8 @@ public struct PartsList: Equatable, Sendable {
         /// Shared values require the same saved density on every occurrence; totalMassKg includes hidden occurrences.
         public let densityKgM3, unitMassKg, totalMassKg: Double?
         public let missingDensityCount: Int, hasMixedDensities: Bool
+        /// Only a unanimous purchasing code can label a design balloon.
+        public private(set) var procurementCode: String? = nil
         public var quantity: Int { memberIDs.count }
     }
 
@@ -151,12 +153,16 @@ public struct PartsList: Equatable, Sendable {
         let design: BodyVersion, name: String, properties: SolidProperties, owner: CADID?
         var members: [CADID] = [], hidden = 0, density: Double?, mixed = false, missing = 0, mass = MassSum()
 
+        var sharedCode: String?
+
         private func unitMass(_ density: Double) -> Double? {
             let amount = (properties.volume / 1e9) * density
             return amount.isFinite && amount > 0 ? amount : nil
         }
 
         mutating func append(_ record: BodyRecord) {
+            if members.isEmpty { sharedCode = record.procurement?.code }
+            else if sharedCode != record.procurement?.code { sharedCode = nil }
             members.append(record.id)
             if !record.visible { hidden += 1 }
             guard let saved = PartsList.density(of: record) else { missing += 1; return }
@@ -171,7 +177,7 @@ public struct PartsList: Equatable, Sendable {
                        name: name, hiddenQuantity: hidden, unitVolumeMM3: properties.volume,
                        solidCount: properties.solidCount, memberIDs: members,
                        densityKgM3: shared, unitMassKg: shared.flatMap(unitMass), totalMassKg: missing == 0 ? mass.value : nil,
-                       missingDensityCount: missing, hasMixedDensities: mixed)
+                       missingDensityCount: missing, hasMixedDensities: mixed, procurementCode: sharedCode)
         }
     }
 

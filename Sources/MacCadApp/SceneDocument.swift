@@ -8452,6 +8452,7 @@ final class SceneDocument: ObservableObject {
         case .bodyPattern(let p):
             return configured(.bodyPattern) { draft in
                 draft.keepPatternOrientation = p.keepOrientation; draft.omittedBodyPositions = p.omittedPositions
+                draft.samePurchase = p.samePurchase
                 draft.patternResult = p.result; draft.patternPlane = p.plane ?? .xy; draft.patternFace = feature.inputs.dropFirst().first
                 if draft.patternFace != nil { draft.patternFaceFrame = part.bodyPatternFrames[feature.id]; draft.authoredPatternFaceFrame = p.faceFrame }
                 draft.loadPattern(p.pattern, unit: unit, axialStep: p.axialStep)
@@ -11718,6 +11719,10 @@ final class SceneDocument: ObservableObject {
         guard measurementMode == .massProperties, massDensitySource != source else { return }
         massDensitySource = source; massInputs = nil; queueMeasurement()
     }
+    @discardableResult func setProcurement(_ info: PartProcurement?, for ids: Set<CADID>) -> Bool {
+        saveHistorySetting(when: canStartFeature, retainingPicks: true) { try history.setProcurement(info, for: ids) }
+    }
+
     @discardableResult func setBodyDensity(_ density: Double?, for id: CADID) -> Bool {
         saveHistorySetting(when: canStartFeature && part.active[id] != nil, retainingPicks: true) { try history.setBodyDensity(density, for: [id]) }
     }

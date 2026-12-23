@@ -3002,6 +3002,9 @@ public struct PartEvaluator: Sendable {
             }
         }
         // Seed only new records. Replayed and suppressed outputs keep independent finishes and densities.
+        let samePurchase: Bool = if case .bodyPattern(let parameters) = feature.parameters {
+            parameters.samePurchase
+        } else { false }
         var sourceRecord: BodyRecord?
         // Keep the persisted order, including omitted positions, while matching a batch in one pass.
         var slotByKey: [String: Int] = [:]
@@ -3020,7 +3023,7 @@ public struct PartEvaluator: Sendable {
                 let name = initialName ?? "Body \(result.package.manifest.bodies.count + records.count + 1)"
                 records.append(BodyRecord(id: output.bodyId, name: name, appearance: sourceRecord?.appearance ?? .default,
                                           densityKgM3: sourceRecord?.densityKgM3,
-                                          procurement: sourceRecord?.procurement?.group == nil ? sourceRecord?.procurement : nil))
+                                          procurement: samePurchase || sourceRecord?.procurement?.group == nil ? sourceRecord?.procurement : nil))
             }
             return output.bodyId
         }

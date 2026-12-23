@@ -31,6 +31,7 @@ extension MacCadMCP {
                  "unitMassKg": nullable(r.unitMassKg), "totalMassKg": nullable(r.totalMassKg), "missingDensityCount": r.missingDensityCount,
                  "hasMixedDensities": r.hasMixedDensities, "sourceBodyID": r.design.bodyId.description,
                  "sourceFeatureID": r.design.featureId.description, "memberIDs": r.memberIDs.map(\.description)]
+                row["procurementCode"] = r.procurementCode
                 if let item = r.assemblyItem {
                     row["assemblyItem"] = item
                     row["assemblyPath"] = r.assemblyPath

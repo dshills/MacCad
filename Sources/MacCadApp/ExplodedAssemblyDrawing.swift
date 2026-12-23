@@ -390,7 +390,10 @@ struct ExplodedAssemblyDrawing: Sendable {
                     context.fillEllipse(in: CGRect(x: legendX, y: y - 14, width: 28, height: 28))
                     let number = String(entry.item)
                     text(number, x: centerX - 3.1 * Double(number.count), y: y - 4, size: 11, bold: true, color: DrawingPDFPainter.white)
-                    text(entry.row.name, x: legendX + 38, y: y + 1, size: 12, bold: true, color: ink, width: 220)
+                    let label = entry.row.procurementCode.map { code in
+                        entry.row.name.hasPrefix(code) ? entry.row.name : code + " · " + entry.row.name
+                    } ?? entry.row.name
+                    text(label, x: legendX + 38, y: y + 1, size: 12, bold: true, color: ink, width: 220)
                     let status = entry.row.hiddenQuantity == entry.row.quantity ? " · Hidden"
                         : entry.target == nil ? " · No visible edge"
                         : entry.row.hiddenQuantity > 0 ? " · \(entry.row.hiddenQuantity) hidden" : ""
