@@ -93,6 +93,47 @@ extension SpatialSketchTests {
         XCTAssertEqual(body.scene.properties.volume, (60 * 30 - 56 * 26) * 20, accuracy: 1e-4)
     }
 
+    // MOD-122. Independent cuts may run together, but only the changed pairs
+    // should rebuild. A failed speculative cut must retain the serial diagnostic.
+    @MainActor func testBancoIndependentCutsReuseAndFailureIsolation() async throws {
+        let evaluator = PartEvaluator(geometry: geometry)
+        let history = PartHistory(evaluator: evaluator)
+        var blanks = [Feature]()
+        for x in [0.0, 45, 90] {
+            for radius in [15.0, 4] {
+                let tool = radius == 4
+                let path = SpatialSketch([.init([x, 0, tool ? -1 : 0]), .init([x, 0, tool ? 11 : 10])], smooth: false)
+                let source = Feature(.spatial(.path(path)), inputs: [])
+                blanks.append(source)
+                blanks.append(Feature(.spatial(.loft(.init(width: radius * 2))), inputs: [.featureSource(source.id)]))
+            }
+        }
+        try await append(blanks, to: history)
+        let holes = try [0, 4, 8].map { i in
+            let blank = try bodyFor(blanks[i+1].id, in: history)
+            let cutter = try bodyFor(blanks[i+3].id, in: history)
+            return Feature(.boolean(.cut), inputs: [.target(blank.version), .tool(cutter.version)])
+        }
+        try await append(holes, to: history)
+        let base = try await roundTrip(history)
+        var edit = base.package
+        for index in [3, 7] { edit.manifest.features[index].parameters = .spatial(.loft(.init(width: 10))) }
+        let updated = try await evaluator.evaluate(edit, reusing: base)
+        XCTAssertTrue(updated.rebuildIssues.isEmpty)
+        XCTAssertEqual(updated.active.count, 3)
+        for (i, hole) in holes.enumerated() {
+            let new = try bodyFor(hole.id, in: updated), old = try bodyFor(hole.id, in: base)
+            XCTAssertEqual(new.version, old.version)
+            XCTAssertEqual(new.scene.solid === old.scene.solid, i == 2)
+            XCTAssertEqual(new.scene.properties.volume, .pi * (225 - (i == 2 ? 16 : 25)) * 10, accuracy: 1e-5)
+        }
+        edit.manifest.features[3].parameters = .spatial(.loft(.init(width: 40)))
+        let failed = try await evaluator.evaluate(edit, reusing: base)
+        XCTAssertEqual(failed.geometryFailures[holes[0].id]?.kind, .emptyResult)
+        XCTAssertEqual(failed.states[holes[1].id], .valid)
+        XCTAssertEqual(failed.states[holes[2].id], .valid)
+    }
+
     @MainActor func testHollowSweepReplaysWhenSpineLengthChanges() async throws {
         var path = SpatialSketch([.init(.zero), .init([0,0,20])], smooth:false)
         let source = Feature(.spatial(.path(path)), inputs:[])

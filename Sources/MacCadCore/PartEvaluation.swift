@@ -945,6 +945,17 @@ public struct PartEvaluation: Sendable {
         for body in produced { versions[body.version] = body; active[body.id] = body.version }
     }
 
+    /// Eligibility does not mutate the evaluation. Only reuse at the original
+    /// publication point, after checking active inputs against earlier features.
+    fileprivate func canReuse(_ feature: Feature, from previous: PartEvaluation, reused: Set<CADID>) -> Bool {
+        guard feature.inputs.allSatisfy({ $0.producer.map(reused.contains) ?? true }),
+              let old = previous.feature(id: feature.id), old.enabled,
+              previous.states[feature.id] == .valid, old.parameters == feature.parameters,
+              old.requiresExplicitTangentEdges == feature.requiresExplicitTangentEdges,
+              old.inputs == feature.inputs, old.outputs == feature.outputs else { return false }
+        return hasSameComponentOperands(as: previous, for: feature, old: old)
+    }
+
     fileprivate mutating func reuse(_ feature: Feature, from previous: PartEvaluation) -> Bool {
         for input in feature.inputs {
             let requiredVersion: BodyVersion? = switch input {
@@ -1332,15 +1343,16 @@ public struct PartEvaluator: Sendable {
         for (id, message) in result.assembly.fittedDiagnostics { result.states[id] = .blocked(message) }
     }
 
-    /// A cold rebuild often has long runs of independent sketch/body pairs
+    /// Models often have long runs of independent sketch/body pairs
     /// interleaved with patterns or transforms. Hoist independent datum sketches
     /// and unpinned paths, batch all independent bodies across cores, and keep
     /// every body publication and dependent feature in exact file order.
     private struct BuildPlan {
-        var order: [Int] = [], batches: [Int: [Int]] = [:]
+        var order: [Int] = []
+        var batches: [Int: (bodies: [Int], cuts: [Int])] = [:]
 
-        init(_ features: [Feature], batch: Bool) {
-            guard batch, features.count >= 8 else { order = Array(features.indices); return }
+        init(_ features: [Feature]) {
+            guard features.count >= 8 else { order = Array(features.indices); return }
             var pre: [Int] = [], seq: [Int] = [], bodies: [Int] = []
             var earlierPaths = Set<CADID>(), pendingSeqIDs = Set<CADID>(), pendingReferencedIDs = Set<CADID>()
             func recordSeq(_ index: Int) {
@@ -1351,7 +1363,13 @@ public struct PartEvaluator: Sendable {
             }
             func flush() {
                 order.append(contentsOf: pre)
-                if bodies.count >= 2 { batches[bodies[0]] = bodies }
+                if bodies.count >= 2 {
+                    let cuts = seq.filter {
+                        if case .boolean(.cut, _, false) = features[$0].parameters { return true }
+                        return false
+                    }
+                    batches[bodies[0]] = (bodies, cuts)
+                }
                 order.append(contentsOf: seq)
                 pre.removeAll(keepingCapacity: true); seq.removeAll(keepingCapacity: true); bodies.removeAll(keepingCapacity: true)
                 pendingSeqIDs.removeAll(keepingCapacity: true); pendingReferencedIDs.removeAll(keepingCapacity: true)
@@ -1363,7 +1381,8 @@ public struct PartEvaluator: Sendable {
                 switch source.parameters {
                 case .spatial(.surface(let design)) where source.inputs.isEmpty && design.sew == nil:
                     recordSeq(i); bodies.append(i)
-                case .spurGear where source.inputs.isEmpty:
+                case .spurGear where source.inputs.isEmpty,
+                     .socketHeadFastener where source.inputs.isEmpty:
                     recordSeq(i); bodies.append(i)
                 case .spatial(.path(let path)):
                     // A pin must see the final state of its supporting surface or sketch,
@@ -1414,6 +1433,45 @@ public struct PartEvaluator: Sendable {
         return (paths, solved)
     }
 
+    /// A second parallel pass can drill or trim separate pieces of stock.
+    /// Use only direct outputs from this batch, with no shared operands. The
+    /// serial evaluator still resolves every reference and checks object identity.
+    private func independentCuts(_ indices: [Int], bodies: [Int], in part: PartEvaluation,
+                                 previous: PartEvaluation?, prepared: [Int: GeometryService.BuildResult])
+        async throws -> [Int: GeometryService.PreparedCut] {
+        guard indices.count > 1 else { return [:] }
+        let features = part.package.manifest.features
+        var sources: [BodyVersion: Solid] = [:], fresh = Set<BodyVersion>()
+        for i in bodies {
+            let f = features[i]
+            guard f.enabled, f.outputs.count == 1, let output = f.outputs.first, output.disposition == .create else { continue }
+            let version = BodyVersion(output.bodyId, f.id)
+            if let built = prepared[i] {
+                guard case .success(let rows) = built, rows.count == 1, rows[0].key == output.provenanceKey else { continue }
+                sources[version] = rows[0].scene.solid
+                fresh.insert(version)
+            } else if let previous, previous.states[f.id] == .valid {
+                sources[version] = previous.versions[version]?.scene.solid
+            }
+        }
+        var taken = Set<ObjectIdentifier>(), jobs: [GeometryService.CutJob] = []
+        for i in indices {
+            let f = features[i]
+            guard f.enabled, let input = try? f.validatedBooleanInputs() else { continue }
+            let versions = [input.target] + input.tools
+            guard versions.allSatisfy({ part.feature(id: $0.featureId)?.componentID == f.componentID }),
+                  !fresh.isDisjoint(with: versions),
+                  let target = sources[input.target] else { continue }
+            let tools = input.tools.compactMap { sources[$0] }
+            guard tools.count == input.tools.count else { continue }
+            let identities = ([target] + tools).map(ObjectIdentifier.init)
+            guard taken.isDisjoint(with: identities), Set(identities).count == identities.count else { continue }
+            taken.formUnion(identities)
+            jobs.append(.init(index: i, target: target, tools: tools))
+        }
+        return jobs.count > 1 ? try await geometry.buildIndependentCuts(jobs) : [:]
+    }
+
     private func independentJob(_ feature: Feature, in result: PartEvaluation,
                                 pathPoints: [CADID: [SpatialSketch.Point]]) async throws -> GeometryService.BodyJob? {
         switch feature.parameters {
@@ -1424,6 +1482,10 @@ public struct PartEvaluator: Sendable {
                                              mode: p.mode, extent: p.extent, outputs: feature.outputs, draftAngle: p.draftAngle ?? 0)
         case .spurGear(let p):
             return geometry.gearJob(p, id: feature.id)
+        case .socketHeadFastener(let p):
+            guard p.seatAlignment == nil, feature.inputs.isEmpty,
+                  let key = feature.parameters.generatedBodyKey(for: feature.id) else { return nil }
+            return geometry.generatedJob(key: key, make: geometry.socketHeadBuilder(p, id: feature.id))
         case .revolve(let p):
             return try await revolveProfileJob(for: feature, parameters: p, in: result).job
         case .spatial(.member(let member)):
@@ -1488,11 +1550,14 @@ public struct PartEvaluator: Sendable {
         }
         var reused: Set<CADID> = [], result = PartEvaluation(package: package)
         var pathPoints: [CADID: [SpatialSketch.Point]] = [:]
-        let plan = BuildPlan(package.manifest.features, batch: previous == nil)
+        let plan = BuildPlan(package.manifest.features)
         var prepared: [Int: GeometryService.BuildResult] = [:]
+        var preparedCuts: [Int: GeometryService.PreparedCut] = [:]
         for index in plan.order {
             try Task.checkCancellation()
-            if let indices = plan.batches[index] {
+            if let batch = plan.batches[index] {
+                let indices = batch.bodies
+                preparedCuts.removeAll()
                 // A missing or invalid sketch follows the ordinary diagnostic path.
                 var jobs: [GeometryService.BodyJob] = [], slots: [Int] = []
                 // Start curved sweeps early. Even a short smooth spine can
@@ -1500,8 +1565,12 @@ public struct PartEvaluator: Sendable {
                 var curved: [Int] = [], complex: [Int] = [], simple: [Int] = []
                 for i in indices {
                     let body = package.manifest.features[i]
+                    // Solved paths and datum sketches already precede this batch.
+                    // Leave unchanged bodies out of the kernel queue on edits.
+                    guard body.enabled, parameterBlocks[body.id] == nil else { continue }
+                    if let previous, result.canReuse(body, from: previous, reused: reused) { continue }
                     switch body.parameters {
-                    case .spurGear, .spatial(.surface):
+                    case .socketHeadFastener, .spurGear, .spatial(.surface):
                         complex.append(i)
                     case .spatial(.loft(let p)):
                         if body.inputs.count > 1 || p.controls?.isEmpty == false {
@@ -1519,8 +1588,7 @@ public struct PartEvaluator: Sendable {
                 for i in curved + complex + simple {
                     try Task.checkCancellation()
                     let body = result.package.manifest.features[i]
-                    guard body.enabled, parameterBlocks[body.id] == nil,
-                          let job = try? await independentJob(body, in: result, pathPoints: pathPoints) else { continue }
+                    guard let job = try? await independentJob(body, in: result, pathPoints: pathPoints) else { continue }
                     jobs.append(job)
                     slots.append(i)
                 }
@@ -1528,6 +1596,8 @@ public struct PartEvaluator: Sendable {
                     do {
                         let built = try await geometry.buildIndependent(jobs)
                         prepared = Dictionary(uniqueKeysWithValues: zip(slots, built))
+                        preparedCuts = try await independentCuts(batch.cuts, bodies: indices, in: result,
+                                                                 previous: previous, prepared: prepared)
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {
@@ -1547,23 +1617,20 @@ public struct PartEvaluator: Sendable {
             do {
                 try result.checkFittedPartDependencies(for: feature)
                 // Reuse requires the same active inputs in the new history.
-                if let previous, let old = previous.feature(id: feature.id), old.enabled,
-                   previous.states[feature.id] == .valid, old.parameters == feature.parameters,
-                   old.requiresExplicitTangentEdges == feature.requiresExplicitTangentEdges,
-                   old.inputs == feature.inputs, old.outputs == feature.outputs,
-                   feature.inputs.lazy.compactMap(\.producer).allSatisfy(reused.contains),
-                   result.hasSameComponentOperands(as: previous, for: feature, old: old),
+                if let previous, prepared[index] == nil, result.canReuse(feature, from: previous, reused: reused),
                    result.reuse(feature, from: previous) {
                     reused.insert(feature.id); continue
                 }
                 if let built = prepared.removeValue(forKey: index) {
                     let name: String?
                     if case .spatial(.member) = feature.parameters { name = feature.name }
+                    else if case .socketHeadFastener(let p) = feature.parameters { name = "\(p.size.label) Socket Head Blank" }
                     else { name = feature.parameters.generatedBodyKey(for: feature.id) == nil ? nil : feature.parameters.title }
                     try publishBodies(built.get(), initialName: name, for: feature, at: index, result: &result)
                 } else {
                     try await evaluate(feature, index: index, result: &result, decodedImports: decodedImports,
-                                       importedScenes: &importedScenes, pathPoints: &pathPoints)
+                                       importedScenes: &importedScenes, pathPoints: &pathPoints,
+                                       preparedCut: preparedCuts.removeValue(forKey: index))
                 }
                 result.states[feature.id] = .valid
                 result.recordAuthoredPlacements(for: feature.id)
@@ -1608,7 +1675,7 @@ public struct PartEvaluator: Sendable {
 
     private func evaluate(_ feature: Feature, index: Int, result: inout PartEvaluation,
                           decodedImports: [String: Solid], importedScenes: inout [String: SolidScene],
-                          pathPoints: inout [CADID: [SpatialSketch.Point]]) async throws {
+                          pathPoints: inout [CADID: [SpatialSketch.Point]], preparedCut: GeometryService.PreparedCut?) async throws {
         switch feature.parameters {
         case .sketch(let sketch):
             let supportFrame = try await sketchSupportFrame(of: feature, in: result)
@@ -1965,8 +2032,12 @@ public struct PartEvaluator: Sendable {
                 let body = try result.targetBody(tool, role: .tool, inputIndex: toolIndex, label: label)
                 try await tools.append(solidInComponent(body, componentID: feature.componentID, in: result))
             }
-            let solid = try await geometry.combine(target, tools: tools, operation: operation, partition: partition)
-            try await publishUpdate(solid, of: inputs.target, feature, index, &result)
+            if let preparedCut, preparedCut.job.target === target, preparedCut.job.tools.elementsEqual(tools, by: { $0 === $1 }) {
+                publishUpdate(preparedCut.scene, of: inputs.target, feature, index, &result)
+            } else {
+                let solid = try await geometry.combine(target, tools: tools, operation: operation, partition: partition)
+                try await publishUpdate(solid, of: inputs.target, feature, index, &result)
+            }
         case .sheetMetal(let parameters):
             try await publishGeneratedBody(parameters.makeSolid(id: feature.id, using: geometry), feature, index, &result)
         case .spurGear(let parameters):
@@ -2936,6 +3007,11 @@ public struct PartEvaluator: Sendable {
     private func publishUpdate(_ solid: Solid, of target: BodyVersion, _ feature: Feature,
                                _ index: Int, _ result: inout PartEvaluation) async throws {
         let scene = try await geometry.scene(for: solid)
+        publishUpdate(scene, of: target, feature, index, &result)
+    }
+
+    private func publishUpdate(_ scene: SolidScene, of target: BodyVersion, _ feature: Feature,
+                               _ index: Int, _ result: inout PartEvaluation) {
         let updated = EvaluatedBody(version: BodyVersion(target.bodyId, feature.id), scene: scene, rgba: result.versions[target]?.rgba)
         var outputs = feature.outputs.filter { $0.disposition == .create }
         outputs.append(.updating(target.bodyId))

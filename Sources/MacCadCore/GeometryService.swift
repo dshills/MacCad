@@ -2624,10 +2624,16 @@ public final class GeometryService: Sendable {
     }
 
     public func socketHeadFastener(_ parameters: SocketHeadFastenerParameters, id: CADID) async throws -> Solid {
+        try await runSolid(socketHeadBuilder(parameters, id: id))
+    }
+
+    func socketHeadBuilder(_ parameters: SocketHeadFastenerParameters, id: CADID) -> SolidBuilder {
         let head = parameters.size.socketHead
-        return try await runWithCStringSolid(id.description) { seed, out in
-            mcg_make_socket_head_fastener(parameters.size.nominalDiameter, parameters.length, head.diameter,
-                                           head.height, head.socketAcrossFlats, head.socketDepth, seed, out)
+        return { out in
+            id.description.withCString { seed in
+                mcg_make_socket_head_fastener(parameters.size.nominalDiameter, parameters.length, head.diameter,
+                                              head.height, head.socketAcrossFlats, head.socketDepth, seed, out)
+            }
         }
     }
 
@@ -4174,6 +4180,34 @@ public final class GeometryService: Sendable {
 
     func deferredGeneratedJob(key: String, prepare: @escaping @Sendable () throws -> SolidBuilder) -> BodyJob {
         { [self] in [ExtrudedBody(profileKey: key, solid: try makeSolid(try prepare()), sweepCaps: nil)] }
+    }
+
+    struct CutJob: Sendable {
+        let index: Int
+        let target: Solid
+        let tools: [Solid]
+    }
+
+    struct PreparedCut: Sendable {
+        let job: CutJob
+        let scene: SolidScene
+    }
+
+    /// The caller partitions by solid identity. Do not publish a failed cut
+    /// here: combine() owns the cell fallback and per-tool diagnostics.
+    func buildIndependentCuts(_ jobs: [CutJob]) async throws -> [Int: PreparedCut] {
+        try await runCancellable { cancellation in
+            let results: [Int: PreparedCut] = Self.runParallelGroups(jobs.indices.map { [$0] }, maxLanes: 8,
+                                                                     cancellation: cancellation) { indices, record in
+                let job = jobs[indices[0]]
+                guard !cancellation.isCancelled,
+                      let solid = try? self.boolean(job.target, tools: job.tools),
+                      !cancellation.isCancelled, let scene = try? self.buildScene(for: solid) else { return }
+                record(job.index, PreparedCut(job: job, scene: scene))
+            }
+            try cancellation()
+            return results
+        }
     }
 
     /// Only fresh, independent solids. The parent queue holds the resource configuration
