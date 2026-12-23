@@ -41,3 +41,26 @@ With `--poses`, the script applies the mechanism transforms to disposable solids
 ## Local verification · December 23, 2026
 
 The integrated Debug run passed 2,232 hosted tests with zero failures. The five opt-in skips were the file interruption, exchange cancellation and responsiveness drivers, the simulation workspace on a local copy and the assembly GPU benchmark. The run reused the existing compiled Metal library for the unchanged shader. Both catalog partitions passed 284 of 284 combinations each, covering 254 entries across 12 categories and including 80 modeled thread variants. Fastener and procurement exercises passed. Banco's four casters priced at $35.25 each produced $141.00, and undo restored the original rows. The native gallery, 48-sheet A3 PDF, one-page Presentation PDF and 59 CSV rows were checked locally.
+
+## Banco performance pass
+
+The local Debug builds at `d4baa742` and `8e23baf1` ran on the same development Mac. Each trial started a fresh headless MCP host with a disposable document. Three trials per build alternated which build ran first. These are wall-clock medians in milliseconds, including transport. Each configuration timing covers preview through apply. Repeat reads use eight queries per trial.
+
+| Operation | Before (ms) | After (ms) | Time saved |
+| --- | ---: | ---: | ---: |
+| Open Workshop | 4,774.90 | 3,777.84 | 20.9% |
+| Apply Garage | 3,955.50 | 2,678.19 | 32.3% |
+| Apply Long bench | 3,904.59 | 2,669.79 | 31.6% |
+| Return to Workshop | 3,896.78 | 2,757.37 | 29.2% |
+| Save and reopen | 5,257.10 | 4,146.45 | 21.1% |
+| Search for M6 socket screws | 1.01 | 0.64 | 36.6% |
+| First purchasing report | 19.74 | 19.00 | 3.7% |
+| Repeat purchasing report | 17.83 | 1.21 | 93.2% |
+| First parts list | 20.80 | 22.09 | -6.2% |
+| Repeat parts list | 21.17 | 3.50 | 83.5% |
+
+Run `python3 Scripts/with-maccad-scratch.py python3 -B Scripts/benchmark-rebuild.py Before.app After.app --models 356` with two app bundles. The benchmark checks matching manifests, feature states, group restrictions, body summaries, catalog results, inventory and purchasing rows. All comparisons passed across three configuration changes and a save and reopen. The first parts list took 1.29 ms longer. Subsequent reads reused the report until the document changed.
+
+One additional pair each for Torricelli and Falco Pro matched on model data. Open times were within 1.4% of baseline in those single checks. The measurements cover model evaluation and MCP in Debug builds. Interactive frame rate and release performance remain unmeasured.
+
+The final hosted run passed 2,234 tests, with zero failures and the same five opt-in skips. Two new checks cover independent cutter failures and invalidation of cached inventory after metadata edits and undo.

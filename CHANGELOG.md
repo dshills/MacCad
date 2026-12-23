@@ -13,6 +13,11 @@ Dates follow the local release tags. The backfill starts with 0.38.0 and covers 
 - Record buy, cut and make decisions. Count a multi-body purchase once, price hardware, identify stock on exploded parts lists and export separate CSVs. Drive the same operations through [MCP](docs/mcp.md#find-and-place-standard-parts).
 - Resize [Banco](Examples/collections/hardware.md#356-banco) between three shop layouts. Rectangular stock sections can now follow width and height formulas.
 
+### Performance
+
+- Build independent stock, unattached socket screws and disjoint cuts in parallel when opening a model or applying edits. [Banco timings](Tests/Acceptance/Engineering-Library.md#banco-performance-pass) include all three sizes.
+- Reuse inventory and purchasing reports until the document changes. Search the indexed parts catalog without rebuilding the searchable text for every entry.
+
 ## [0.44.0](https://github.com/dshills/MacCad/releases/tag/v0.44.0) · 2026-12-22
 
 ### Features

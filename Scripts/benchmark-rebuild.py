@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Time fresh copies and compare manifests, feature states, body summaries and suspension reports.
+"""Time fresh copies and compare manifests, feature states, body summaries and engineering reports.
 
 Run via python3 Scripts/with-maccad-scratch.py python3 Scripts/benchmark-rebuild.py Before.app After.app
+Use --models 356 for Banco inventory, catalog and configuration checks.
 """
 
 import argparse
@@ -25,21 +26,40 @@ def trial(build, number):
                 raise RuntimeError(f"{source.name} in {build}: {s.opened['rebuildIssues']} rebuild issues, {issues[:5]}")
             results = {}
 
-            def measure(name, tool, requests):
+            def measure(name, tool, requests, *, caller=s, count=None):
                 times = []
                 for i, fields in enumerate(requests):
                     t0 = perf_counter()
-                    result = s.call(tool, **fields)
+                    result = caller.call(tool, **fields)
                     times.append(perf_counter() - t0)
                     if tool == "get_model":
                         result = {key: result[key] for key in ("manifest", "featureStates", "groupMoveRestrictedIDs")} | {
                             "bodies": result["document"]["bodies"]}
-                        if len(result["bodies"]) != s.opened["activeBodyCount"]:
+                        if len(result["bodies"]) != (count if count is not None else s.opened["activeBodyCount"]):
                             raise RuntimeError(f"{source.name} body count changed")
                     results[name, i] = canonical_sha256(result)
                 timings[name] = median(times)
 
             measure("model", "get_model", [{}] * 3)
+            if number == 356:
+                measure("catalog", "standard_parts", [{"query": "M6 socket"}] * 25, caller=client)
+                for tool in ("procurement", "parts_list"):
+                    measure(tool, tool, [{}])
+                    measure(tool + "_repeat", tool, [{}] * 8)
+                    if any(results[tool + "_repeat", i] != results[tool, 0] for i in range(8)):
+                        raise RuntimeError(f"Inconsistent {tool} for the same document")
+                configs = {row["name"]: row["id"] for row in s.call("list_configurations")["configurations"]}
+                for name, count in (("Garage", 943), ("Long bench", 913), ("Workshop", 913)):
+                    start = perf_counter()
+                    plan = s.edit("preview_configuration", configurationID=configs[name])
+                    s.apply(s.wait_plan(plan, compact=True, interval=0.005))
+                    timings[name] = perf_counter() - start
+                    measure(name + "_model", "get_model", [{}], count=count)
+                    measure(name + "_order", "procurement", [{}])
+                start = perf_counter()
+                s.reopen(compact=True)
+                timings["save_reopen"] = perf_counter() - start
+                measure("reopened_model", "get_model", [{}])
             if number == 270:
                 def request(action, rack):
                     return dict(action=action, revision=s.revision, rack=rack, travel=25, count=21)
@@ -72,7 +92,8 @@ def main():
                 print(number, iteration + 1, side, {k: round(v * 1000, 2) for k, v in times.items()}, flush=True)
         for key in values["before"][0]:
             old, new = [median(row[key] for row in rows) for rows in values.values()]
-            print(f"{number} {key}: {old*1000:.2f} → {new*1000:.2f} ms, {100*(1-new/old):.1f}% less time", flush=True)
+            change = f"{(new-old)/old:+.1%}" if old else "no baseline"
+            print(f"{number} {key}: {old*1000:.2f} → {new*1000:.2f} ms ({change})", flush=True)
 
 
 if __name__ == "__main__":
