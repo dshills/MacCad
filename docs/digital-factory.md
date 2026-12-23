@@ -2,7 +2,7 @@
 
 [MacCad](../README.md) · [Eight editable examples](../Examples/collections/factory.md) · [Control through MCP](mcp.md#run-a-machining-cycle)
 
-Turn a Ø60 × Ø46 mm tube into a close-focus shade for Argento. Follow the gripper into Vettore, watch the bore open, then slow down the exchange between spindles. Rewind to see exactly which pass removed the material. Available in the local 0.43.0 build.
+Turn a Ø60 × Ø46 mm tube into a close-focus shade for Argento. Follow the gripper into Vettore, watch the bore open, then slow down the exchange between spindles. Rewind to see exactly which pass removed the material. Available in MacCad 0.43.0.
 
 [![Vettore twin-spindle machining cell with its guards open](../Examples/screenshots/353-vettore-twin-spindle-turn-mill.png)](../Examples/353%20Vettore%20Twin%20Spindle%20Turn%20Mill.maccad)
 

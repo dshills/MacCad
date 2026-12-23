@@ -1,8 +1,8 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.42.0 · [Printable guide for 0.39.0 (PDF, 203 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.43.0 · [Printable guide for 0.39.0 (PDF, 203 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-**Turn a billet into a lens barrel.** [Run Vettore](digital-factory.md), rewind a cut and [compare two cycle times](digital-factory.md#compare-process-choices). Available in the 0.43.0 development build.
+**Turn a tube into a lens shade.** [Run Vettore](digital-factory.md), rewind a cut and [compare two cycle times](digital-factory.md#compare-process-choices). [Check the fit on Argento](digital-factory.md#make-the-argento-shade).
 
 **Teach a robot to load a machine.** [Run Volta](robot-cell.md), drag the tool to a new target and [find the first clearance shortfall](robot-cell.md#find-the-clearance-limit).
 

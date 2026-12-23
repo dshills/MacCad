@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.42.0](docs/whats-new.md#maccad-0420) · Robot Cell and the Volta Industrial Robotics Cell, build 45, December 2026.
+**Current release** · [MacCad 0.43.0](docs/whats-new.md#maccad-0430) · Digital Factory and Vettore, build 46, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -11,10 +11,6 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
 | What shipped in each release | [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
-
-## In flight · 0.43.0
-
-- [x] **[Digital Factory](specs/proposals/v0.43.0-digital-factory.md) (MOD-103–110).** Local build 46 includes Vettore, six supporting machines and the fitted Argento shade. [Verification](Tests/Acceptance/Digital-Factory.md) covers the workspace, stock, collision sweeps, gripping, scheduling, tooling checks, comparison and MCP. Awaiting release.
 
 ## Open items
 
