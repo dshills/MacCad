@@ -117,7 +117,7 @@
     {
       "id": "factory",
       "title": "Digital Factory",
-      "description": "Center stock, cut a pocket, inspect a workpiece and turn the Argento lens barrel on Vettore."
+      "description": "Turn a lens shade on Vettore, inspect the workpiece and check its fit on Argento."
     }
   ],
   "examples": [
@@ -7976,8 +7976,8 @@
         "Motion"
       ],
       "exercise": "Recall Work zone, choose Run Compound Motion and pause. Choose Cycle stops → 193° for the upright approach. Advance to 221° to see the A cradle tilt 16° and the C platter turn 85°. Jog Z up 10 mm and watch the tool-center coordinates change. Reset returns the machine to the changer. Done closes the preview.\n\nChoose Travel while paused. Compare the long X traverse in the top view with the spindle plunge in the front view. Check Clearance tests the saved axis path with the doors and changer parked.\n\nCompare Production, Service and Large taper in Product Configurations. Change the Production gauge from 38 to 39 mm in the design table. Service inherits the new gauge and hides the enclosure. Large taper keeps its 40 mm gauge. Derive a family.",
-      "bodyCount": 1566,
-      "featureCount": 3132,
+      "bodyCount": 1587,
+      "featureCount": 3174,
       "linkedIDs": [],
       "collection": "machine-tools",
       "image": "screenshots/294-galvani.webp",
@@ -7990,7 +7990,9 @@
         "drawings/294-assembly.pdf",
         "drawings/294-exploded.pdf",
         "screenshots/294-work.webp",
-        "screenshots/294-travel.png"
+        "screenshots/294-travel.png",
+        "screenshots/294-fixture.webp",
+        "screenshots/294-drive.webp"
       ],
       "keywords": [
         "CNC",
@@ -9157,11 +9159,13 @@
         "Exploded view",
         "Gears",
         "Loft",
-        "Motion"
+        "Motion",
+        "Boolean",
+        "Parameters"
       ],
-      "exercise": "Recall Operator and open Model → Compound Motion… to try the selectors. In Drive, select Direct and Half-nut. Click +1 turn. The carriage travels 1.5 mm and the yellow Z readout changes from 185.00 to 183.50. Switch to Turning and scrub to 100% to see a stepped shaft with a 45 mm thread. Choose Done to restore the blank.",
-      "bodyCount": 1915,
-      "featureCount": 3830,
+      "exercise": "Recall T16. Change tool_shim from 1 to 1.25 mm in Parameters. The tool and three clamp screws rise 0.25 mm while the carrier stays fixed. Restore 1 mm before Turning.",
+      "bodyCount": 1938,
+      "featureCount": 3900,
       "linkedIDs": [],
       "collection": "machine-tools",
       "image": "screenshots/339-torricelli.png",
@@ -9169,7 +9173,9 @@
       "anchor": "339-torricelli",
       "guide": "collections/machine-tools.md#339-torricelli",
       "media": [
-        "screenshots/339-torricelli.png"
+        "screenshots/339-torricelli.png",
+        "screenshots/339-t16.png",
+        "drawings/339-t16-cartridge.pdf"
       ],
       "keywords": [
         "metal lathe",
@@ -9473,15 +9479,18 @@
       "difficulty": "Advanced",
       "fileName": "352 Argento Lens Barrel.maccad",
       "tags": [
+        "Boring",
         "Digital Factory",
         "Machining",
+        "Mechanical interfaces",
         "Thread",
-        "Boring",
-        "Turning"
+        "Tube",
+        "Turning",
+        "Workholding"
       ],
-      "exercise": "Scrub from Face to Thread, then Finish. Compare the bored and grooved barrel with the original 60 mm billet.",
-      "bodyCount": 490,
-      "featureCount": 980,
+      "exercise": "Recall Counterspindle. Step through Sub clamp and Finish. Inspect the 5.5 mm grip on the plain land between the groove and the thread.",
+      "bodyCount": 593,
+      "featureCount": 1186,
       "linkedIDs": [],
       "collection": "factory",
       "image": "screenshots/352-argento-lens-barrel.png",
@@ -9498,15 +9507,18 @@
       "difficulty": "Advanced",
       "fileName": "353 Vettore Twin Spindle Turn Mill.maccad",
       "tags": [
+        "Argento",
         "Digital Factory",
         "Machining",
-        "Turning",
+        "Mechanical interfaces",
         "Robotics",
-        "Argento"
+        "Tube",
+        "Turning",
+        "Workholding"
       ],
-      "exercise": "Play the program. Pause after the bore, step through the transfer and compare the cycle with a serial schedule.",
-      "bodyCount": 1235,
-      "featureCount": 2470,
+      "exercise": "Run Study. Disable Tube inside diameter in the draft and compare again. Bore loses its pilot opening. Restore the 46 mm inside diameter.",
+      "bodyCount": 1413,
+      "featureCount": 2826,
       "linkedIDs": [],
       "collection": "factory",
       "image": "screenshots/353-vettore-twin-spindle-turn-mill.png",
@@ -9515,6 +9527,35 @@
       "guide": "collections/factory.md#353-vettore-twin-spindle-turn-mill",
       "media": [
         "screenshots/353-vettore-twin-spindle-turn-mill.png"
+      ]
+    },
+    {
+      "id": 354,
+      "title": "Argento Close Focus Shade",
+      "difficulty": "Advanced",
+      "fileName": "354 Argento Close Focus Shade.maccad",
+      "tags": [
+        "Digital Factory",
+        "Argento",
+        "Camera",
+        "Fit",
+        "Revolve",
+        "Motion"
+      ],
+      "exercise": "Recall Axial fit. Raise shade_lift to 1 mm and measure Shade barrel against Shade pilot. Changing pilot_diameter from 47.90 to 47.80 mm doubles the gap from 0.05 to 0.10 mm.",
+      "bodyCount": 1209,
+      "featureCount": 2421,
+      "linkedIDs": [],
+      "collection": "factory",
+      "image": "screenshots/354-argento-close-focus-shade.png",
+      "thumbnail": "thumbnails/354.jpg",
+      "anchor": "354-argento-close-focus-shade",
+      "guide": "collections/factory.md#354-argento-close-focus-shade",
+      "media": [
+        "screenshots/354-argento-close-focus-shade.png",
+        "drawings/354-argento-shade.pdf",
+        "drawings/354-argento-shade.stl",
+        "screenshots/354-axial-fit.png"
       ]
     }
   ]

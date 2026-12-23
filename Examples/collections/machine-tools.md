@@ -429,7 +429,9 @@ Choose **Done**. In **Engineering Project**, try `gauge` at **42 mm** with **Fin
 
 **Advanced** · [Model package](../294%20Galvani%20Five-Axis%20Machining%20Center.maccad)
 
-[Watch the cycle](../screenshots/294-galvani.gif) · [83-sheet drawing set](../drawings/294-assembly.pdf) · [Exploded presentation](../drawings/294-exploded.pdf) · [Run the solver](../../docs/mcp.md#solve-and-check-five-axis-travel)
+[Watch the earlier cycle](../screenshots/294-galvani.gif) · [84-sheet drawing set](../drawings/294-assembly.pdf) · [Exploded presentation](../drawings/294-exploded.pdf) · [Run the solver](../../docs/mcp.md#solve-and-check-five-axis-travel)
+
+Recall [Fixture](../screenshots/294-fixture.webp). Choose **Measure → Interference** and select **Locating sleeve** and **Forging 1** to see 0.02 mm radial clearance. The draw stud and two curved shoes retain the impeller. Recall [Linear drives](../screenshots/294-drive.webp) for the Z guides and quill.
 
 Recall **Work zone**, choose **Run Compound Motion** and pause. Choose **Cycle stops → 193°** for the upright approach. Advance to **221°** to see the A cradle tilt 16° and the C platter turn 85°. Jog Z up 10 mm and watch the tool-center coordinates change. **Reset** returns the machine to the changer. **Done** closes the preview.
 
@@ -454,3 +456,7 @@ Open **Assembly Drawing** to compare the spindle section C–C with the trunnion
 Recall **Operator** and open **Model → Compound Motion…** to try the selectors. In **Drive**, select **Direct** and **Half-nut**. Click **+1 turn**. The carriage travels 1.5 mm and the yellow Z readout changes from 185.00 to 183.50. Switch to **Turning** and scrub to 100% to see a stepped shaft with a 45 mm thread. Choose **Done** to restore the blank.
 
 [Operate the lathe](../../docs/toolroom.md)
+
+[Inspect the T16 toolholder](../screenshots/339-t16.png) · [Six-sheet machining packet](../drawings/339-t16-cartridge.pdf)
+
+Recall **T16**. Change `tool_shim` from 1 to 1.25 mm in Parameters. The shank, insert and three clamp screws rise 0.25 mm while the carrier stays fixed. Restore 1 mm before Turning. [Release and withdraw the cartridge](../../docs/toolroom.md).

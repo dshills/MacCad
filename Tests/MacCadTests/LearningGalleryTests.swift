@@ -21,7 +21,7 @@ final class LearningGalleryTests: XCTestCase {
 
     func testOfflineGalleryResourcesAndCombinedSearch() throws {
         let gallery = LearningGallery.shared
-        XCTAssertTrue(Set(1...353).isSubset(of: Set(gallery.examples.map(\.id))))
+        XCTAssertTrue(Set(1...354).isSubset(of: Set(gallery.examples.map(\.id))))
         XCTAssertEqual(Set(gallery.search("", tag: "3D printing").map(\.id)), Set(298...307))
         XCTAssertEqual(Set(gallery.search("", tag: "Toymaker").map(\.id)), Set(308...318))
         XCTAssertEqual(Set(gallery.search("", tag: "Inventor").map(\.id)), Set(319...325))
@@ -33,12 +33,12 @@ final class LearningGalleryTests: XCTestCase {
         XCTAssertEqual(gallery.search("Torricelli", difficulty: "advanced", collection: "machine-tools").map(\.id), [339])
         XCTAssertTrue(gallery.search("Torricelli", collection: "transport").isEmpty)
         XCTAssertEqual(gallery.search("", collection: "robotics").map(\.id), Array(340...346))
-        XCTAssertEqual(gallery.search("", collection: "factory").map(\.id), Array(347...353))
+        XCTAssertEqual(gallery.search("", collection: "factory").map(\.id), Array(347...354))
         XCTAssertEqual(gallery.search("volta robotics").map(\.id), [346])
         XCTAssertEqual(gallery.search("#339").map(\.id), [339])
         XCTAssertEqual(gallery.search("001").map(\.id), [1])
         XCTAssertEqual(gallery.search("metal lathe", collection: "machine-tools").map(\.id), [339])
-        XCTAssertEqual(gallery.search("CÁMERA Argento").map(\.id), [296])
+        XCTAssertEqual(Set(gallery.search("CÁMERA Argento").map(\.id)), [296,354])
         for item in gallery.examples {
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: gallery.thumbnailURL(item).path), item.fileName)
             XCTAssertFalse(try gallery.manifestData(item).isEmpty, item.fileName)

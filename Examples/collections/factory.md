@@ -2,7 +2,7 @@
 
 [All examples](../README.md) · [Digital Factory guide](../../docs/digital-factory.md)
 
-Open a copy, recall the named view and choose **Model → Digital Factory…**. **Done** restores the original stock.
+For 347–353, open a copy, recall the named view and choose **Model → Digital Factory…**. **Done** restores the original stock.
 
 ### 347 Three Jaw Centering Chuck
 
@@ -50,7 +50,7 @@ Run the study. Check all six probe readings, then reduce stock diameter to 59 mm
 
 [Open Argento Lens Barrel](../352%20Argento%20Lens%20Barrel.maccad) · **Counterspindle**
 
-Scrub from Face to Thread, then Finish. Compare the bored and grooved barrel with the original 60 mm billet.
+Step through **Sub clamp** and **Finish**. Look for 5.5 mm of jaw contact on the plain land between the groove and thread in **Study**.
 
 ### 353 Vettore Twin Spindle Turn Mill
 
@@ -58,4 +58,14 @@ Scrub from Face to Thread, then Finish. Compare the bored and grooved barrel wit
 
 [Open Vettore Twin Spindle Turn Mill](../353%20Vettore%20Twin%20Spindle%20Turn%20Mill.maccad) · **Vettore**
 
-Play the program. Pause after the bore, step through the transfer and compare the cycle with a serial schedule.
+Run **Study**. Disable **Tube inside diameter** in the stock draft and compare again. Bore loses its pilot opening. Restore the 46 mm inside diameter.
+
+### 354 Argento Close Focus Shade
+
+[![Argento with the machined shade](../thumbnails/354.jpg)](../screenshots/354-argento-close-focus-shade.png)
+
+[Open Argento Close Focus Shade](../354%20Argento%20Close%20Focus%20Shade.maccad) · [Axial fit](../screenshots/354-axial-fit.png) · [Part and setup sheets](../drawings/354-argento-shade.pdf) · [Vettore stock STL](../drawings/354-argento-shade.stl)
+
+Recall **Axial fit** and set `shade_lift` to 1 mm. In **Measure → Interference**, check **Shade barrel** against **Shade pilot**. The shoulder is clear and 5 mm of the pilot remains inside the bore. Change `pilot_diameter` from 47.90 to 47.80 mm. Radial clearance changes from 0.05 to 0.10 mm. Restore both original values, then run **Compound Motion**. The shade follows the focusing cell through 6 mm of travel.
+
+The editable camera represents the thread with annular grooves. The stock STL carries the helix. [Follow the part from turning through inspection](../../docs/digital-factory.md#make-the-argento-shade).
