@@ -67,6 +67,17 @@ extension FactoryProgram {
                   _ available: Double? = nil, _ needed: Double? = nil) {
             issues.append(.init(index:i,code:code,message:message,correction:correction,availableMM:available,neededMM:needed))
         }
+        if let limit = blank.minimumWallMM {
+            if let wall = try? blank.thinnestWall(operations.compactMap(\.cut)) {
+                if wall < limit-1e-7 {
+                    flag(nil,"thinWall","The thinnest radial wall including thread roots is below the limit.",
+                         "Reduce the bore or increase the outside diameter at the limiting land.",wall,limit)
+                }
+            } else {
+                flag(nil,"wallUnverified","No complete turned hollow profile to measure.",
+                     "Check the bore and review milling or drilling separately.")
+            }
+        }
         if let finishedSize {
             for (j,axis) in ["X","Y","Z"].enumerated() {
                 let needed = finishedSize[j] + (j == 2 ? 1 : 2) * (allowance ?? 0)

@@ -302,6 +302,7 @@ struct FactoryEditor: View {
             }
             if let diameter = job.blank.diameter {
                 optional("Tube inside diameter", $job.blank.insideDiameter, diameter * 0.75)
+                optional("Minimum turned wall", $job.blank.minimumWallMM, 1)
             }
             vector("Base center",$job.origin); vector("Spindle Z",$job.axis); vector("Radial X",$job.radial)
             Divider()

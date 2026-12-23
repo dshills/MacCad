@@ -30,6 +30,7 @@ struct FactoryPanel: View {
                     Button { study(state) } label: { Label("Study",systemImage:"checkmark.seal") }
                     Menu {
                         Button("Sweep all moving solids") { check(state) }
+                        Button("Check remaining stock here") { stockCheck(state) }
                         Button("Check current pose") { check(state,pose:true) }
                         Button("Review contacts and allowances…") { edit(.contacts) }
                         Divider()
@@ -120,6 +121,29 @@ struct FactoryPanel: View {
 
     private func name(_ id: CADID) -> String {
         document.part.package.manifest.bodies.first { $0.id == id }?.name ?? id.description
+    }
+
+    private func stockCheck(_ s: FactorySession) {
+        document.changeFactory { $0.comparison = nil; $0.message = "Rebuilding remaining stock…" }
+        let token = document.factorySession?.token
+        let bodies = document.part.assembledBodies, geometry = document.geometry
+        Task {
+            do {
+                let result = try await Task.detached {
+                    try await s.program.stockContacts(s.schedule,bodies:bodies,selected:[],from:s.seconds,
+                        to:s.seconds,samples:1,clearance:0,using:geometry)
+                }.value
+                guard document.factorySession?.token == token else { return }
+                let names = result.hits.sorted { $0.overlapMM3 > $1.overlapMM3 }.prefix(4)
+                    .map { name($0.body) }.joined(separator:", ")
+                let collisions = result.hits.filter { $0.overlapMM3 > 1e-7 }.count
+                let suffix = result.threadedEnvelope ? " · Threads at crest diameter" : ""
+                let summary = "Remaining stock · \(result.hits.count) contacts including \(collisions) overlaps\(suffix)"
+                document.changeFactory { $0.message = names.isEmpty ? summary : summary + " · " + names }
+            } catch {
+                if document.factorySession?.token == token { document.changeFactory { $0.message = error.localizedDescription } }
+            }
+        }
     }
 
     private func study(_ s: FactorySession) {

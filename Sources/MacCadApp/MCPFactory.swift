@@ -6,7 +6,7 @@ extension MacCadMCP {
     static let factoryTool: Tool = {
         let bodyPair = modelingObject(["first":string,"second":string],requiring:["first","second"])
         let pairs = array(bodyPair,max:2048)
-        let stock = modelingObject(["diameter":number,"insideDiameter":number,"width":number,"depth":number,"length":number],requiring:["length"])
+        let stock = modelingObject(["diameter":number,"insideDiameter":number,"minimumWallMM":number,"width":number,"depth":number,"length":number],requiring:["length"])
         let grip = modelingObject(["kind":choice(FactoryProgram.Fixture.Kind.self),"slides":array(integer,min:2,max:3),
                                    "opening":number,"engagement":number,"minimumGrip":number],
                                   requiring:["kind","slides","opening","engagement","minimumGrip"])
@@ -27,7 +27,7 @@ extension MacCadMCP {
                                     "contacts":pairs],requiring:["body","blank","origin","axis","radial","operations"])
         return tool("factory","""
         Digital Factory in mm and seconds. Inspect detail:true returns the program. Save/clear edit it, preview:true validates.
-        Set blank.insideDiameter for tube stock. Local stock is centered in XY starting at Z=0. Set axis to world Z direction of the blank and radial to its X.
+        Set blank.insideDiameter for tube stock and blank.minimumWallMM for the finished hollow turned wall including thread roots. Local stock is centered in XY starting at Z=0. Set axis to world Z direction of the blank and radial to its X.
         Cut coordinates are [radius,0,z] for lathe passes, XYZ tip for flat mills and drills. Probe by ray with nominal distance.
         Motion is a zero-based Robot Cell step. Parallel operations share a start and require independent stations and axes.
         Fixture slide indices are zero-based. Clamp closes or releases the jaws. Wait for or emit named signals.
@@ -37,12 +37,14 @@ extension MacCadMCP {
         Study a supplied or saved setup for grip, timing, DFM and inspection. Compare up to 12 complete programs by goal.
         Contacts lists posed solid contacts. Collision checks the full motion or explicit pairs/selection, including hidden bodies,
         excluding supplied allowed contacts and using authored uncut solids. Empty allowed overrides saved contact allowances.
+        stockContacts rebuilds remaining material at seconds or from/to with 2–65 samples and optional selected hardware.
+        Reports sampled contact, including intentional contact, independent of saved allowances. Thread crests bound the thread.
         Seek seconds, play at speed, pause, signal replacement inputs, close, or export current stock-local binary STL to path.
         Only save and clear change the document. No controller output. All actions require the current revision.
-        """,["action":choice(["inspect","save","clear","study","compare","contacts","collision","seek","signal","play","pause","close","export"]),
+        """,["action":choice(["inspect","save","clear","study","compare","contacts","collision","stockContacts","seek","signal","play","pause","close","export"]),
              "revision":integer,"detail":boolean,"setup":setup,"preview":boolean,"candidates":array(setup,min:1,max:12),
              "goal":choice(FactoryProgram.Goal.self),"resolution":intRange(12...256),"seconds":number,"signals":array(string,max:256),
-             "speed":range(0.1...4),"selected":uniqueStrings,"pairs":pairs,"allowed":pairs,"from":number,"to":number,
+             "samples":intRange(2...65),"speed":range(0.1...4),"selected":uniqueStrings,"pairs":pairs,"allowed":pairs,"from":number,"to":number,
              "budget":intRange(1...65536),"clearanceMM":number,"path":string,"overwrite":boolean],requiring:["action","revision"])
     }()
 
@@ -54,6 +56,7 @@ extension MacCadMCP {
         let fields: [String:[String]] = [
             "inspect":["detail"],"save":["setup","preview"],"clear":["preview"],"study":["setup","resolution"],
             "compare":["candidates","goal","resolution"],"contacts":common+["seconds"],"collision":common+["pairs","from","to"],
+            "stockContacts":["setup","selected","clearanceMM","seconds","from","to","samples"],
             "seek":["seconds","signals","resolution"],"signal":["signals"],"play":["speed","signals"],
             "pause":[],"close":[],"export":["path","overwrite"]]
         guard let allowedKeys = fields[action] else { throw MCPFailure("Unknown factory action.") }
@@ -113,6 +116,25 @@ extension MacCadMCP {
             }.value
             try current()
             result["study"] = try json(report); result["acceptable"] = report.acceptable
+            return result
+        }
+        if action == "stockContacts" {
+            let moment: Double? = try args.optional("seconds")
+            let start: Double? = try args.optional("from"), end: Double? = try args.optional("to")
+            let count: Int? = try args.optional("samples")
+            guard (moment != nil && start == nil && end == nil && count == nil) ||
+                    (moment == nil && start != nil && end != nil && count != nil) else {
+                throw MCPFailure("Choose seconds or provide from, to and samples together.")
+            }
+            let ids: [CADID] = try args.optional("selected") ?? []
+            let gap: Double = try args.optional("clearanceMM") ?? 0
+            let report = try await Task.detached(priority:.userInitiated) {
+                try await program.stockContacts(schedule,bodies:bodies,selected:Set(ids),
+                    from:moment ?? start!,to:moment ?? end!,samples:count ?? 1,clearance:gap,using:geometry)
+            }.value
+            try current()
+            result["stockContacts"] = try json(report)
+            result["scope"] = "Sampled remaining stock, including intended contacts. Full thread crests. Check between poses separately."
             return result
         }
         if action == "contacts" || action == "collision" {

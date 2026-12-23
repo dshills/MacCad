@@ -1,3 +1,4 @@
+import MacCadSketch
 import Foundation
 import simd
 
@@ -40,6 +41,20 @@ public struct FactoryStock: Codable, Equatable, Sendable {
     }
 
     public var diameter, insideDiameter, width, depth: Double?
+    public var minimumWallMM: Double?
+
+    /// MOD-111. The profile is linear between stations, so a minimum lies at
+    /// an endpoint. At threads use the full root depth as a lower bound.
+    public func thinnestWall(_ cuts: [Cut]) throws -> Double? {
+        guard diameter != nil, !cuts.contains(where: { $0.kind == .mill || $0.kind == .drill }) else { return nil }
+        try validate()
+        for cut in cuts { try validate(cut) }
+        return try sections(cuts).compactMap { band -> Double? in
+            guard max(band.inner.x,band.inner.y) > 0 else { return nil }
+            let wall = band.outer - band.inner
+            return min(wall.x,wall.y) - (band.thread?.depth ?? 0)
+        }.min()
+    }
     public var length: Double
     public init(diameter: Double, length: Double, insideDiameter: Double? = nil) {
         self.insideDiameter = insideDiameter
@@ -59,6 +74,9 @@ public struct FactoryStock: Codable, Equatable, Sendable {
 
     public func validate() throws {
         let size = 0.01...100_000.0
+        if let limit = minimumWallMM, diameter == nil || !size.contains(limit) {
+            throw ModelInputError("Choose a round blank and a minimum wall of 0.01 to 100,000 mm.")
+        }
         if let bore = insideDiameter {
             guard let diameter, size.contains(bore), bore < diameter else {
                 throw ModelInputError("Use an inside diameter smaller than the round stock diameter.")
@@ -631,5 +649,146 @@ extension FactoryStock {
             } else { result.append((b.a,b.b,b.outer.x)) }
         }
         return result
+    }
+}
+
+extension FactoryStock {
+    // MOD-111/112. Use the same meridian breakpoints as playback. A full
+    // crest is conservative at a thread, while the root controls minimum wall.
+    fileprivate func sections(_ cuts: [Cut]) throws -> [Band] {
+        guard let diameter else { return [] }
+        var axial = cuts.filter { $0.kind != .mill && $0.kind != .drill }
+        if let id = insideDiameter {
+            axial.append(.init(kind:.bore,start:[id/2,0,length],end:[id/2,0,0]))
+        }
+        return try Self.bands(diameter/2,length,axial)
+    }
+
+    func remainingSolids(_ cuts: [Cut], frame: SketchFrame, geometry: GeometryService) async throws -> [Solid] {
+        var result = [Solid]()
+        if let w = width, let d = depth {
+            let corners: [Point2] = [[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]]
+            let edges = corners.indices.map { SketchEntity(.line(corners[$0],corners[($0+1)%4])) }
+            result = try await geometry.extrude(.init(entities:edges),frame:frame,distance:length).map(\.solid)
+        } else {
+            let sectionFrame = SketchFrame(origin:frame.origin,xDirection:frame.xDirection,yDirection:frame.normal)
+            for band in try sections(cuts) {
+                try Task.checkCancellation()
+                let p: [Point2] = [[band.inner.x,band.a],[band.outer.x,band.a],
+                                   [band.outer.y,band.b],[band.inner.y,band.b]]
+                let edges = p.indices.compactMap { i -> SketchEntity? in
+                    let q = p[(i+1)%4]
+                    return p[i] == q ? nil : SketchEntity(.line(p[i],q))
+                }
+                let solids = try await geometry.revolve(.init(entities:edges),frame:sectionFrame,axis:(.zero,[0,length]),
+                                                        angle:2 * .pi,mode:.newBody,outputs:[])
+                guard solids.count == 1 else { throw ModelInputError("Could not reconstruct the turned section.") }
+                result.append(solids[0].solid)
+            }
+        }
+        for c in cuts where (c.kind == .mill || c.kind == .drill) && c.end.z < length {
+            let a = Point2(c.start.x,c.start.y), b = Point2(c.end.x,c.end.y)
+            let r = c.radius
+            let edges: [SketchEntity]
+            if a == b {
+                edges = [SketchEntity(.circle(center:a,radius:r))]
+            } else {
+                let angle = atan2(b.y-a.y,b.x-a.x) - Double.pi/2
+                let n = Point2(cos(angle),sin(angle))*r
+                edges = [SketchEntity(.line(a+n,b+n)),SketchEntity(.arc(center:b,radius:r,startAngle:angle,sweep:.pi)),
+                         SketchEntity(.line(b-n,a-n)),SketchEntity(.arc(center:a,radius:r,startAngle:angle + .pi,sweep:.pi))]
+            }
+            let tool = try await geometry.extrude(.init(entities:edges),frame:frame,start:c.end.z,
+                                                  distance:length-c.end.z+1)
+            guard tool.count == 1 else { throw ModelInputError("Could not construct the milling envelope.") }
+            var kept = [Solid]()
+            for solid in result {
+                try Task.checkCancellation()
+                let overlap = try await geometry.clearance(between:solid,and:tool[0].solid,includeOverlapMesh:false)
+                if overlap.overlapVolume <= 1e-9 { kept.append(solid); continue }
+                let volume = try await geometry.properties(of:solid).volume
+                if volume-overlap.overlapVolume > 1e-9 {
+                    kept.append(try await geometry.cut(solid,with:[tool[0].solid]))
+                }
+            }
+            result = kept
+        }
+        return result
+    }
+}
+
+extension FactoryProgram {
+    public struct StockCheck: Encodable, Sendable {
+        public struct Hit: Encodable, Sendable {
+            public let body: CADID
+            public let seconds, distanceMM, overlapMM3: Double
+        }
+        public var hits = [Hit]()
+        public var poses = 0, probes = 0
+        public var threadedEnvelope = false
+        public var sampledSeconds = [Double]()
+    }
+
+    /// Each requested pose is rebuilt independently. No raw-blank allowances.
+    public func stockContacts(_ schedule: Schedule, bodies: [EvaluatedBody], selected: Set<CADID>,
+                              from: Double, to: Double, samples: Int, clearance: Double,
+                              using geometry: GeometryService) async throws -> StockCheck {
+        guard (0...schedule.seconds+1e-8).contains(from), to >= from, to <= schedule.seconds+1e-8,
+              (1...65).contains(samples), (from == to) == (samples == 1), (0...1000).contains(clearance),
+              !selected.contains(body), selected.isSubset(of:Set(bodies.map(\.id))) else {
+            throw ModelInputError("Pick other active bodies and a cycle time, or a range with 2–65 samples.")
+        }
+        let targets = bodies.filter { $0.id != body && (selected.isEmpty || selected.contains($0.id)) }
+        guard !targets.isEmpty else { throw ModelInputError("Choose hardware to compare with the stock.") }
+        let machine = schedule.machine
+        let groups = machine.links + machine.slides.map(\.bodies) + machine.loads.map(\.bodies)
+        var owners = [CADID:Int]()
+        for (i,group) in groups.enumerated() { for id in group { owners[id] = i } }
+        var report = StockCheck()
+        let center = origin + basis.columns.2 * (blank.length/2)
+        let radius = simd_length(dimensions)/2 + clearance + 1e-6
+        for index in 0..<samples {
+            try Task.checkCancellation()
+            let time = index == samples-1 ? to : from + (to-from)*Double(index)/Double(samples-1)
+            let timing = try fractions(schedule,at:time)
+            let frame = try machine.frame(at:min(time,schedule.seconds))
+            guard frame.seconds >= time-1e-7 else { throw ModelInputError("The machine is waiting for an input.") }
+            let poses = frame.transforms + frame.workpieces
+            func pose(_ id: CADID) -> AssemblyRigidPose {
+                owners[id].map { poses[$0] } ?? .identity
+            }
+            let work = pose(body)
+            let plane = SketchFrame(origin:work.point(origin),xDirection:work.rotation.act(basis.columns.0),
+                                    yDirection:work.rotation.act(basis.columns.1))
+            let cuts = operations.indices.compactMap { i -> FactoryStock.Cut? in
+                guard var c = operations[i].cut, timing[i] > 0 else { return nil }
+                c.end = c.tip(at:timing[i])
+                return c
+            }
+            if cuts.contains(where:{ $0.kind == .thread }) { report.threadedEnvelope = true }
+            let stock = try await blank.remainingSolids(cuts,frame:plane,geometry:geometry)
+            report.sampledSeconds.append(time)
+            report.poses += 1
+            for target in targets {
+                let box = target.scene.properties, p = pose(target.id)
+                let local = p.inverse.point(work.point(center))
+                if simd_distance(local,simd_clamp(local,box.minimum,box.maximum)) > radius { continue }
+                try Task.checkCancellation()
+                let raw = target.scene.solid
+                let part = p.isIdentity ? raw : try await geometry.transform(raw,by:p.editableTransform)
+                var gap = Double.infinity, overlap = 0.0
+                for band in stock {
+                    guard report.probes < 16384 else { throw ModelInputError("Narrow the hardware selection or reduce the sample count.") }
+                    let hit = try await geometry.clearance(between:part,and:band,includeOverlapMesh:false)
+                    gap = min(gap,hit.distance)
+                    overlap += hit.overlapVolume
+                    report.probes += 1
+                }
+                if gap <= clearance+1e-6 || overlap > 1e-7 {
+                    report.hits.append(.init(body:target.id,seconds:time,distanceMM:gap,overlapMM3:overlap))
+                }
+            }
+        }
+        return report
     }
 }

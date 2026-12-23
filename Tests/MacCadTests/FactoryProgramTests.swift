@@ -13,6 +13,19 @@ final class FactoryProgramTests: XCTestCase {
                       .init(name:"Right",bodies:[right],parent:nil,axis:[-1,0,0],lower:0,upper:20)],
               steps:[.init(name:"Move",seconds:2,values:[20],slides:[0,0])])
     }
+    // MOD-111. A crest-only check misses this failure.
+    func testThreadRootWallBudget() throws {
+        var job = Job(body:blank,blank:.init(diameter:10,length:20,insideDiameter:7),origin:.zero,
+                      operations:[.init(name:"Thread",station:"Turn",seconds:3,
+                                        cut:.init(kind:.thread,start:[5,0,1],end:[5,0,16],pitch:1,depth:0.6))])
+        job.blank.minimumWallMM = 1
+        let schedule = try job.schedule(cell:nil,members:ids)
+        let failure = try XCTUnwrap(job.issues(schedule).first { $0.code == "thinWall" })
+        XCTAssertEqual(try XCTUnwrap(failure.availableMM),0.9,accuracy:1e-8)
+        job.blank.minimumWallMM = 0.9
+        XCTAssertFalse(job.issues(schedule).contains { $0.code == "thinWall" })
+    }
+
     var vise: Job {
         .init(body:blank,blank:.init(width:60,depth:40,length:25),origin:.zero,
               fixture:.init(kind:.viseX,slides:[0,1],opening:80,engagement:8,minimumGrip:6),

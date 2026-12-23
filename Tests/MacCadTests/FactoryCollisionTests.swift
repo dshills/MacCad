@@ -162,3 +162,31 @@ extension FactoryCollisionTests {
         XCTAssertEqual(beforeDatum.status,.contact)
     }
 }
+
+extension FactoryCollisionTests {
+    // MOD-112. An intentionally exempt rigid pair must still be checked
+    // against the changing material. Rewind restores the interference.
+    func testRemainingStockTracksTheActualCut() async throws {
+        let blank = try await cube(.zero), obstacle = try await cube([3,-0.5,1])
+        let bodies = [blank,obstacle]
+        let lathe = FactoryStock.Cut(kind:.turn,start:[2,0,5],end:[2,0,0])
+        let mill = FactoryStock.Cut(kind:.mill,start:[1,0,0],end:[5,0,0],radius:1.2)
+        for (stock,cut) in [(FactoryStock(diameter:10,length:5),lathe),
+                            (FactoryStock(width:10,depth:10,length:5),mill)] {
+            var op = FactoryProgram.Operation(name:"Pass",station:"S",seconds:1)
+            op.cut = cut
+            let job = FactoryProgram(body:blank.id,blank:stock,origin:.zero,operations:[op],
+                                     contacts:[.init(first:blank.id,second:obstacle.id)])
+            let schedule = try job.schedule(cell:nil,members:Set(bodies.map(\.id)))
+            let result = try await job.stockContacts(schedule,bodies:bodies,selected:[obstacle.id],
+                                                     from:0,to:1,samples:3,clearance:0,using:g)
+            XCTAssertEqual(result.poses,3)
+            XCTAssertEqual(result.hits.first?.seconds,0)
+            XCTAssertEqual(try XCTUnwrap(result.hits.first?.overlapMM3),1,accuracy:1e-5)
+            XCTAssertFalse(result.hits.contains { $0.seconds == 1 })
+            let repeatStart = try await job.stockContacts(schedule,bodies:bodies,selected:[],
+                                                         from:0,to:0,samples:1,clearance:0,using:g)
+            XCTAssertEqual(repeatStart.hits.first?.body,obstacle.id)
+        }
+    }
+}
