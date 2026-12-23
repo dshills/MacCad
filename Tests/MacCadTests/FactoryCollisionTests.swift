@@ -164,6 +164,50 @@ extension FactoryCollisionTests {
 }
 
 extension FactoryCollisionTests {
+    // MOD-110. The pad is checked halfway through a parallel two-second pass.
+    func testGripUsesPartialCutAtStationStop() async throws {
+        let stock = try await cube(.zero), pad = try await cube([2,-0.5,0])
+        let bodies = [stock,pad]
+        var seat = FactoryProgram.Operation(name:"Check pad",station:"Fixture",seconds:1,parallel:true)
+        seat.interfaces = [.init(kind:.grip,first:pad.id,normal:[1,0,0],engagement:0.9)]
+        for reverse in [false,true] {
+            let pass = FactoryProgram.Operation(name:"Turn",station:"Lathe",seconds:2,
+                cut:.init(kind:.turn,start:[1,0,reverse ? 2 : 0],end:[1,0,reverse ? 0 : 2]),
+                tool:.init(name:"Insert",reach:3,diameter:1))
+            let job = FactoryProgram(body:stock.id,blank:.init(diameter:4,length:2),origin:.zero,operations:[pass,seat])
+            let schedule = try job.schedule(cell:nil,members:Set(bodies.map(\.id)))
+            let report = try await job.measuredStudy(schedule,bodies:bodies,using:g)
+            XCTAssertEqual(report.acceptable,reverse)
+            XCTAssertEqual(report.connections.first?.engagementMM, reverse ? 1 : 0)
+        }
+    }
+
+    // MOD-112. A repeated pose still contributes a hit at every requested time.
+    func testStockContactReuseStopsWhenHardwareMoves() async throws {
+        let stock = try await cube(.zero), pad = try await cube([1,-0.5,0])
+        let job = FactoryProgram(body:stock.id,blank:.init(diameter:6,length:2),origin:.zero,
+            operations:[.init(name:"Hold",station:"Fixture",seconds:1),
+                        .init(name:"Withdraw",station:"Fixture",seconds:1,motion:0)])
+        let schedule = try job.schedule(cell:rail(pad),members:[stock.id,pad.id])
+        let result = try await job.stockContacts(schedule,bodies:[stock,pad],selected:[],
+                                                from:0,to:2,samples:5,clearance:0,using:g)
+        XCTAssertEqual(result.sampledSeconds,[0,0.5,1,1.5,2])
+        XCTAssertEqual(result.hits.map(\.seconds),[0,0.5,1])
+        XCTAssertEqual(result.probes,1)
+    }
+
+    // MOD-112. A part inside a rotated tube can be clear but within the requested gap.
+    func testStockGapInsideRotatedBore() async throws {
+        let stock = try await cube(.zero), insert = try await cube([12,0,0])
+        let job = FactoryProgram(body:stock.id,blank:.init(diameter:6,length:5,insideDiameter:4),
+            origin:[10,0,0],axis:[1,0,0],radial:[0,1,0],operations:[.init(name:"Hold",station:"Fixture",seconds:1)])
+        let schedule = try job.schedule(cell:nil,members:[stock.id,insert.id])
+        let gap = 2 - sqrt(2.0)
+        let result = try await job.stockContacts(schedule,bodies:[stock,insert],selected:[insert.id],
+                                                from:0,to:0,samples:1,clearance:gap,using:g)
+        XCTAssertEqual(try XCTUnwrap(result.hits.first?.distanceMM),gap,accuracy:1e-6)
+    }
+
     // MOD-112. An intentionally exempt rigid pair must still be checked
     // against the changing material. Rewind restores the interference.
     func testRemainingStockTracksTheActualCut() async throws {

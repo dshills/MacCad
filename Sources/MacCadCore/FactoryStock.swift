@@ -124,6 +124,41 @@ public struct FactoryStock: Codable, Equatable, Sendable {
         }
     }
 
+    /// MOD-107. A vertical cutter sweeps a disk along its XY centerline.
+    /// Merely touching the outside or staying inside a pilot removes nothing.
+    func intersectsCutter(_ cut: Cut) -> Bool {
+        guard cut.end.z < length else { return false }
+        let a = Point2(cut.start.x,cut.start.y), b = Point2(cut.end.x,cut.end.y)
+        let step = b-a, squared = simd_length_squared(step)
+        func distance(to p: Point2) -> Double {
+            let t = squared == 0 ? 0 : min(1,max(0,simd_dot(p-a,step)/squared))
+            return simd_distance(a+t*step,p)
+        }
+        if let diameter {
+            return distance(to:.zero) < diameter/2 + cut.radius &&
+                max(simd_length(a),simd_length(b)) + cut.radius > (insideDiameter ?? 0)/2
+        }
+        guard let width, let depth else { return false }
+        let half = Point2(width/2,depth/2)
+        // The nearest pair is at a tool endpoint or a box corner unless
+        // the centerline crosses the box. Clip that case to both slabs.
+        for p in [a,b] where simd_distance(p,simd_clamp(p,-half,half)) < cut.radius { return true }
+        if [half,-half,Point2(half.x,-half.y),Point2(-half.x,half.y)].contains(where: {
+            distance(to:$0) < cut.radius
+        }) { return true }
+        var start = 0.0, end = 1.0
+        for j in 0...1 {
+            if step[j] == 0 {
+                if abs(a[j]) > half[j] { return false }
+                continue
+            }
+            let t = (-half[j]-a[j])/step[j], u = (half[j]-a[j])/step[j]
+            start = max(start,min(t,u))
+            end = min(end,max(t,u))
+        }
+        return start <= end
+    }
+
     public struct Vertex: Equatable, Sendable {
         public let position, normal: Point
     }
@@ -664,15 +699,23 @@ extension FactoryStock {
         return try Self.bands(diameter/2,length,axial)
     }
 
-    func remainingSolids(_ cuts: [Cut], frame: SketchFrame, geometry: GeometryService) async throws -> [Solid] {
-        var result = [Solid]()
+    fileprivate struct Region {
+        var solid: Solid
+        let bottom, top: Double
+        let outer, inner: Double
+    }
+
+    fileprivate func remainingSolids(_ cuts: [Cut], bands: [Band], frame: SketchFrame, geometry: GeometryService) async throws -> [Region] {
+        var result = [Region]()
         if let w = width, let d = depth {
             let corners: [Point2] = [[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]]
             let edges = corners.indices.map { SketchEntity(.line(corners[$0],corners[($0+1)%4])) }
-            result = try await geometry.extrude(.init(entities:edges),frame:frame,distance:length).map(\.solid)
+            result = try await geometry.extrude(.init(entities:edges),frame:frame,distance:length).map {
+                Region(solid:$0.solid,bottom:0,top:length,outer:simd_length(Point2(w,d))/2,inner:0)
+            }
         } else {
             let sectionFrame = SketchFrame(origin:frame.origin,xDirection:frame.xDirection,yDirection:frame.normal)
-            for band in try sections(cuts) {
+            for band in bands {
                 try Task.checkCancellation()
                 let p: [Point2] = [[band.inner.x,band.a],[band.outer.x,band.a],
                                    [band.outer.y,band.b],[band.inner.y,band.b]]
@@ -683,7 +726,8 @@ extension FactoryStock {
                 let solids = try await geometry.revolve(.init(entities:edges),frame:sectionFrame,axis:(.zero,[0,length]),
                                                         angle:2 * .pi,mode:.newBody,outputs:[])
                 guard solids.count == 1 else { throw ModelInputError("Could not reconstruct the turned section.") }
-                result.append(solids[0].solid)
+                result.append(Region(solid:solids[0].solid,bottom:band.a,top:band.b,
+                                     outer:band.outer.max(),inner:band.inner.min()))
             }
         }
         for c in cuts where (c.kind == .mill || c.kind == .drill) && c.end.z < length {
@@ -701,14 +745,16 @@ extension FactoryStock {
             let tool = try await geometry.extrude(.init(entities:edges),frame:frame,start:c.end.z,
                                                   distance:length-c.end.z+1)
             guard tool.count == 1 else { throw ModelInputError("Could not construct the milling envelope.") }
-            var kept = [Solid]()
-            for solid in result {
+            var kept = [Region]()
+            for var region in result {
                 try Task.checkCancellation()
+                let solid = region.solid
                 let overlap = try await geometry.clearance(between:solid,and:tool[0].solid,includeOverlapMesh:false)
-                if overlap.overlapVolume <= 1e-9 { kept.append(solid); continue }
+                if overlap.overlapVolume <= 1e-9 { kept.append(region); continue }
                 let volume = try await geometry.properties(of:solid).volume
                 if volume-overlap.overlapVolume > 1e-9 {
-                    kept.append(try await geometry.cut(solid,with:[tool[0].solid]))
+                    region.solid = try await geometry.cut(solid,with:[tool[0].solid])
+                    kept.append(region)
                 }
             }
             result = kept
@@ -729,7 +775,8 @@ extension FactoryProgram {
         public var sampledSeconds = [Double]()
     }
 
-    /// Each requested pose is rebuilt independently. No raw-blank allowances.
+    /// Reuse only identical stock and hardware poses within this request.
+    /// Raw-blank contact allowances never apply to remaining material.
     public func stockContacts(_ schedule: Schedule, bodies: [EvaluatedBody], selected: Set<CADID>,
                               from: Double, to: Double, samples: Int, clearance: Double,
                               using geometry: GeometryService) async throws -> StockCheck {
@@ -745,12 +792,16 @@ extension FactoryProgram {
         var owners = [CADID:Int]()
         for (i,group) in groups.enumerated() { for id in group { owners[id] = i } }
         var report = StockCheck()
-        let center = origin + basis.columns.2 * (blank.length/2)
-        let radius = simd_length(dimensions)/2 + clearance + 1e-6
+        let axes = basis, margin = clearance + 1e-6
+        let center = origin + axes.columns.2 * (blank.length/2)
+        let radius = simd_length(dimensions)/2 + margin
+        var previous: (work: AssemblyRigidPose, cuts: [FactoryStock.Cut])?
+        var stock: [FactoryStock.Region]?
+        var checked = [CADID:(pose:AssemblyRigidPose,gap:Double,overlap:Double)]()
         for index in 0..<samples {
             try Task.checkCancellation()
             let time = index == samples-1 ? to : from + (to-from)*Double(index)/Double(samples-1)
-            let timing = try fractions(schedule,at:time)
+            let cuts = try activeCuts(schedule,at:time)
             let frame = try machine.frame(at:min(time,schedule.seconds))
             guard frame.seconds >= time-1e-7 else { throw ModelInputError("The machine is waiting for an input.") }
             let poses = frame.transforms + frame.workpieces
@@ -758,34 +809,57 @@ extension FactoryProgram {
                 owners[id].map { poses[$0] } ?? .identity
             }
             let work = pose(body)
-            let plane = SketchFrame(origin:work.point(origin),xDirection:work.rotation.act(basis.columns.0),
-                                    yDirection:work.rotation.act(basis.columns.1))
-            let cuts = operations.indices.compactMap { i -> FactoryStock.Cut? in
-                guard var c = operations[i].cut, timing[i] > 0 else { return nil }
-                c.end = c.tip(at:timing[i])
-                return c
+            if previous?.work.exactlyMatches(work) != true || previous?.cuts != cuts {
+                previous = (work,cuts)
+                stock = nil
+                checked.removeAll(keepingCapacity:true)
             }
             if cuts.contains(where:{ $0.kind == .thread }) { report.threadedEnvelope = true }
-            let stock = try await blank.remainingSolids(cuts,frame:plane,geometry:geometry)
+            // Validate the profile even if all hardware is outside the blank.
+            let bands = stock == nil ? try blank.sections(cuts) : []
+            let worldCenter = work.point(center)
+            let plane = SketchFrame(origin:work.point(origin),xDirection:work.rotation.act(axes.columns.0),
+                                    yDirection:work.rotation.act(axes.columns.1))
+            let toStock = simd_double3x3(plane.xDirection,plane.yDirection,plane.normal).transpose
             report.sampledSeconds.append(time)
             report.poses += 1
             for target in targets {
                 let box = target.scene.properties, p = pose(target.id)
-                let local = p.inverse.point(work.point(center))
+                let local = p.inverse.point(worldCenter)
                 if simd_distance(local,simd_clamp(local,box.minimum,box.maximum)) > radius { continue }
                 try Task.checkCancellation()
-                let raw = target.scene.solid
-                let part = p.isIdentity ? raw : try await geometry.transform(raw,by:p.editableTransform)
-                var gap = Double.infinity, overlap = 0.0
-                for band in stock {
-                    guard report.probes < 16384 else { throw ModelInputError("Narrow the hardware selection or reduce the sample count.") }
-                    let hit = try await geometry.clearance(between:part,and:band,includeOverlapMesh:false)
-                    gap = min(gap,hit.distance)
-                    overlap += hit.overlapVolume
-                    report.probes += 1
+                if checked[target.id]?.pose.exactlyMatches(p) != true {
+                    // Project the whole target box into spindle space. Turning,
+                    // milling and drilling can only shrink these band envelopes.
+                    let c = toStock * (p.point((box.minimum+box.maximum)/2) - plane.origin)
+                    let half = (box.maximum-box.minimum)/2
+                    let m = (toStock * simd_double3x3(p.rotation)).columns
+                    let extent = simd_abs(m.0)*half.x + simd_abs(m.1)*half.y + simd_abs(m.2)*half.z
+                    let xy = Point2(abs(c.x),abs(c.y)), h = Point2(extent.x,extent.y)
+                    let near = simd_length(simd_max(.zero,xy-h)) - margin
+                    let far = simd_length(xy+h) + margin
+                    if stock == nil {
+                        stock = try await blank.remainingSolids(cuts,bands:bands,frame:plane,geometry:geometry)
+                    }
+                    let candidates = (stock ?? []).filter { band in
+                        c.z+extent.z+margin >= band.bottom && c.z-extent.z-margin <= band.top &&
+                            near <= band.outer && far >= band.inner
+                    }
+                    guard !candidates.isEmpty else { continue }
+                    let raw = target.scene.solid
+                    let part = p.isIdentity ? raw : try await geometry.transform(raw,by:p.editableTransform)
+                    var gap = Double.infinity, overlap = 0.0
+                    for band in candidates {
+                        guard report.probes < 16384 else { throw ModelInputError("Narrow the hardware selection or reduce the sample count.") }
+                        let hit = try await geometry.clearance(between:part,and:band.solid,includeOverlapMesh:false)
+                        gap = min(gap,hit.distance)
+                        overlap += hit.overlapVolume
+                        report.probes += 1
+                    }
+                    checked[target.id] = (p,gap,overlap)
                 }
-                if gap <= clearance+1e-6 || overlap > 1e-7 {
-                    report.hits.append(.init(body:target.id,seconds:time,distanceMM:gap,overlapMM3:overlap))
+                if let hit = checked[target.id], hit.gap <= margin || hit.overlap > 1e-7 {
+                    report.hits.append(.init(body:target.id,seconds:time,distanceMM:hit.gap,overlapMM3:hit.overlap))
                 }
             }
         }

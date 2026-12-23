@@ -25,6 +25,15 @@ extension FactoryProgram {
         }
     }
 
+    func activeCuts(_ schedule: Schedule, at seconds: Double) throws -> [FactoryStock.Cut] {
+        let timing = try fractions(schedule,at:seconds)
+        return operations.indices.compactMap { i in
+            guard var cut = operations[i].cut, timing[i] > 0 else { return nil }
+            cut.end = cut.tip(at:timing[i])
+            return cut
+        }
+    }
+
     public func material(_ schedule: Schedule, at seconds: Double, resolution: Int, mesh: Bool = true) throws -> FactoryStock.Result {
         let timing = try fractions(schedule, at:seconds)
         let indices = operations.indices.filter { operations[$0].cut != nil }
@@ -103,13 +112,8 @@ extension FactoryProgram {
             if radial && (min(c.start.x,c.end.x) > workRadius || z > blank.length || max(c.start.z,c.end.z) < 0) {
                 flag(i,"miss","The cut misses the blank.","Move the cutting edge into the available stock.")
             }
-            if milling {
-                let outside = (0...1).contains { j in
-                    min(c.start[j],c.end[j])-c.radius > dimensions[j]/2 || max(c.start[j],c.end[j])+c.radius < -dimensions[j]/2
-                }
-                if outside || z >= blank.length {
-                    flag(i,"miss","The cutter misses the blank.","Check the work offset and cutting depth.")
-                }
+            if milling && !blank.intersectsCutter(c) {
+                flag(i,"miss","The cutter misses the blank.","Check the work offset and cutting depth.")
             }
             if clamped, let f = fixture, let g = schedule.grip, z < g.contactMM {
                 let j = f.kind == .viseY ? 1 : 0
@@ -300,11 +304,12 @@ extension FactoryProgram {
                 probe.sensor = nil
                 resolved.operations[i].probe = probe
             }
+            var contactLands: [(start:Double,end:Double,radius:Double)]?
             for pin in op.interfaces ?? [] {
                 try Task.checkCancellation()
                 if let other = pin.second {
                     let a = try await positioned(pin.first), b = try await positioned(other)
-                    let gap = try await geometry.clearance(between:a,and:b)
+                    let gap = try await geometry.clearance(between:a,and:b,includeOverlapMesh:false)
                     results.append(.init(index:i,kind:pin.kind,first:pin.first,second:other,
                                          gapMM:gap.distance,overlapMM3:gap.overlapVolume,engagementMM:nil,
                                          passed:gap.distance <= pin.tolerance + 1e-6 && gap.overlapVolume <= 1e-7))
@@ -323,9 +328,11 @@ extension FactoryProgram {
                     // Intersect actual contact triangles with the axial tangent line.
                     // A split pad or central relief must never count as a continuous seat.
                     let lines = Self.contactSpans(points,indices:mesh.indices,distance:distance)
-                    let cuts = schedule.slots.filter { $0.end <= slot.end }.compactMap { operations[$0.index].cut }
+                    if contactLands == nil {
+                        contactLands = try blank.plainLands(after:activeCuts(schedule,at:slot.end))
+                    }
                     var gap: Double?, engagement = 0.0
-                    for land in try blank.plainLands(after:cuts) {
+                    for land in contactLands ?? [] {
                         for line in lines {
                             let width = min(line.upperBound,land.end)-max(line.lowerBound,land.start)
                             guard width > 0 else { continue }

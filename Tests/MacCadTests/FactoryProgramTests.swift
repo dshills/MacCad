@@ -26,6 +26,25 @@ final class FactoryProgramTests: XCTestCase {
         XCTAssertFalse(job.issues(schedule).contains { $0.code == "thinWall" })
     }
 
+    // MOD-107/109. Corners of the bounding box and the pilot are air.
+    func testCutterSweepMustIntersectTheActualBlank() throws {
+        func misses(_ stock: FactoryStock, _ a: Job.Point, _ b: Job.Point) throws -> Bool {
+            let op = Job.Operation(name:"Slot",station:"Mill",seconds:1,
+                cut:.init(kind:.mill,start:a,end:b,radius:1),tool:.init(name:"Mill",reach:10,diameter:2))
+            let job = Job(body:blank,blank:stock,origin:.zero,operations:[op])
+            return try job.issues(job.schedule(cell:nil,members:ids)).contains { $0.code == "miss" }
+        }
+        let tube = FactoryStock(diameter:10,length:5,insideDiameter:4)
+        XCTAssertTrue(try misses(tube,[4.5,4.5,6],[4.5,4.5,1]))
+        XCTAssertTrue(try misses(tube,[-0.5,0,2],[0.5,0,2]))
+        XCTAssertFalse(try misses(tube,[-7,0,2],[7,0,2]))
+        XCTAssertFalse(try misses(tube,[0,0,2],[1.5,0,2]))
+        let block = FactoryStock(width:10,depth:10,length:5)
+        XCTAssertTrue(try misses(block,[4,8,2],[8,4,2]))
+        XCTAssertFalse(try misses(block,[3,8,2],[8,3,2]))
+        XCTAssertFalse(try misses(block,[-10,0,2],[10,0,2]))
+    }
+
     var vise: Job {
         .init(body:blank,blank:.init(width:60,depth:40,length:25),origin:.zero,
               fixture:.init(kind:.viseX,slides:[0,1],opening:80,engagement:8,minimumGrip:6),

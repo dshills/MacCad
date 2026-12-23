@@ -64,7 +64,7 @@ Start in Model with the blank selected. Digital Factory also works on a single s
 2. **Workholding** drives three balanced inward slides on a round blank or two opposing slides along X or Y on a block. Align the fixture with the stock datum and enter the open gap, jaw engagement and minimum grip. Choose **Clamp** and **Release** on the appropriate operations.
 3. **Operations** associates each timed step with a station and an optional Robot Cell motion. A motion uses the axes that change from the preceding source step and any handoff at its end. Check these references after rearranging Robot Cell steps. The cutter path is specified separately in the stock frame.
 4. For **Turn**, **Bore** and **Groove**, enter points as radius, zero, axial position. Change the start and end radii to cut a taper. **Face** travels inward at constant Z. **Thread** needs a cylindrical land, pitch and radial depth. Separate threads onto distinct lands.
-5. For **Drill**, plunge down Z. For **Mill**, plunge or move in a straight line at constant depth. Specify a flat cutter radius and matching tool diameter. Enter usable reach, available access width and inside corner radius as applicable.
+5. For **Drill**, plunge down Z. For **Mill**, plunge or move in a straight line at constant depth. Specify a flat cutter radius and matching tool diameter. Enter usable reach, available access width and inside corner radius as applicable. **Study** flags a sweep that misses the original blank, including one entirely inside a tube opening. Scrub the cycle to check whether earlier passes have already removed the material.
 6. For **Probe**, enter a local ray origin, direction, nominal distance and tolerance. The first forward intersection with the simulated mesh supplies the reading. A miss fails the check.
 
 ![Digital Factory operation editor](screenshots/factory-editor.png)
@@ -82,6 +82,8 @@ Use **Setup → Contacts** to search by body name, specify a minimum gap, list c
 For a repeatable second pass on Vettore, see the [extended verification](../Tests/Acceptance/Digital-Factory.md#extended-sweep). It checks the rest of the machine past the first touch without changing the saved allowances.
 
 The sweep uses the authored, uncut solids, even if the simulated blank was resized. It excludes flexible lines and assumes external signals arrive. It cannot establish clearance against evolving stock. Keep intended material contact visible until you have reviewed the exact pair.
+
+When a grip or seat check ends partway through a parallel turning pass, MacCad measures the remaining land at that instant. Try reversing the cut direction and compare the engagement at the same station stop.
 
 ## Compare process choices
 
