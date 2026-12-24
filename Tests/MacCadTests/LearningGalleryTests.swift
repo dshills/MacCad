@@ -27,11 +27,16 @@ final class LearningGalleryTests: XCTestCase {
         let entry = try XCTUnwrap(latest.value["example"] as? MacCadMCP.Object)
         XCTAssertTrue(try XCTUnwrap(entry["exercise"] as? String).contains("pack_width"))
         XCTAssertEqual(drone.value["featured"] as? [Int], [338])
+        // MOD-134. Verify the linked camera lesson and offline preview in the shipped catalog.
+        let camera = try await api.call("maccad_examples", ["action": "read", "example": 358, "image": true])
+        XCTAssertEqual(camera.pngs.count, 1)
+        let lesson = try XCTUnwrap(camera.value["example"] as? MacCadMCP.Object)
+        XCTAssertTrue(try XCTUnwrap(lesson["exercise"] as? String).contains("shade_depth"))
     }
 
     func testOfflineGalleryResourcesAndCombinedSearch() throws {
         let gallery = LearningGallery.shared
-        XCTAssertTrue(Set(1...357).isSubset(of: Set(gallery.examples.map(\.id))))
+        XCTAssertTrue(Set(1...358).isSubset(of: Set(gallery.examples.map(\.id))))
         XCTAssertEqual(Set(gallery.search("", tag: "3D printing").map(\.id)), Set(298...307))
         XCTAssertEqual(Set(gallery.search("", tag: "Toymaker").map(\.id)), Set(308...318))
         XCTAssertEqual(Set(gallery.search("", tag: "Inventor").map(\.id)), Set(319...325))
@@ -48,7 +53,8 @@ final class LearningGalleryTests: XCTestCase {
         XCTAssertEqual(gallery.search("#339").map(\.id), [339])
         XCTAssertEqual(gallery.search("001").map(\.id), [1])
         XCTAssertEqual(gallery.search("metal lathe", collection: "machine-tools").map(\.id), [339])
-        XCTAssertEqual(Set(gallery.search("CÁMERA Argento").map(\.id)), [296,354])
+        XCTAssertEqual(Set(gallery.search("CÁMERA Argento").map(\.id)), [296,354,358])
+        XCTAssertEqual(gallery.search("MacPoly", collection: "products").map(\.id), [358])
         for item in gallery.examples {
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: gallery.thumbnailURL(item).path), item.fileName)
             XCTAssertFalse(try gallery.manifestData(item).isEmpty, item.fileName)

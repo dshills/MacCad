@@ -14,7 +14,7 @@ Explore cameras, lighting, electronics and an espresso machine.
 | [189 Sulafat Lens Mount](#189-sulafat-lens-mount) | [219 Lacerta Optical Stage](#219-lacerta-optical-stage) | [221 Grus Instrument Tray](#221-grus-instrument-tray) |
 | [222 Errai Control Housing](#222-errai-control-housing) | [239 Pyxis Motion Enclosure](#239-pyxis-motion-enclosure) | [240 Mintaka Travel Case](#240-mintaka-travel-case) |
 | [258 Bellini Espresso Machine](#258-bellini-espresso-machine) | [284 Sonora Monitor Baffle](#284-sonora-monitor-baffle) | [286 Galileo Reflector](#286-galileo-reflector) |
-| [296 Argento Rangefinder](#296-argento-rangefinder) |
+| [296 Argento Rangefinder](#296-argento-rangefinder) | [358 Argento II](#358-argento-ii) |
 
 ### 30 Eclipse Aperture Stack
 
@@ -393,3 +393,16 @@ At 61 mm spread, [set `rail_od` to 22 mm](../../docs/skeleton-frames.md#drive-ma
 [Try Argento](../../docs/argento.md)
 
 Recall **Signature** to inspect the raised lettering and compass rose, then **Helicoid** for the 15-start focus thread. Return to Model and set **hood_depth** to **9.5 mm** in **Model → Parameters…**. The front lip extends by 5 mm while the glass stays put. Undo and choose **Run Compound Motion** to see the twelve-leaf iris.
+
+### 358 Argento II
+
+[![Argento II mirrorless camera with a brushed magnesium deck, sculpted leather palm rest and 50 mm prime lens](../thumbnails/358.jpg)](../screenshots/358-argento-ii.webp)
+
+**Advanced** · [Model package](../358%20Argento%20II.maccad) · [Live Link with MacPoly](../../docs/macpoly.md)
+
+1. Recall [Monitor](../screenshots/358-monitor.webp). Return to Model, choose **Model → Compound Motion…** and press **Play**. The screen tips up for a waist-level shot, pauses at 90° and folds back. The hinge pin stays fixed. Stop and reset.
+2. Recall **Argento II**. In **Model → Parameters…**, change `shade_depth` from **2.4 mm** to **8.4 mm**. The front lip and its bronze stripe move 6 mm. The name ring and glass stay in place. Undo.
+3. Recall [Palm rest](../screenshots/358-palm-rest.webp). In Live Link choose **Palm rest** as the sculpt surface. Shape the middle of the pad in MacPoly, leave the rim fixed and review the fit in MacCad before applying it. The metal casting and lens mount stay put.
+4. Recall [Exchange](../screenshots/358-exchange.webp) to see the mount, four glass elements and eleven iris leaves. [Battery](../screenshots/358-battery.webp) shows the cartridge below the grip.
+
+The display uses a modelled landscape. The optics illustrate the assembly and carry no optical performance claim.
