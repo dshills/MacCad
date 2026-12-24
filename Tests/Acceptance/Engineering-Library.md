@@ -92,3 +92,26 @@ The integrated Debug run passed 2,237 hosted tests with zero failures and the sa
 The MOD-117–122 headless checks passed for 48 sampled catalog variants, M6 fastener placement, grouped procurement and both CSV scopes. Banco reported no overlaps in Workshop, Garage, Long bench or the seven sampled motion poses. These are discrete checks and do not establish clearance between samples.
 
 A final pair after all changes matched the original model and report fingerprints again. Repeat checks went from 27.70 to 2.06 ms on Banco and 11.61 to 1.18 ms on Falco Pro. Banco's parts list after procurement went from 28.00 to 10.53 ms. Opening Banco took 8.4% longer in this pair, compared with 1.8% faster in the earlier three pairs. The opening times were too variable to establish a gain.
+
+## First assembly check
+
+Use two Debug bundles, one built from `15a1239d` and the other with the kernel changes. Run from the repository root.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/benchmark-rebuild.py Before.app After.app --assembly-only --models 355 356 --runs 3
+```
+
+Each trial opens a disposable model in a new headless process. The clock starts immediately before the first MCP `check_assembly` call and stops when the report arrives. The measurement excludes opening the model and verifying the results. When the display limit hides overlaps, the script divides the body list and requests smaller reports until it can compare every pair and its volume. A mismatched report or incomplete check fails the comparison.
+
+Local medians from three alternating pairs on December 24, 2026 follow. All report and overlap fingerprints matched in all runs.
+
+| Model | Body pairs | Solid probes | Overlaps | Before | After | Time saved |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Falco Pro | 103,740 | 842 | 300 | 16.775 s | 6.757 s | 59.7% |
+| Banco | 416,328 | 1,728 | 0 | 1.869 s | 0.828 s | 55.7% |
+
+Falco Pro still has 300 positive overlap volumes. This benchmark checks detection accuracy against the baseline. Banco has no reported overlaps at the saved pose. Neither measurement covers continuous motion.
+
+The kernel checks straight trimmed edges and circular boundaries on planar and cylindrical faces before asking OCCT for a full intersection. Rounded station coordinates can leave a minute difference between the axes of two nominally coaxial collars. The round-stock shortcut requires a shared end center, an axis difference of at most one nanoradian from parallel or antiparallel, and a tilt displacement within 5% of OCCT's linear confusion tolerance. Distance measurements keep their existing path.
+
+The focused run passed 41 tests, including angled collars, tilted and offset stock, a press fit and 0.001 mm penetration. The full hosted run passed 2,239 tests with zero failures and the same five opt-in skips. Both runs reused the existing compiled Metal library for the unchanged shader.

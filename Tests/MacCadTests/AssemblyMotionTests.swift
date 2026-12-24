@@ -6,6 +6,49 @@ import XCTest
 @testable import MacCadCore
 
 final class AssemblyMotionTests: XCTestCase {
+    // MOD-90. Independently rounded arm stations on Falco Pro meet at an
+    // angled collar. Real interference still needs the intersection volume.
+    func testRoundStationContactsRetainTiltAndPressFits() async throws {
+        let service = geometry
+        typealias Point = SIMD3<Double>
+        func tube(_ start: Point, _ end: Point, outer: Double, bore: Double) async throws -> Solid {
+            let path = SpatialSketch([.init(start), .init(end)], smooth: false)
+            return try await service.spatialLoft(.init(width: 2 * outer, wall: outer - bore),
+                                                 paths: [path], id: CADID())
+        }
+        let center = Point(-74, -64, 10), axis = Point(-0.8, -0.6, 0)
+        let left = try await tube(center - axis * 2, center, outer: 6, bore: 5)
+        let end = center + axis * 2
+        let flush = try await tube(end + Point(0, 0, 4e-10), center, outer: 6, bore: 5)
+        let tilted = try await tube(center, end + Point(0, 0, 0.01), outer: 6, bore: 5)
+        let inserted = try await tube(center - axis * 0.001, end, outer: 6, bore: 5)
+        let shaft = try await tube(center, center - axis * 4, outer: 5, bore: 3)
+        let press = try await tube(center, center - axis * 4, outer: 5.001, bore: 3)
+        let offset = try await service.transform(shaft, by: .init(translation: Point(0, 0, 0.01)))
+        let results = try await service.overlapVolumes([(left, flush), (tilted, left), (left, inserted),
+                                                        (shaft, left), (left, press), (offset, left)])
+        let volumes = try results.map { try $0.get() }
+        XCTAssertEqual(volumes[0], 0)
+        XCTAssertGreaterThan(volumes[1], 0)
+        XCTAssertEqual(volumes[2], .pi * 11 * 0.001, accuracy: 1e-7)
+        XCTAssertEqual(volumes[3], 0)
+        XCTAssertEqual(volumes[4], .pi * 2 * (5.001 * 5.001 - 25), accuracy: 1e-7)
+        XCTAssertGreaterThan(volumes[5], 0)
+    }
+
+    func testTrimmedStraightEdgesKeepFlushAndPenetratingStockDistinct() async throws {
+        let service = geometry
+        let path = SpatialSketch([.init(.zero), .init([0, 0, 10])], smooth: false)
+        let stock = try await service.spatialLoft(.init(profile: .rectangle, width: 10, height: 10),
+                                                  paths: [path], id: CADID())
+        let flush = try await service.transform(stock, by: .init(translation: [10, 0, 0]))
+        let into = try await service.transform(stock, by: .init(translation: [9.999, 0, 0]))
+        let volumes = try await service.overlapVolumes([(stock, flush), (stock, into), (into, flush)])
+        XCTAssertEqual(try volumes[0].get(), 0)
+        XCTAssertEqual(try volumes[1].get(), 0.1, accuracy: 1e-7)
+        XCTAssertEqual(try volumes[2].get(), 999.9, accuracy: 1e-7)
+    }
+
     @MainActor func testIndependentCoordinatesSurviveReopenAndMatchLiveMotion() async throws {
         let service = geometry
         let (history, base, _) = try await makeStockHistory(thickness: 20, geometry: service)

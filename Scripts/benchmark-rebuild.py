@@ -3,6 +3,7 @@
 
 Run via python3 Scripts/with-maccad-scratch.py python3 Scripts/benchmark-rebuild.py Before.app After.app
 Use --models 356 for Banco inventory, catalog and configuration checks.
+Use --assembly-only --models 355 356 for cold collision checks and every reported overlap.
 """
 
 import argparse
@@ -14,7 +15,36 @@ from time import perf_counter
 from maccad_mcp import DocSession, EXAMPLES, canonical_sha256, temp_client
 
 
-def trial(build, number):
+def check_all_pairs(session, report):
+    """Collect even the pairs outside the MCP display limit after the timed call."""
+    if not report["complete"]:
+        raise RuntimeError("Incomplete assembly check")
+    hits = {}
+
+    def collect(result, ids):
+        if not result["complete"]:
+            raise RuntimeError("Incomplete assembly subset")
+        if result["truncated"]:
+            if len(ids) < 2:
+                raise RuntimeError("More overlaps on one body than MCP can return")
+            middle = len(ids) // 2
+            for subset in (ids[:middle], ids[middle:]):
+                collect(session.edit("check_assembly", bodyIDs=subset, limit=100), subset)
+            return
+        for hit in result["overlaps"]:
+            pair = tuple(hit["inspection"]["bodyIDs"])
+            if hits.setdefault(pair, hit) != hit:
+                raise RuntimeError(f"Conflicting reports for {pair}")
+
+    ids = [body["id"] for body in session.model()["document"]["bodies"]] if report["truncated"] else []
+    collect(report, ids)
+    if len(hits) != report["overlapCount"] or any(hit != hits[tuple(hit["inspection"]["bodyIDs"])]
+                                                   for hit in report["overlaps"]):
+        raise RuntimeError("Assembly and subset reports disagree")
+    return canonical_sha256([hits[key] for key in sorted(hits)])
+
+
+def trial(build, number, assembly_only=False):
     source, = EXAMPLES.glob(f"{number} *.maccad")
     with temp_client(build, name="MacCad rebuild benchmark", timeout=300, isolate_home=True) as (client, directory):
         path = shutil.copytree(source, directory / source.name)
@@ -25,6 +55,15 @@ def trial(build, number):
                 issues = [st for st in s.model()["featureStates"] if st["state"] not in ("Valid", "Suppressed")]
                 raise RuntimeError(f"{source.name} in {build}: {s.opened['rebuildIssues']} rebuild issues, {issues[:5]}")
             results = {}
+            if assembly_only:
+                start = perf_counter()
+                report = s.edit("check_assembly", limit=100)
+                timings["cold_check"] = perf_counter() - start
+                results["report"] = canonical_sha256(report)
+                results["all_overlaps"] = check_all_pairs(s, report)
+                print(number, report["scopePairCount"], "pairs,", report["solidProbes"], "probes,",
+                      report["overlapCount"], "overlaps", results["all_overlaps"], flush=True)
+                return timings, results
 
             def measure(name, tool, requests, *, caller=s, count=None):
                 times = []
@@ -79,6 +118,7 @@ def main():
     parser.add_argument("before", type=Path, help="Original .app bundle")
     parser.add_argument("after", type=Path, help="Updated .app bundle")
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--assembly-only", action="store_true")
     parser.add_argument("--models", nargs="+", type=int, default=[270, 204, 218])
     args = parser.parse_args()
     if args.runs < 1:
@@ -88,7 +128,7 @@ def main():
         expected = None
         for iteration in range(args.runs):
             for side in (("before", "after") if iteration % 2 == 0 else ("after", "before")):
-                times, actual = trial(getattr(args, side), number)
+                times, actual = trial(getattr(args, side), number, args.assembly_only)
                 if expected is None:
                     expected = actual
                 if actual != expected:

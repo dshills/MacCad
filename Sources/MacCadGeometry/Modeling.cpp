@@ -14294,34 +14294,31 @@ std::optional<MCGStatus> analyticOpenShell(const MCGShape &stock, const NCollect
     return check;
 }
 
-std::optional<MCGClearance> externalCylinderGap(const TopoDS_Shape &first, const TopoDS_Shape &second) {
-    const auto a = rightCylinderStock(first);
-    if (!a) { return std::nullopt; }
-    const auto b = rightCylinderStock(second);
-    if (!b || !a->axis.IsParallel(b->axis, 1e-14)) { return std::nullopt; }
-    const gp_Vec axis(a->axis), delta(a->start, b->start);
-    const double start = delta.Dot(axis), end = start + b->length * a->axis.Dot(b->axis);
+std::optional<MCGClearance> externalCylinderGap(const RoundStock &a, const RoundStock &b) {
+    if (!a.axis.IsParallel(b.axis, 1e-14)) { return std::nullopt; }
+    const gp_Vec axis(a.axis), delta(a.start, b.start);
+    const double start = delta.Dot(axis), end = start + b.length * a.axis.Dot(b.axis);
     const auto radial = delta - axis * start;
-    const double separation = radial.Magnitude(), radii = a->radius + b->radius;
+    const double separation = radial.Magnitude(), radii = a.radius + b.radius;
     // Allow arithmetic roundoff from rotating an exactly tangent pattern.
     // Any resolvable radial penetration still needs the solid intersection.
     const double roundoff = 16 * std::numeric_limits<double>::epsilon()
-        * std::max({radii, a->start.XYZ().Modulus(), b->start.XYZ().Modulus()});
-    double firstRadius = a->radius, secondRadius = -b->radius;
-    if (a->bore > 0 && separation + b->radius <= a->bore + roundoff) {
-        firstRadius = a->bore;
-        secondRadius = b->radius;
-    } else if (b->bore > 0 && separation + a->radius <= b->bore + roundoff) {
-        firstRadius = -a->radius;
-        secondRadius = -b->bore;
+        * std::max({radii, a.start.XYZ().Modulus(), b.start.XYZ().Modulus()});
+    double firstRadius = a.radius, secondRadius = -b.radius;
+    if (a.bore > 0 && separation + b.radius <= a.bore + roundoff) {
+        firstRadius = a.bore;
+        secondRadius = b.radius;
+    } else if (b.bore > 0 && separation + a.radius <= b.bore + roundoff) {
+        firstRadius = -a.radius;
+        secondRadius = -b.bore;
     } else if (separation < radii - roundoff) {
         return std::nullopt;
     }
-    const auto direction = separation > 0 ? radial / separation : gp_Vec(gp_Ax2(a->start, a->axis).XDirection());
+    const auto direction = separation > 0 ? radial / separation : gp_Vec(gp_Ax2(a.start, a.axis).XDirection());
     const double low = std::min(start, end), high = std::max(start, end);
-    const double z = std::clamp(low, 0.0, a->length);
-    const auto p = a->start.Translated(axis * z + direction * firstRadius);
-    const auto q = b->start.Translated(axis * (std::clamp(z, low, high) - start) + direction * secondRadius);
+    const double z = std::clamp(low, 0.0, a.length);
+    const auto p = a.start.Translated(axis * z + direction * firstRadius);
+    const auto q = b.start.Translated(axis * (std::clamp(z, low, high) - start) + direction * secondRadius);
     const double gap = p.Distance(q);
     return MCGClearance{gap <= Precision::Confusion() ? 0 : gap, 0, toPoint(p), toPoint(q)};
 }
@@ -14512,7 +14509,11 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
         MCGProperties a{}, b{};
         if (const auto check = oneValidSolid(*first, a); check.code != MCG_OK) { return check; }
         if (const auto check = oneValidSolid(*second, b); check.code != MCG_OK) { return check; }
-        if (const auto gap = externalCylinderGap(first->solid, second->solid)) { *out = *gap; return status(); }
+        if (const auto x = rightCylinderStock(first->solid)) {
+            if (const auto y = rightCylinderStock(second->solid)) {
+                if (const auto gap = externalCylinderGap(*x, *y)) { *out = *gap; return status(); }
+            }
+        }
         const auto center = pairCenter(a, b);
         if (const auto gap = prismEnvelopeGap(*first, *second, center)) { *out = *gap; return status(); }
         const auto local = localCenterLocation(center);
@@ -15421,7 +15422,99 @@ struct Intersection {
     TopoDS_Shape left, right;
 };
 
-MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_Vec &center, bool &needsIntersect) {
+// Axes reconstructed from separately rounded loft endpoints may differ
+// by a fraction of a nanoradian at a shared station. Bound the displacement
+// over the entire cap or wall to 5% of OCCT's linear confusion tolerance.
+// This shortcut applies only to overlap volume, never a distance request.
+bool roundContact(const RoundStock &a, const RoundStock &b) {
+    const auto ae = a.start.Translated(gp_Vec(a.axis) * a.length);
+    const auto be = b.start.Translated(gp_Vec(b.axis) * b.length);
+    const double tilt = gp_Vec(a.axis).Crossed(gp_Vec(b.axis)).Magnitude();
+    const double resolution = Precision::Confusion() / 20;
+    const double noise = 32 * std::numeric_limits<double>::epsilon() *
+        std::max({a.radius, b.radius, a.length, b.length, a.start.XYZ().Modulus(), b.start.XYZ().Modulus()});
+    if (tilt > 1e-9 || tilt * std::max(a.radius, b.radius) > resolution) { return false; }
+    const bool forward = a.axis.Dot(b.axis) > 0;
+    if (ae.Distance(forward ? b.start : be) <= noise || a.start.Distance(forward ? be : b.start) <= noise) {
+        return true;
+    }
+    // Require an actual shared end center, even for a slip fit. An
+    // eccentric shaft or a press fit must reach the Boolean operation.
+    if (b.bore == 0 || a.radius > b.bore + noise) { return false; }
+    if (ae.Distance(forward ? be : b.start) > noise && a.start.Distance(forward ? b.start : be) > noise) {
+        return false;
+    }
+    const gp_Lin bore(b.start, b.axis);
+    return std::max(bore.Distance(a.start), bore.Distance(ae)) <= resolution;
+}
+
+// Each point of a planar or cylindrical face lies on a straight line
+// reaching the trim boundary at both ends. Edge bounds therefore enclose
+// the entire solid without the padding of the surface bounds.
+std::optional<Bnd_Box> ruledBounds(const TopoDS_Shape &shape) {
+    Bnd_Box box;
+    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+        const BRepAdaptor_Surface surface(TopoDS::Face(it.Current()));
+        const auto type = surface.GetType();
+        if (type != GeomAbs_Plane && type != GeomAbs_Cylinder) { return std::nullopt; }
+    }
+    for (TopExp_Explorer it(shape, TopAbs_EDGE); it.More(); it.Next()) {
+        const auto &edge = TopoDS::Edge(it.Current());
+        if (BRep_Tool::Degenerated(edge)) { return std::nullopt; }
+        const BRepAdaptor_Curve curve(edge);
+        // A trimmed straight Bezier can extend well beyond the actual edge.
+        if (curve.GetType() == GeomAbs_Line ||
+            (curve.GetType() == GeomAbs_BezierCurve && curve.Degree() == 1 && !curve.IsRational())) {
+            box.Add(curve.Value(curve.FirstParameter()));
+            box.Add(curve.Value(curve.LastParameter()));
+        } else if (curve.GetType() == GeomAbs_Circle) {
+            const auto circle = curve.Circle();
+            const auto c = circle.Location();
+            const auto x = circle.XAxis().Direction(), y = circle.YAxis().Direction();
+            auto low = c, high = c;
+            for (int i = 1; i <= 3; ++i) {
+                const double span = circle.Radius() * std::hypot(x.Coord(i), y.Coord(i));
+                low.SetCoord(i, c.Coord(i) - span);
+                high.SetCoord(i, c.Coord(i) + span);
+            }
+            box.Add(low);
+            box.Add(high);
+        } else { return std::nullopt; }
+    }
+    if (box.IsVoid() || box.IsOpen()) { return std::nullopt; }
+    return box;
+}
+
+// The cache only lives for a single batch on the geometry queue.
+using BoundaryCache = std::unordered_map<const MCGShape *, MCGProperties>;
+
+bool clearAtBoundary(const MCGShape *first, const MCGShape *second, const MCGProperties &a,
+                     const MCGProperties &b, BoundaryCache &cache) {
+    const auto depth = std::min({a.maximum.x - b.minimum.x, b.maximum.x - a.minimum.x,
+                                 a.maximum.y - b.minimum.y, b.maximum.y - a.minimum.y,
+                                 a.maximum.z - b.minimum.z, b.maximum.z - a.minimum.z});
+    // This threshold only selects candidates for tighter bounds. The
+    // separation test below still requires zero or negative penetration.
+    if (depth > 4 * Precision::Confusion()) { return false; }
+    const auto bounds = [&](const MCGShape *shape, const MCGProperties &original) -> const MCGProperties & {
+        auto [it, inserted] = cache.try_emplace(shape, original);
+        if (inserted) {
+            try {
+                if (const auto box = ruledBounds(shape->solid)) {
+                    it->second.minimum = toPoint(box->CornerMin());
+                    it->second.maximum = toPoint(box->CornerMax());
+                }
+            } catch (const Standard_Failure &) {
+                // Keep the verified bounds when an edge adaptor is unavailable.
+            }
+        }
+        return it->second;
+    };
+    return !boxesOverlap(bounds(first, a), bounds(second, b), true);
+}
+
+MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_Vec &center, bool &needsIntersect,
+                             BoundaryCache &cache) {
     needsIntersect = false;
     if (!first || !second) { return status(MCG_MISSING_INPUT, "Select two solid bodies to check interference."); }
     return guarded([&] {
@@ -15441,7 +15534,12 @@ MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_V
             }
             if (disjointGearWalls(*first, *second)) { return status(); }
         }
-        if (externalCylinderGap(first->solid, second->solid)) { return status(); }
+        if (clearAtBoundary(first, second, a, b, cache)) { return status(); }
+        if (const auto x = rightCylinderStock(first->solid)) {
+            if (const auto y = rightCylinderStock(second->solid)) {
+                if (roundContact(*x, *y) || roundContact(*y, *x) || externalCylinderGap(*x, *y)) { return status(); }
+            }
+        }
 
         center = pairCenter(a, b);
         if (disjointPrismFootprints(*first, *second, center)) { return status(); }
@@ -15487,12 +15585,13 @@ MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverl
         centers.reserve(count);
         std::unordered_map<const MCGShape *, size_t> uses;
         uses.reserve(count * 2);
+        BoundaryCache cache;
         for (size_t i = 0; i < count; ++i) {
             if (cancel && cancel(context)) { return status(MCG_CANCELLED); }
             results[i].volume = 0;
             gp_Vec center;
             bool needsIntersect = false;
-            results[i].status = screenIntersection(pairs[2*i], pairs[2*i+1], center, needsIntersect);
+            results[i].status = screenIntersection(pairs[2*i], pairs[2*i+1], center, needsIntersect, cache);
             if (results[i].status.code == MCG_OK && needsIntersect) {
                 pending.push_back(i);
                 centers.push_back(center);
