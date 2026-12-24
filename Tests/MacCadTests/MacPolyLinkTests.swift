@@ -36,6 +36,11 @@ final class MacPolyLinkTests: XCTestCase {
         XCTAssertEqual(saved.acceptedSHA256?.count,64)
         doc.undo()
         XCTAssertEqual(doc.bodyAppearance(for:input.id),before)
+        link.stop()
+        try await link.start(.init(url:url), document:doc, resume:true)
+        XCTAssertEqual(link.published?.snapshot.linkID, source.linkID)
+        XCTAssertNotEqual(link.published?.snapshot.revision, source.revision)
+        XCTAssertNil(link.published?.snapshot.target)
         let other = Data("another writer".utf8)
         try other.write(to:url)
         do { try await link.publish(doc); XCTFail("Should stop at another writer") } catch {}
@@ -55,11 +60,29 @@ final class MacPolyLinkTests: XCTestCase {
         panel.appearance = NSAppearance(named:.darkAqua)
         panel.setFrameOrigin(NSPoint(x:-23000,y:-23000)); panel.orderBack(nil)
         defer { panel.close() }
-        for name in ["setup","connected"] {
+        for name in ["setup","connected","proposed"] {
             if name == "connected" {
                 let url = try temporaryFolder().appendingPathComponent("Argento II.cadlink")
                 let palm = try XCTUnwrap(doc.exportScope().visibleBodies.first { $0.label == "Palm rest" })
                 try await doc.macPoly.start(.init(url:url,target:palm.id,motion:true), document:doc)
+            }
+            if name == "proposed" {
+                let snap = try XCTUnwrap(doc.macPoly.published?.snapshot)
+                let input = try XCTUnwrap(snap.inputs.first { $0.id == snap.target })
+                let deck = try XCTUnwrap(snap.inputs.first { $0.name == "Magnesium deck" })
+                let mask = try XCTUnwrap(snap.mask)
+                var positions = input.positions()
+                for i in mask.weights.indices {
+                    for j in 0..<3 { positions[i*3+j] += 1.5 * mask.weights[i] * mask.axis[j] }
+                }
+                let edits: [[String:Any]] = [
+                    ["id":input.id.description, "positions":positions],
+                    ["id":deck.id.description, "finish":["color":[0.14,0.51,0.56],"metallic":0.67,"roughness":0.32,"opacity":1] as [String:Any]]]
+                let reply: [String:Any] = ["linkID":snap.linkID.uuidString,"revision":snap.revision.uuidString,
+                                          "version":1,"edits":edits]
+                let path = try temporaryFolder().appendingPathComponent("Review.cadreturn")
+                try JSONSerialization.data(withJSONObject:reply).write(to:path)
+                _ = try await doc.macPoly.inspect(path, document:doc, tolerance:0.25)
             }
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for:.seconds(3))

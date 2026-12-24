@@ -43,7 +43,7 @@ import UniformTypeIdentifiers
                             }.labelsHidden().pickerStyle(.segmented).fixedSize()
                         }
                     }
-                    StockTurntable(part: preview)
+                    StockTurntable(part: preview, productView: true)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     HStack {
                         Label("\(document.part.visibleAssembledBodies.count) visible", systemImage: "cube")
@@ -75,10 +75,12 @@ import UniformTypeIdentifiers
                     Button("Apply Changes") { run { try await link.apply(review.token, document: document) } }
                         .keyboardShortcut(.defaultAction)
                 } else if !connected {
+                    Button("Resume Link…", action: resume)
                     Button("Create Link…", action: connect).keyboardShortcut(.defaultAction)
                 }
             }.padding(16)
         }
+        .background(Color(nsColor: .windowBackgroundColor))
         .disabled(active)
         .task(id: document.part.evaluationID) {
             options = document.exportScope().visibleBodies.filter { MacPolySculpt.supports(body: $0.id, in: document.part) }
@@ -109,6 +111,8 @@ import UniformTypeIdentifiers
 
     @ViewBuilder private func connectedPanel(_ settings: MacPolySession.Settings) -> some View {
         Label(settings.url.lastPathComponent, systemImage:"link").font(.headline).lineLimit(2).help(settings.url.path)
+        Text("In MacPoly, choose File → MacCad Live Link and select this file. Enable Watch for new revisions.")
+            .font(.callout).foregroundStyle(.secondary)
         HStack {
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([settings.url]) }
             Button("Refresh") { run { try await link.publish(document) } }
@@ -159,7 +163,17 @@ import UniformTypeIdentifiers
         panel.allowedContentTypes = [UTType(filenameExtension:"cadlink") ?? .json]
         panel.nameFieldStringValue = (document.url?.deletingPathExtension().lastPathComponent ?? "Assembly") + ".cadlink"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        run { try await link.start(.init(url:url, target:target, motion:motion), document:document, overwrite:true) }
+        let replace = FileManager.default.fileExists(atPath:url.path)
+        run { try await link.start(.init(url:url, target:target, motion:motion), document:document, overwrite:replace) }
+    }
+
+    private func resume() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension:"cadlink") ?? .json]
+        panel.prompt = "Resume"
+        panel.message = "Replace a snapshot of this document with the current assembly and selected access."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        run { try await link.start(.init(url:url, target:target, motion:motion), document:document, resume:true) }
     }
 
     private func inspect() {

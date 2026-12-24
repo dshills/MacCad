@@ -363,6 +363,7 @@ private struct StandardPartEditor: View {
 @MainActor
 struct StockTurntable: View {
     let part: PartEvaluation
+    var productView = false
     @State private var offset = SIMD2<Float>.zero
     @GestureState private var drag = SIMD2<Float>.zero
     @State private var image: CGImage?
@@ -426,7 +427,13 @@ struct StockTurntable: View {
         }
         var camera = Camera()
         camera.fit(minimum:minimum,maximum:maximum)
-        camera.orbit(horizontal:angle.x,vertical:angle.y)
+        if productView {
+            camera.angles = SIMD2(-2.15, 0.32)
+            camera.zoom(0.16, anchoredAt:CGPoint(x:size.width / 2, y:size.height / 2), in:size)
+        }
+        // Drag and accessibility offsets are radians, whereas Camera.orbit takes pixels.
+        camera.angles.x -= angle.x
+        camera.angles.y = min(.pi / 2, max(-.pi / 2, camera.angles.y + angle.y))
         let snapshot = ViewportPNG.Snapshot(bodies:inputs, camera:camera, viewportSize:size, studio:StudioSettings.Preset.gallery.settings)
         return try await ViewportPNG.image(snapshot,resolution:.viewport,renderer:renderer)
     }

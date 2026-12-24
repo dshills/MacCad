@@ -10,6 +10,8 @@ enum MacPolySculpt {
     struct Mask: Codable, Sendable {
         let axis: [Double]
         let weights: [Double]
+        // Normalized contributions in local (u,v) order: LL, LR, UL, UR.
+        let basis: [Double]
         let limitMM: Double
     }
 
@@ -43,7 +45,13 @@ enum MacPolySculpt {
         // The sum of the four interior weights is 9u(1-u)v(1-v).
         // Normalize at the center so the handle has millimeter units.
         let weights = domain.basis.map { min(1, $0.sum() * 16 / 9) }
-        return Mask(axis: [axis.x, axis.y, axis.z], weights: weights, limitMM: limit)
+        var basis = [Double]()
+        basis.reserveCapacity(domain.basis.count * 4)
+        for row in domain.basis {
+            let scaled = row * (16.0 / 9.0)
+            basis.append(contentsOf: [scaled.x, scaled.z, scaled.y, scaled.w])
+        }
+        return Mask(axis: [axis.x, axis.y, axis.z], weights: weights, basis: basis, limitMM: limit)
     }
 
     static func fit(body: CADID, in part: PartEvaluation, positions: [Double], indices: [Int],

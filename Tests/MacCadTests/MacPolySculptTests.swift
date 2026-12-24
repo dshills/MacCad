@@ -30,12 +30,19 @@ final class MacPolySculptTests: XCTestCase {
         for (i, lift) in [(5, 1.1), (6, 2.3), (9, 3.5), (10, 4.2)] {
             target.patches[0].heights[i] += lift
         }
+        let controls = [1.1, 3.5, 2.3, 4.2].map { $0 * 9.0 / 16.0 }
+        XCTAssertEqual(mask.basis.count, 4 * mask.weights.count)
+        for i in mask.weights.indices {
+            let row = mask.basis[i*4..<(i*4+4)]
+            XCTAssertEqual(row.reduce(0,+), mask.weights[i], accuracy: 1e-12)
+        }
         var edited = base
         for i in mask.weights.indices where mask.weights[i] > 0 {
             let u = (base[3*i] - grip.origin.x) / grip.width
             let v = (base[3*i+2] - grip.origin.z) / grip.height
             XCTAssertEqual(mask.weights[i], 16*u*(1-u)*v*(1-v), accuracy: 1e-8)
-            edited[3*i+1] = try target.probe(atU: u, atV: v).positionMM.y
+            for j in 0..<4 { edited[3*i+1] -= mask.basis[i*4+j] * controls[j] }
+            XCTAssertEqual(edited[3*i+1], try target.probe(atU:u, atV:v).positionMM.y, accuracy:1e-8)
         }
         let fit = try MacPolySculpt.fit(body: body.id, in: history.current, positions: base,
                                        indices: mesh.indices.map(Int.init), changed: edited, toleranceMM: 0.001)

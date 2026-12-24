@@ -8,7 +8,6 @@ from pathlib import Path
 import selectors
 import shutil
 import subprocess
-import sys
 import time
 
 from maccad_mcp import DEFAULT_APP, EXAMPLES, DocSession, check, expect_error, isolated_env, param, temp_client
@@ -82,6 +81,31 @@ def part(status, name):
     return next(row for row in status["parts"] if row["name"] == name)
 
 
+def save_studio(call, doc, path, folder):
+    """Preserve both editable documents, the link and a native render from each app."""
+    gallery = next(v for v in doc.call("saved_view", action="list")["views"] if v["name"] == "Argento II")
+    doc.call("saved_view", action="recall", viewID=gallery["id"])
+    doc.call("export_image", subject="studio", resolution="hd", path=str(folder/"MacCad.png"))
+    doc.save()
+    shutil.copytree(doc.path, folder/"Teal.maccad")
+    shutil.copyfile(path, folder/"Teal.cadlink")
+    stage = call("studio_stage_scene", style="darkDramatic")
+    camera = stage["heroCameraID"]
+    call("camera_frame_subject", camera=camera, azimuthDegrees=-31, elevationDegrees=15, distanceScale=2.36)
+    panels = [
+        ("Key", [0.14, 0.19, 0.26], [1, 0.82, 0.61], 4.5, 0.13, 0.20),
+        ("Fill", [-0.17, 0.15, 0.14], [0.59, 0.78, 1], 4, 0.12, 0.23),
+        ("Rim", [0.15, 0.23, -0.13], [0.75, 0.9, 1], 8, 0.22, 0.14),
+    ]
+    for name, position, color, intensity, width, height in panels:
+        call("object_add_light", name=name, kind="area", width=width, height=height,
+             position=position, target=[0, 0.05, 0], color=color, intensity=intensity)
+    call("scene_save", path=str(folder/"Teal.macpoly"))
+    call("render_frame", camera=camera, width=1440, height=960, engine="pathtracer", spp=48, bounces=6,
+         denoise=True, outputPath=str(folder/"MacPoly.png"), includeBase64Image=False)
+    print("Saved both editable projects and native renders in", folder)
+
+
 def exercise(doc, call, tmp, evidence):
     def cad(action, **kwargs):
         return doc.edit("macpoly", action=action, **kwargs)
@@ -97,6 +121,9 @@ def exercise(doc, call, tmp, evidence):
     expect_error(lambda: call("cad_link_sculpt", id=deck, amountMM=1))
     call("cad_link_finish", id=deck, color=[0.14, 0.51, 0.56], metallic=0.67, roughness=0.32)
     call("cad_link_sculpt", id=palm, amountMM=1.5)
+    check(part(call("cad_link_status"), "Palm rest")["sculptAmountMM"] == 1.5, "Uniform handle")
+    controls = [0.5, 1.0, 2.0, 2.5]
+    call("cad_link_sculpt", id=palm, controlsMM=controls)
     call("cad_link_return", path=str(tmp/"Early.cadreturn"))
     print("Linked", initial["parts"], "parts and", initial["frames"], "frames. Fixed deck rejected sculpting.")
 
@@ -105,7 +132,7 @@ def exercise(doc, call, tmp, evidence):
     expect_error(lambda: cad("review", path=str(tmp/"Early.cadreturn")), "another link or revision")
     updated = call("cad_link_refresh", path=str(path))
     check(updated["revision"] == state["linkRevision"], "Missed shade change")
-    check(part(updated,"Palm rest")["sculptAmountMM"] == 1.5 and part(updated,"Magnesium deck")["finishOverridden"],
+    check(part(updated, "Palm rest")["controlsMM"] == controls and part(updated,"Magnesium deck")["finishOverridden"],
           "Local art direction was lost")
     print("Shade extended 6 mm. Rejected stale return. Local grip and deck edits survived refresh.")
     call("cad_link_return", path=str(reply))
@@ -140,14 +167,23 @@ def exercise(doc, call, tmp, evidence):
     doc.reopen(compact=True)
     restored = doc.manifest()
     check(restored["features"] == applied["features"] and restored["bodies"] == applied["bodies"], "Reopen changed the design")
-    print("New grip and finish accepted once. Undo, redo and save/reopen passed.")
+    resumed = cad("resume", path=str(path), sculptBody=palm, motion=True)
+    check(resumed["linkID"] == initial["linkID"] and resumed["current"], "Did not resume the same link")
+    doc.edit("set_parameters", parameters=[param("shade_depth", 2.4)])
+    state = wait_for_link(doc, resumed["linkRevision"])
+    poly = call("cad_link_refresh", path=str(path))
+    check(poly["revision"] == state["linkRevision"], "Resumed assembly failed to refresh")
+    cad("disconnect")
+    print("New grip and finish accepted once. Undo, redo, save/reopen, resume and refresh passed.")
+    if evidence:
+        save_studio(call, doc, path, evidence.resolve())
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("macpoly", type=Path, help="Path to the Live Link macpoly CLI")
     parser.add_argument("--maccad", type=Path, default=DEFAULT_APP)
-    parser.add_argument("--evidence", type=Path, help="New directory for the two snapshots and reviewed changes")
+    parser.add_argument("--evidence", type=Path, help="New directory for linked projects, snapshots and two studio renders")
     args = parser.parse_args()
     if args.evidence:
         args.evidence.mkdir()

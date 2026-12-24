@@ -29,6 +29,7 @@ struct MacPolyLink: Encodable, Sendable {
     }
     let version = 1, units = "mm", up = "Z"
     let linkID, revision: UUID
+    let sourceID: CADID
     let parts: [Part], frames: [Frame]
     let acceptedRevision: UUID?, acceptedSHA256: String?
     static let limit = 512 * 1024 * 1024
@@ -48,6 +49,7 @@ struct MacPolyLink: Encodable, Sendable {
 
     struct Snapshot: Sendable {
         let linkID, revision, evaluation: UUID
+        let sourceID: CADID
         let inputs: [Input], frames: [Frame]
         let target: CADID?, mask: MacPolySculpt.Mask?
         let acceptedRevision: UUID?, acceptedSHA256: String?
@@ -60,7 +62,7 @@ struct MacPolyLink: Encodable, Sendable {
                             indices: input.mesh.indices.map(Int.init), editable: editable, finish: input.finish,
                             sculpt: editable ? mask : nil)
             }
-            let bytes = try JSONEncoder().encode(MacPolyLink(linkID: linkID, revision: revision, parts: parts, frames: frames,
+            let bytes = try JSONEncoder().encode(MacPolyLink(linkID: linkID, revision: revision, sourceID: sourceID, parts: parts, frames: frames,
                     acceptedRevision: acceptedRevision, acceptedSHA256: acceptedSHA256))
             guard bytes.count <= limit else { throw MCPFailure("The link exceeds 512 MB. Hide some parts or use a shorter clip.") }
             return bytes
@@ -98,6 +100,11 @@ final class MacPolySession: ObservableObject {
     private var writer: Task<Void, Never>?
     private var generation = UUID()
     private var pending = false
+    private var connection = UUID()
+
+    private struct Header: Decodable {
+        let sourceID: CADID, linkID: UUID, version: Int
+    }
 
     func stop() {
         generation = UUID()
@@ -105,15 +112,33 @@ final class MacPolySession: ObservableObject {
         settings = nil; published = nil; receipt = nil; discardReview(); issue = nil; busy = false
     }
 
-    func start(_ choice: Settings, document: SceneDocument, overwrite: Bool = false) async throws {
+    func start(_ choice: Settings, document: SceneDocument, overwrite: Bool = false, resume: Bool = false) async throws {
         guard settings == nil, !busy else { throw MCPFailure("Disconnect the current MacPoly link first.") }
         let resolved = choice.url.deletingLastPathComponent().resolvingSymlinksInPath()
         guard choice.url.isFileURL, choice.url.pathExtension.lowercased() == "cadlink",
               !resolved.pathComponents.contains(where: { $0.lowercased().hasSuffix(".maccad") }) else {
             throw MCPFailure("Choose a local .cadlink outside the MacCad package.")
         }
-        settings = choice
         let id = generation
+        // Never restore a write path from a CAD document or inherit sculpt
+        // permission from the old file. The person reconnecting chooses both.
+        var prior: SHA256.Digest?
+        if resume {
+            guard !overwrite else { throw MCPFailure("Use resume without overwrite.") }
+            let (header, digest) = try await Task.detached(priority:.userInitiated) {
+                let bytes = try Self.read(choice.url, limit:MacPolyLink.limit)
+                return (try JSONDecoder().decode(Header.self, from:bytes), SHA256.hash(data:bytes))
+            }.value
+            guard id == generation, settings == nil, header.version == 1,
+                  header.sourceID == document.part.package.manifest.documentId else {
+                throw MCPFailure("Choose a link created by this document or create a new one.")
+            }
+            prior = digest
+            connection = header.linkID
+        } else {
+            connection = UUID()
+        }
+        settings = choice
         observation = document.$part.dropFirst().map(\.evaluationID)
             .debounce(for: .milliseconds(350), scheduler: RunLoop.main)
             .sink { [weak self, weak document] evaluation in
@@ -121,7 +146,7 @@ final class MacPolySession: ObservableObject {
                 self.discardReview()
                 self.queue(document)
             }
-        do { try await publish(document, overwrite: overwrite) }
+        do { try await publish(document, overwrite: overwrite, initialDigest: prior) }
         catch { if id == generation { stop() }; throw error }
     }
 
@@ -133,7 +158,7 @@ final class MacPolySession: ObservableObject {
         }
     }
 
-    func publish(_ document: SceneDocument, overwrite: Bool = false) async throws {
+    func publish(_ document: SceneDocument, overwrite: Bool = false, initialDigest: SHA256.Digest? = nil) async throws {
         guard let settings, !busy else { throw MCPFailure("Connect first and wait for the current publish to finish.") }
         let id = generation
         busy = true
@@ -147,7 +172,7 @@ final class MacPolySession: ObservableObject {
             }
         }
         do {
-            let previous = published?.digest
+            let previous = published?.digest ?? initialDigest
             let revision = document.part.package.manifest.revision
             let snapshot = try capture(document, settings: settings)
             let bytes = try await Task.detached(priority: .userInitiated) { try snapshot.encode() }.value
@@ -224,8 +249,8 @@ final class MacPolySession: ObservableObject {
         }
         let frames = settings.motion ? try MacPolyMotion.frames(in: doc, bodies: Set(inputs.map(\.id)),
            seconds: settings.seconds, fps: settings.fps, turns: settings.turns) : []
-        return .init(linkID: generation, revision: UUID(), evaluation: doc.part.evaluationID,
-                     inputs: inputs, frames: frames, target: settings.target, mask: mask,
+        return .init(linkID: connection, revision: UUID(), evaluation: doc.part.evaluationID,
+                     sourceID: doc.part.package.manifest.documentId, inputs: inputs, frames: frames, target: settings.target, mask: mask,
                      acceptedRevision: receipt?.revision, acceptedSHA256: receipt?.sha)
     }
 }
