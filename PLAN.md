@@ -14,7 +14,7 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now
 
-- [ ] [0.47 · MacPoly Live Link and Argento II](specs/proposals/macpoly-live-link.md). Verify a protected grip edit, finish, display motion and automatic refresh through both MCP servers.
+- [x] [0.47 · MacPoly Live Link and Argento II](specs/proposals/macpoly-live-link.md). [Local acceptance](Tests/Acceptance/MacPoly.md) covers the two MCP servers, the sculpted grip and the animated display. MacPoly integration is on a separate local branch.
 
 ## Open items
 

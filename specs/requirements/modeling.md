@@ -249,3 +249,17 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-127.** Screen supported feature dimensions, blind hole floors, entry obstructions and clearance-hole hardware coverage. Include the measured scope, relevant feature or seat and corrective guidance. Identify unsupported or unresolved checks separately.
 
 **MOD-128.** Expose engineering review through MCP for current poses, design alternatives and ready plans. Return stable pair identifiers, observed volumes, proposed corrections and bounded before/after evidence, with optional tolerance and manufacturing checks. Keep inspection read-only and guard changes by revision. Exercise battery fit, service, fold and motion checks on an editable Falco Pro II.
+
+### MacPoly Live Link
+
+**MOD-129.** Explicitly connect an open document to one local .cadlink snapshot. Publish visible assembled meshes in millimeters with Z up, stable body IDs and a fresh revision per atomic publication. Follow committed edits. Detect competing writers. Stop sharing on disconnect or document close.
+
+**MOD-130.** Protect all geometry by default. Allow one supported sculpt panel. Publish a normal and weights for its front samples, with zero weight for the rim, sides and rear. Reject geometry edits outside that region, lateral moves and displacements above 5 mm.
+
+**MOD-131.** Refit the four interior heights of an independent untrimmed bicubic panel. Preserve its rim, constant axial depth, feature ID and dependencies. Reject unsupported topology or excess fit error. Report front sample count, RMS and maximum error in millimeters and preview the rebuilt solid.
+
+**MOD-132.** Share sRGB body color, metallic response, roughness and opacity. Permit finish changes on locked bodies. Keep material and sculpt edits in one undoable change and acknowledge the reviewed return so a refresh cannot apply the same sculpt twice.
+
+**MOD-133.** Sample a saved motor or compound drive at 12, 24 or 30 fps, including endpoints. Report times in seconds and column-major rigid deltas from the exported assembled world pose. Preserve the live pose.
+
+**MOD-134.** Provide native and MCP connection, refresh, status, review, apply, discard and disconnect. Bind proposals to the source link, snapshot and unchanged CAD evaluation. Verify handoff with the two local MCP servers on a disposable Argento II.

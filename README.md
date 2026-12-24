@@ -16,7 +16,7 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">357 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">358 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0460">What’s new in 0.46.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
@@ -99,6 +99,6 @@ MacCad’s **Model Context Protocol (MCP)** server runs locally. [Connect your A
 | **Build** | [Browse standard parts](docs/engineering-library.md) · [Fit fasteners](docs/solid-modeling.md#place-fasteners-through-plates) · [Price and resize Banco](Examples/collections/hardware.md#356-banco) |
 | <a name="model-inspect-and-exchange"></a>**Engineer** | [Review a battery change](docs/engineering-review.md) · [Mechanical design](docs/mechanical-design.md) · [Gears](docs/advanced-gears.md) · [Joints and motion](docs/assembly-motion.md) · [Structural analysis](docs/inspection-and-exchange.md#solve-a-static-load) |
 | **Make** | [Shop drawings](docs/shop-drawings.md) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) · [3D printing](docs/print-studio.md) · [Inspection and exchange](docs/inspection-and-exchange.md) |
-| **Present** | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Cinema Timeline](docs/cinema.md) |
+| **Present** | [MacPoly Live Link · development](docs/macpoly.md) · [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Cinema Timeline](docs/cinema.md) |
 | **Automate** | [Digital Factory](docs/digital-factory.md) · [Robot Cell](docs/robot-cell.md) · [MCP guide](docs/mcp.md) · [Design studies](docs/mcp.md#design-experiments) · [Check edits before applying](docs/mcp.md#require-a-design-check-before-applying-edits) |
 | <a name="build-and-test"></a><a name="release-qualification"></a>**Develop** | [Build and test](docs/development.md) · [Specification](SPEC.md) · [Roadmap](PLAN.md) · [MIT license](LICENSE) |

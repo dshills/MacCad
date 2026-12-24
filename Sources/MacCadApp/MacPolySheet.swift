@@ -124,7 +124,10 @@ import UniformTypeIdentifiers
         if let review = link.review {
             Label("Review changes", systemImage:"arrow.left.arrow.right").font(.headline)
             Text(review.names.prefix(4).joined(separator:", ") + (review.names.count > 4 ? "…" : ""))
-            Text("\(review.appearances.count) finishes").foregroundStyle(.secondary)
+            if !review.appearances.isEmpty {
+                Text(review.appearances.count == 1 ? "1 finish" : "\(review.appearances.count) finishes")
+                    .foregroundStyle(.secondary)
+            }
             if let fit = review.fit {
                 let report = fit.report
                 Text("Sculpt · \(report.samples) samples").font(.headline)
@@ -146,7 +149,11 @@ import UniformTypeIdentifiers
     private func metric(_ label: String, _ value: Double) -> some View {
         HStack {
             Text(label); Spacer()
-            Text("\(value, format:.number.precision(.fractionLength(0...4))) mm").monospacedDigit()
+            if value > 0 && value < 0.0001 {
+                Text("< 0.0001 mm").monospacedDigit()
+            } else {
+                Text("\(value, format:.number.precision(.fractionLength(0...4))) mm").monospacedDigit()
+            }
         }
     }
 
