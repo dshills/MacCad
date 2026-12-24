@@ -9643,6 +9643,51 @@
         "bill of materials",
         "purchasing"
       ]
+    },
+    {
+      "id": 357,
+      "title": "Falco Pro II",
+      "difficulty": "Advanced",
+      "fileName": "357 Falco Pro II.maccad",
+      "tags": [
+        "Assembly",
+        "Fit",
+        "Motion",
+        "Inspection",
+        "Exploded view",
+        "Fasteners"
+      ],
+      "exercise": "In Model → Engineering Review compare pack_width at 40 mm. The case overlaps each rail by 345.6 mm³. Reset to the 38 mm pack to clear both contacts.",
+      "bodyCount": 750,
+      "featureCount": 1568,
+      "linkedIDs": [],
+      "collection": "transport",
+      "image": "screenshots/357-falco-pro-ii.png",
+      "thumbnail": "thumbnails/357.jpg",
+      "anchor": "357-falco-pro-ii",
+      "guide": "collections/transport.md#357-falco-pro-ii",
+      "media": [
+        "screenshots/357-falco-pro-ii.png",
+        "screenshots/357-battery.png",
+        "screenshots/357-powertrain.png",
+        "screenshots/357-service.png",
+        "screenshots/357-transit.png",
+        "screenshots/357-trunnion.png",
+        "drawings/357-service.pdf",
+        "drawings/357-assembly.pdf",
+        "drawings/357-pin.pdf",
+        "drawings/357-sleeve.pdf",
+        "drawings/357-spacer.pdf",
+        "drawings/357-carrier.pdf"
+      ],
+      "keywords": [
+        "quadcopter",
+        "folding drone",
+        "battery cartridge",
+        "interference",
+        "service route",
+        "hinge"
+      ]
     }
   ]
 }

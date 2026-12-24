@@ -13,6 +13,7 @@ Fold a drone, load a suspension and explore a mahogany runabout.
 | [276 Leonardo Ornithopter](#276-leonardo-ornithopter) | [278 Portofino Runabout](#278-portofino-runabout) | [279 Seabird Canopy](#279-seabird-canopy) |
 | [280 Levante Propeller](#280-levante-propeller) | [281 Brezza Fairing](#281-brezza-fairing) | [285 Rivoli Tachometer](#285-rivoli-tachometer) |
 | [290 Lucca Oil Sump](#290-lucca-oil-sump) | [338 Falco](#338-falco) | [355 Falco Pro](#355-falco-pro) |
+| [357 Falco Pro II](#357-falco-pro-ii) | | |
 
 ### 169 Merak Fairing
 
@@ -263,3 +264,21 @@ Recall **Plan**. Choose **Model → Compound Motion… → Rotor Clearance**. Le
 Recall **Pivot**. Open **Model → Manufacturing Checks → CNC → Pin and sleeve fit**. Choose **Port fore FP8 pin** and **Port fore sleeve**. With the default limits, measure 0.01 to 0.05 mm radial clearance. Close the panel, change `sleeve_bore` to 8.02 mm and measure again. The tight end now interferes by 0.01 mm. Restore 8.06 mm.
 
 Open **Digital Factory** to watch the journal and retaining groove appear. The [workshop exercise](../../docs/digital-factory.md#check-the-falco-pro-pivot) follows a change from the drone to the machine. Print individual sheets for the [pin](../drawings/355-pin.pdf), [sleeve](../drawings/355-sleeve.pdf), [thrust spacer](../drawings/355-spacer.pdf) and [carrier](../drawings/355-carrier.pdf).
+
+### 357 Falco Pro II
+
+[![Teal folding drone with vented motor bells and a gimbal camera](../thumbnails/357.jpg)](../screenshots/357-falco-pro-ii.png)
+
+**Advanced** · [Model package](../357%20Falco%20Pro%20II.maccad)
+
+[Vented outrunner](../screenshots/357-powertrain.png) · [Gimbal and stereo vision](../screenshots/357-trunnion.png) · [Battery bay](../screenshots/357-battery.png) · [Parked blades](../screenshots/357-transit.png) · [Exploded assembly](../screenshots/357-service.png)
+
+**Will a larger pack fit?** Recall **Battery bay**. Open **Model → Engineering Review…**, choose `pack_width`, enter **40** and click **Compare**. The rails are 39 mm apart. The wider case cuts 0.5 mm into each one, displacing **345.6 mm³** per rail. Inspect either section. Click **Reset** to see the original 38 mm pack clear both sides. The comparison leaves the model unchanged.
+
+**Can you remove it?** Follow the [Service Route exercise](../../docs/assembly-motion.md#check-a-service-route). Pull the 18-piece **Battery cartridge** along +Y and the latch blocks it. Put **Pack latch** first, lifting it along +Z, then retry. Compare the reverse installation sequence with the [service plate](../drawings/357-service.pdf).
+
+**Why park the blades?** Spin the rotors only in the deployed position, with **Steer** at zero. For the fold, recall **Transit**, open **Model → Compound Motion…** and keep **Drive** at zero. In [Rotor Clearance](../../docs/assembly-motion.md#rotor-clearance) scan to **90°** with **2 mm** clearance. The spinning envelopes lose that margin just past **63.41°** of steering. At **End**, **Check solids** finds the parked blades clear. The controls have no interlock. To inspect an invalid pose, set a static **Drive** angle of **56°** at that fold and recheck. Blades overlap. Choose **Home** before playing motion.
+
+**Check the hinge.** Recall **Pivot**. Compare the [pin](../drawings/357-pin.pdf), [sleeve](../drawings/357-sleeve.pdf), [spacer](../drawings/357-spacer.pdf) and [carrier](../drawings/357-carrier.pdf) with the [assembly section and parts list](../drawings/357-assembly.pdf). Use the [pin and sleeve exercise](../../docs/digital-factory.md#check-the-falco-pro-pivot) above. A 0.04 mm reduction in `sleeve_bore` changes all four worst-case fits from 0.01 mm clearance to 0.01 mm interference.
+
+The [MCP verification](../../Scripts/verify-falco-pro-ii.py) samples parked rotors every 5°. With `--poses` it also checks every solid at 15° fold intervals and two deployed drive positions. These are discrete geometric checks. The design and sampled assembly drawing are for study, without flight or manufacturing qualification.

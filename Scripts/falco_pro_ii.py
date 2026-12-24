@@ -29,6 +29,7 @@ def outline(w, d, r):
 
 class Airframe(Pro):
     def __init__(self):
+        nautilus.NAMESPACE=NS
         super().__init__()
         self.consumed = set()
         self.explode = {}
@@ -88,12 +89,45 @@ class Airframe(Pro):
         body=skin('Flight cell',0,20,JADE,1,1)
         bore=skin('Cell core',-1,22,black,.94,.94)
         self.join(body,bore,op='cut')
+        slot=self.pad('Stereo aperture',0,-87,3,44,20,14,0,black)
+        self.join(body,slot,op='cut')
+        self.section('Stereo vision',front,38)
+        self.loft('Stereo mask',[(0,-91,10),(0,-79,10)],44,INK,'polygon',up=X,
+                  polygon=outline(44,14,3))
+        for s in [-1,1]:
+            q=(s*13,-91,10)
+            self.ring('Stereo rim',0,1.2,5.7,MIST,5.1,front,q)
+            self.ring('Stereo focus',0,1.6,5,black,3.9,front,q)
+            self.ring('Stereo front element',0,1.45,3.85,indigo,2.15,front,q)
+            self.ring('Stereo aperture stop',0,1.3,2.09,glass,axis=front,base=q)
+        self.loft('Status lamp',[(0,-91,10),(0,-91.5,10)],8,ice,'polygon',up=X,
+                  polygon=outline(8,1.7,.75))
+        self.section('Avionics tray',Z,25)
+        for x in [-24,24]:
+            for y in [-56,56]:
+                self.ring('Isolation mount',0,4,3.1,rubber,base=(x,y,0))
+        self.pad('Power distribution',0,0,4,54,120,1.4,4,JADE)
+        self.pad('IMU shield',0,0,5.4,21,33,3,2,ti)
+        self.pad('Flight computer',0,-36,5.4,22,22,4,1.5,black)
+        for x in [-19,19]:
+            for y in [-38,38]:
+                self.pad('ESC',x,y,5.4,11,20,3.5,1,graphite)
+                for i in range(4):
+                    self.pad('ESC fin',x-3.75+2.5*i,y,8.9,1.25,18,2,.55,MIST)
+            for i in range(5):
+                self.ring('Capacitor',5.4,12,2.8,INK,base=(x,-14+7*i,0))
+                self.ring('Vent seal',12,12.4,2.5,steel,base=(x,-14+7*i,0))
+        for x,c in [(-4,RED),(4,black)]:
+            lead=self.loft('Battery feeder',[(x,29,4),(x,25,13),(x,11,14),(x,-11,14),(x,-31,14),(x,-41,22)],3.2,c)
+            # Terminate the swept lead on the board and the power header planes.
+            self.join(lead,self.pad('Board trim',x,29,0,10,18,5.4,0,black),
+                      self.pad('Header trim',x,0,20,10,112,12,0,black),op='cut')
         self.section('Dorsal fairing',Z,48)
         skin('Split line',20,1.2,INK,1,1)
         skin('Clamshell',21.2,8.5,JADE,1,.90)
         for s in [-1,1]:
             self.pad('Battery rail',s*21.5,9,29.7,4,106,7.5,1.3,ti)
-            self.pad('Runner insert',s*21.5,9,37.2,3.6,102,.65,1.2,orange)
+            self.pad('Runner insert',s*21.5,9,37.2,2.8,102,.65,1.2,orange)
             # Flush side radiators on the flat portion of the cell.
             for j in range(10):
                 self.loft('Heat sink',[(s*34,-24+5*j,10),(s*37,-24+5*j,10)],2,graphite,
@@ -109,7 +143,7 @@ class Airframe(Pro):
         self.ring('Ceramic patch',32.3,33,6.4,MIST,base=(0,-63,0))
         # Battery is a rigid slide-out cartridge. A small service gap to
         # every rail keeps the longitudinal removal corridor measurable.
-        self.section('Battery cartridge',Y,110)
+        self.section('Battery cartridge',Y,182)
         self.pad('Battery case',0,12,30,38,96,13,0,INK)
         self.bind('profileWidth','pack_width','pack_width')
         self.pad('Battery lid',0,12,43,38,96,4,4,JADE,scale=.93)
@@ -214,7 +248,7 @@ class Airframe(Pro):
         joint=self.drive(side+' hinge',None,Z,p,(0,fold/90,0))
         disc('sleeve',-5.95,5.95,6,BRASS,4.03)
         self.bind('amount','(12 mm - sleeve_bore) / 2','sleeve_bore')
-        self.section(side+' boom',radial,55,joint)
+        self.section(side+' boom',radial,76,joint)
         pivot=disc('carrier',-5.95,5.95,11,JADE)
         socket=self.pad(side+' socket',*add(p,radial,16)[:2],4.05,21,15,11.9,2,JADE,angle)
         self.join(pivot,socket)
@@ -233,7 +267,7 @@ class Airframe(Pro):
             disc('socket boss',5.95,7.2,2.3,ti,base=q)
             disc('socket drive',7.2,7.45,1.1,black,base=q)
 
-        self.section(side+' stator',radial,85,joint)
+        self.section(side+' stator',radial,76,joint)
         def ring(name,a,b,r,c,inner=0):
             return disc(name,a,b,r,c,inner,motor)
         mount=ring('motor carrier',-7,6,18,INK)
@@ -262,22 +296,32 @@ class Airframe(Pro):
             disc('stator pole',11.5,21.7,1.45,steel,base=q)
             disc('copper coil',11.5,21.7,3.05,copper,1.48,base=q)
         ring('rotor gap',22,22.3,8.5,ti,4.3)
-        self.section(side+' rotor',Z,106)
+        lift=hypot(76,86)
+        self.section(side+' rotor',(76*radial[0]/lift,76*radial[1]/lift,86/lift),lift)
         handed=s*f
         clock=s*(15 if f<0 else 39)
         self.drive(side+' rotor',joint,Z,motor,(handed,(90*s-fold-clock)/90,0))
         ring('shaft',6.1,22.5,3,steel)
-        ring('bell skirt',12,22.5,17.95,JADE,15.7)
+        skirt=ring('bell skirt',12,22.5,17.95,JADE,15.7)
+        windows=[]
+        for t in angles(8,pi/8):
+            path=[add(add(motor,Z,17.3),(cos(t),sin(t),0),r) for r in (14,19)]
+            windows.append(self.loft(side+' vent',path,9,black,'polygon',up=(-sin(t),cos(t),0),
+                           polygon=[(-4.5,-3.3),(2,-3.3),(4.5,2),(4.5,3.3),(-2,3.3),(-4.5,-2)]))
+        self.join(skirt,*windows,op='cut')
         ring('bell crown',22.5,25,18,JADE)
         ring('rim line',25,25.9,17.3,orange)
         ring('heat spreader',25.9,27.5,16.7,black)
         for t in angles(12):
             self.pad(side+' cooling vane',motor[0]+13*cos(t),motor[1]+13*sin(t),37.5,4.6,1.7,1,.66,ti,t+.37)
         ring('boss',27.5,34.5,10,ti)
-        self.pad(side+' prop hub',motor[0],motor[1],44.5,22,19,10,2,INK,radians(clock))
+        self.pad(side+' prop hub',motor[0],motor[1],44.5,22,19,10,4.5,INK,radians(clock))
         ring('spider',44.5,46,10,JADE)
         ring('nose ring',46,46.7,8,orange)
-        ring('lock',46.7,49,6.5,chrome)
+        lock=self.ring(side+' lock',46.7,49,6.5,steel,base=motor,endScale=.9)
+        hexkey=self.ring(side+' driver',47.15,50,3,black,base=motor,profile='polygon',
+                         polygon=[(3*cos(t),3*sin(t)) for t in angles(6)],up=X)
+        self.join(lock,hexkey,op='cut')
         for t in angles(3):
             disc('head screw',46,46.8,1,steel,base=add(motor,(cos(t),sin(t),0),9))
         for k in [0,1]:
@@ -317,12 +361,12 @@ class Airframe(Pro):
         def shot(name,center,h,yaw,pitch,**kwargs):
             return dict(name=name,id=uid('view '+name),pose=dict(center=center,radius=345,scale=h/(345*1.14),
                         yaw=radians(yaw),pitch=radians(pitch),projection='perspective',studio={**studio,**kwargs}))
-        return [shot('Falco Pro II',[0,0,4],203,-63,27),
-                shot('Powertrain',[-148,-118,27],50,-48,31),
-                shot('Trunnion',[0,-67,-28],47,-58,-6),
+        return [shot('Falco Pro II',[0,0,4],180,-63,26),
+                shot('Powertrain',[-148,-118,27],50,-48,27),
+                shot('Trunnion',[0,-67,-14],53,-58,-6),
                 shot('Pivot',[-59,-51,10],33,-109,34),
                 shot('Battery bay',[0,14,35],74,48,55),
-                shot('Service',[0,0,43],261,-66,33,explodedPercent=100),
+                shot('Service',[0,0,43],273,-71,34,explodedPercent=100),
                 shot('Plan',[0,0,13],247,-90,89.9),
                 shot('Transit',[0,0,6],242,-42,45)]
 
@@ -337,6 +381,22 @@ class Airframe(Pro):
         model=self.package()
         model['documentId']=str(NS)
         model['components']=[dict(id=uid('component '+k),name=k) for k in ['Root',*self.groups]]
+        # Keep the hardware independently editable. On the single-sheet
+        # service plate combine sets that share one displacement and label.
+        service={}
+        for group in model['explodedView']['groups']:
+            name=group['name']
+            if name.endswith(' hinge bearing'):
+                name='Hinge sleeves'
+            elif name.endswith(' retaining set'):
+                name='Pivot hardware'
+            elif name.endswith((' boom',' stator')):
+                name=name.rsplit(' ',1)[0]+' arm'
+            if name in service:
+                service[name]['bodyIds'].extend(group['bodyIds'])
+            else:
+                service[name]=dict(group,name=name,id=uid(name+' group'),bodyIds=list(group['bodyIds']))
+        model['explodedView']['groups']=list(service.values())
         model['parameterIdentities']={name:uid(name) for name in PARAMS}
         model['parameters']=[dict(name=k,kind='length',formula=dict(text=f'{v} mm',lengthUnit='mm'))
                              for k,v in PARAMS.items()]
@@ -361,7 +421,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output',type=Path)
     path=parser.parse_args().output
-    nautilus.NAMESPACE=NS
     model=Airframe().construct()
     path.mkdir()
     (path/'manifest.json').write_text(json.dumps(model,ensure_ascii=False,separators=(',',':'),sort_keys=True)+'\n')
