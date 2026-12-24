@@ -6,6 +6,68 @@ import XCTest
 @testable import MacCadCore
 
 final class AssemblyMotionTests: XCTestCase {
+    // MOD-33. The clearance operation uses a separate, unfiltered OCCT common.
+    // Compare a contained solid, a crossing and an empty corner of the
+    // support bounds after placing a curved skin far from the origin.
+    func testSplineSurveyMatchesUnfilteredClearance() async throws {
+        let service = geometry
+        let path = SpatialSketch([.init(.zero), .init([0, 0, 40])], smooth: false)
+        let profile = SpatialLoft(profile: .ellipse, width: 20, height: 14, up: [1, 0, 0],
+                                  controls: [.init(fraction: 0.5, scale: 1.25)])
+        let skin = try await service.spatialLoft(profile, paths: [path], id: CADID())
+        let shift = SIMD3<Double>(1400, -2200, 710)
+        let shell = try await service.transform(skin, by: .init(translation: shift))
+        let stock = try await service.extrude(.circleDraft(.zero, radius: 1), frame: SketchFrame(.xy), distance: 2)
+        let pin = try XCTUnwrap(stock.first?.solid)
+        var pairs = [(Solid, Solid)]()
+        for point: SIMD3<Double> in [[0, 0, 19], [12.25, 0, 19], [11, 7, 19]] {
+            let moved = try await service.transform(pin, by: .init(translation: shift + point))
+            pairs.append((shell, moved))
+        }
+        let results = try await service.overlapVolumes(pairs)
+        let volumes = try results.map { try $0.get() }
+        XCTAssertEqual(volumes[0], 2 * .pi, accuracy: 1e-6)
+        XCTAssertGreaterThan(volumes[1], 0)
+        XCTAssertLessThan(volumes[1], volumes[0])
+        XCTAssertEqual(volumes[2], 0)
+        for (index, pair) in pairs.enumerated() {
+            let reference = try await service.clearance(between: pair.0, and: pair.1, includeOverlapMesh: false)
+            XCTAssertEqual(volumes[index], reference.overlapVolume, accuracy: 1e-8)
+        }
+    }
+
+    // MOD-33, MOD-119. Only the straight through bore can clear the shank.
+    func testScrewSurveyDetectsHeadShankAndBlindBottomInterference() async throws {
+        let service = geometry
+        let screw = try await service.socketHeadFastener(.init(size: .m6, length: 12), id: CADID())
+        func cylinder(_ radius: Double, _ start: Double, _ height: Double) async throws -> Solid {
+            let stock = try await service.extrude(.circleDraft(.zero, radius: radius),
+                                                  frame: SketchFrame(.xy), start: start, distance: height)
+            return try XCTUnwrap(stock.first?.solid)
+        }
+        let plate = try await cylinder(12, -6, 6)
+        let cutter = try await cylinder(3.3, -7, 8)
+        let clear = try await service.cut(plate, with: [cutter])
+        let shallow = try await cylinder(3.3, -5, 6)
+        let blind = try await service.cut(plate, with: [shallow])
+        let sunk = try await service.transform(screw, by: .init(translation: [0, 0, -0.01]))
+        let offset = try await service.transform(screw, by: .init(translation: [0.301, 0, 0]))
+        let closeFit = try await service.transform(screw, by: .init(translation: [0.299, 0, 0]))
+        let placement = RigidTransform(rotation: [0, .pi / 2, 0], translation: [40, 30, 20])
+        let sideways = try await service.transform(screw, by: placement)
+        let support = try await service.transform(clear, by: placement)
+        let results = try await service.overlapVolumes([(screw, clear), (support, sideways), (sunk, clear),
+                                                        (clear, offset), (screw, blind), (screw, plate), (closeFit, clear)])
+        let volumes = try results.map { try $0.get() }
+        XCTAssertEqual(volumes[0], 0)
+        XCTAssertEqual(volumes[1], 0)
+        XCTAssertEqual(volumes[2], .pi * (25 - 3.3 * 3.3) * 0.01, accuracy: 1e-6)
+        XCTAssertGreaterThan(volumes[3], 0)
+        XCTAssertEqual(volumes[4], 9 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(volumes[5], 54 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(volumes[6], 0)
+    }
+
     // MOD-90. Independently rounded arm stations on Falco Pro meet at an
     // angled collar. Real interference still needs the intersection volume.
     func testRoundStationContactsRetainTiltAndPressFits() async throws {

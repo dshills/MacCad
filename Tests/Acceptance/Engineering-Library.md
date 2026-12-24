@@ -115,3 +115,18 @@ Falco Pro still has 300 positive overlap volumes. This benchmark checks detectio
 The kernel checks straight trimmed edges and circular boundaries on planar and cylindrical faces before asking OCCT for a full intersection. Rounded station coordinates can leave a minute difference between the axes of two nominally coaxial collars. The round-stock shortcut requires a shared end center, an axis difference of at most one nanoradian from parallel or antiparallel, and a tilt displacement within 5% of OCCT's linear confusion tolerance. Distance measurements keep their existing path.
 
 The focused run passed 41 tests, including angled collars, tilted and offset stock, a press fit and 0.001 mm penetration. The full hosted run passed 2,239 tests with zero failures and the same five opt-in skips. Both runs reused the existing compiled Metal library for the unchanged shader.
+
+### Curved skins and socket screws · MOD-33 and MOD-119
+
+On December 24, 2026, we repeated the command above with `48adbb9d` as the baseline and both apps built in Debug on the same M4 Pro. Each number is the median of three first checks with the order of the builds alternating. The baseline was measured again for this comparison.
+
+| Model | Before | After | Time saved |
+| --- | ---: | ---: | ---: |
+| Falco Pro | 6,906 ms | 4,687 ms | 32.1% |
+| Banco | 775 ms | 567 ms | 26.9% |
+
+All six paired trials returned matching reports, including the 300 Falco Pro overlaps and their volumes. A separate comparison on Falco (351 overlaps), Argento Lens Barrel (191) and Volta (845) also matched every pair and volume. All five checks completed without kernel issues.
+
+For a spline face, MacCad bounds each patch using the control points on a refined copy. It drops an edge or face from consideration only when its bounding box misses every patch. OCCT still evaluates the original geometry and handles containment. For an intact socket screw, MacCad can verify that the head stays outside a straight plate and the shank clears a circular through hole. Blind holes, stepped bores and uncertain fits still go through the ordinary checks.
+
+The hosted suite passed 2,241 tests with zero failures and five opt-in skips, reusing the compiled Metal library for the unchanged shader. The regression tests compare a translated loft against independent clearance calculations and distinguish 0.001 mm of shank clearance from 0.001 mm of interference. They also cover a rotated screw, a sunken head and a blind hole.

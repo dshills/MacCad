@@ -99,6 +99,10 @@ struct MCGShape {
         TopoDS_Shape source;
     };
     std::optional<Gear> gear;
+    // The axis points from the head seat towards the tip. Only intact native
+    // screws and their rigid placements carry a verified shaft radius.
+    struct Shank { gp_Ax1 axis; double radius; TopoDS_Shape source; };
+    std::optional<Shank> shank;
     // Only intact coils have two complete circular end sections and untrimmed walls.
     struct CoilGrid {
         double angle, wireRadius, bendScale;

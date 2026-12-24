@@ -13,7 +13,7 @@ Dates follow the local release tags. The backfill starts with 0.38.0 and covers 
 
 ### Performance
 
-- Speed up the first assembly collision check for flush stock, angled collars and shafts fitted through sleeves. [Cold-check benchmarks](Tests/Acceptance/Engineering-Library.md#first-assembly-check) cover Banco and Falco Pro.
+- Speed up the first assembly collision check for curved skins, socket screws in through holes, flush stock, angled collars and shafts fitted through sleeves. [Cold-check benchmarks](Tests/Acceptance/Engineering-Library.md#first-assembly-check) cover Banco and Falco Pro.
 - Reuse complete assembly checks at the saved pose until the model changes. Selected parts and motor positions still get independent checks.
 - Share inventory work between the parts list and purchasing reports, and apply bulk body changes in one update.
 

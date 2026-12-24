@@ -1,4 +1,5 @@
 #include "GeometryInternal.h"
+#include "IntersectionScreen.h"
 #include <atomic>
 
 #include <AdvApprox_ApproxAFunction.hxx>
@@ -4269,6 +4270,12 @@ std::shared_ptr<const ToothProfile> toothProfile(const MCGCurve *curves, const L
         }
     }
     return result;
+}
+
+void placeShank(const MCGShape &source, const gp_Trsf &transform, MCGShape &result) {
+    if (source.shank && source.shank->source.IsEqual(source.solid)) {
+        result.shank = MCGShape::Shank{source.shank->axis.Transformed(transform), source.shank->radius, result.solid};
+    }
 }
 
 void placeGear(const MCGShape &source, const gp_Trsf &transform, MCGShape &result) {
@@ -9247,6 +9254,7 @@ MCGStatus mcg_make_socket_head_fastener(double diameter, double length, double h
             || std::abs(measured.minimum.z + length) > tolerance || std::abs(measured.maximum.z - headHeight) > tolerance) {
             return status(MCG_INVALID_SHAPE, "OCCT could not preserve the nominal fastener dimensions and socket volume.");
         }
+        finished->shank = MCGShape::Shank{axis.Reversed(), radius, finished->solid};
         *out = finished.release();
         return status();
     });
@@ -13549,7 +13557,10 @@ MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transfo
         result->rigidVolume = rigidVolume;
         result->remember(measured);
     }
-    if (rigidVolume) { placeGear(target, transform, *result); }
+    if (rigidVolume) {
+        placeGear(target, transform, *result);
+        placeShank(target, transform, *result);
+    }
     if (rigidVolume && target.prismEnvelope) {
         guarded([&] {
             const auto &original = *target.prismEnvelope;
@@ -13655,6 +13666,7 @@ MCGStatus mcg_interference_pose(const MCGShape *target, MCGPoint rotation, MCGPo
         const TopLoc_Location location(transform);
         if (const auto check = locateVerifiedSolid(*target, location, *placed, *measured); check.code != MCG_OK) { return check; }
         placeGear(*target, transform, *placed);
+        placeShank(*target, transform, *placed);
         if (target->prismEnvelope) {
             const auto &cap = *target->prismEnvelope;
             placed->prismEnvelope = MCGShape::PrismEnvelope{cap.startCap.Moved(location), cap.depth};
@@ -15513,6 +15525,37 @@ bool clearAtBoundary(const MCGShape *first, const MCGShape *second, const MCGPro
     return !boxesOverlap(bounds(first, a), bounds(second, b), true);
 }
 
+// A full circular inner wire on a straight prism clears the entire shank
+// if the head stays outside the stock. Leave stepped and blind holes to OCCT.
+bool shankClears(const MCGShape &screw, const MCGShape &stock) try {
+    if (!screw.shank || !screw.shank->source.IsEqual(screw.solid)) { return false; }
+    const auto &axis = screw.shank->axis;
+    const auto prism = axialPrism(stock.solid, axis.Direction(), 1e-14);
+    if (!prism) { return false; }
+    const auto &face = prism->trailing;
+    const gp_Vec direction(axis.Direction());
+    const auto cap = BRepAdaptor_Surface(face).Plane();
+    const auto depth = gp_Vec(axis.Location(), cap.Location()).Dot(direction);
+    if (!(depth >= 0)) { return false; }
+    const auto outer = BRepTools::OuterWire(face);
+    if (outer.IsNull()) { return false; }
+    for (TopExp_Explorer it(face, TopAbs_WIRE); it.More(); it.Next()) {
+        const auto &wire = it.Current();
+        if (wire.IsSame(outer) || shapeCount(wire, TopAbs_EDGE) != 1) { continue; }
+        const auto edge = TopoDS::Edge(TopExp_Explorer(wire, TopAbs_EDGE).Current());
+        const BRepAdaptor_Curve curve(edge);
+        if (curve.GetType() != GeomAbs_Circle || !BRep_Tool::IsClosed(edge) ||
+            std::abs(curve.LastParameter() - curve.FirstParameter() - kTwoPi) > 1e-12) { continue; }
+        const auto hole = curve.Circle();
+        if (!hole.Axis().Direction().IsParallel(axis.Direction(), 1e-14)) { continue; }
+        const double offset = gp_Lin(axis).Distance(hole.Location());
+        if (offset + screw.shank->radius + Precision::Confusion() < hole.Radius()) { return true; }
+    }
+    return false;
+} catch (const Standard_Failure &) {
+    return false;
+}
+
 MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_Vec &center, bool &needsIntersect,
                              BoundaryCache &cache) {
     needsIntersect = false;
@@ -15522,6 +15565,7 @@ MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_V
         if (const auto check = oneValidSolid(*first, a); check.code != MCG_OK) { return check; }
         if (const auto check = oneValidSolid(*second, b); check.code != MCG_OK) { return check; }
         if (!boxesOverlap(a, b, true)) { return status(); }
+        if (shankClears(*first, *second) || shankClears(*second, *first)) { return status(); }
         if (first->gear || second->gear) {
             // Try both axes. The tight separator can be either the shaft
             // inside the gear bore or the housing around an orbiting gear.
@@ -15550,7 +15594,16 @@ MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_V
 
 MCGStatus intersect(const Intersection &job, double &volume) {
     return guarded([&] {
-        BRepAlgoAPI_Common common;
+        std::optional<overlap::SurveyFiller> filler;
+        if (overlap::hasSpline(job.left) || overlap::hasSpline(job.right)) {
+            filler.emplace();
+            filler->SetArguments(NCollection_List<TopoDS_Shape>{job.left, job.right});
+            filler->SetNonDestructive(true);
+            filler->SetRunParallel(false);
+            filler->Perform();
+            if (filler->HasErrors() || filler->HasWarnings()) { filler.reset(); }
+        }
+        BRepAlgoAPI_Common common = filler ? BRepAlgoAPI_Common(*filler) : BRepAlgoAPI_Common();
         if (!runBoolean(common, job.left, job.right, false) || common.Shape().IsNull()) {
             return status(MCG_KERNEL_ERROR, "OCCT could not compute the shared volume.");
         }
