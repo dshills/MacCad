@@ -39,7 +39,14 @@ enum StackAnalysis {
     }
 
     @MainActor static func resolve(_ study: Study, in doc: SceneDocument) async throws -> Report {
-        let part = doc.part, names = doc.bodyDisplayNames
+        let part = doc.part
+        let report = try await resolve(study, in: part, using: doc.geometry)
+        guard part.evaluationID == doc.part.evaluationID else { throw MCPFailure("The assembly changed. Refresh the face pairs.") }
+        return report
+    }
+
+    static func resolve(_ study: Study, in part: PartEvaluation, using geometry: GeometryService) async throws -> Report {
+        let names = BodyDisplayNames(part.package.manifest.bodies)
         try study.validate()
         var catalogs = [CADID: PrecisionInspection.Catalog](), spans = [Span]()
         var seen = [CADID: Set<Set<UInt32>>]()
@@ -55,8 +62,8 @@ enum StackAnalysis {
                   a.ordinal != b.ordinal, seen[term.body, default: []].insert([a.ordinal, b.ordinal]).inserted else {
                 throw MCPFailure("Term \(index + 1) needs a distinct pair of current planar faces.")
             }
-            let first = try await doc.geometry.plane(ofFace: a.id, on: scene.solid, meshOrdinal: a.ordinal)
-            let second = try await doc.geometry.plane(ofFace: b.id, on: scene.solid, meshOrdinal: b.ordinal)
+            let first = try await geometry.plane(ofFace: a.id, on: scene.solid, meshOrdinal: a.ordinal)
+            let second = try await geometry.plane(ofFace: b.id, on: scene.solid, meshOrdinal: b.ordinal)
             let axis = first.normal, length = simd_dot(second.origin - first.origin, axis)
             guard abs(length) > 1e-7, simd_length(simd_cross(axis, second.normal)) < 1e-7,
                   simd_length(simd_cross(axis, spans.first?.axis ?? axis)) < 1e-7 else {
@@ -65,9 +72,7 @@ enum StackAnalysis {
             spans.append(Span(term: term, name: names.label(for: term.body), firstMM: first.origin,
                               secondMM: first.origin + axis * length, axis: axis, lengthMM: abs(length)))
         }
-        let report = try await compute(study, spans: spans)
-        guard part.evaluationID == doc.part.evaluationID else { throw MCPFailure("The assembly changed. Refresh the face pairs.") }
-        return report
+        return try await compute(study, spans: spans)
     }
 
     // Seeded SplitMix64 with open-interval uniforms. The normal model treats
@@ -168,7 +173,7 @@ enum StackAnalysis {
 }
 
 extension MacCadMCP {
-    private static let stackFields: Object = [
+    private static let axialStackFields: Object = [
         "revision": integer, "name": string, "image": boolean,
         "terms": array(modelingObject([
             "body": string, "firstFace": string, "secondFace": string, "direction": choice(StackAnalysis.Direction.self),
@@ -188,13 +193,13 @@ extension MacCadMCP {
         tails. Uniform samples stay within limits. Defaults normal, 10000 samples, seed 29. Worst case combines independent
         extremes. Returns process sigma, independent sigma, normal Cpk where defined, yield, contributors and suggested
         recentering. Optional image returns a PNG.
-        """, stackFields, requiring: ["revision"], readOnly: true)
+        """, axialStackFields, requiring: ["revision"], readOnly: true)
 
     static let toleranceStudiesTool = tool("tolerance_studies", """
         Save or replace a named stack with action save and the terms, targetMM and optional settings of stack_analysis.
         Remeasures all terms before storing a single undoable document edit. Failing limits are allowed, invalid references
         are refused. Use remove with name to delete. Save the document to persist. Read through stack_analysis.
-        """, stackFields.merging(["action": choice(["save", "remove"])]) { _, v in v },
+        """, axialStackFields.merging(["action": choice(["save", "remove"])]) { _, v in v },
         requiring: ["revision", "action", "name"])
 
     func toleranceStudies(_ args: Arguments, in doc: SceneDocument, pngs: inout [Data]) async throws -> Object {
