@@ -2,7 +2,7 @@
 """MOD-43, MOD-127. Exercise manufacturing checks through MCP on disposable enclosure and clamp copies."""
 import sys
 
-from maccad_mcp import DocSession, check, find_example, near, temp_client
+from maccad_mcp import DocSession, check, find_example, near, param, temp_client
 
 
 def review(doc, **args):
@@ -21,6 +21,10 @@ if __name__ == "__main__":
             check(len(walls) == 1, walls)
             near(walls[0]["measuredValue"], 3)
             check(not any(f["kind"] == "thinWall" for f in review(doc, minimumWallMM=3)), "Threshold includes equality")
+            updated = [param("wall_thickness", 4) if p["name"] == "wall_thickness" else p for p in doc.manifest()["parameters"]]
+            doc.edit("set_parameters", parameters=updated)
+            check(not any(f["kind"] == "thinWall" for f in review(doc, minimumWallMM=4)), "Rebuilt shell was not remeasured")
+            doc.save()
             print("Rounded Aluminum Enclosure · 3 mm shell detected and rechecked")
         with DocSession.open_copy(client, find_example("191"), folder) as doc:
             def empty_seats():
@@ -34,4 +38,5 @@ if __name__ == "__main__":
             check(len(missing[0]["positions"]) == len(missing[0]["pointsMM"]) == 1, missing)
             doc.undo()
             check(not empty_seats(), "Undo did not restore the fourth fastener")
+            doc.save()
             print("Alphecca Sliding Clamp · empty seat detected at", missing[0]["pointsMM"][0], "mm · undo restored fit")
