@@ -1272,6 +1272,36 @@ public final class PartHistory {
         }
     }
 
+    public func saveToleranceStudy(_ study: AxialToleranceStudy?, named name: String) throws -> Bool {
+        try commitMetadata { part in
+            var manifest = part.package.manifest
+            var studies = manifest.toleranceStudies ?? [:]
+            if let study {
+                guard study.terms.allSatisfy({ part.active[$0.body] != nil }) else {
+                    throw SketchError.invalid("Choose active bodies before saving the tolerance study.")
+                }
+            } else if studies[name] == nil { throw SketchError.invalid("Choose a saved tolerance study.") }
+            guard studies[name] != study else { return false }
+            studies[name] = study
+            try AxialToleranceStudy.validateSaved(studies)
+            manifest.toleranceStudies = studies.isEmpty ? nil : studies
+            part.setParameterMetadata(manifest)
+            return true
+        }
+    }
+
+    public func saveInterferenceDecisions(_ decisions: [InterferenceDecision]) throws -> Bool {
+        try InterferenceDecision.validate(decisions)
+        return try commitMetadata {
+            var manifest = $0.package.manifest
+            guard (manifest.interferenceDecisions ?? []) != decisions else { return false }
+            manifest.interferenceDecisions = decisions.isEmpty ? nil : decisions
+            try manifest.validate()
+            $0.setParameterMetadata(manifest)
+            return true
+        }
+    }
+
     public func saveDesignChecks(_ checks: SavedDesignChecks?) throws -> Bool {
         try commitMetadata {
             guard $0.package.manifest.designRequirements != checks else { return false }

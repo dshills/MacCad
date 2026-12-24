@@ -1146,6 +1146,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
     var savedDefinitions: [ManufacturingDefinition]?
     public var manufacturingDefinitions: [ManufacturingDefinition] { savedDefinitions ?? [] }
     public internal(set) var designRequirements: SavedDesignChecks?
+    public internal(set) var toleranceStudies: [String: AxialToleranceStudy]?
+    public internal(set) var interferenceDecisions: [InterferenceDecision]?
     var savedDimensionLinks: [DimensionLink]?
     private var explodedLayout: ExplodedViewLayout?
     public var mechanism: AssemblyMechanism?
@@ -1171,7 +1173,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case drawingLayouts = "shopDrawings"
         case cameraViews = "savedCameraViews"
         case savedDefinitions = "manufacturingDefinitions"
-        case motorDrive, designRequirements
+        case motorDrive, designRequirements, interferenceDecisions, toleranceStudies
         case savedDimensionLinks = "dimensionLinks"
         case explodedLayout = "explodedView"
         case mechanism, suspension, compoundMotion, robotCell, factory, flexibleComponents
@@ -1306,7 +1308,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private static let allowedKeys: Set<String> = [
         "schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
         "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-        "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "dimensionLinks", "manufacturingDefinitions",
+        "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "interferenceDecisions", "toleranceStudies", "dimensionLinks", "manufacturingDefinitions",
         "explodedView", "mechanism", "suspension", "compoundMotion", "robotCell", "factory", "flexibleComponents",
         "assemblyJoints", "screwDrives", "parameterIdentities", "lockedParameterIds",
         "configurations", "configurationRules", "savedCameraViews", "components"
@@ -1334,6 +1336,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         assemblyDrawing = try o.getPresent("assemblyDrawing"); try assemblyDrawing?.validate()
         drawingLayouts = try nonEmpty("shopDrawings"); cameraViews = try nonEmpty("savedCameraViews")
         motorDrive = try o.getPresent("motorDrive"); designRequirements = try o.getPresent("designRequirements")
+        toleranceStudies = try o.getPresent("toleranceStudies")
+        interferenceDecisions = try o.getPresent("interferenceDecisions")
         savedDefinitions = try nonEmpty("manufacturingDefinitions")
         savedDimensionLinks = try o.getPresent("dimensionLinks")
         explodedView = try o.getPresent("explodedView")
@@ -2059,6 +2063,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
                                 in: parameterIDs, "A formula references an identity that is not a parameter.")
         let jointBodyIDs = Set(assemblyJoints.flatMap { [$0.parent.bodyID, $0.child.bodyID] }
                                + screwDrives.flatMap { [$0.shaft.bodyID, $0.nut.bodyID] })
+        try AxialToleranceStudy.validateSaved(toleranceStudies)
+        try InterferenceDecision.validate(interferenceDecisions)
+        try requireIdentityKind(interferenceDecisions?.flatMap { [$0.pair.first, $0.pair.second] } ?? [], in: bodyIds, "An interference review references a non-body identity.")
         try suspension?.validate()
         try compoundMotion?.validate(members: bodyIds)
         try robotCell?.validate(members: bodyIds)

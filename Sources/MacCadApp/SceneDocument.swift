@@ -10390,6 +10390,20 @@ final class SceneDocument: ObservableObject {
         if try history.saveManufacturingDefinitions(entries) { refresh(retainingVisiblePicks: true) }
     }
 
+    func saveToleranceStudy(_ study: AxialToleranceStudy?, named name: String) throws {
+        guard isIdleForEdit, !isExporting, canStartFeature else {
+            throw SketchError.invalid("Finish the current operation before changing a tolerance study.")
+        }
+        if try history.saveToleranceStudy(study, named: name) { refresh(retainingVisiblePicks: true) }
+    }
+
+    func saveInterferenceDecisions(_ decisions: [InterferenceDecision]) throws {
+        guard isIdleForEdit, !isExporting, canStartFeature else {
+            throw SketchError.invalid("Finish the current operation before changing interference approvals.")
+        }
+        if try history.saveInterferenceDecisions(decisions) { refresh(retainingVisiblePicks: true) }
+    }
+
     func saveDesignChecks(_ checks: SavedDesignChecks?) throws {
         guard isIdleForEdit, !isExporting, canStartFeature else {
             throw SketchError.invalid("Finish the current operation before changing saved design checks.")
