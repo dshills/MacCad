@@ -4,9 +4,23 @@ import MacCadSketch
 @testable import MacCad
 
 final class RemovalPlannerTests: XCTestCase {
+    @MainActor private func captureServiceEditor(at path: String) async throws {
+        let (document, _) = try await openExampleDocument("357 Falco Pro II")
+        defer { document.cancelOperations() }
+        let groups = try XCTUnwrap(document.part.package.manifest.explodedView?.groups)
+        let target = try XCTUnwrap(groups.first { $0.name == "Battery cartridge" }?.bodyIDs)
+        let latch = try XCTUnwrap(groups.first { $0.name == "Pack latch" }?.bodyIDs)
+        let plan = try await RemovalPlanner.service(in: document.part, target: target, steps: [
+            .init(bodyIDs: latch, direction: .up), .init(direction: .back)
+        ], using: document.geometry)
+        XCTAssertEqual(plan.status, .clear)
+        let editor = ServiceRouteSheet(document: document, initial: target, suggested: plan.steps)
+        try await captureHiddenPanel(editor, size: CGSize(width: 1040, height: 695), delay: .seconds(5), toPath: path)
+    }
+
     // MOD-33. A dogleg needs the translated solid at the bend. A target must
     // stay in the scene until it actually clears the outer boundary.
-    func testServiceRouteChecksEveryLegAndReversesTheInstalledGroup() async throws {
+    @MainActor func testServiceRouteChecksEveryLegAndReversesTheInstalledGroup() async throws {
         let kernel = geometry, shape = try await kernel.box(width: 2, depth: 2, height: 2)
         let scene = try await kernel.scene(for: shape)
         func cube(_ x: Double, _ y: Double) async throws -> EvaluatedBody {
@@ -30,6 +44,12 @@ final class RemovalPlannerTests: XCTestCase {
         XCTAssertEqual(blocked.serviceSteps?.count, 2)
         XCTAssertEqual(blocked.serviceSteps?.last?.blocked, [latch.id])
         XCTAssertTrue(blocked.steps.isEmpty)
+        let stop = try XCTUnwrap(blocked.serviceStop)
+        let low = try XCTUnwrap(stop.clearThrough), high = try XCTUnwrap(stop.hitBy)
+        XCTAssertLessThanOrEqual(low, 4)
+        XCTAssertGreaterThanOrEqual(high, 4)
+        XCTAssertLessThanOrEqual(high - low, RemovalPlanner.serviceResolutionMM)
+        XCTAssertEqual(stop.lastProbe.startOffset, [0, 4, 0])
         let plan = try await route([release, lift, exit])
         XCTAssertEqual(plan.status, .clear)
         XCTAssertEqual(plan.steps.map(\.exits), [true, false, true])
@@ -39,6 +59,9 @@ final class RemovalPlannerTests: XCTestCase {
         XCTAssertEqual(install.frame(at: 0).absent, [latch.id, pin.id])
         XCTAssertEqual(install.frame(at: 1.0 / 3).travel, [0, 4, 0])
         XCTAssertTrue(install.frame(at: 1).absent.isEmpty)
+        if let path = ProcessInfo.processInfo.environment["MACCAD_SERVICE_SHOT"] {
+            try await captureServiceEditor(at: path)
+        }
         for bad in [[lift, release, exit], [release, release, exit], [lift]] {
             do { _ = try await route(bad); XCTFail("An incomplete route cannot verify.") }
             catch let error as GeometryFailure { XCTAssertEqual(error.kind, .invalidInput) }

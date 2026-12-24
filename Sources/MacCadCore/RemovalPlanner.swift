@@ -28,9 +28,12 @@ public enum RemovalPlanner {
         public let probes: Int, exhausted, searchLimited: Bool, candidatesTested: Int
         /// Authored route through the first obstruction. Only a completely verified route populates steps.
         public fileprivate(set) var serviceSteps: [Pull]?
+        /// Distances are relative to the start of the failed leg, never to the mounted position.
+        public fileprivate(set) var serviceStop: Trace?
     }
 
     public static let probeLimit = 1024
+    public static let serviceResolutionMM = 0.01
 
     public struct ServiceStep: Sendable, Hashable, Codable {
         public let bodyIDs: [CADID]?
@@ -106,7 +109,13 @@ public enum RemovalPlanner {
             path.startOffset = start
             path.exits = step.distanceMM == nil
             route.append(path)
-            if !path.blocked.isEmpty { return result(.blocked) }
+            if !path.blocked.isEmpty {
+                let stop = try await refine(moving, against: obstacles, full: path, resolution: serviceResolutionMM,
+                                            budget: &budget, using: geometry)
+                var plan = result(.blocked)
+                plan.serviceStop = stop
+                return plan
+            }
             if !path.unknown.isEmpty { return result(.unresolved) }
             if path.exits { aside.formUnion(ids) }
             start = path.exits ? .zero : path.endOffset
@@ -268,6 +277,11 @@ public enum RemovalPlanner {
         /// Nil means that even the start has no clearance proof; `hitBy` is a hit along this prefix.
         public let clearThrough, hitBy: Double?
         public let lastProbe: Pull, probes: Int, exhausted: Bool
+
+        public func localized(within resolution: Double) -> Bool {
+            guard let hitBy else { return false }
+            return hitBy == 0 || clearThrough.map { hitBy - $0 <= resolution } == true
+        }
     }
 
     public static func trace(in part: PartEvaluation, bodyID: CADID, direction: Direction,
@@ -291,12 +305,26 @@ public enum RemovalPlanner {
         let exit = direction.sign > 0 ? bounds.upper[axis] - box.minimum[axis] + 2
                                       : box.maximum[axis] - bounds.lower[axis] + 2
         var budget = Budget()
-        var obstacles = bodies.filter { $0.id != bodyID && !setAside.contains($0.id) }.sorted { $0.id < $1.id }
+        let obstacles = bodies.filter { $0.id != bodyID && !setAside.contains($0.id) }.sorted { $0.id < $1.id }
+        var delta = SIMD3<Double>.zero
+        delta[axis] = direction.sign * exit
+        let full = try await probe([body], against: obstacles, group: [bodyID], direction: direction,
+                                   delta: delta, budget: &budget, using: geometry)
+        return try await refine([body], against: obstacles, full: full, resolution: resolution, budget: &budget, using: geometry)
+    }
+
+    private static func refine(_ moving: [EvaluatedBody], against fixed: [EvaluatedBody], full: Pull, resolution: Double,
+                               budget: inout Budget, using geometry: GeometryService) async throws -> Trace {
+        let exit = full.distance
+        var obstacles = fixed.filter { full.blocked.contains($0.id) || full.unknown.contains($0.id) }
         func through(_ distance: Double) async throws -> Pull {
             var delta = SIMD3<Double>.zero
-            delta[axis] = direction.sign * distance
-            return try await probe([body], against: obstacles, group: [bodyID], direction: direction,
-                                   delta: delta, budget: &budget, using: geometry)
+            delta[full.direction.axis] = full.direction.sign * distance
+            var path = try await probe(moving, against: obstacles, group: full.bodies, direction: full.direction,
+                                       delta: delta, budget: &budget, using: geometry)
+            path.startOffset = full.startOffset
+            path.exits = false
+            return path
         }
         func result(_ status: Plan.Status, _ low: Double?, _ path: Pull) -> Trace {
             Trace(status: status, exitDistance: exit, clearThrough: low,
@@ -306,9 +334,9 @@ public enum RemovalPlanner {
 
         // Prefix overlap is monotone even if the part passes completely
         // through an obstacle before the final pose. A pose alone is not.
-        var high = try await through(exit)
+        var high = full
         if high.blocked.isEmpty && high.unknown.isEmpty { return result(.clear, exit, high) }
-        obstacles.removeAll { !high.blocked.contains($0.id) && !high.unknown.contains($0.id) }
+        if budget.exhausted { return result(high.blocked.isEmpty ? .unresolved : .blocked, nil, high) }
         let initial = try await through(0)
         if !initial.blocked.isEmpty { return result(.blocked, nil, initial) }
         if !initial.unknown.isEmpty { return result(high.blocked.isEmpty ? .unresolved : .blocked, nil, high) }

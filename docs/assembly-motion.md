@@ -618,10 +618,12 @@ For captioned installation steps, choose **Model → Assembly Lens → Assembly 
 
 ## Check a service route
 
-Can the battery slide out without taking an arm off? Open [357 Falco Pro II](../Examples/collections/transport.md#357-falco-pro-ii), choose **Model → Assembly Lens → Assembly order**, then **Service Route…**. A route is a temporary inspection. Checking it leaves the model assembled.
+Can the battery slide out without taking an arm off? Open [357 Falco Pro II](../Examples/collections/transport.md#357-falco-pro-ii), choose **Model → Assembly Lens → Assembly order**, then **Service Route…**. A route is a temporary inspection. Checking it leaves the model assembled. If Assembly Lens already found a route, you can edit its moves here. Delete any extra rows before starting the exercise.
 
-1. Click the part name in the first row, search for **Battery cartridge**, select the whole group and confirm. Pick **+Y** and **Exit**, then **Check route**. The cyan pack runs into the red **Latch bar** and the other latch parts. The illustration stops before the blocked move.
-2. Choose **Add move**, select the **Pack latch** group and leave **+Z** and **Exit** selected. Click its up arrow to release the latch first. Check again. MacCad sets the latch aside before it slides the pack out. Read the installation order below the illustration and use **Export Installation…** to save a captioned movie.
+[![Falco Pro II with the latch lifted and the battery cartridge sliding out](screenshots/falco-pro-ii-service-route.png)](screenshots/falco-pro-ii-service-route.png)
+
+1. Click the part name in the first row, search for **Battery cartridge**, select the whole group and confirm. Pick **+Y** and **Exit**, then **Check route**. The cyan pack catches the **Release tab** after about 1.7 mm. The red **Latch bar** and five ridges also obstruct a full exit. The illustration stops before the blocked move.
+2. Choose **Add move**, select the **Pack latch** group and leave **+Z** and **Exit** selected. Click its up arrow to release the latch first. Check again. MacCad lifts the latch 31.3 mm and sets it aside before sliding the pack out 221.86 mm. Read the installation order below the illustration and use **Export Installation…** to save a captioned movie.
 3. Change the battery row to **Move** and enter **100** mm. Add another move, keeping the same group, and choose **+Y** and **Exit**. Check again to see the cartridge partway out. The final leg starts at the new position. A different axis here lets you test a turn around an obstruction.
 
 **Move** translates a rigid group by the stated distance. **Exit** pulls until the entire group clears the original assembly bounds by the exit margin (default 2 mm). Keep each group together until exit. You can specify up to nine moves. MacCad checks the continuous swept solids against the remaining bodies, even hidden ones. Contact is allowed. Amber indicates an unresolved check. Only a fully clear route earns an installation sequence. Check internal fits, tool room, joint release, cables and space beyond the model separately.
@@ -644,7 +646,7 @@ Open [Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide) and 
 
 The cross key exits first, then the keeper pin. The slide advances 5 mm before completing its exit. Request `includeImage: true` and `page: 2` for the last leg. Compare `steps` with the reverse `installation`. Pass the JSON above as `removal` in [`maccad_export_animation`](mcp.md#make-an-assembly-or-removal-movie) with `mode: "removal"` and `sequence: "install"`.
 
-Repeat the inspection with `variation: [{"name":"key_width","value":15}]`. Both throat pieces block the wider key on move 1. Inspect `stoppedAtStep` and `obstacles`. The final entry of `checkedSteps` describes the attempted move. It does not authorize travel. Use `serviceSteps` on its own without the automatic search options.
+Repeat the inspection with `variation: [{"name":"key_width","value":15}]`. Both throat pieces block the wider key on move 1. Inspect `stoppedAtStep` and `obstacles`. For a blocked move, read `firstHit.clearThroughMM` and `firstHit.hitByMM` as bounds on the travel from **that move’s start**. Only `localized: true` narrows the first obstruction to 0.01 mm or finds an overlap at the start. The 1,024-probe budget or uncertain geometry can leave a wider interval or no proven lower bound. The final entry of `checkedSteps` describes the attempted move. It does not authorize travel. Use `serviceSteps` on its own without the automatic search options.
 
 ## Run the Tourbillon
 

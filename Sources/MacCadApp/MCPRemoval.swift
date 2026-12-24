@@ -10,7 +10,7 @@ extension MacCadMCP {
     }
 
     static var removalTool: Tool {
-        inspectTool("plan_removal", "Find the fewest verified straight pulls to extract bodyIDs together. Optional directions restrict the final pull only. Each removableBodyID may be set aside individually along any world axis first. Alternatively set discoverUpTo (1–8) to find prerequisites automatically, optionally reserving fixedBodyIDs. Check searchLimited before comparing routes. For a custom service route supply serviceSteps instead of search options. Each step moves its bodyIDs (default target group) in direction by distanceMM, or omit distanceMM to exit and set aside. Continue the same group until exit. Finish with the target exit. Returns reverse installation only on success. Exits clear original bounds by offsetMM (default 2). Continuous solid sweeps include hidden obstacles. Contact is allowed. No joint, thread or tool simulation. Supports pending plans, studies and variation. Use includeImage for a native illustrated sequence, three moves per page, starting at page 1. Optional cameraAngles.",
+        inspectTool("plan_removal", "Find the fewest verified straight pulls to extract bodyIDs together. Optional directions restrict the final pull only. Each removableBodyID may be set aside individually along any world axis first. Alternatively set discoverUpTo (1–8) to find prerequisites automatically, optionally reserving fixedBodyIDs. Check searchLimited before comparing routes. For a custom service route supply serviceSteps instead of search options. Each step moves its bodyIDs (default target group) in direction by distanceMM, or omit distanceMM to exit and set aside. Continue the same group until exit. Finish with the target exit. Returns reverse installation only on success. On a blocked leg firstHit bounds travel from its start. Only localized narrows the bracket to 0.01 mm. Exits clear original bounds by offsetMM (default 2). Continuous solid sweeps include hidden obstacles. Contact is allowed. No joint, thread or tool simulation. Supports pending plans, studies and variation. Use includeImage for a native illustrated sequence, three moves per page, starting at page 1. Optional cameraAngles.",
                     serviceProperties.merging(["includeImage": boolean, "cameraAngles": cameraAngles, "page": intRange(1...3)]) { a, _ in a },
                     requiring: ["revision", "bodyIDs"])
     }
@@ -70,6 +70,15 @@ extension MacCadMCP {
             report["checkedSteps"] = checked.map { detail($0) }
             if plan.status != .clear, let stop = checked.last {
                 report["stoppedAtStep"] = checked.count
+                if let trace = plan.serviceStop {
+                    let resolution = RemovalPlanner.serviceResolutionMM
+                    report["firstHit"] = compact([
+                        "resolutionMM": resolution, "localized": trace.localized(within: resolution),
+                        "clearThroughMM": trace.clearThrough, "hitByMM": trace.hitBy,
+                        "blockedBy": trace.lastProbe.blocked.sorted().map(\.description),
+                        "unverified": trace.lastProbe.unknown.sorted().map(\.description)
+                    ])
+                }
                 report["obstacles"] = stop.blocked.union(stop.unknown).sorted().map { id in
                     ["bodyID": id.description, "name": name(id), "hidden": records[id]?.visible == false,
                      "status": stop.blocked.contains(id) ? "blocked" : "unverified"] as Object

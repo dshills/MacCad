@@ -152,7 +152,7 @@ struct AssemblyLensSheet: View {
         }
         .task(id:request) { await load(request) }
         .sheet(isPresented: $editingService) {
-            ServiceRouteSheet(document: document, initial: ids)
+            ServiceRouteSheet(document: document, initial: ids, suggested: report?.installation ?? [])
         }
     }
 

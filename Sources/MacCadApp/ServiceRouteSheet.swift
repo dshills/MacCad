@@ -6,7 +6,7 @@ import MacCadSketch
 @MainActor
 struct ServiceRouteSheet: View {
     @ObservedObject var document: SceneDocument
-    let initial: [CADID]
+    private let checksOnOpen: Bool
     @Environment(\.dismiss) private var dismiss
 
     private struct Move: Identifiable, Equatable {
@@ -24,6 +24,15 @@ struct ServiceRouteSheet: View {
     @State private var issue: String?
     @State private var running = false
     @State private var job: Task<Void, Never>?
+
+    init(document: SceneDocument, initial: [CADID], suggested: [RemovalPlanner.Pull] = []) {
+        self.document = document
+        let seed = suggested.last?.bodies == initial ? suggested : []
+        checksOnOpen = !seed.isEmpty
+        _moves = State(initialValue: seed.isEmpty ? [Move(bodies: initial)] : seed.map {
+            Move(bodies: $0.bodies, axis: $0.direction, exits: $0.exits, distance: String($0.distance))
+        })
+    }
 
     private var bodies: [BodyRecord] {
         document.part.package.manifest.bodies.filter { document.part.active[$0.id] != nil }
@@ -113,7 +122,8 @@ struct ServiceRouteSheet: View {
             }.padding(14)
         }
         .frame(minWidth: 800, idealWidth: 950, minHeight: 520, idealHeight: 635)
-        .onAppear { if moves.isEmpty { moves = [Move(bodies: initial)] } }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear { if checksOnOpen { check() } }
         .onChange(of: moves) { invalidate() }
         .onChange(of: margin) { invalidate() }
         .onChange(of: document.part.evaluationID) { invalidate() }
@@ -171,10 +181,22 @@ struct ServiceRouteSheet: View {
         } else if let steps = plan.serviceSteps, let stop = steps.last {
             Label("Move \(steps.count) · \(plan.status.rawValue.capitalized)", systemImage: "exclamationmark.triangle.fill")
                 .font(.headline).foregroundStyle(.orange)
+            if let trace = plan.serviceStop {
+                if trace.hitBy == 0 {
+                    Text("This group overlaps another part at the start of the move.")
+                } else if let low = trace.clearThrough, let high = trace.hitBy {
+                    let lower = String(format: "%.3f", (low * 1000).rounded(.down) / 1000)
+                    let upper = String(format: "%.3f", (high * 1000).rounded(.up) / 1000)
+                    let precision = trace.localized(within: RemovalPlanner.serviceResolutionMM)
+                        ? "0.01 mm check" : "coarse bounds"
+                    Text("Clear through \(lower) mm · blocked by \(upper) mm (\(precision))").monospacedDigit()
+                }
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(bodies.filter { stop.blocked.contains($0.id) || stop.unknown.contains($0.id) }) { body in
-                        let reason = stop.blocked.contains(body.id) ? "Blocks route" : "Unverified"
+                        let earliest = plan.serviceStop?.lastProbe.blocked.contains(body.id) == true
+                        let reason = earliest ? "Blocks by upper bound" : stop.blocked.contains(body.id) ? "Blocks route" : "Unverified"
                         Text("\(reason) · \(body.name)\(body.visible ? "" : " (hidden)")").frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }

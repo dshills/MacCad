@@ -16,7 +16,7 @@ extension MacCadMCP {
         let trace = try await RemovalPlanner.trace(in: source.part, bodyID: id, direction: direction, setAside: aside, resolution: resolution, using: doc.geometry)
         try source.validate()
         let records = Self.bodyRecords(in: source.part), blockers = trace.lastProbe.blocked.sorted()
-        let localized = trace.hitBy.map { upper in upper == 0 || trace.clearThrough.map { upper - $0 <= resolution } == true } ?? false
+        let localized = trace.localized(within: resolution)
         var result = Self.compact([
             "status": trace.status.rawValue, "bodyID": id.description, "name": records[id]?.name ?? id.description,
             "direction": direction.rawValue, "exitDistanceMM": trace.exitDistance, "resolutionMM": resolution,
