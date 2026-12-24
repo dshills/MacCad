@@ -1,5 +1,6 @@
 import Combine
 import CryptoKit
+import Darwin
 import Foundation
 import MacCadCore
 import MacCadPersistence
@@ -29,6 +30,7 @@ struct MacPolyLink: Encodable, Sendable {
     let version = 1, units = "mm", up = "Z"
     let linkID, revision: UUID
     let parts: [Part], frames: [Frame]
+    let acceptedRevision: UUID?, acceptedSHA256: String?
     static let limit = 512 * 1024 * 1024
 
     struct Input: Sendable {
@@ -48,6 +50,7 @@ struct MacPolyLink: Encodable, Sendable {
         let linkID, revision, evaluation: UUID
         let inputs: [Input], frames: [Frame]
         let target: CADID?, mask: MacPolySculpt.Mask?
+        let acceptedRevision: UUID?, acceptedSHA256: String?
 
         func encode() throws -> Data {
             let parts = try inputs.map { input in
@@ -57,7 +60,8 @@ struct MacPolyLink: Encodable, Sendable {
                             indices: input.mesh.indices.map(Int.init), editable: editable, finish: input.finish,
                             sculpt: editable ? mask : nil)
             }
-            let bytes = try JSONEncoder().encode(MacPolyLink(linkID: linkID, revision: revision, parts: parts, frames: frames))
+            let bytes = try JSONEncoder().encode(MacPolyLink(linkID: linkID, revision: revision, parts: parts, frames: frames,
+                    acceptedRevision: acceptedRevision, acceptedSHA256: acceptedSHA256))
             guard bytes.count <= limit else { throw MCPFailure("The link exceeds 512 MB. Hide some parts or use a shorter clip.") }
             return bytes
         }
@@ -87,6 +91,9 @@ final class MacPolySession: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var issue: String?
     @Published var review: MacPolyReview?
+    @Published var previewPart: PartEvaluation?
+    var receipt: (revision: UUID, sha: String)?
+    func discardReview() { review = nil; previewPart = nil }
     private var observation: AnyCancellable?
     private var writer: Task<Void, Never>?
     private var generation = UUID()
@@ -95,7 +102,7 @@ final class MacPolySession: ObservableObject {
     func stop() {
         generation = UUID()
         writer?.cancel(); observation = nil; writer = nil; pending = false
-        settings = nil; published = nil; review = nil; issue = nil; busy = false
+        settings = nil; published = nil; receipt = nil; discardReview(); issue = nil; busy = false
     }
 
     func start(_ choice: Settings, document: SceneDocument, overwrite: Bool = false) async throws {
@@ -111,6 +118,7 @@ final class MacPolySession: ObservableObject {
             .debounce(for: .milliseconds(350), scheduler: RunLoop.main)
             .sink { [weak self, weak document] evaluation in
                 guard let self, let document, self.generation == id, self.published?.snapshot.evaluation != evaluation else { return }
+                self.discardReview()
                 self.queue(document)
             }
         do { try await publish(document, overwrite: overwrite) }
@@ -157,7 +165,7 @@ final class MacPolySession: ObservableObject {
                 try bytes.write(to: staged)
             }
             guard id == generation else { throw CancellationError() }
-            review = nil
+            discardReview()
             published = .init(snapshot: snapshot, digest: SHA256.hash(data: bytes), modelRevision: revision)
             issue = nil
         } catch {
@@ -167,14 +175,23 @@ final class MacPolySession: ObservableObject {
     }
 
     nonisolated static func read(_ url: URL, limit: Int) throws -> Data {
-        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
-        guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize,
-              size > 0, size <= limit else { throw MCPFailure("Choose a regular, nonempty link file within the size limit.") }
-        let file = try FileHandle(forReadingFrom: url)
+        // A reused URL can cache the size of an earlier atomic publication.
+        // Inspect the opened file itself, and never follow a replacement symlink.
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw MCPFailure("Could not open the link file. Check the path and access.") }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? file.close() }
-        guard let data = try file.read(upToCount: size + 1), data.count == size else {
-            throw MCPFailure("The file changed while reading. Try again.")
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_size > 0, info.st_size <= limit else {
+            throw MCPFailure("Choose a regular, nonempty link file within the size limit.")
         }
+        let size = Int(info.st_size)
+        var data = Data()
+        data.reserveCapacity(size)
+        while data.count <= size, let chunk = try file.read(upToCount:min(size + 1 - data.count, 1024 * 1024)),
+              !chunk.isEmpty { data.append(chunk) }
+        guard data.count == size else { throw MCPFailure("The file changed while reading. Try again.") }
         return data
     }
 
@@ -208,6 +225,7 @@ final class MacPolySession: ObservableObject {
         let frames = settings.motion ? try MacPolyMotion.frames(in: doc, bodies: Set(inputs.map(\.id)),
            seconds: settings.seconds, fps: settings.fps, turns: settings.turns) : []
         return .init(linkID: generation, revision: UUID(), evaluation: doc.part.evaluationID,
-                     inputs: inputs, frames: frames, target: settings.target, mask: mask)
+                     inputs: inputs, frames: frames, target: settings.target, mask: mask,
+                     acceptedRevision: receipt?.revision, acceptedSHA256: receipt?.sha)
     }
 }

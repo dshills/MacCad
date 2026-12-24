@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import MacCadCore
 import MacCadSketch
 
@@ -13,12 +14,12 @@ struct MacPolyReview: Sendable {
         let version: Int, linkID: UUID, revision: UUID, edits: [Change]
     }
     let token = UUID()
-    let snapshot: UUID
+    let snapshot: UUID, sha: String
     let appearances: [CADID: BodyAppearancePreset]
     let fit: MacPolySculpt.Fit?
     let names: [String]
 
-    init(_ value: Return, from source: MacPolyLink.Snapshot, part: PartEvaluation, tolerance: Double) throws {
+    init(_ value: Return, sha: String, from source: MacPolyLink.Snapshot, part: PartEvaluation, tolerance: Double) throws {
         guard value.version == 1, value.linkID == source.linkID, value.revision == source.revision,
               part.evaluationID == source.evaluation else {
             throw MCPFailure("This return belongs to another link or revision. Refresh in MacPoly and send it again.")
@@ -44,7 +45,7 @@ struct MacPolyReview: Sendable {
                     indices: input.mesh.indices.map(Int.init), changed: points, toleranceMM: tolerance)
             }
         }
-        snapshot = value.revision; appearances = finishes; fit = sculpt; names = titles
+        self.sha = sha; snapshot = value.revision; appearances = finishes; fit = sculpt; names = titles
     }
 }
 
@@ -57,14 +58,15 @@ extension MacPolySession {
     }
 
     func inspect(_ url: URL, document: SceneDocument, tolerance: Double) async throws -> MacPolyReview {
-        review = nil
+        discardReview()
         let snapshot = try current(document), part = document.part
         let proposal = try await Task.detached(priority: .userInitiated) {
             let bytes = try Self.read(url, limit: MacPolyLink.limit)
             let returned = try JSONDecoder().decode(MacPolyReview.Return.self, from: bytes)
-            return try MacPolyReview(returned, from: snapshot, part: part, tolerance: tolerance)
+            let sha = SHA256.hash(data:bytes).map { String(format:"%02x", $0) }.joined()
+            return try MacPolyReview(returned, sha:sha, from: snapshot, part: part, tolerance: tolerance)
         }.value
-        try await rebuild(proposal, document, preview: true)
+        previewPart = try await rebuild(proposal, document, preview: true)
         review = proposal
         return proposal
     }
@@ -73,11 +75,12 @@ extension MacPolySession {
         guard let proposal = review, proposal.token == token else {
             throw MCPFailure("Review this return again before applying it.")
         }
-        try await rebuild(proposal, document, preview: false)
-        review = nil
+        _ = try await rebuild(proposal, document, preview: false)
+        receipt = (proposal.snapshot, proposal.sha)
+        discardReview()
     }
 
-    private func rebuild(_ proposal: MacPolyReview, _ doc: SceneDocument, preview: Bool) async throws {
+    private func rebuild(_ proposal: MacPolyReview, _ doc: SceneDocument, preview: Bool) async throws -> PartEvaluation {
         guard try current(doc).revision == proposal.snapshot else { throw MCPFailure("The link was refreshed. Review again.") }
         var package = doc.part.package
         for i in package.manifest.bodies.indices {
@@ -91,7 +94,7 @@ extension MacPolySession {
             }
             package.manifest.features[i].parameters = .spatial(.surface(fit.design))
         }
-        try await doc.evaluateMCPModel(at: package.manifest.revision, selection: proposal.fit?.featureID, preview: preview) { history in
+        return try await doc.evaluateMCPModel(at: package.manifest.revision, selection: proposal.fit?.featureID, preview: preview) { history in
             let candidate = try await history.prepare(package, editing: proposal.fit?.featureID)
             guard try self.current(doc).revision == proposal.snapshot, preview || self.review?.token == proposal.token,
                   candidate.result.rebuildIssues.isEmpty else { throw MCPFailure("The model changed or could not rebuild. Review again.") }
