@@ -6,6 +6,57 @@ import XCTest
 @testable import MacCadCore
 
 final class AssemblyMotionTests: XCTestCase {
+    // MOD-33, MOD-119. The screw head is wider than the slot. It can only
+    // be excluded from the projected bounds while it stays above the rail.
+    func testSlottedRailChecksHeadShankAndContainedStock() async throws {
+        let service = geometry
+        func block(_ a: Point2, _ b: Point2, _ length: Double) async throws -> Solid {
+            let bodies = try await service.extrude(.rectangle(a, b), frame: SketchFrame(.xy), distance: length)
+            return try XCTUnwrap(bodies.first?.solid)
+        }
+        let blank = try await block([-10, -10], [10, 10], 200)
+        let cutter = try await block([-4, -5], [4, 11], 200)
+        let rail = try await service.cut(blank, with: [cutter])
+        let fastener = try await service.socketHeadFastener(.init(size: .m6, length: 12), id: CADID())
+        func screw(_ x: Double, _ y: Double) async throws -> Solid {
+            try await service.transform(fastener, by: .init(rotation: [-.pi / 2, 0, 0], translation: [x, y, 100]))
+        }
+        let free = try await screw(0, 15)
+        let scrape = try await screw(1.001, 15)
+        let sunk = try await screw(0, 9.99)
+        let insert = try await block([-3, 1], [3, 6], 10)
+        let buried = try await block([5, 1], [7, 6], 10)
+        let results = try await service.overlapVolumes([(rail, free), (scrape, rail), (rail, sunk),
+                                                        (rail, insert), (buried, rail)])
+        let volumes = try results.map { try $0.get() }
+        XCTAssertEqual(volumes[0], 0)
+        XCTAssertGreaterThan(volumes[1], 0)
+        XCTAssertGreaterThan(volumes[2], 0)
+        XCTAssertEqual(volumes[3], 0)
+        XCTAssertEqual(volumes[4], 100, accuracy: 1e-7)
+    }
+
+    // MOD-33. Corners exactly on a bore are contact. A plate with every
+    // corner outside the rim can still cross the wall between its corners.
+    func testPolygonBoreContactAndCrossingMatchIndependentClearance() async throws {
+        let service = geometry
+        let path = SpatialSketch([.init(.zero), .init([0, 0, 4])], smooth: false)
+        let ring = try await service.spatialLoft(.init(width: 14, wall: 2), paths: [path], id: CADID())
+        var pairs = [(Solid, Solid)]()
+        for (a, b) in [(Point2(-3, -4), Point2(3, 4)), (Point2(-3, -4), Point2(3.01, 4)),
+                       (Point2(-8, 6), Point2(8, 9)), (Point2(5, 5), Point2(7, 7))] {
+            let bodies = try await service.extrude(.rectangle(a, b), frame: SketchFrame(.xy), start: 1, distance: 2)
+            pairs.append((ring, try XCTUnwrap(bodies.first?.solid)))
+        }
+        let results = try await service.overlapVolumes(pairs)
+        for (index, pair) in pairs.enumerated() {
+            let volume = try results[index].get()
+            let reference = try await service.clearance(between: pair.0, and: pair.1, includeOverlapMesh: false)
+            XCTAssertEqual(volume, reference.overlapVolume, accuracy: 1e-8)
+            XCTAssertEqual(volume > 0, index == 1 || index == 2)
+        }
+    }
+
     // MOD-33. The clearance operation uses a separate, unfiltered OCCT common.
     // Compare a contained solid, a crossing and an empty corner of the
     // support bounds after placing a curved skin far from the origin.
@@ -24,12 +75,19 @@ final class AssemblyMotionTests: XCTestCase {
             let moved = try await service.transform(pin, by: .init(translation: shift + point))
             pairs.append((shell, moved))
         }
+        // A thin angled louver, in the opposite pair order from the pins.
+        let bars = try await service.extrude(.rectangle([-3, -0.5], [3, 0.5]), frame: SketchFrame(.xy), distance: 1)
+        let pose = RigidTransform(rotation: [0, 0, 0.55], translation: shift + [12, 0, 19])
+        let louver = try await service.transform(XCTUnwrap(bars.first?.solid), by: pose)
+        pairs.append((louver, shell))
         let results = try await service.overlapVolumes(pairs)
         let volumes = try results.map { try $0.get() }
         XCTAssertEqual(volumes[0], 2 * .pi, accuracy: 1e-6)
         XCTAssertGreaterThan(volumes[1], 0)
         XCTAssertLessThan(volumes[1], volumes[0])
         XCTAssertEqual(volumes[2], 0)
+        XCTAssertGreaterThan(volumes[3], 0)
+        XCTAssertLessThan(volumes[3], 6)
         for (index, pair) in pairs.enumerated() {
             let reference = try await service.clearance(between: pair.0, and: pair.1, includeOverlapMesh: false)
             XCTAssertEqual(volumes[index], reference.overlapVolume, accuracy: 1e-8)

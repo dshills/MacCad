@@ -15475,8 +15475,7 @@ std::optional<Bnd_Box> ruledBounds(const TopoDS_Shape &shape) {
         if (BRep_Tool::Degenerated(edge)) { return std::nullopt; }
         const BRepAdaptor_Curve curve(edge);
         // A trimmed straight Bezier can extend well beyond the actual edge.
-        if (curve.GetType() == GeomAbs_Line ||
-            (curve.GetType() == GeomAbs_BezierCurve && curve.Degree() == 1 && !curve.IsRational())) {
+        if (overlap::straight(curve)) {
             box.Add(curve.Value(curve.FirstParameter()));
             box.Add(curve.Value(curve.LastParameter()));
         } else if (curve.GetType() == GeomAbs_Circle) {
@@ -15498,18 +15497,21 @@ std::optional<Bnd_Box> ruledBounds(const TopoDS_Shape &shape) {
 }
 
 // The cache only lives for a single batch on the geometry queue.
-using BoundaryCache = std::unordered_map<const MCGShape *, MCGProperties>;
+struct BoundaryCache {
+    std::unordered_map<const MCGShape *, MCGProperties> bounds;
+    std::unordered_map<const MCGShape *, TopoDS_Face> caps;
+};
 
 bool clearAtBoundary(const MCGShape *first, const MCGShape *second, const MCGProperties &a,
                      const MCGProperties &b, BoundaryCache &cache) {
     const auto depth = std::min({a.maximum.x - b.minimum.x, b.maximum.x - a.minimum.x,
                                  a.maximum.y - b.minimum.y, b.maximum.y - a.minimum.y,
                                  a.maximum.z - b.minimum.z, b.maximum.z - a.minimum.z});
-    // This threshold only selects candidates for tighter bounds. The
-    // separation test below still requires zero or negative penetration.
+    // Only tighten near contact. Tolerance-expanded boxes never prove a
+    // positive gap here. Allow coordinate roundoff at a shared plane.
     if (depth > 4 * Precision::Confusion()) { return false; }
     const auto bounds = [&](const MCGShape *shape, const MCGProperties &original) -> const MCGProperties & {
-        auto [it, inserted] = cache.try_emplace(shape, original);
+        auto [it, inserted] = cache.bounds.try_emplace(shape, original);
         if (inserted) {
             try {
                 if (const auto box = ruledBounds(shape->solid)) {
@@ -15522,7 +15524,14 @@ bool clearAtBoundary(const MCGShape *first, const MCGShape *second, const MCGPro
         }
         return it->second;
     };
-    return !boxesOverlap(bounds(first, a), bounds(second, b), true);
+    const auto &x = bounds(first, a);
+    const auto &y = bounds(second, b);
+    const auto touches = [](double hi, double lo) {
+        return hi - lo <= 32 * std::numeric_limits<double>::epsilon() * std::max({1., std::abs(hi), std::abs(lo)});
+    };
+    return touches(x.maximum.x, y.minimum.x) || touches(y.maximum.x, x.minimum.x) ||
+           touches(x.maximum.y, y.minimum.y) || touches(y.maximum.y, x.minimum.y) ||
+           touches(x.maximum.z, y.minimum.z) || touches(y.maximum.z, x.minimum.z);
 }
 
 // A full circular inner wire on a straight prism clears the entire shank
@@ -15556,8 +15565,103 @@ bool shankClears(const MCGShape &screw, const MCGShape &stock) try {
     return false;
 }
 
+// A closed polyhedron is contained in its vertices' convex hull. A coaxial
+// bore clears it if all vertices fit. In the other direction a separating
+// plane through the cylinder's outer wall proves the whole part is outside.
+bool clearsRoundStock(const RoundStock &stock, const TopoDS_Shape &shape, const MCGProperties &bounds) try {
+    const gp_Vec axis(stock.axis);
+    const auto low = toPnt(bounds.minimum);
+    const auto center = low.Translated(gp_Vec(low, toPnt(bounds.maximum)) * 0.5);
+    const gp_Vec offset(stock.start, center);
+    const auto radial = offset - axis * offset.Dot(axis);
+    const double distance = radial.Magnitude();
+    const bool inside = stock.bore > 0 && distance < stock.bore;
+    if (!inside && distance <= stock.radius) { return false; }
+    const auto normal = inside ? gp_Vec() : radial / distance;
+    for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next()) {
+        if (BRepAdaptor_Surface(TopoDS::Face(faces.Current())).GetType() != GeomAbs_Plane) { return false; }
+    }
+    const gp_Lin line(stock.start, stock.axis);
+    const auto noise = 32 * std::numeric_limits<double>::epsilon() *
+        std::max({stock.radius, stock.start.XYZ().Modulus(), center.XYZ().Modulus()});
+    for (TopExp_Explorer edges(shape, TopAbs_EDGE); edges.More(); edges.Next()) {
+        BRepAdaptor_Curve c(TopoDS::Edge(edges.Current()));
+        if (!overlap::straight(c)) { return false; }
+        for (const auto t : {c.FirstParameter(), c.LastParameter()}) {
+            const auto p = c.Value(t);
+            if (inside) {
+                if (line.Distance(p) > stock.bore + noise) { return false; }
+            } else if (gp_Vec(stock.start, p).Dot(normal) < stock.radius) { return false; }
+        }
+    }
+    return true;
+} catch (const Standard_Failure &) {
+    return false;
+}
+
+// In a straight extrusion the material is constant along every generator.
+// A projected box missing every cap boundary belongs to one region. Classify
+// one point only after proving that the entire box lies in that region.
+bool clearsSlot(const MCGShape &stock, const MCGProperties &a, const MCGShape &part, const MCGProperties &b,
+                BoundaryCache &cache) try {
+    const auto min = toPnt(a.minimum), max = toPnt(a.maximum);
+    const auto span = gp_Vec(min, max);
+    auto low = toPnt(b.minimum), high = toPnt(b.maximum);
+    int along = 1;
+    for (int i = 2; i <= 3; ++i) {
+        if (span.Coord(i) > span.Coord(along)) { along = i; }
+    }
+    // Only try long stock. The prism check below proves the actual profile.
+    if (span.Coord(along) < 3 * std::max(span.Coord(along % 3 + 1), span.Coord((along + 1) % 3 + 1))) { return false; }
+    auto [it, inserted] = cache.caps.try_emplace(&stock);
+    if (inserted) {
+        const auto axis = along == 1 ? gp::DX() : along == 2 ? gp::DY() : gp::DZ();
+        if (const auto prism = axialPrism(stock.solid, axis, 1e-14)) { it->second = prism->trailing; }
+    }
+    const auto &cap = it->second;
+    if (cap.IsNull()) { return false; }
+
+    // A screw head can overhang a slot. Restrict the box to its shaft
+    // only if even the closest stock corner lies beyond the head seat.
+    if (part.shank && part.shank->source.IsEqual(part.solid)) {
+        const auto &axis = part.shank->axis;
+        const auto seat = axis.Location();
+        const auto normal = axis.Direction();
+        const auto support = gp_Pnt(normal.X() > 0 ? min.X() : max.X(), normal.Y() > 0 ? min.Y() : max.Y(),
+                                    normal.Z() > 0 ? min.Z() : max.Z());
+        if (gp_Vec(seat, support).Dot(gp_Vec(normal)) > Precision::Confusion()) {
+            for (int i = 1; i <= 3; ++i) {
+                if (normal.Coord(i) == 0) {
+                    low.SetCoord(i, seat.Coord(i) - part.shank->radius);
+                    high.SetCoord(i, seat.Coord(i) + part.shank->radius);
+                }
+            }
+        }
+    }
+    low.SetCoord(along, min.Coord(along));
+    high.SetCoord(along, max.Coord(along));
+    Bnd_Box box;
+    box.Add(low);
+    box.Add(high);
+    box.Enlarge(Precision::Confusion());
+    for (TopExp_Explorer edgeIt(cap, TopAbs_EDGE); edgeIt.More(); edgeIt.Next()) {
+        Bnd_Box edge;
+        BRepBndLib::Add(edgeIt.Current(), edge, false);
+        if (edge.IsVoid() || edge.IsOpen()) { return false; }
+        if (edge.IsOut(box)) { continue; }
+        const BRepAdaptor_Curve curve(TopoDS::Edge(edgeIt.Current()));
+        if (curve.GetType() != GeomAbs_Line || !box.IsOut(curve.Line())) { return false; }
+    }
+    const auto plane = BRepAdaptor_Surface(cap).Plane();
+    double u, v;
+    ElSLib::Parameters(plane, low.Translated(gp_Vec(low, high) * 0.5), u, v);
+    return BRepClass_FaceClassifier(cap, gp_Pnt2d(u, v), Precision::Confusion()).State() == TopAbs_OUT;
+} catch (const Standard_Failure &) {
+    return false;
+}
+
 MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_Vec &center, bool &needsIntersect,
-                             BoundaryCache &cache) {
+                             bool &priority, BoundaryCache &cache) {
     needsIntersect = false;
     if (!first || !second) { return status(MCG_MISSING_INPUT, "Select two solid bodies to check interference."); }
     return guarded([&] {
@@ -15579,12 +15683,18 @@ MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_V
             if (disjointGearWalls(*first, *second)) { return status(); }
         }
         if (clearAtBoundary(first, second, a, b, cache)) { return status(); }
-        if (const auto x = rightCylinderStock(first->solid)) {
-            if (const auto y = rightCylinderStock(second->solid)) {
-                if (roundContact(*x, *y) || roundContact(*y, *x) || externalCylinderGap(*x, *y)) { return status(); }
-            }
+        const auto x = rightCylinderStock(first->solid), y = rightCylinderStock(second->solid);
+        if (x && y) {
+            if (roundContact(*x, *y) || roundContact(*y, *x) || externalCylinderGap(*x, *y)) { return status(); }
+            const auto tilt = gp_Vec(x->axis).Crossed(gp_Vec(y->axis)).Magnitude();
+            // Almost-parallel intersections can be slow to converge.
+            // This threshold changes scheduling only, never the result.
+            priority = tilt > 0 && tilt < 1e-6;
+        } else if ((x && clearsRoundStock(*x, second->solid, b)) || (y && clearsRoundStock(*y, first->solid, a))) {
+            return status();
         }
 
+        if (clearsSlot(*first, a, *second, b, cache) || clearsSlot(*second, b, *first, a, cache)) { return status(); }
         center = pairCenter(a, b);
         if (disjointPrismFootprints(*first, *second, center)) { return status(); }
         needsIntersect = true;
@@ -15632,10 +15742,10 @@ MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverl
     return guarded([&] {
         // Perform screening and read the verification caches serially. Only shapes
         // referenced by multiple surviving pairs need isolated geometry copies.
-        std::vector<size_t> pending;
-        std::vector<gp_Vec> centers;
+        struct Probe { size_t index; gp_Vec center; };
+        std::vector<Probe> pending;
+        size_t costly = 0;
         pending.reserve(count);
-        centers.reserve(count);
         std::unordered_map<const MCGShape *, size_t> uses;
         uses.reserve(count * 2);
         BoundaryCache cache;
@@ -15643,11 +15753,11 @@ MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverl
             if (cancel && cancel(context)) { return status(MCG_CANCELLED); }
             results[i].volume = 0;
             gp_Vec center;
-            bool needsIntersect = false;
-            results[i].status = screenIntersection(pairs[2*i], pairs[2*i+1], center, needsIntersect, cache);
+            bool needsIntersect = false, priority = false;
+            results[i].status = screenIntersection(pairs[2*i], pairs[2*i+1], center, needsIntersect, priority, cache);
             if (results[i].status.code == MCG_OK && needsIntersect) {
-                pending.push_back(i);
-                centers.push_back(center);
+                pending.push_back({i, center});
+                if (priority) { std::swap(pending.back(), pending[costly++]); }
                 ++uses[pairs[2*i]];
                 ++uses[pairs[2*i+1]];
             }
@@ -15657,9 +15767,9 @@ MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverl
             std::vector<Intersection> jobs(n);
             for (size_t k = 0; k < n; ++k) {
                 if (cancel && cancel(context)) { return status(MCG_CANCELLED); }
-                const size_t i = pending[k];
+                const size_t i = pending[k].index;
                 const auto *first = pairs[2*i], *second = pairs[2*i+1];
-                const auto local = localCenterLocation(centers[k]);
+                const auto local = localCenterLocation(pending[k].center);
                 const bool isolateLeft = n > 1 && uses[first] > 1;
                 const bool isolateRight = n > 1 && uses[second] > 1;
                 jobs[k].left = placeLocalCopy(first->solid, local, isolateLeft);
@@ -15672,7 +15782,7 @@ MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverl
                 while (true) {
                     const size_t k = next.fetch_add(1, std::memory_order_relaxed);
                     if (k >= n || (cancel && cancel(context))) { break; }
-                    const size_t i = pending[k];
+                    const size_t i = pending[k].index;
                     results[i].status = intersect(jobs[k], results[i].volume);
                 }
             });

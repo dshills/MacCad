@@ -130,3 +130,24 @@ All six paired trials returned matching reports, including the 300 Falco Pro ove
 For a spline face, MacCad bounds each patch using the control points on a refined copy. It drops an edge or face from consideration only when its bounding box misses every patch. OCCT still evaluates the original geometry and handles containment. For an intact socket screw, MacCad can verify that the head stays outside a straight plate and the shank clears a circular through hole. Blind holes, stepped bores and uncertain fits still go through the ordinary checks.
 
 The hosted suite passed 2,241 tests with zero failures and five opt-in skips, reusing the compiled Metal library for the unchanged shader. The regression tests compare a translated loft against independent clearance calculations and distinguish 0.001 mm of shank clearance from 0.001 mm of interference. They also cover a rotated screw, a sunken head and a blind hole.
+
+### Release geometry comparison · MOD-33 and MOD-119
+
+On December 24, 2026, we compared the Release geometry library at `c4e9f27b` with the optimized library in copies of the same arm64 Release app on an M4 Pro. Both local copies used ad hoc signatures and the cached viewport shader. The headless test does no rendering. We ran the following command twice, alternating the order within each group and retaining all eight pairs. Times cover the first check after opening each disposable document.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/benchmark-rebuild.py Before.app After.app --assembly-only --models 355 356 --runs 4
+```
+
+| Model | Before median (range) | After median (range) | Median time saved | Faster trials |
+| --- | ---: | ---: | ---: | ---: |
+| Falco Pro | 4,431 ms (4,198–4,610) | 3,684 ms (3,596–5,074) | 16.9% | 6 of 8 |
+| Banco | 517 ms (505–527) | 136 ms (132–139) | 73.8% | 8 of 8 |
+
+All report and volume fingerprints matched. Falco Pro retained 842 probes and 300 overlaps. Banco retained 1,728 probes and zero overlaps. Separate paired checks also matched all 351 overlaps on Falco, 191 on Argento Lens Barrel and 845 on Volta. These comparisons verify the saved poses only.
+
+For curved skins, the solver projects all control points in a spline patch onto a common axis and compares that interval with an enclosure of the opposing edge or face. For spokes it checks whether the vertices of a polyhedron all fit in a bore or all lie beyond a tangent plane. For slotted rails it reuses a verified cross section within the batch, then tests the projected box against every boundary before classifying the region. Nearly parallel cylinders start early in the worker queue and retain the same intersection calculation.
+
+Host load varied during the comparisons. Falco Pro opening time rose from 2.31 to 2.62 seconds in the collision trials. In eight further alternating pairs that only opened the model, the median changed from 2.46 to 2.37 seconds. The slowdown did not reproduce in isolation. The table excludes opening time throughout.
+
+The full hosted suite passed 2,243 tests with zero failures and five opt-in skips. Regression cases include an angled louver crossing a translated spline, corners touching a bore, a plate crossing a rim with all corners outside, an insert surrounded by solid stock, a screw head catching a slot lip and 0.001 mm of shank interference.
