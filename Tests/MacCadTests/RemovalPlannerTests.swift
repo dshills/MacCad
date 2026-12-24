@@ -4,6 +4,47 @@ import MacCadSketch
 @testable import MacCad
 
 final class RemovalPlannerTests: XCTestCase {
+    // MOD-33. A dogleg needs the translated solid at the bend. A target must
+    // stay in the scene until it actually clears the outer boundary.
+    func testServiceRouteChecksEveryLegAndReversesTheInstalledGroup() async throws {
+        let kernel = geometry, shape = try await kernel.box(width: 2, depth: 2, height: 2)
+        let scene = try await kernel.scene(for: shape)
+        func cube(_ x: Double, _ y: Double) async throws -> EvaluatedBody {
+            let shifted = try await kernel.translatedScene(of: scene, by: [x, y, 0])
+            return EvaluatedBody(version: .init(CADID(), CADID()), scene: shifted)
+        }
+        let pack = try await cube(0, 0), wall = try await cube(8, 0)
+        let latch = try await cube(6, 4), pin = try await cube(6, 6)
+        let bodies = [wall, pack, pin, latch]
+        func route(_ steps: [RemovalPlanner.ServiceStep]) async throws -> RemovalPlanner.Plan {
+            try await RemovalPlanner.service(bodies: bodies, target: [pack.id], steps: steps, using: kernel)
+        }
+        let exit = RemovalPlanner.ServiceStep(direction: .right)
+        let lift = RemovalPlanner.ServiceStep(direction: .back, distanceMM: 4)
+        let release = RemovalPlanner.ServiceStep(bodyIDs: [latch.id, pin.id], direction: .up)
+        let direct = try await route([exit])
+        XCTAssertEqual(direct.status, .blocked)
+        XCTAssertEqual(direct.serviceSteps?.last?.blocked, [wall.id])
+        let blocked = try await route([lift, exit])
+        XCTAssertEqual(blocked.status, .blocked)
+        XCTAssertEqual(blocked.serviceSteps?.count, 2)
+        XCTAssertEqual(blocked.serviceSteps?.last?.blocked, [latch.id])
+        XCTAssertTrue(blocked.steps.isEmpty)
+        let plan = try await route([release, lift, exit])
+        XCTAssertEqual(plan.status, .clear)
+        XCTAssertEqual(plan.steps.map(\.exits), [true, false, true])
+        XCTAssertEqual(plan.steps.last?.endOffset, [12, 4, 0])
+        let install = RemovalMovie(steps: plan.steps, sequence: .install, records: [:])
+        XCTAssertEqual(install.frame(at: 0).travel, [12, 4, 0])
+        XCTAssertEqual(install.frame(at: 0).absent, [latch.id, pin.id])
+        XCTAssertEqual(install.frame(at: 1.0 / 3).travel, [0, 4, 0])
+        XCTAssertTrue(install.frame(at: 1).absent.isEmpty)
+        for bad in [[lift, release, exit], [release, release, exit], [lift]] {
+            do { _ = try await route(bad); XCTFail("An incomplete route cannot verify.") }
+            catch let error as GeometryFailure { XCTAssertEqual(error.kind, .invalidInput) }
+        }
+    }
+
     func testAnIntermediateObstacleRequiresASeparatePullAndTouchingIsAllowed() async throws {
         let kernel = geometry, cube = try await kernel.box(width: 4, depth: 4, height: 4)
         let scene = try await kernel.scene(for: cube)

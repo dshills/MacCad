@@ -13,6 +13,9 @@ public enum RemovalPlanner {
 
     public struct Pull: Sendable {
         public let bodies: [CADID], direction: Direction, translation: SIMD3<Double>
+        /// Relative to the mounted position. A partial pull leaves the group here for its next leg.
+        public fileprivate(set) var startOffset = SIMD3<Double>.zero, exits = true
+        public var endOffset: SIMD3<Double> { startOffset + translation }
         public var distance: Double { abs(translation[direction.axis]) }
         public fileprivate(set) var blocked = Set<CADID>(), unknown = Set<CADID>()
     }
@@ -23,9 +26,93 @@ public enum RemovalPlanner {
         /// All paths before removing anything. Obstacles are relative to the starting assembly.
         public let paths: [[Pull]]
         public let probes: Int, exhausted, searchLimited: Bool, candidatesTested: Int
+        /// Authored route through the first obstruction. Only a completely verified route populates steps.
+        public fileprivate(set) var serviceSteps: [Pull]?
     }
 
     public static let probeLimit = 1024
+
+    public struct ServiceStep: Sendable, Hashable, Codable {
+        public let bodyIDs: [CADID]?
+        public let direction: Direction
+        public let distanceMM: Double?
+
+        public init(bodyIDs: [CADID]? = nil, direction: Direction, distanceMM: Double? = nil) {
+            self.bodyIDs = bodyIDs
+            self.direction = direction
+            self.distanceMM = distanceMM
+        }
+    }
+
+    /// Each rigid group may move along several axes before its final exit.
+    /// Earlier groups are set aside only once completely beyond the assembled bounds.
+    public static func service(in part: PartEvaluation, target: [CADID], steps: [ServiceStep], offset: Double = 2,
+                               using geometry: GeometryService) async throws -> Plan {
+        let bodies = part.assembledBodies
+        guard part.rebuildIssues.isEmpty, Set(bodies.map(\.id)) == Set(part.active.keys) else {
+            throw GeometryFailure(.invalidInput, "Finish rebuilding the assembly before checking service access.")
+        }
+        return try await service(bodies: bodies, target: target, steps: steps, offset: offset, using: geometry)
+    }
+
+    static func service(bodies: [EvaluatedBody], target: [CADID], steps: [ServiceStep], offset: Double = 2,
+                        using geometry: GeometryService) async throws -> Plan {
+        let active = Set(bodies.map(\.id)), targetIDs = Set(target)
+        guard (1...9).contains(steps.count), (0.001...1000).contains(offset),
+              !target.isEmpty, targetIDs.count == target.count, targetIDs.isSubset(of: active),
+              let final = steps.last, final.distanceMM == nil, Set(final.bodyIDs ?? target) == targetIDs else {
+            throw GeometryFailure(.invalidInput, "Use 1–9 moves and finish with a full exit for the active target group.")
+        }
+        // Validate the entire request before spending any of the probe budget.
+        var aside = Set<CADID>(), continuing: Set<CADID>?
+        for (index, step) in steps.enumerated() {
+            let group = step.bodyIDs ?? target, ids = Set(group)
+            guard (1...GeometryService.maximumAssemblyBodyCount).contains(group.count), ids.count == group.count,
+                  ids.isSubset(of: active), ids.isDisjoint(with: aside), continuing == nil || continuing == ids,
+                  step.distanceMM.map({ (0.001...10_000).contains($0) }) ?? true else {
+                throw GeometryFailure(.invalidInput, "Check move \(index + 1). Keep the same active group until exit, use 0.001–10000 mm per move and never reuse a removed body.")
+            }
+            if step.distanceMM == nil { aside.formUnion(ids); continuing = nil } else { continuing = ids }
+        }
+        let sorted = bodies.sorted { $0.id < $1.id }, bounds = try Bounds(sorted)
+        var budget = Budget(), route = [Pull](), start = SIMD3<Double>.zero
+        aside.removeAll()
+        func result(_ status: Plan.Status) -> Plan {
+            Plan(status: status, steps: status == .clear ? route : [], paths: [], probes: budget.probes,
+                 exhausted: budget.exhausted, searchLimited: false, candidatesTested: 0, serviceSteps: route)
+        }
+        for step in steps {
+            try Task.checkCancellation()
+            let group = step.bodyIDs ?? target, ids = Set(group), axis = step.direction.axis
+            var moving = [EvaluatedBody]()
+            for body in sorted where ids.contains(body.id) {
+                if start == .zero { moving.append(body); continue }
+                try Task.checkCancellation()
+                let scene = try await geometry.translatedScene(of: body.scene, by: start)
+                moving.append(EvaluatedBody(version: body.version, scene: scene, rgba: body.rgba))
+            }
+            let span = try Bounds(moving)
+            let exit = step.direction.sign > 0 ? bounds.upper[axis] - span.lower[axis] + offset
+                                                : span.upper[axis] - bounds.lower[axis] + offset
+            let distance = step.distanceMM ?? exit
+            guard distance > 0 else {
+                throw GeometryFailure(.invalidInput, "This group has already cleared the exit. Shorten the preceding move.")
+            }
+            var delta = SIMD3<Double>.zero
+            delta[axis] = distance * step.direction.sign
+            let obstacles = sorted.filter { !ids.contains($0.id) && !aside.contains($0.id) }
+            var path = try await probe(moving, against: obstacles, group: group, direction: step.direction,
+                                       delta: delta, budget: &budget, using: geometry)
+            path.startOffset = start
+            path.exits = step.distanceMM == nil
+            route.append(path)
+            if !path.blocked.isEmpty { return result(.blocked) }
+            if !path.unknown.isEmpty { return result(.unresolved) }
+            if path.exits { aside.formUnion(ids) }
+            start = path.exits ? .zero : path.endOffset
+        }
+        return result(.clear)
+    }
 
     public static func plan(in part: PartEvaluation, target: [CADID], removable: [CADID] = [],
                             discoverUpTo: Int? = nil, fixed: [CADID] = [],

@@ -31,17 +31,17 @@ struct RemovalMovie {
         let t = min(1, max(0, (time - Double(segment) - 0.14) / 0.72))
         let eased = t * t * (3 - 2 * t)
         return Frame(index: index, installing: installing, fraction: eased,
-                     travel: pull.translation * (installing ? 1 - eased : eased),
-                     moving: Set(pull.bodies), absent: Set(steps.prefix(index).flatMap(\.bodies)))
+                     travel: pull.startOffset + pull.translation * (installing ? 1 - eased : eased),
+                     moving: Set(pull.bodies), absent: Set(steps.prefix(index).filter(\.exits).flatMap(\.bodies)))
     }
 
     func fitted(_ camera: Camera, bodies: [EvaluatedBody]) throws -> Camera {
-        let ends = Dictionary(uniqueKeysWithValues: steps.flatMap { pull in
-            pull.bodies.map { ($0, pull.translation) }
-        })
+        let ends = Dictionary(grouping: steps.flatMap { pull in
+            pull.bodies.map { ($0, pull.endOffset) }
+        }, by: { $0.0 })
         var meshes = bodies.map { ($0.scene.mesh, SIMD3<Double>.zero) }
         for body in bodies {
-            if let offset = ends[body.id] { meshes.append((body.scene.mesh, offset)) }
+            for (_, offset) in ends[body.id] ?? [] { meshes.append((body.scene.mesh, offset)) }
         }
         var view = camera
         view.projection = .orthographic
