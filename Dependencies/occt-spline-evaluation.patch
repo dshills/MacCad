@@ -1,0 +1,42 @@
+--- a/src/FoundationClasses/TKMath/PLib/PLib.cxx
++++ b/src/FoundationClasses/TKMath/PLib/PLib.cxx
+@@ -711,7 +711,9 @@
+ namespace
+ {
+ // Maximum dimension for optimized template dispatch
+-constexpr int THE_MAX_OPT_DIM = 15;
++// MacCad: three or four coordinates per pole, up to eight poles for a
++// rational span. Keep the same Horner recurrence for wider surface rows.
++constexpr int THE_MAX_OPT_DIM = 32;
+ 
+ // Evaluation of only value using local array (register-friendly).
+ // Writes to output only at the end.
+--- a/src/ModelingData/TKG3d/GeomGridEval/GeomGridEval_BSplineSurface.cxx
++++ b/src/ModelingData/TKG3d/GeomGridEval/GeomGridEval_BSplineSurface.cxx
+@@ -175,6 +175,7 @@
+                                                           *theData.VFlatKnots,
+                                                           theData.Weights);
+ 
++  bool   hasCache      = false;
+   int    aPrevUSpan    = -1;
+   int    aUSpanSize    = 0;
+   double aUSpanMid     = 0.0;
+@@ -248,7 +249,9 @@
+         computeSpanCoeffs(*theData.VFlatKnots, aVSpan, aVSpanMid, aVSpanHalfLen);
+ 
+         aUseCache = (aUSpanSize * aVSpanSize >= THE_CACHE_THRESHOLD);
+-        if (aUseCache)
++        // MacCad: the next grid row may start in the span we just evaluated.
++        // Coefficients are local to this grid. Check both knot domains.
++        if (aUseCache && (!hasCache || !aCache->IsCacheValid(aAdjU, aAdjV)))
+         {
+           aCache->BuildCache(aAdjU,
+                              aAdjV,
+@@ -256,6 +259,7 @@
+                              *theData.VFlatKnots,
+                              *theData.Poles,
+                              theData.Weights);
++          hasCache = true;
+         }
+       }
+ 

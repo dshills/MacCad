@@ -4,9 +4,11 @@
 Run via python3 Scripts/with-maccad-scratch.py python3 Scripts/benchmark-rebuild.py Before.app After.app
 Use --models 356 for Banco inventory, catalog and configuration checks.
 Use --assembly-only --models 355 356 for cold collision checks and every reported overlap.
+Add --body-names Keel Waist Seam Canopy Intake 'Intake · 2' with --models 355 for Falco Pro's curved skins.
 """
 
 import argparse
+import json
 from pathlib import Path
 import shutil
 from statistics import median
@@ -15,7 +17,7 @@ from time import perf_counter
 from maccad_mcp import DocSession, EXAMPLES, canonical_sha256, temp_client
 
 
-def check_all_pairs(session, report):
+def check_all_pairs(session, report, selected=None):
     """Collect even the pairs outside the MCP display limit after the timed call."""
     if not report["complete"]:
         raise RuntimeError("Incomplete assembly check")
@@ -36,15 +38,16 @@ def check_all_pairs(session, report):
             if hits.setdefault(pair, hit) != hit:
                 raise RuntimeError(f"Conflicting reports for {pair}")
 
-    ids = [body["id"] for body in session.model()["document"]["bodies"]] if report["truncated"] else []
-    collect(report, ids)
+    if selected is None and report["truncated"]:
+        selected = [body["id"] for body in session.model()["document"]["bodies"]]
+    collect(report, selected)
     if len(hits) != report["overlapCount"] or any(hit != hits[tuple(hit["inspection"]["bodyIDs"])]
                                                    for hit in report["overlaps"]):
         raise RuntimeError("Assembly and subset reports disagree")
     return canonical_sha256([hits[key] for key in sorted(hits)])
 
 
-def trial(build, number, assembly_only=False):
+def trial(build, number, assembly_only=False, body_names=None):
     source, = EXAMPLES.glob(f"{number} *.maccad")
     with temp_client(build, name="MacCad rebuild benchmark", timeout=300, isolate_home=True) as (client, directory):
         path = shutil.copytree(source, directory / source.name)
@@ -56,11 +59,21 @@ def trial(build, number, assembly_only=False):
                 raise RuntimeError(f"{source.name} in {build}: {s.opened['rebuildIssues']} rebuild issues, {issues[:5]}")
             results = {}
             if assembly_only:
+                scope = {}
+                if body_names:
+                    bodies = json.loads((path / "manifest.json").read_bytes())["bodies"]
+                    selected = []
+                    for name in body_names:
+                        matches = [body["id"] for body in bodies if body.get("name") == name]
+                        if len(matches) != 1:
+                            raise ValueError(f"Expected one body named {name!r}, found {len(matches)}")
+                        selected.append(matches[0])
+                    scope["bodyIDs"] = selected
                 start = perf_counter()
-                report = s.edit("check_assembly", limit=100)
+                report = s.edit("check_assembly", limit=100, **scope)
                 timings["cold_check"] = perf_counter() - start
                 results["report"] = canonical_sha256(report)
-                results["all_overlaps"] = check_all_pairs(s, report)
+                results["all_overlaps"] = check_all_pairs(s, report, scope.get("bodyIDs"))
                 print(number, report["scopePairCount"], "pairs,", report["solidProbes"], "probes,",
                       report["overlapCount"], "overlaps", results["all_overlaps"], flush=True)
                 return timings, results
@@ -119,16 +132,19 @@ def main():
     parser.add_argument("after", type=Path, help="Updated .app bundle")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--assembly-only", action="store_true")
+    parser.add_argument("--body-names", nargs="+", help="Check pairs involving these exact body names")
     parser.add_argument("--models", nargs="+", type=int, default=[270, 204, 218])
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("Choose at least one run")
+    if args.body_names and (not args.assembly_only or len(set(args.body_names)) != len(args.body_names)):
+        parser.error("Use --body-names with --assembly-only and distinct names")
     for number in args.models:
         values = {"before": [], "after": []}
         expected = None
         for iteration in range(args.runs):
             for side in (("before", "after") if iteration % 2 == 0 else ("after", "before")):
-                times, actual = trial(getattr(args, side), number, args.assembly_only)
+                times, actual = trial(getattr(args, side), number, args.assembly_only, args.body_names)
                 if expected is None:
                     expected = actual
                 if actual != expected:

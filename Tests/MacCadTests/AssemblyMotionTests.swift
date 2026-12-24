@@ -80,6 +80,14 @@ final class AssemblyMotionTests: XCTestCase {
         let pose = RigidTransform(rotation: [0, 0, 0.55], translation: shift + [12, 0, 19])
         let louver = try await service.transform(XCTUnwrap(bars.first?.solid), by: pose)
         pairs.append((louver, shell))
+        // One corner meets the widest section of the skin. Moving the
+        // corner inward must restore a small positive overlap.
+        let tips = try await service.extrude(.rectangle([0, 0], [1, 1]), frame: SketchFrame(.xy), distance: 1)
+        let tip = try XCTUnwrap(tips.first?.solid)
+        for x in [12.5, 12.49] {
+            let moved = try await service.transform(tip, by: .init(translation: shift + [x, 0, 20]))
+            pairs.append((shell, moved))
+        }
         let results = try await service.overlapVolumes(pairs)
         let volumes = try results.map { try $0.get() }
         XCTAssertEqual(volumes[0], 2 * .pi, accuracy: 1e-6)
@@ -88,6 +96,8 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertEqual(volumes[2], 0)
         XCTAssertGreaterThan(volumes[3], 0)
         XCTAssertLessThan(volumes[3], 6)
+        XCTAssertEqual(volumes[4], 0, accuracy: 1e-8)
+        XCTAssertGreaterThan(volumes[5], 0)
         for (index, pair) in pairs.enumerated() {
             let reference = try await service.clearance(between: pair.0, and: pair.1, includeOverlapMesh: false)
             XCTAssertEqual(volumes[index], reference.overlapVolume, accuracy: 1e-8)

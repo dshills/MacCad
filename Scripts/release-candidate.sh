@@ -46,6 +46,7 @@ built_app="$derived/Build/Products/Release/MacCad.app"
 app="$output/MacCad.app"
 cp .build/occt/source.tar.gz "$output/OCCT-$OCCT_VERSION-source.tar.gz"
 cp "$OCCT_PATCH" "$output/OCCT-$OCCT_VERSION-surface-adaptor.patch"
+cp "$OCCT_SPLINE_PATCH" "$output/OCCT-$OCCT_VERSION-spline-evaluation.patch"
 cp Tests/Fixtures/Performance/SHA256SUMS "$output/Fixture-SHA256SUMS"
 git ls-files -z --cached --others --exclude-standard -- Sources Config Dependencies project.yml MacCad.xcodeproj/project.pbxproj Scripts |
     xargs -0 shasum -a 256 > "$output/Source-SHA256SUMS"
@@ -92,5 +93,6 @@ ditto -c -k --keepParent "$app" "$output/MacCad.zip"
     done
 } > "$output/Build.txt"
 (cd "$output" && shasum -a 256 MacCad.zip MacCad.app/Contents/MacOS/MacCad \
-    "OCCT-$OCCT_VERSION-source.tar.gz" "OCCT-$OCCT_VERSION-surface-adaptor.patch" > SHA256SUMS)
+    "OCCT-$OCCT_VERSION-source.tar.gz" "OCCT-$OCCT_VERSION-surface-adaptor.patch" \
+    "OCCT-$OCCT_VERSION-spline-evaluation.patch" > SHA256SUMS)
 printf '%s\n' "$output"

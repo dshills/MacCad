@@ -31,6 +31,10 @@ inline bool straight(const BRepAdaptor_Curve &curve) {
 // On a plane or cylinder, every interior point lies between boundary points
 // on a straight generator, so the same convex hull encloses the whole face.
 inline Hull trimHull(const TopoDS_Shape &shape) {
+    if (shape.ShapeType() == TopAbs_VERTEX) {
+        const auto &vertex = TopoDS::Vertex(shape);
+        return BRep_Tool::Tolerance(vertex) <= 0.0001 ? Hull{BRep_Tool::Pnt(vertex)} : Hull{};
+    }
     if (shape.ShapeType() == TopAbs_FACE) {
         const auto &face = TopoDS::Face(shape);
         if (BRep_Tool::Tolerance(face) > 0.0001) { return {}; }
@@ -154,9 +158,9 @@ inline Cover coverFace(const TopoDS_Face &face) {
     return cover;
 }
 
-// Keep OCCT's pair order and indices. Only remove an edge/face or face/face
+// Keep OCCT's pair order and indices. Only remove a vertex, edge or face
 // candidate if its box or projected hull clears every opposite patch.
-// Leave vertices, edge/edge events and solid containment to the stock solver.
+// Leave edge/edge events and solid containment to the stock solver.
 class SurveyIterator final : public BOPDS_Iterator {
 public:
     using BOPDS_Iterator::BOPDS_Iterator;
@@ -180,7 +184,7 @@ public:
             }
             return true;
         };
-        for (const auto type : {TopAbs_EDGE, TopAbs_FACE}) {
+        for (const auto type : {TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX}) {
             auto &pairs = myLists(BOPDS_Tools::TypeToInteger(type, TopAbs_FACE));
             NCollection_DynamicArray<BOPDS_Pair> kept;
             for (const auto &pair : pairs) {

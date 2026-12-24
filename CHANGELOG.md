@@ -13,6 +13,7 @@ Dates follow the local release tags. The backfill starts with 0.38.0 and covers 
 
 ### Performance
 
+- Reduce first collision check time for Falco Pro’s six curved skins by 32% in Release. The geometry kernel reuses spline calculations within each surface patch and keeps the same intersection tolerances.
 - Speed up the first assembly collision check for curved skins, hardware in slotted rails and through holes, flush stock, spokes, angled collars and shafts fitted through sleeves. [Cold-check benchmarks](Tests/Acceptance/Engineering-Library.md#first-assembly-check) cover Banco and Falco Pro.
 - Reuse complete assembly checks at the saved pose until the model changes. Selected parts and motor positions still get independent checks.
 - Share inventory work between the parts list and purchasing reports, and apply bulk body changes in one update.

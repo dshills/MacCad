@@ -14,7 +14,9 @@ Scripts/test-maccad.sh
 open .build/DerivedData/Build/Products/Debug/MacCad.app
 ```
 
-The first build downloads the pinned OCCT 8.0.2 source archive from GitHub and verifies its SHA-256 against `Dependencies/occt.env`. The build applies a local patch that guards a failed cast in the OCCT surface adaptor. Later builds reuse the verified archive. Set `MACCAD_BUILD_JOBS` to control Ninja parallelism. The app bundle includes the OCCT libraries, runtime resources, build inventory, and notices.
+The first build downloads the pinned OCCT 8.0.2 source archive from GitHub and verifies its SHA-256 against `Dependencies/occt.env`. Later builds reuse the verified archive. Set `MACCAD_BUILD_JOBS` to control Ninja parallelism. The app bundle includes the OCCT libraries, runtime resources, build inventory, and notices.
+
+MacCad applies two patches to the original OCCT sources. One guards a failed cast in the surface adaptor. The other accelerates polynomial evaluation for wider spline rows and reuses coefficients while grid samples stay in the same knot span. After changing either patch, run `Scripts/build-occt.sh --ensure` before building in Xcode. The embed step checks both patch digests. The release script saves both patches beside the source archive.
 
 After a native walkthrough, quit the MacCad instance opened for that test with **Command-Q**. Resolve any save prompt for the test document and verify the instance exited before starting another walkthrough.
 

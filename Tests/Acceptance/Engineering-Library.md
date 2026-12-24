@@ -151,3 +151,27 @@ For curved skins, the solver projects all control points in a spline patch onto 
 Host load varied during the comparisons. Falco Pro opening time rose from 2.31 to 2.62 seconds in the collision trials. In eight further alternating pairs that only opened the model, the median changed from 2.46 to 2.37 seconds. The slowdown did not reproduce in isolation. The table excludes opening time throughout.
 
 The full hosted suite passed 2,243 tests with zero failures and five opt-in skips. Regression cases include an angled louver crossing a translated spline, corners touching a bore, a plate crossing a rim with all corners outside, an insert surrounded by solid stock, a screw head catching a slot lip and 0.001 mm of shank interference.
+
+### Curved surface intersections · MOD-33
+
+On December 24, 2026, we timed the first assembly check in fresh, headless arm64 Release processes on an M4 Pro. We used disposable copies of Falco Pro at its saved pose and alternated which build ran first. Each app used the same Release host and cached viewport shader with local ad hoc signing. The baseline used the geometry library from `e52f6eda` and the two affected OCCT libraries rebuilt with the same Apple Clang version as the candidate.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/benchmark-rebuild.py Baseline.app Final.app --assembly-only --models 355 --runs 6 --body-names Keel Waist Seam Canopy Intake 'Intake · 2'
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/benchmark-rebuild.py Baseline.app Final.app --assembly-only --models 355 --runs 8
+```
+
+| Falco Pro scope | Before median (range) | After median (range) | Time saved | Faster trials |
+| --- | ---: | ---: | ---: | ---: |
+| Pairs involving the six skins | 2,147 ms (1,960–2,247) | 1,453 ms (1,373–1,498) | 32.3% | 6 of 6 |
+| Full assembly | 3,608 ms (3,424–3,672) | 2,915 ms (2,807–3,012) | 19.2% | 8 of 8 |
+
+Times exclude opening and fetching additional results beyond the MCP display limit. The first row measures all checks involving any selected body, including checks against the rest of the model. Both builds returned identical reports and overlap volumes for the selected bodies (2,715 pairs, 130 solid probes, 100 overlaps) and the full assembly (103,740 pairs, 842 probes, 300 overlaps).
+
+The kernel now uses OCCT’s fixed-width polynomial evaluator through 32 coefficients per row. Within one evaluation grid it can reuse surface coefficients while both parameters remain in the cached knot spans. MacCad also tests vertices against conservative bounds for each spline patch before asking OCCT for an exact intersection. Tolerances and the original surfaces stay unchanged.
+
+A separate before-and-after comparison produced bit-identical results for 3,513,300 double values. It exercised polynomial widths 15–34 and degrees 1–25, plus positions and derivatives through second order on 160 spline grids, including rational surfaces and samples immediately on either side of a knot.
+
+Checks of the saved poses also matched every pair and volume on Falco (351 overlaps), Argento Lens Barrel (191), Volta (845) and Banco (0). One Banco comparison during the test build took longer. In four isolated alternating pairs with `--models 356`, its median went from 127.44 to 123.30 ms with the same 1,728 probes.
+
+The hosted suite passed 2,243 tests with zero failures and five opt-in skips. The new cases check point contact and 0.01 mm penetration against independent clearance calculations. The standalone kernel regression compares a rational grid with pointwise evaluation across a knot in both directions.
