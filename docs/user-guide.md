@@ -1,8 +1,10 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.45.0 · [Printable guide for 0.45.0 (PDF, 232 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.46.0 · [Printable guide for 0.46.0 (PDF, 240 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-**Build a cabinet to fit your space.** [Print the Banco lessons on pages 134–139](../output/pdf/MacCad-Users-Guide.pdf#page=134). [Resize Banco](engineering-library.md#fit-the-bench-to-the-room), compare the rails and drawer slides, then [add a standard component](engineering-library.md#add-a-component-to-your-own-design). [Fit a pair of M6 screws](solid-modeling.md#place-fasteners-through-plates) or [ask your AI to prepare the order](mcp.md#find-and-place-standard-parts).
+**Will a wider battery fit?** Open [357 Falco Pro II](../Examples/collections/transport.md#357-falco-pro-ii) and try a 40 mm case. [See where the rails overlap](engineering-review.md), [test removal and installation](assembly-motion.md#check-a-service-route) and [check the proposed fix through MCP](mcp.md#review-a-battery-change). Print [the engineering exercises on pages 135–139](../output/pdf/MacCad-Users-Guide.pdf#page=135) or [the MCP exercise on pages 236–237](../output/pdf/MacCad-Users-Guide.pdf#page=236).
+
+**Build a cabinet to fit your space.** [Print the Banco lessons on pages 140–145](../output/pdf/MacCad-Users-Guide.pdf#page=140). [Resize Banco](engineering-library.md#fit-the-bench-to-the-room), compare the rails and drawer slides, then [add a standard component](engineering-library.md#add-a-component-to-your-own-design). [Fit a pair of M6 screws](solid-modeling.md#place-fasteners-through-plates) or [ask your AI to prepare the order](mcp.md#find-and-place-standard-parts).
 
 **Check a folding joint.** [Measure Falco Pro’s pivot](digital-factory.md#check-the-falco-pro-pivot), [find an outdated operation](digital-factory.md#catch-an-outdated-operation) and [compare a proposed change through MCP](mcp.md#review-a-falco-pro-design-change).
 
@@ -24,7 +26,7 @@
 
 [![Argento with its 42 mm lens and raised script](../Examples/screenshots/296-notte.webp)](../Examples/videos/296-cinema.mp4)
 
-Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, open **Help → Example Gallery**, search for **296** and [run the Argento camera](argento.md). The [printable walkthrough starts on page 215](../output/pdf/MacCad-Users-Guide.pdf#page=215).
+Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, open **Help → Example Gallery**, search for **296** and [run the Argento camera](argento.md). The [printable walkthrough starts on page 221](../output/pdf/MacCad-Users-Guide.pdf#page=221).
 
 - **Print Studio** · [Choose a bed and calibrate fits](print-studio.md) · [Make a part fit](maker-tools.md) · [Print a mechanism](printable-examples.md) · [Assemble Cascata](cascata.md)
 - **New in 0.33.0** · [Light the camera](argento-studio.md) · [Compare finishes](argento-studio.md#explore-alternatives) · [Shape a dial](industrial-design.md) · [Direct a film](cinema.md)

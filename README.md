@@ -18,17 +18,21 @@
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">357 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0450">What’s new in 0.45.0</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0460">What’s new in 0.46.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
 
-**New in 0.45 · [The Engineering Library](docs/engineering-library.md)**
+## Will a wider battery fit?
 
-[![Banco workshop cabinet with the drawer, slides and folding extension in motion](Examples/screenshots/356-banco-motion.png)](Examples/collections/hardware.md#356-banco)
+[![Falco Pro II with carbon-fiber arms, vented motor bells and a camera gimbal](Examples/screenshots/357-falco-pro-ii.png)](Examples/collections/transport.md#357-falco-pro-ii)
 
-Can you fit **one more drawer in 250 mm less space**? [Resize Banco](docs/engineering-library.md#fit-the-bench-to-the-room) and watch the cut list shorten while the hardware order grows. Start your own build with **254 standard parts**, [fit fasteners to existing holes](docs/solid-modeling.md#place-fasteners-through-plates) and send the shopping list to a spreadsheet.
+**New in 0.46 · [Engineering Review](docs/engineering-review.md)**
+
+Make the battery 2 mm wider. Two rails turn up in the collision report. Pick either one to see exactly where the parts overlap and which dimension controls the fit. Fix it, then [try sliding the pack out](docs/assembly-motion.md#check-a-service-route). The latch catches after just 1.7 mm.
+
+[Open Falco Pro II](Examples/collections/transport.md#357-falco-pro-ii) · [Explore the service drawing](Examples/drawings/357-service.pdf) · [Have your AI check the fit](docs/mcp.md#review-a-battery-change)
 
 ## Pick a model and make it yours
 
@@ -71,7 +75,7 @@ Can you fit **one more drawer in 250 mm less space**? [Resize Banco](docs/engine
   </tr>
 </table>
 
-All six models come with [MacCad 0.45.0](https://github.com/dshills/MacCad/releases/tag/v0.45.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
+All six models come with [MacCad 0.46.0](https://github.com/dshills/MacCad/releases/tag/v0.46.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
 
 ## Give your AI a CAD workbench
 
