@@ -11,6 +11,11 @@ struct RemovalMovie {
     let sequence: Sequence
     let records: [CADID: BodyRecord]
 
+    static func label(for step: RemovalPlanner.Pull, records: [CADID: BodyRecord]) -> String {
+        let first = step.bodies.prefix(2).map { records[$0]?.name ?? $0.description }.joined(separator: " + ")
+        return step.bodies.count > 2 ? "\(first) + \(step.bodies.count - 2) more" : first
+    }
+
     var segmentCount: Int { steps.count * (sequence == .roundTrip ? 2 : 1) }
 
     struct Frame {
@@ -60,7 +65,7 @@ struct RemovalMovie {
                                         : NSColor(srgbRed: 0.41, green: 0.87, blue: 0.87, alpha: 1)
             let direction = step.direction.rawValue.hasPrefix("+") != frame.installing ? "+" : "−"
             let axis = step.direction.rawValue.suffix(1).uppercased()
-            let name = step.bodies.map { records[$0]?.name ?? $0.description }.joined(separator: " + ")
+            let name = Self.label(for: step, records: records)
             func text(_ s: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ size: CGFloat, _ color: NSColor, right: Bool = false) {
                 StudySheet.drawLabel(s, in: CGRect(x: x, y: y, width: w, height: size + 14),
                                      size: size, color: color, alignment: right ? .right : .left)

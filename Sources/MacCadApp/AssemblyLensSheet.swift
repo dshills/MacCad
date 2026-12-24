@@ -20,6 +20,7 @@ struct AssemblyLensSheet: View {
     @State private var image: NSImage?
     @State private var issue: String?
     @State private var search = ""
+    @State private var editingService = false
     @State private var playing = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -121,6 +122,11 @@ struct AssemblyLensSheet: View {
                 Button { angle += 30 } label: { Image(systemName:"rotate.right") }.help("Rotate right 30°")
                 Button("Reset view") { angle = -55 }
                 Spacer()
+                if mode == .assembly {
+                    Button("Service Route…", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                        editingService = true
+                    }.help("Check a custom path with intermediate moves, groups and installation order.")
+                }
                 if let report, !report.installation.isEmpty {
                     Button("Export Installation…", systemImage: "film") {
                         document.chooseMovie(installation: report.installation)
@@ -145,6 +151,9 @@ struct AssemblyLensSheet: View {
             search = ""
         }
         .task(id:request) { await load(request) }
+        .sheet(isPresented: $editingService) {
+            ServiceRouteSheet(document: document, initial: ids)
+        }
     }
 
     @ViewBuilder private var controls: some View {

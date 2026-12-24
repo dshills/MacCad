@@ -616,6 +616,36 @@ With a saved drive, use **Export Animation…** in the motor editor. To use a sp
 
 For captioned installation steps, choose **Model → Assembly Lens → Assembly order** and select a target. A clear route enables **Export Installation…**. [Watch Janus](../Examples/videos/230-janus-install.mp4). Camera and layout exports default to six seconds. [MCP](mcp.md#run-a-motor-and-export-a-movie) can override timing and frame rate. The Spica movies use five and four seconds respectively.
 
+## Check a service route
+
+Can the battery slide out without taking an arm off? Open [357 Falco Pro II](../Examples/collections/transport.md#357-falco-pro-ii), choose **Model → Assembly Lens → Assembly order**, then **Service Route…**. A route is a temporary inspection. Checking it leaves the model assembled.
+
+1. Click the part name in the first row, search for **Battery cartridge**, select the whole group and confirm. Pick **+Y** and **Exit**, then **Check route**. The cyan pack runs into the red **Latch bar** and the other latch parts. The illustration stops before the blocked move.
+2. Choose **Add move**, select the **Pack latch** group and leave **+Z** and **Exit** selected. Click its up arrow to release the latch first. Check again. MacCad sets the latch aside before it slides the pack out. Read the installation order below the illustration and use **Export Installation…** to save a captioned movie.
+3. Change the battery row to **Move** and enter **100** mm. Add another move, keeping the same group, and choose **+Y** and **Exit**. Check again to see the cartridge partway out. The final leg starts at the new position. A different axis here lets you test a turn around an obstruction.
+
+**Move** translates a rigid group by the stated distance. **Exit** pulls until the entire group clears the original assembly bounds by the exit margin (default 2 mm). Keep each group together until exit. You can specify up to nine moves. MacCad checks the continuous swept solids against the remaining bodies, even hidden ones. Contact is allowed. Amber indicates an unresolved check. Only a fully clear route earns an installation sequence. Check internal fits, tool room, joint release, cables and space beyond the model separately.
+
+### Repeat a route through MCP
+
+Open [Janus](../Examples/collections/mechanisms.md#230-janus-captive-slide) and send these fields with its document and revision to [`maccad_plan_removal`](mcp.md#plan-a-removal-sequence). The last two moves use the target group from the top-level `bodyIDs`.
+
+```json
+{
+  "bodyIDs": ["28b76a5d-cb9d-47ec-8e60-16db4d9ad7c5"],
+  "serviceSteps": [
+    {"bodyIDs": ["5a348dd3-3d75-4a1f-9c68-c57583ca11bc"], "direction": "-y"},
+    {"bodyIDs": ["b3aec38b-9d89-43f8-8e18-87bd32df0a0b"], "direction": "+z"},
+    {"direction": "+x", "distanceMM": 5},
+    {"direction": "+x"}
+  ]
+}
+```
+
+The cross key exits first, then the keeper pin. The slide advances 5 mm before completing its exit. Request `includeImage: true` and `page: 2` for the last leg. Compare `steps` with the reverse `installation`. Pass the JSON above as `removal` in [`maccad_export_animation`](mcp.md#make-an-assembly-or-removal-movie) with `mode: "removal"` and `sequence: "install"`.
+
+Repeat the inspection with `variation: [{"name":"key_width","value":15}]`. Both throat pieces block the wider key on move 1. Inspect `stoppedAtStep` and `obstacles`. The final entry of `checkedSteps` describes the attempted move. It does not authorize travel. Use `serviceSteps` on its own without the automatic search options.
+
 ## Run the Tourbillon
 
 [Open example 244](../Examples/collections/clocks.md#244-tourbillon) in MacCad 0.14.0 or later. It has 325 bodies and 649 editable features. In **Motion → Play Drive**, pause at five seconds. The escape pinion has traveled from X = 12 mm to X = −12 mm and spun through 360°. The carriage has turned 180°. Continue to ten seconds for a complete revolution.
