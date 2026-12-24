@@ -237,3 +237,15 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-121.** Expose discovery, local shelves, insertion, fitting, procurement edits and exports through MCP. Guard model writes by revision, keep preview distinct from application and support undo and reopen.
 
 **MOD-122.** Supply an editable workshop cabinet with stock codes on at least four fifths of counted units. Exercise three widths, two drawer counts, service motion, an exploded layout, drawing and purchase, cut and make lists.
+
+**MOD-123.** Rank positive solid overlaps by review status and measured volume. Keep a reason and intent for each approved body pair. Require a new review when the measured overlap or geometry signature changes. Retain physical results regardless of intent. Support undo, reopening and revocation.
+
+**MOD-124.** On a settled multi-body preview, identify all changed assembled solids and compare incident pairs before and after. Include hidden and indirectly affected members. Distinguish incomplete checks, unchanged pairs and full scans. Discard obsolete previews.
+
+**MOD-125.** Save named signed face stacks, resolve their current axial spans, and calculate worst-case bounds independently of distribution assumptions. Support common process offsets and seeded independent normal and uniform variation. Report missing references explicitly.
+
+**MOD-126.** Verify staged rigid-group service paths through intermediate positions. Permit straight legs along different axes and removal of prerequisite groups. Identify a blocked stage and return reverse installation only for verified removal. Support illustrated steps and export.
+
+**MOD-127.** Screen supported feature dimensions, blind hole floors, entry obstructions and clearance-hole hardware coverage. Include the measured scope, relevant feature or seat and corrective guidance. Identify unsupported or unresolved checks separately.
+
+**MOD-128.** Expose engineering review through MCP for current poses, design alternatives and ready plans. Return stable pair identifiers, observed volumes, proposed corrections and bounded before/after evidence, with optional tolerance and manufacturing checks. Keep inspection read-only and guard changes by revision. Exercise battery fit, service, fold and motion checks on an editable Falco Pro II.

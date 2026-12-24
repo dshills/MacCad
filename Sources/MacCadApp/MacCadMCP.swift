@@ -300,7 +300,7 @@ struct MacCadMCP {
     }
 
     private static let primaryTools: [Tool] = [
-        driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, factoryTool, robotCellTool, toolroomTool, fiveAxisTool, stackAnalysisTool,
+        driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, factoryTool, robotCellTool, toolroomTool, fiveAxisTool, stackAnalysisTool, toleranceStudiesTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
         sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, motionDesignerTool, camDesignerTool, motionSequenceTool, drivePlaygroundTool, constructionPlannerTool, roseEngineTool, dynamicDriveTool, acousticsTool, flexibleMotionTool, mechanicalScoreTool, ornamentalGeometryTool, connectedDriveTool, writingMachineTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry. includePresentation:true reports the launch mode and preview visibility.", ["compact": boolean, "includePresentation": boolean], readOnly: true),
@@ -534,7 +534,7 @@ struct MacCadMCP {
         tool("list_motions", "List saved moving joints and screw drives with primary travel, independent axes, units, limits and diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute target in the units from list_motions. Omit axis for primary travel or choose spin, v, pitch or roll. Use stopAtContact to reject a blocked or unresolved path to the target. Apply or cancel the returned plan.",
              ["motionID": string, "axis": choice(AssemblyJoint.Axis.self), "target": number, "revision": integer, "stopAtContact": boolean], requiring: ["motionID", "target", "revision"]),
-        checkTravelTool, checkDriveTool, exportDrivePDFTool, checkAssemblyTool, assemblyLensTool, removalTool, inspectPullTool, exportTravelTool, motionEnvelopeTool, driveEnvelopeTool, motionGuardTool, gearTrainTool, planetaryTool, couplingTool, mechanicalCatalogTool, mechanicalPartTool, engineeringTool,
+        checkTravelTool, checkDriveTool, exportDrivePDFTool, checkAssemblyTool, engineeringReviewTool, interferenceDecisionTool, assemblyLensTool, removalTool, inspectPullTool, exportTravelTool, motionEnvelopeTool, driveEnvelopeTool, motionGuardTool, gearTrainTool, planetaryTool, couplingTool, mechanicalCatalogTool, mechanicalPartTool, engineeringTool,
         .init("maccad_iso_fit", "Compare selected ISO 286-2 H7 fits for a common nominal diameter through 120 mm. Signed clearance in mm.",
               ["diameterMM": number, "pair": choice(ShopShaftFit.Pair.self)], requiring: ["diameterMM", "pair"], readOnly: true),
         .init("maccad_tolerance_stack", "Calculate the nominal and worst-case min/max of a signed linear stack. Use 2–32 add or subtract terms. Deviations from nominal are signed in mm and default to zero.",
@@ -705,6 +705,7 @@ struct MacCadMCP {
         switch name {
         case "maccad_manufacturing_definition": return try await manufacturingDefinition(args, in: doc, pngs: &pngs)
         case "maccad_precision", "maccad_cutter_access": return try await precisionCall(name, args: args, in: doc, pngs: &pngs)
+        case "maccad_tolerance_studies": return try await toleranceStudies(args, in: doc, pngs: &pngs)
         case "maccad_stack_analysis": return try await stackAnalysis(args, in: doc, pngs: &pngs)
         case "maccad_factory": return try await factory(args, in: window)
         case "maccad_robot_cell": return try await robotCell(args, in: doc)
@@ -1048,6 +1049,8 @@ struct MacCadMCP {
         case "maccad_export_travel": return try await exportTravel(args, in: window)
         case "maccad_inspect_pull": return withPNGs(try await inspectPull(args, in: doc), into: &pngs)
         case "maccad_plan_removal": return withPNGs(try await planRemoval(args, in: doc), into: &pngs)
+        case "maccad_engineering_review": return try await engineeringReview(args, in: doc)
+        case "maccad_set_interference": return try await setInterference(args, in: doc)
         case "maccad_check_assembly":
             let source = try await variedInspection(args, in: doc)
             return source.details.merging(try await Self.assemblyReport(args, source: source, geometry: doc.geometry, limit: args.optional("limit") ?? 12)) { _, value in value }

@@ -1683,6 +1683,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         sheetCmd("Mechanical Design…", to: modeling, when: \.canStartFeature, min: NSSize(width: 780, height: 530), pref: NSSize(width: 900, height: 620)) { [weak self] doc, close in
             MechanicalDesignSheet(document: doc, client: MacCadMCP(application: self ?? Application())) { _ = close() }
         }
+        sheetCmd("Engineering Review…", to: modeling, when: \.canStartFeature, extra: { $0.part.active.count > 1 || $0.part.package.manifest.interferenceDecisions != nil },
+                 min: NSSize(width: 800, height: 560), pref: NSSize(width: 1000, height: 720)) { [weak self] doc, close in
+            EngineeringReviewSheet(document: doc, client: MacCadMCP(application: self ?? Application())) { _ = close() }
+        }
         sheetCmd("Assembly Lens…", to: modeling, when: \.canStartFeature, extra: { !$0.part.active.isEmpty },
                  min: NSSize(width: 810, height: 530), pref: NSSize(width: 990, height: 735)) { doc, close in
             AssemblyLensSheet(document: doc) { _ = close() }

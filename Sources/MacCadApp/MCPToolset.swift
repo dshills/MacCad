@@ -16,8 +16,8 @@ extension MacCadMCP {
             })
         }
 
-        private static let common: Set<String> = ["drive_engineering", "precision", "stack_analysis", "cutter_access", "gear_drive", "help", "examples", "tour", "assembly_lens", "engineering", "mechanical_catalog", "list_documents", "open_document", "close_document", "design_brief", "get_model", "get_requirements", "list_parameters", "list_dimension_links", "list_assembly_links", "list_components", "list_configurations"]
-        private static let editable = common.union(["save_document", "history", "set_view", "saved_view", "export_image"])
+        private static let common: Set<String> = ["drive_engineering", "precision", "stack_analysis", "engineering_review", "cutter_access", "gear_drive", "help", "examples", "tour", "assembly_lens", "engineering", "mechanical_catalog", "list_documents", "open_document", "close_document", "design_brief", "get_model", "get_requirements", "list_parameters", "list_dimension_links", "list_assembly_links", "list_components", "list_configurations"]
+        private static let editable = common.union(["tolerance_studies", "set_interference", "save_document", "history", "set_view", "saved_view", "export_image"])
         private static let plans = editable.union(["standard_parts", "insert_standard_part", "place_fasteners", "procurement", "set_procurement", "export_procurement_csv", "set_body", "get_topology", "project", "open_project", "list_snapshots", "merge_snapshot", "capture_snapshot", "compare_snapshot", "restore_snapshot_copy", "design_motion_enclosure", "insert_mechanical_part", "design_coupling", "edit_dimension_links", "edit_assembly_link", "export_assembly_project", "preview_plan", "plan_status", "review_changes", "verify_design", "apply_plan", "cancel_plan", "export_travel", "export_drive_pdf"])
 
         var names: Set<String> {

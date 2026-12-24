@@ -1110,6 +1110,11 @@ struct WorkspaceView: View {
     private var operationProgress: some View {
         let cancelPreparation: (() -> Void)? = document.fileFinalizing ? nil : { document.cancelCommand() }
         return VStack(alignment: .trailing, spacing: 6) {
+            if document.canApplyPreview, let proposed = document.preview?.result,
+               document.part.active.count > 1 || proposed.active.count > 1 {
+                LiveInterferenceBadge(base: document.part, proposed: proposed, geometry: document.geometry)
+                    .id(proposed.evaluationID)
+            }
             if document.saving { progressRow("Saving document…") }
             if let fraction = document.movieProgress {
                 progressRow("Rendering movie · \(fraction.formatted(.percent.precision(.fractionLength(0))))", cancelLabel: "Cancel Export") {
