@@ -18,13 +18,20 @@ final class LearningGalleryTests: XCTestCase {
         let cabinet = try await api.call("maccad_examples", ["action": "read", "example": 356, "image": true])
         XCTAssertFalse(cabinet.value.isEmpty)
         let drone = try await api.call("maccad_examples", ["action": "list", "query": "folding drone", "collection": "transport"])
-        XCTAssertEqual(drone.value["total"] as? Int, 2)
+        // MOD-128. Check the actual models so unrelated results cannot mask a missing airframe.
+        let hits = try XCTUnwrap(drone.value["examples"] as? [MacCadMCP.Object])
+        XCTAssertEqual(drone.value["total"] as? Int, hits.count)
+        XCTAssertEqual(Set(hits.compactMap { $0["id"] as? Int }), [338, 355, 357])
+        let latest = try await api.call("maccad_examples", ["action": "read", "example": 357, "image": true])
+        XCTAssertEqual(latest.pngs.count, 1)
+        let entry = try XCTUnwrap(latest.value["example"] as? MacCadMCP.Object)
+        XCTAssertTrue(try XCTUnwrap(entry["exercise"] as? String).contains("pack_width"))
         XCTAssertEqual(drone.value["featured"] as? [Int], [338])
     }
 
     func testOfflineGalleryResourcesAndCombinedSearch() throws {
         let gallery = LearningGallery.shared
-        XCTAssertTrue(Set(1...356).isSubset(of: Set(gallery.examples.map(\.id))))
+        XCTAssertTrue(Set(1...357).isSubset(of: Set(gallery.examples.map(\.id))))
         XCTAssertEqual(Set(gallery.search("", tag: "3D printing").map(\.id)), Set(298...307))
         XCTAssertEqual(Set(gallery.search("", tag: "Toymaker").map(\.id)), Set(308...318))
         XCTAssertEqual(Set(gallery.search("", tag: "Inventor").map(\.id)), Set(319...325))
