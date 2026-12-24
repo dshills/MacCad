@@ -109,6 +109,7 @@ final class ViewportCamera: ObservableObject {
 
 @MainActor
 final class SceneDocument: ObservableObject {
+    let macPoly = MacPolySession()
     enum ReviewView: String, CaseIterable { case current = "Current", proposed = "Proposed" }
 
     struct Entry: Identifiable {

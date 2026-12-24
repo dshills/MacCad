@@ -327,6 +327,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             if key == .dependencyInspector { dependencyBrowser = nil }
             return
         }
+        sceneDocument.macPoly.stop()
         sceneDocument.collaboration?.disconnect()
         agentPreview?.close(); agentPreview = nil
         for panel in panels.values { panel.close() }
