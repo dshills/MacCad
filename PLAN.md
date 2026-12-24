@@ -14,7 +14,7 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now · 0.46.0
 
-[Engineering review and Falco Pro II](specs/proposals/engineering-review.md) covers interference decisions, live change checks, tolerance studies, service routes, manufacturability and MCP verification. Exercise a battery edit, a blocked removal, a corrected design and a saved stack on disposable models.
+[Engineering review and Falco Pro II](specs/proposals/engineering-review.md) covers interference decisions, live change checks, tolerance studies, service routes, manufacturability and MCP verification. [Acceptance checks](Tests/Acceptance/Engineering-Review.md) cover a battery edit, a blocked removal, a corrected design and a saved stack on disposable models.
 
 ## Open items
 

@@ -32,7 +32,7 @@ Each area file holds the full requirement text. Requirement IDs are stable and a
 | 2 | Workspace and interaction | UI-01 … UI-36 | [workspace.md](specs/requirements/workspace.md) |
 | 3 | Units, precision, and datum geometry | GEO-01 … GEO-05 | [units-and-geometry.md](specs/requirements/units-and-geometry.md) |
 | 4 | Sketching and constraint solving | SK-01 … SK-54 | [sketch.md](specs/requirements/sketch.md) |
-| 5 | Modeling commands | MOD-01 … MOD-116 | [modeling.md](specs/requirements/modeling.md) |
+| 5 | Modeling commands | MOD-01 … MOD-128 | [modeling.md](specs/requirements/modeling.md) |
 | 6 | Document transactions and feature history | HIST-01 … HIST-25 | [feature-history.md](specs/requirements/feature-history.md) |
 | 7 | Native file format, saving, and recovery | FILE-01 … FILE-11 | [file-format.md](specs/requirements/file-format.md) |
 | 8 | Import, export, and associative shop drawings | XCHG-01 … XCHG-11, DRAW-01 … DRAW-22 | [exchange-and-drawings.md](specs/requirements/exchange-and-drawings.md) |

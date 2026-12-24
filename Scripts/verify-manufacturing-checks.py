@@ -36,6 +36,15 @@ if __name__ == "__main__":
             missing = empty_seats()
             check(len(missing) == 1 and missing[0]["featureID"] == features["Slide holes"], missing)
             check(len(missing[0]["positions"]) == len(missing[0]["pointsMM"]) == 1, missing)
+            revision = doc.revision
+            trial = doc.edit("engineering_review", process="cnc", variation=[dict(name="station", value=38)])
+            for key, expected_x in (("beforeManufacturing", 22), ("manufacturing", 38)):
+                screen = trial[key]
+                check(screen["complete"], screen["incompleteReasons"])
+                seat, = [f for f in screen["findings"] if f["kind"] == "missingFastener"]
+                check(seat["featureID"] == features["Slide holes"], "Wrong seat")
+                near(seat["pointsMM"][0][0], expected_x)
+            check(doc.revision == revision, "Preview moved the actual slide")
             doc.undo()
             check(not empty_seats(), "Undo did not restore the fourth fastener")
             doc.save()
