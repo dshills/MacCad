@@ -6,6 +6,13 @@ Dates follow the local release tags. The backfill starts with 0.38.0 and covers 
 
 ## Unreleased
 
+### Added
+
+- [Engineering Review](docs/engineering-review.md) isolates solid overlaps, traces editable dimensions and records intentional overlaps with reasons. A live badge checks the effect of previewed changes on other parts.
+- [Saved face stacks](docs/precision-inspection.md#compare-matched-races-and-save-a-stack) track design edits and model shared variation. Manufacturing Checks now flags more thin walls, shallow floors, blocked approaches and empty fastener seats.
+- [Service Route](docs/assembly-motion.md#check-a-service-route) checks staged removal and installation of rigid groups. MCP can inspect a blocked leg, export an illustrated route or record an installation movie.
+- [Falco Pro II](Examples/collections/transport.md#357-falco-pro-ii) includes three rotor sizes, a removable battery, folding arms and shop drawings. [Verify the fit through MCP](docs/mcp.md#review-a-battery-change) before changing the model.
+
 ### Fixes
 
 - Dense assembly checks now process potential collisions in batches so overlapping bounds cannot fill memory with millions of candidate pairs. Checks still report when they reach the solid probe limit.

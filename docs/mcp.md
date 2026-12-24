@@ -1058,6 +1058,47 @@ For [Talos](../Examples/collections/gears.md#243-talos-reverted-drive) run `pyth
 
 The `pair`, `inline` and `reverted` layouts accept `objective` values `compact`, `mass`, `stock` and `workshop` through `maccad_design_gear_train`. Ratio error comes first. Use `maxGearPatterns` from 2 to 4 and `maxBlankMassGrams` to reject designs before ranking. Pattern counts distinguish the steel pinions from the brass wheels. The returned steps set densities on the bodies.
 
+## Review a battery change
+
+> Can we fit a 40 mm battery in Falco Pro II? Show me the affected parts and try a smaller size if it clashes. Keep the original unchanged.
+
+Open a copy of [357 Falco Pro II](../Examples/collections/transport.md#357-falco-pro-ii). Pass its document handle and revision with each check. [Engineering Review](engineering-review.md) uses the same solid geometry in the app.
+
+1. Call `maccad_engineering_review` with the current revision. Expect `scope: "all"`, `complete: true` and `physicalClear: true` for the deployed assembly.
+2. Add these fields to try a wider battery. The variation is temporary.
+
+```json
+{
+  "variation": [{"name": "pack_width", "value": 40}],
+  "affectedOnly": true,
+  "includeDrivers": true
+}
+```
+
+3. Both rail pairs appear under `added`. Each shares **345.6 mm³** with the battery case. The `drivers` list traces editable parameters upstream of each pair. Call `maccad_inspect_clearance` using the finding’s `inspectClearance` arguments to see the red shared solid. Add `trialSeparation.translationMM` to those arguments for a temporary bounds-based move of the first part. This isolates just the pair and ignores attachment constraints.
+4. Repeat the 40 mm trial with `affectedOnly: false`. Check `comparisonComplete`, `before`, `added` and `resolved`. Use `variation` at **38 mm** to confirm the original fit. A ready `planId`, saved `configurationID` or measured `studyID` with `index` can also supply the comparison.
+5. If the **current** model already has the oversized battery, ask `maccad_repair_design` to test a permitted reduction. These fields bound the search to the original and one smaller size.
+
+```json
+{
+  "requirements": [{"name": "No interference", "assembly": {}}],
+  "drivers": [{"name": "pack_width", "step": 2, "decrease": 1, "increase": 0}],
+  "maxTrials": 2
+}
+```
+
+Poll `maccad_study_status` and use the first verified `rankedIndices` entry with `maccad_engineering_review`. At **38 mm**, both pairs move to `resolved`. Use `maccad_preview_study` for the chosen row, then cancel or apply its plan. The [executable walkthrough](../Scripts/verify-engineering-review.py) tests this on a disposable copy, including save, reopen, undo and approval expiry.
+
+### Read the results
+
+- Use `bodyIDs` to inspect every pair involving selected bodies. Use `motorFraction` for one saved drive position. These controls apply to the current model. Comparisons can instead use `affectedOnly` to check changed solids against all neighbors. `collisionMilliseconds` times comparison and collision work after rebuilding.
+- Only a complete, all-body, physically clear result covers the entire pose. `reviewed` permits approved overlaps. `openCount` includes expired decisions. `classification` reports overlap volume relative to the smaller body. Below 0.1% is small, 0.1% to below 25% is local, and 25% or more is substantial until 99.9999% is enclosed.
+- Use `offset` and `limit` (1–100, default 25) to page findings. Follow `nextOffset`. Driver tracing defaults on except during incremental checks. It identifies possible controls without assuming which direction will clear the pair.
+- To document intentional contact, use `maccad_set_interference` with the current revision, two `bodyIDs`, `action: "approve"`, `intent` (`pressFit`, `bonded`, `cosmetic` or `other`) and a nonempty `reason` up to 512 UTF-8 bytes. Only positive overlaps in the current assembled pose qualify. For `action: "revoke"`, omit intent and reason. Save to persist. An approval never hides a physical collision from `maccad_check_assembly`.
+- Add `process` (`cnc`, `fdm` or `laser`) for the full default manufacturing screen, or `includeStacks: true` for saved tolerance studies. Comparisons also return `beforeManufacturing` and `beforeStacks` respectively. Inspect their completeness and unresolved references separately. Use the saved pose for both. [Set custom manufacturing limits](#review-manufacturing-corrections) with `maccad_manufacturing_checks`. Use `positions`, `pointsMM` and `nextStep` on relevant seat findings.
+- Use `maccad_tolerance_studies` to save or remove a named stack. Call `maccad_stack_analysis` with just the revision and document to list studies or add `name` to measure one. [Compare matched races](precision-inspection.md#compare-matched-races-and-save-a-stack) shows how shared processes affect yield.
+- Use `maccad_plan_removal` with the cartridge’s `bodyIDs` and up to nine `serviceSteps`. Each has a world `direction` such as `"+z"`, optional group `bodyIDs` and optional `distanceMM`. Omitting the distance takes that group fully out. For Falco, exit the latch along +Z, then the target along +Y. Check `checkedSteps`, `firstHit` on blocked moves, and `installation` on success. Only `localized: true` gives a bracket within 0.01 mm. Use `includeImage` with `page` for three moves per image. Pass the same route as `removal` to `maccad_export_animation` with `mode: "removal"` and `sequence` set to `remove`, `install` or `roundTrip`. See [the service exercise](assembly-motion.md#check-a-service-route).
+
 ## Find interference across an assembly
 
 > Check the entire spindle, including hidden parts. Try a 39 mm bore without changing the saved design. Show which two parts collide and the volume they share.
