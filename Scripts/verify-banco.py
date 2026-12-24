@@ -6,8 +6,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from banco import Banco, MODEL, uid
-from maccad_mcp import DEFAULT_APP, DocSession, EXAMPLES, decode_png, near, temp_client
+from banco import Banco, MODEL
+from maccad_mcp import DEFAULT_APP, DocSession, EXAMPLES, decode_png, near, temp_client, check_poses, check_solids
 
 
 def catalog(client):
@@ -97,43 +97,6 @@ def motion(doc,model,renders):
             render('-motion')
     doc.edit('compound_motion',action='close')
     return poses
-
-
-def check_solids(doc, label):
-    assert not doc.opened["rebuildIssues"], str(doc.opened["rebuildIssues"])[:240]
-    report=doc.edit("check_assembly",limit=10)
-    print(label,report['scopePairCount'],'pairs',report['solidProbes'],'probes',report['overlapCount'],'overlaps',report['complete'])
-    if report["overlaps"]:
-        print([(row['names'],round(row['volumeMM3'],3)) for row in report["overlaps"]])
-    return report['complete'] and report['passed']
-
-
-def check_poses(client,tmp,model,poses):
-    """Apply native motion matrices as rigid features in disposable geometry.
-
-    check_assembly normally operates on the authored solids, even with a
-    motion displayed. These discrete samples are not a continuous sweep.
-    """
-    source={out["bodyId"]:f for f in model["features"] for out in f["outputs"]}
-    good=True
-    for angle,transforms in poses.items():
-        features=model["features"].copy()
-        for bid,matrix in transforms.items():
-            if not any(abs(x)>1e-8 for x in matrix["rotation"]+matrix["translation"]):
-                continue
-            original=source[bid]
-            features.append(dict(id=uid(f'pose{angle}{bid}'), enabled=True, name="Pose "+str(angle),
-                                 componentId=original['componentId'],type='transform',parameters=matrix,
-                                 inputs=[dict(kind='body',role='target',bodyId=bid,featureId=original['id'])],
-                                 outputs=[dict(bodyId=bid,disposition='update',provenanceKey='target/'+bid)]))
-        package=dict(model,features=features,documentId=uid(f'pose{angle}'))
-        package.pop('compoundMotion')
-        target=tmp/f"{angle}.maccad"
-        target.mkdir()
-        (target/'manifest.json').write_text(json.dumps(package))
-        with DocSession.open(client,target,compact=True) as pose:
-            good &= check_solids(pose, f'Pose {angle}°')
-    assert good
 
 
 def price_casters(doc, rows):
