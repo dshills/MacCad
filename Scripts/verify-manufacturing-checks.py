@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""MOD-43, MOD-127. Exercise manufacturing checks through MCP on disposable enclosure and clamp copies."""
+import sys
+
+from maccad_mcp import DocSession, check, find_example, near, temp_client
+
+
+def review(doc, **args):
+    revision = doc.revision
+    result = doc.edit("manufacturing_checks", action="review", process="cnc", **args)["manufacturing"]
+    check(doc.revision == revision, "Read-only manufacturing review edited the document")
+    check(result["complete"], result["incompleteReasons"])
+    check(all(f["nextStep"] for f in result["findings"]), "Missing advice")
+    return result["findings"]
+
+
+if __name__ == "__main__":
+    with temp_client(sys.argv[1], name="Manufacturing checks", isolate_home=True) as (client, folder):
+        with DocSession.open_copy(client, find_example("04"), folder) as doc:
+            walls = [f for f in review(doc, minimumWallMM=4) if f["kind"] == "thinWall"]
+            check(len(walls) == 1, walls)
+            near(walls[0]["measuredValue"], 3)
+            check(not any(f["kind"] == "thinWall" for f in review(doc, minimumWallMM=3)), "Threshold includes equality")
+            print("Rounded Aluminum Enclosure · 3 mm shell detected and rechecked")
+        with DocSession.open_copy(client, find_example("191"), folder) as doc:
+            def empty_seats():
+                return [f for f in review(doc) if f["kind"] == "missingFastener"]
+
+            features = {f["name"]: f["id"] for f in doc.manifest()["features"]}
+            check(not empty_seats(), "False missing fastener with all four bolts present")
+            doc.edit("edit_feature", action="suppress", featureID=features["Slide far"])
+            missing = empty_seats()
+            check(len(missing) == 1 and missing[0]["featureID"] == features["Slide holes"], missing)
+            check(len(missing[0]["positions"]) == len(missing[0]["pointsMM"]) == 1, missing)
+            doc.undo()
+            check(not empty_seats(), "Undo did not restore the fourth fastener")
+            print("Alphecca Sliding Clamp · empty seat detected at", missing[0]["pointsMM"][0], "mm · undo restored fit")

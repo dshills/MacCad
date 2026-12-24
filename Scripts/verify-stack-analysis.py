@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check measured lengths, endplay, sensitivity, seeded yield and preload on Leonardo."""
+"""MOD-125. Check measured lengths, endplay, sensitivity, seeded yield and preload on Leonardo."""
 import sys
 from pathlib import Path
 
@@ -44,6 +44,13 @@ def exercise(doc):
     doc.reopen()
     check("Matched races" in doc.edit("stack_analysis")["studies"], "Missing saved study")
     check(doc.edit("stack_analysis", name="Matched races")["report"] == shared, "Saved stack changed")
+    revision = doc.revision
+    review = doc.edit("engineering_review", includeStacks=True)
+    summary, = review["stacks"]
+    check(summary["name"] == "Matched races" and "unverified" not in summary, summary)
+    for key in ("nominalMM", "worstCaseMM", "worstCasePass", "simulatedYieldPercent", "centerCorrectionMM", "toleranceScale"):
+        check(summary[key] == shared[key], f"Engineering review mismatch for {key}")
+    check(doc.revision == revision, "Engineering review mutated the saved study")
     expect_error(lambda: doc.edit("stack_analysis", name="Matched races", terms=terms))
     expect_error(lambda: doc.edit("tolerance_studies", action="save", name="Invalid",
                                  terms=[grouped[0], grouped[1] | {"distribution": "uniform"}], **args))

@@ -2678,9 +2678,9 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private typealias GroupedHolePosition = (offset: Int, location: GeometryService.HoleSketchLocation)
+    typealias GroupedHolePosition = (offset: Int, location: GeometryService.HoleSketchLocation)
 
-    private func groupedHolePositions(_ parameters: HoleParameters, layout: SketchFrame, cutterFrame: SketchFrame,
+    static func groupedHolePositions(_ parameters: HoleParameters, layout: SketchFrame, cutterFrame: SketchFrame,
                                       sketchLocations: [GeometryService.HoleSketchLocation]?, id: CADID) -> [GroupedHolePosition] {
         if let sketchLocations { return sketchLocations.enumerated().map { ($0.offset, $0.element) } }
         let seed = (offset: 0, location: (id: id, center: cutterFrame.origin))
@@ -2707,7 +2707,7 @@ public struct PartEvaluator: Sendable {
     private func publishGroupedHole(_ parameters: HoleParameters, layout: SketchFrame, cutterFrame: SketchFrame,
                                     sketchLocations: [GeometryService.HoleSketchLocation]?, targets: [ScopedTarget],
                                     feature: Feature, index: Int, result: inout PartEvaluation) async throws {
-        let positions = groupedHolePositions(parameters, layout: layout, cutterFrame: cutterFrame,
+        let positions = Self.groupedHolePositions(parameters, layout: layout, cutterFrame: cutterFrame,
                                              sketchLocations: sketchLocations, id: feature.id)
         let length = holeCutterLength(parameters, in: cutterFrame, targets: targets.map { $0.body.scene.properties })
         let cutter = try await geometry.holeTool(parameters, frame: cutterFrame, length: length, id: feature.id)

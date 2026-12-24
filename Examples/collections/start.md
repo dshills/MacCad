@@ -110,6 +110,8 @@ Open **File → Shop Drawing…** to see the saved sheet layout with a section, 
 
 Change `wall_thickness` from 3 to 4 mm. The rounded enclosure retains its exterior dimensions and independent 4 mm floor. [Taper the walls before Shell](#taper-the-walls-on-example-04)
 
+Try [Manufacturing Checks](../../docs/solid-modeling.md#try-the-checks-on-two-parts) on the original 3 mm shell. With a 4 mm minimum, select **Thin authored section**, then change the wall thickness to 4 mm and run again. The warning clears.
+
 #### Taper the walls on example 04
 
 [Draft Faces](../../docs/solid-modeling.md#draft-solid-walls) · [Insert the taper through MCP](../../docs/mcp.md#draft-faces-before-shell)

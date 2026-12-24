@@ -520,7 +520,7 @@ struct PrecisionPanel: View {
                     }
                     if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                     Spacer()
-                    Text(stack ? "Independent axial dimensions. Positive is endplay. Negative is compression. Study only." :
+                    Text(stack ? "Positive is endplay. Negative is compression. Group dimensions to model shared variation." :
                         access ? "Single-body mesh estimate. Verify fixtures, stock, adjacent parts and toolpaths separately." :
                         pmi ? "Design intent only. Export all definitions as JSON or verified STEP with the annotated bodies." :
                         "Study only. Measurements are entered manually and do not change the drawing.")

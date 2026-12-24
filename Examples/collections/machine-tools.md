@@ -409,6 +409,8 @@ Recall **Race stack**. Increase `bearing_width` from **18 mm** to **22 mm**. Bot
 
 [Predict endplay](../../docs/precision-inspection.md#predict-endplay-from-actual-faces) from the Y end planes at −18 and 0 mm. Choose **Model → Precision Inspection → Stack**. Add **Front inner race** ±0.015 mm and subtract **Front outer race** ±0.005 mm. Use ±0.010 mm as the target and 2,000 N/mm stiffness. The range is ±0.020 mm, maximum preload 40 N. The inner race accounts for 90% of variance.
 
+Halve both tolerances and [save a matched-race study](../../docs/precision-inspection.md#compare-matched-races-and-save-a-stack). Enter **Fixture** as the shared process on both terms. The predicted standard deviation drops to **0.00167 mm** while the revised worst case stays at **±0.010 mm**.
+
 [Axial stack contributions and worst-case limits](../../docs/screenshots/leonardo-axial-stack.png)
 
 ### 292 Stradivari Automatic Tool Changer

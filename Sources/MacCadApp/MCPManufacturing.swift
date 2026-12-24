@@ -6,7 +6,7 @@ extension MacCadMCP {
         let fit = modelingObject(["pin":string,"sleeve":string,"pinToleranceMM":number,"boreToleranceMM":number,
                                   "positionMM":number,"maximumPlayMM":number,"minimumEngagementMM":number],
                                  requiring:["pin","sleeve","pinToleranceMM","boreToleranceMM","positionMM","maximumPlayMM","minimumEngagementMM"])
-        return tool("manufacturing_checks", "Run the native Manufacturing Checks editor with revision and process. Inspect status, select or preview a finding with reportID and findingID. Fit or open its feature. Switch current/proposed or apply with reportID and previewID. Cancel with sessionID. Read scope and incompleteReasons before interpreting results. Read-only review checks a document or temporary variation, named fits and changed shop dependencies. Supply process and revision. Pin/bore tolerances are symmetric diameter deviations. Position and play are radial.",
+        return tool("manufacturing_checks", "Run the native Manufacturing Checks editor with revision and process. Inspect status, select or preview a finding with reportID and findingID. Fit or open its feature. Switch current/proposed or apply with reportID and previewID. Cancel with sessionID. Review nextStep on each finding. Hole findings with positions and pointsMM use one-based pattern indices and current world coordinates. CNC includes straight cutter approach and blind floors. Check thin sections and unfilled socket-head seats across all processes. Read scope and incompleteReasons before interpreting results. Read-only review checks a document or temporary variation, named fits and changed shop dependencies. Supply process and revision. Pin/bore tolerances are symmetric diameter deviations. Position and play are radial.",
              ["action": choice(["review", "run", "status", "select", "fit", "feature", "preview", "current", "proposed", "apply", "cancel"]),
               "revision": integer, "process": choice(ManufacturingChecks.Process.self),
               "fits":array(fit,min:1,max:32),"variation":variationSchema,"planId":string,"configurationID":string,
@@ -29,21 +29,27 @@ extension MacCadMCP {
         return s
     }
 
-    private func manufacturingReport(_ report: ManufacturingChecks.Report) -> Object {
+    func manufacturingReport(_ report: ManufacturingChecks.Report) -> Object {
         let s = report.settings
         var thresholds: Object = ["process": s.process.rawValue, "minimumWallMM": s.minimumWall, "minimumClearanceMM": s.minimumClearance]
         if s.process == .cnc { thresholds["toolDiameterMM"] = s.toolDiameter }
         if s.process == .fdm { thresholds["overhangDegrees"] = s.overhangAngle }
         let findings: [Object] = report.findings.map { f in
             let units: (String?, String?) = switch f.kind {
-            case .fittedWall, .fittedClearance, .extrusionThickness, .holeDiameter: ("mm", "mm")
+            case .fittedWall, .fittedClearance, .extrusionThickness, .holeDiameter, .thinWall, .thinFloor, .obstructedEntry: ("mm", "mm")
             case .holeReach: ("ratio", "ratio")
             case .fdmOverhang: ("mm2", "degrees")
             case .interference: ("mm3", nil)
             case .holeReachUnverified, .laserProfileUnverified: (nil, nil)
+            case .missingFastener: ("seats", nil)
             }
             var item: Object = ["id": f.id, "kind": f.kind.rawValue, "title": f.title, "message": f.message, "bodyIDs": f.bodyIDs.map(\.description)]
             item["featureID"] = f.featureID?.description; item["measuredValue"] = f.measuredValue; item["threshold"] = f.threshold
+            item["nextStep"] = f.nextStep
+            if !f.positions.isEmpty {
+                item["positions"] = f.positions
+                item["pointsMM"] = f.pointsMM.map { [$0.x, $0.y, $0.z] }
+            }
             item["measuredUnit"] = units.0; item["thresholdUnit"] = units.1
             item["correction"] = f.correction.map { ["kind": $0.kind.rawValue, "valueMM": $0.value, "featureID": $0.featureID.description] as Object }
             return item

@@ -181,6 +181,12 @@ struct ManufacturingChecksEditor: View {
     private func findingDetail(_ finding: ManufacturingChecks.Finding) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(finding.message).font(.callout).fixedSize(horizontal: false, vertical: true)
+            if !finding.positions.isEmpty {
+                Text("Hole positions · " + finding.positions.map(String.init).joined(separator: ", "))
+                    .font(.caption.monospacedDigit()).textSelection(.enabled)
+            }
+            Label(finding.nextStep, systemImage: "lightbulb")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Fit Finding", systemImage: "viewfinder", action: document.fitManufacturingFinding)
                     .disabled(finding.bodyIDs.isEmpty)

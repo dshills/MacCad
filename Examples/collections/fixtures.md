@@ -363,6 +363,8 @@ Open a copy and recall **Clamp**. Under **Model → Parameters…**, change `lif
 
 Open a copy and recall **Jaws**. In **Model → Parameters…**, change `station` from **22 mm** to **38 mm**, then **Preview** and **Apply**. The two screws on the red slide follow their counterbore floors. Both screws on the black jaw stay put. Measure **Fixed shoe** against **Slide shoe** to see the opening increase from **27 mm** to **43 mm**.
 
+Suppress **Slide far**, then run [Manufacturing Checks](../../docs/solid-modeling.md#try-the-checks-on-two-parts). The vacant M6 seat is reported on **Slide holes**. Restore the screw and recheck to clear the finding.
+
 ### 194 Saiph Mortise Plate
 
 [![Saiph plate with a red slide and a blue key in two banks of mortises](../thumbnails/194.jpg)](../screenshots/194-saiph.webp)
