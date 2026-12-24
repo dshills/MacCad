@@ -64,3 +64,31 @@ Run `python3 Scripts/with-maccad-scratch.py python3 -B Scripts/benchmark-rebuild
 One additional pair each for Torricelli and Falco Pro matched on model data. Open times were within 1.4% of baseline in those single checks. The measurements cover model evaluation and MCP in Debug builds. Interactive frame rate and release performance remain unmeasured.
 
 The final hosted run passed 2,234 tests, with zero failures and the same five opt-in skips. Two new checks cover independent cutter failures and invalidation of cached inventory after metadata edits and undo.
+
+## Local review · December 24, 2026
+
+Run the model comparison on fresh copies of Banco and Falco Pro in isolated Debug hosts.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/benchmark-rebuild.py Before.app After.app --models 356 355 --runs 3
+```
+
+The table shows median MCP round trips in milliseconds from three alternating pairs against `e293f357`. Each repeat measurement uses the median of ten assembly checks or eight order requests in the same host. The parts list follows procurement. The comparison covered the assembly and report caching changes before the final subtotal and batch metadata edits.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Banco first assembly check | 1,794.76 | 1,804.19 |
+| Banco repeat assembly check | 25.74 | 0.99 |
+| Falco Pro first assembly check | 16,512.74 | 15,923.47 |
+| Falco Pro repeat assembly check | 11.93 | 0.80 |
+| Banco first order | 20.52 | 16.93 |
+| Banco repeat order | 1.30 | 0.67 |
+| Banco parts list after order | 23.06 | 8.84 |
+
+All compared response fingerprints matched, including the first and repeated checks on both assemblies. The improvement applies to unchanged models. Initial geometry checks remain expensive. These measurements do not establish a rendering or release-build speedup.
+
+The integrated Debug run passed 2,237 hosted tests with zero failures and the same five opt-in skips. The existing Metal library was reused because the shaders were unchanged. The new checks cover the exact probe limit, a collision beyond a batch of clear rings, selection and snapshot isolation, metadata undo and redo, and bulk pricing and density updates.
+
+The MOD-117–122 headless checks passed for 48 sampled catalog variants, M6 fastener placement, grouped procurement and both CSV scopes. Banco reported no overlaps in Workshop, Garage, Long bench or the seven sampled motion poses. These are discrete checks and do not establish clearance between samples.
+
+A final pair after all changes matched the original model and report fingerprints again. Repeat checks went from 27.70 to 2.06 ms on Banco and 11.61 to 1.18 ms on Falco Pro. Banco's parts list after procurement went from 28.00 to 10.53 ms. Opening Banco took 8.4% longer in this pair, compared with 1.8% faster in the earlier three pairs. The opening times were too variable to establish a gain.

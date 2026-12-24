@@ -4,6 +4,18 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## Unreleased
+
+### Fixes
+
+- Dense assembly checks now process potential collisions in batches so overlapping bounds cannot fill memory with millions of candidate pairs. Checks still report when they reach the solid probe limit.
+- Purchasing subtotals now use the quoted line totals, avoiding rounding drift from adding the same unit price many times.
+
+### Performance
+
+- Reuse complete assembly checks at the saved pose until the model changes. Selected parts and motor positions still get independent checks.
+- Share inventory work between the parts list and purchasing reports, and apply bulk body changes in one update.
+
 ## [0.45.0](https://github.com/dshills/MacCad/releases/tag/v0.45.0) · 2026-12-23
 
 ### Features

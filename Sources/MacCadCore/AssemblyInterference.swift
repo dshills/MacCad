@@ -80,8 +80,14 @@ public enum AssemblyInterference {
 
     public static func survey(in part: PartEvaluation, involving ids: Set<CADID>, motorFraction: Double? = nil,
                               using geometry: GeometryService) async throws -> Survey {
-        guard !ids.isEmpty, ids.isSubset(of: Set(part.active.keys)), part.active.count >= 2,
-              part.rebuildIssues.isEmpty, Set(part.assembledBodies.map(\.id)) == Set(part.active.keys) else {
+        try Task.checkCancellation()
+        let all = motorFraction == nil && ids.count == part.active.count
+        guard !ids.isEmpty, ids.allSatisfy({ part.active[$0] != nil }), part.active.count >= 2 else {
+            throw GeometryFailure(.invalidInput, "Choose active bodies in an assembly with at least two parts and a clean rebuild.")
+        }
+        // Only the full authored pose is shared. A subset may have a different probe order.
+        if all, let saved = part.assembledSurvey { return saved }
+        guard part.rebuildIssues.isEmpty, Set(part.assembledBodies.map(\.id)) == Set(part.active.keys) else {
             throw GeometryFailure(.invalidInput, "Choose active bodies in an assembly with at least two parts and a clean rebuild.")
         }
         var poses = [CADID: MotorDrive.Motion]()
@@ -91,7 +97,9 @@ public enum AssemblyInterference {
             }
             poses = try drive.resolve(in: part).pose(at: motorFraction)
         }
-        return try await surveyPose(in:part, ids:ids, poses:poses, groups:[:], using:geometry)
+        let result = try await surveyPose(in: part, ids: ids, poses: poses, groups: [:], using: geometry)
+        if all && result.report.isComplete { part.rememberAssembledSurvey(result) }
+        return result
     }
 
     /// MOD-90. Interference between selected rigid joint groups and the rest of
@@ -121,6 +129,10 @@ public enum AssemblyInterference {
     private static func surveyPose(in part: PartEvaluation, ids: Set<CADID>, poses: [CADID:MotorDrive.Motion],
                                    groups: [CADID:Int], using geometry: GeometryService) async throws -> Survey {
         let assembled = part.assembledBodies
+        if poses.isEmpty {
+            return try await scan(assembled.map(ProbeBody.init), moving: ids, gapRule: GapRule(minimum: 0, bodyID: nil),
+                                  verifiedStages: groups, limit: assemblyProbeLimit, using: geometry)
+        }
         let requests = assembled.map { body -> (body: EvaluatedBody, motion: MotorDrive.Motion?) in
             if let pose = poses[body.id], pose.transform.rotation != .zero || pose.translation != .zero {
                 return (body, pose)
@@ -130,6 +142,50 @@ public enum AssemblyInterference {
         let bodies = try await geometry.interferencePoses(requests)
         return try await scan(bodies, moving: ids, gapRule: GapRule(minimum: 0, bodyID: nil), verifiedStages: groups,
                               limit: assemblyProbeLimit, using: geometry)
+    }
+
+    private typealias Candidate = (movingIdx: Int, otherIdx: Int, first: Int, second: Int, minimum: Double)
+    private typealias Pair = (first: Int, second: Int, minimum: Double)
+
+    // Use the same ordered bit rows as Metal without sorting a potentially
+    // quadratic set of pairs. A direct row scan is cheaper for a few movers.
+    private static func sweepMask(_ boxes: [Box], active: [Bool], moving: Int, minimum: Double) throws -> [UInt32]? {
+        guard boxes.count >= 32, moving > 4 else { return nil }
+        let width = (boxes.count + 31) / 32
+        // Limit scratch space to 2 MiB. Larger assemblies use the streaming scan.
+        guard boxes.count <= (2 * 1024 * 1024 / MemoryLayout<UInt32>.stride) / width else { return nil }
+        var bits = [UInt32](repeating: 0, count: boxes.count * width)
+        var minCorner = boxes[0].0, maxCorner = boxes[0].1
+        for box in boxes.dropFirst() {
+            minCorner = simd_min(minCorner, box.0)
+            maxCorner = simd_max(maxCorner, box.1)
+        }
+        let span = maxCorner - minCorner
+        let axis = span.x >= span.y ? (span.x >= span.z ? 0 : 2) : (span.y >= span.z ? 1 : 2)
+        let order = boxes.indices.sorted { a, b in
+            let la = boxes[a].0[axis], lb = boxes[b].0[axis]
+            return la != lb ? la < lb : a < b
+        }
+        let pad = minimum > 0 ? minimum + 1e-9 : 0.0
+        for p in order.indices {
+            try Task.checkCancellation()
+            let i = order[p]
+            let (lowI, highI) = boxes[i]
+            let limitCoord = highI[axis] + pad
+            var q = p + 1
+            while q < order.count {
+                let j = order[q]
+                let (lowJ, highJ) = boxes[j]
+                if pad == 0 ? lowJ[axis] >= limitCoord : lowJ[axis] > limitCoord { break }
+                q += 1
+                guard active[i] || active[j] else { continue }
+                guard needsProbe(lowI, highI, lowJ, highJ, minimum) else { continue }
+                let outer = active[i] && (!active[j] || i < j) ? i : j
+                let inner = outer == i ? j : i
+                bits[outer * width + inner / 32] |= UInt32(1) << (inner % 32)
+            }
+        }
+        return bits
     }
 
     private static func scan(_ bodies: [ProbeBody], moving: Set<CADID>, gapRule: GapRule, verifiedStages: [CADID: Int],
@@ -154,89 +210,52 @@ public enum AssemblyInterference {
         let stages = eligible.map { verifiedStages[$0.id] }
         let boxes = eligible.map { ($0.properties.minimum, $0.properties.maximum) }
         let activeCount = active.count(where: { $0 })
-        let mask = try await broadPhase(boxes, moving: activeCount, minimum: gapRule.minimum, budget: .shared)
+        var mask = try await broadPhase(boxes, moving: activeCount, minimum: gapRule.minimum, budget: .shared)
         let useRadial = eligible.count * (eligible.count - 1) / 2 > maximumPairProbes
-        var candidates = [(movingIdx: Int, otherIdx: Int, first: Int, second: Int, minimum: Double)]()
+        if mask == nil {
+            mask = try sweepMask(boxes, active: active, moving: activeCount, minimum: gapRule.minimum)
+        }
+        // Stream a bounded prefix through the radial screen. It may discard
+        // candidates, so only stop after witnessing an extra surviving pair.
+        let batchSize = limit + 1
+        var candidates = [Candidate](), pairs = [Pair]()
+        var radial = RadialScreen()
         var truncated = false
-        if mask == nil && eligible.count >= 32 {
-            // O(N log N) 1D sweep-and-prune along the widest axis, then sort into exact survey order.
-            var minCorner = boxes[0].0, maxCorner = boxes[0].1
-            for box in boxes.dropFirst() {
-                minCorner = simd_min(minCorner, box.0)
-                maxCorner = simd_max(maxCorner, box.1)
-            }
-            let span = maxCorner - minCorner
-            let axis = span.x >= span.y ? (span.x >= span.z ? 0 : 2) : (span.y >= span.z ? 1 : 2)
-            let order = boxes.indices.sorted { a, b in
-                let la = boxes[a].0[axis], lb = boxes[b].0[axis]
-                return la != lb ? la < lb : a < b
-            }
-            let pad = gapRule.minimum > 0 ? gapRule.minimum + 1e-9 : 0.0
-            for p in order.indices {
-                let i = order[p]
-                let (lowI, highI) = boxes[i]
-                let limitCoord = highI[axis] + pad
-                var q = p + 1
-                while q < order.count {
-                    let j = order[q]
-                    let (lowJ, highJ) = boxes[j]
-                    if pad == 0 ? lowJ[axis] >= limitCoord : lowJ[axis] > limitCoord { break }
-                    q += 1
-                    guard active[i] || active[j] else { continue }
-                    guard needsProbe(lowI, highI, lowJ, highJ, gapRule.minimum) else { continue }
-                    if let stage = stages[i], stages[j] == stage { continue }
-                    guard eligible[i].id != eligible[j].id else { continue }
-                    let outer: Int, inner: Int
-                    if active[i] && active[j] { outer = min(i, j); inner = max(i, j) }
-                    else if active[i] { outer = i; inner = j }
-                    else { outer = j; inner = i }
-                    let minimum = gapRule.threshold(eligible[outer].id, eligible[inner].id)
-                    if minimum != gapRule.minimum && !needsProbe(lowI, highI, lowJ, highJ, minimum) { continue }
-                    candidates.append((outer, inner, min(i, j), max(i, j), minimum))
+        scan: for index in eligible.indices where active[index] {
+            try Task.checkCancellation()
+            let movingBody = eligible[index]
+            let (low, high) = boxes[index]
+            let start = allActive ? index + 1 : 0
+            var row = CandidateRow(start: start, count: boxes.count, index: index, mask: mask)
+            while let otherIndex = row.next() {
+                if otherIndex <= index && active[otherIndex] { continue }
+                let (a, b) = boxes[otherIndex]
+                // Recheck every candidate in Double, preserving the original survey and probe budget.
+                guard needsProbe(low, high, a, b, gapRule.minimum) else { continue }
+                if let stage = stages[index], stages[otherIndex] == stage { continue }
+                let otherBody = eligible[otherIndex]
+                guard otherBody.id != movingBody.id else { continue }
+                let minimum = gapRule.threshold(movingBody.id, otherBody.id)
+                if minimum != gapRule.minimum && !needsProbe(low, high, a, b, minimum) { continue }
+                let candidate: Candidate = (index, otherIndex, min(index, otherIndex), max(index, otherIndex), minimum)
+                if !useRadial {
+                    if pairs.count == limit { truncated = true; break scan }
+                    pairs.append((candidate.first, candidate.second, minimum))
+                    continue
                 }
-            }
-            candidates.sort {
-                $0.movingIdx != $1.movingIdx ? $0.movingIdx < $1.movingIdx : $0.otherIdx < $1.otherIdx
-            }
-        } else {
-            scan: for index in eligible.indices where active[index] {
-                try Task.checkCancellation()
-                let movingBody = eligible[index]
-                let (low, high) = boxes[index]
-                let start = allActive ? index + 1 : 0
-                var row = CandidateRow(start: start, count: boxes.count, index: index, mask: mask)
-                while let otherIndex = row.next() {
-                    if otherIndex <= index && active[otherIndex] { continue }
-                    let (a, b) = boxes[otherIndex]
-                    // Recheck every candidate in Double, preserving the original survey and probe budget.
-                    guard needsProbe(low, high, a, b, gapRule.minimum) else { continue }
-                    if let stage = stages[index], stages[otherIndex] == stage { continue }
-                    let otherBody = eligible[otherIndex]
-                    guard otherBody.id != movingBody.id else { continue }
-                    let minimum = gapRule.threshold(movingBody.id, otherBody.id)
-                    if minimum != gapRule.minimum && !needsProbe(low, high, a, b, minimum) { continue }
-                    if !useRadial && candidates.count >= limit { truncated = true; break scan }
-                    candidates.append((index, otherIndex, min(index, otherIndex), max(index, otherIndex), minimum))
+                candidates.append(candidate)
+                if candidates.count == batchSize {
+                    truncated = try await radial.filter(candidates, eligible: eligible, pairs: &pairs, limit: limit, using: geometry)
+                    candidates.removeAll(keepingCapacity: true)
+                    if truncated { break scan }
                 }
             }
         }
-
-        var pairs = [(first: Int, second: Int, minimum: Double)]()
-        if useRadial && !candidates.isEmpty {
-            let filtered = try await RadialScreen.filter(candidates, eligible: eligible, limit: limit, using: geometry)
-            pairs = filtered.pairs
-            truncated = filtered.truncated
-        } else {
-            if candidates.count > limit {
-                truncated = true
-                pairs = candidates.prefix(limit).map { ($0.first, $0.second, $0.minimum) }
-            } else {
-                pairs = candidates.map { ($0.first, $0.second, $0.minimum) }
-            }
+        if !candidates.isEmpty {
+            truncated = try await radial.filter(candidates, eligible: eligible, pairs: &pairs, limit: limit, using: geometry)
         }
 
-        // Submit all zero-gap pairs in one worker hop (overlapVolumes filters
-        // cache hits first and runs misses in full 16-pair parallel batches).
+        // Submit zero-gap pairs in one worker hop. Only cache misses reach the kernel.
         let zeroGapSolids = pairs.filter { $0.minimum == 0 }.map { (eligible[$0.first].solid, eligible[$0.second].solid) }
         var measured = try await geometry.overlapVolumes(zeroGapSolids).makeIterator()
         for pair in pairs {
@@ -281,7 +300,7 @@ public enum AssemblyInterference {
     /// For a pin in a bore, or one ring inside another, the boxes can overlap
     /// even when the solids have disjoint radial ranges. Batch unique outer and
     /// inner queries in parallel, then replay the exact bounded budget in order.
-    private enum RadialScreen {
+    private struct RadialScreen {
         private struct Key: Hashable {
             let body: CADID
             let origin: SIMD3<Double>
@@ -289,13 +308,10 @@ public enum AssemblyInterference {
         }
 
         private struct Probe {
-            let inner: ProbeBody
-            let outer: ProbeBody
-            let origin: SIMD3<Double>
-            let axis: Int
-            var outerKey: Key { Key(body: outer.id, origin: origin, axis: axis) }
-            var innerKey: Key { Key(body: inner.id, origin: origin, axis: axis) }
+            let innerKey, outerKey: Key
+            let inner, outer: Solid
         }
+        private var ranges = [Key: ClosedRange<Double>]()
 
         private static func probeGeometry(_ a: ProbeBody, _ b: ProbeBody) -> Probe? {
             let p = a.properties, q = b.properties
@@ -311,7 +327,9 @@ public enum AssemblyInterference {
             let bounds = inner.properties
             var origin = (bounds.minimum + bounds.maximum) * 0.5
             origin[axis] = 0
-            return Probe(inner: inner, outer: outer, origin: origin, axis: axis)
+            return Probe(innerKey: Key(body: inner.id, origin: origin, axis: axis),
+                         outerKey: Key(body: outer.id, origin: origin, axis: axis),
+                         inner: inner.solid, outer: outer.solid)
         }
 
         private static func axisLine(origin: SIMD3<Double>, axis: Int) -> AssemblyAxis {
@@ -320,21 +338,21 @@ public enum AssemblyInterference {
             return AssemblyAxis(origin: origin, direction: direction)
         }
 
-        static func filter(_ candidates: [(movingIdx: Int, otherIdx: Int, first: Int, second: Int, minimum: Double)],
-                           eligible: [ProbeBody], limit: Int, using geometry: GeometryService) async throws
-            -> (pairs: [(first: Int, second: Int, minimum: Double)], truncated: Bool) {
+        mutating func filter(_ candidates: [Candidate], eligible: [ProbeBody], pairs: inout [Pair],
+                             limit: Int, using geometry: GeometryService) async throws -> Bool {
+            try Task.checkCancellation()
             let budget = 2 * maximumPairProbes
             let unknown = 0...Double.infinity
-            let probes = candidates.map { probeGeometry(eligible[$0.movingIdx], eligible[$0.otherIdx]) }
+            let probes = candidates.map { Self.probeGeometry(eligible[$0.movingIdx], eligible[$0.otherIdx]) }
 
             var outerKeys = [Key](), outerQueries = [(solid: Solid, axis: AssemblyAxis)]()
             var seenOuter = Set<Key>()
             for probe in probes {
-                guard let probe, seenOuter.count < budget else { continue }
+                guard let probe, seenOuter.count < budget - ranges.count else { continue }
                 let key = probe.outerKey
-                if seenOuter.insert(key).inserted {
+                if ranges[key] == nil && seenOuter.insert(key).inserted {
                     outerKeys.append(key)
-                    outerQueries.append((probe.outer.solid, axisLine(origin: probe.origin, axis: probe.axis)))
+                    outerQueries.append((probe.outer, Self.axisLine(origin: key.origin, axis: key.axis)))
                 }
             }
             var fetched = [Key: ClosedRange<Double>](minimumCapacity: outerKeys.count)
@@ -346,13 +364,13 @@ public enum AssemblyInterference {
             var innerKeys = [Key](), innerQueries = [(solid: Solid, axis: AssemblyAxis)]()
             var seenInner = Set<Key>()
             for (candidate, probe) in zip(candidates, probes) {
-                guard let probe, seenInner.count < budget else { continue }
-                let hole = fetched[probe.outerKey] ?? unknown
+                guard let probe, seenInner.count < budget - ranges.count else { continue }
+                let hole = ranges[probe.outerKey] ?? fetched[probe.outerKey] ?? unknown
                 guard hole.lowerBound > candidate.minimum else { continue }
                 let key = probe.innerKey
-                if fetched[key] == nil && seenInner.insert(key).inserted {
+                if ranges[key] == nil && fetched[key] == nil && seenInner.insert(key).inserted {
                     innerKeys.append(key)
-                    innerQueries.append((probe.inner.solid, axisLine(origin: probe.origin, axis: probe.axis)))
+                    innerQueries.append((probe.inner, Self.axisLine(origin: key.origin, axis: key.axis)))
                 }
             }
             if !innerQueries.isEmpty {
@@ -361,7 +379,6 @@ public enum AssemblyInterference {
             }
 
             // Replay exact sequential budget semantics and probe limit.
-            var ranges = [Key: ClosedRange<Double>]()
             func radii(_ key: Key) -> ClosedRange<Double> {
                 if let range = ranges[key] { return range }
                 guard ranges.count < budget else { return unknown }
@@ -369,8 +386,6 @@ public enum AssemblyInterference {
                 ranges[key] = range
                 return range
             }
-            var pairs = [(first: Int, second: Int, minimum: Double)]()
-            var truncated = false
             for (candidate, probe) in zip(candidates, probes) {
                 if let probe {
                     let hole = radii(probe.outerKey)
@@ -379,10 +394,10 @@ public enum AssemblyInterference {
                         if hole.lowerBound > stock.upperBound + candidate.minimum { continue }
                     }
                 }
-                guard pairs.count < limit else { truncated = true; break }
+                guard pairs.count < limit else { return true }
                 pairs.append((candidate.first, candidate.second, candidate.minimum))
             }
-            return (pairs, truncated)
+            return false
         }
     }
 

@@ -131,10 +131,15 @@ public struct PartEvaluation: Sendable {
             var assembledBodies: [EvaluatedBody]?
             var visibleAssembledBodies: [EvaluatedBody]?
             var encodedManifest: Data?
+            var inventory: PartsList?
+            var survey: AssemblyInterference.Survey?
         }
         private let state = OSAllocatedUnfairLock<State>(initialState: State())
         var isPopulated: Bool {
-            state.withLock { $0.assembledBodies != nil || $0.visibleAssembledBodies != nil || $0.encodedManifest != nil }
+            state.withLock {
+                $0.assembledBodies != nil || $0.visibleAssembledBodies != nil || $0.encodedManifest != nil ||
+                $0.inventory != nil || $0.survey != nil
+            }
         }
 
         private func cached<T: Sendable>(_ build: () throws -> T,
@@ -154,12 +159,21 @@ public struct PartEvaluation: Sendable {
         func visibleAssembledBodies(_ build: () -> [EvaluatedBody]) -> [EvaluatedBody] {
             cached(build, read: { $0.visibleAssembledBodies }, store: { $0.visibleAssembledBodies = $1 })
         }
+        func inventory(_ build: () -> PartsList) -> PartsList {
+            cached(build, read: { $0.inventory }, store: { $0.inventory = $1 })
+        }
+        func survey() -> AssemblyInterference.Survey? { state.withLock { $0.survey } }
+        func storeSurvey(_ result: AssemblyInterference.Survey) { state.withLock { $0.survey = result } }
         func encodedManifest(_ build: () throws -> Data) throws -> Data {
             try cached(build, read: { $0.encodedManifest }, store: { $0.encodedManifest = $1 })
         }
     }
 
     private var derivedCache = DerivedCache()
+    func cachedInventory(_ build: () -> PartsList) -> PartsList { derivedCache.inventory(build) }
+    var assembledSurvey: AssemblyInterference.Survey? { derivedCache.survey() }
+    func rememberAssembledSurvey(_ result: AssemblyInterference.Survey) { derivedCache.storeSurvey(result) }
+
     private mutating func invalidateDerivedCache() {
         // Even an empty cache can be filled later by another snapshot.
         // Only reuse it while this evaluation is its sole owner.
@@ -242,16 +256,18 @@ public struct PartEvaluation: Sendable {
         }
         // Updating the price of a row representing several casters must not
         // turn all of their individual solids into independent purchases.
+        var records = package.manifest.bodies
         var changed = false
-        for index in package.manifest.bodies.indices where ids.contains(package.manifest.bodies[index].id) {
-            let old = package.manifest.bodies[index].procurement
+        for index in records.indices where ids.contains(records[index].id) {
+            let old = records[index].procurement
             var next = value
             if value?.source == .buy, value?.group == nil { next?.group = old?.group }
             if next != old {
-                package.manifest.bodies[index].procurement = next
+                records[index].procurement = next
                 changed = true
             }
         }
+        if changed { package.manifest.bodies = records }
         return changed
     }
     mutating func setBodyDensity(_ densityKgM3: Double?, for ids: Set<CADID>) throws -> Bool {
@@ -261,12 +277,14 @@ public struct PartEvaluation: Sendable {
     private mutating func updateActiveBodies<Value: Equatable>(_ ids: Set<CADID>, field: WritableKeyPath<BodyRecord, Value>,
                                                                value: Value, requireAll: Bool = true) -> Bool {
         guard !ids.isEmpty, !requireAll || ids.allSatisfy({ active[$0] != nil }) else { return false }
+        var records = package.manifest.bodies
         var changed = false
-        for index in package.manifest.bodies.indices {
-            let record = package.manifest.bodies[index]
+        for index in records.indices {
+            let record = records[index]
             guard ids.contains(record.id), requireAll || active[record.id] != nil, record[keyPath: field] != value else { continue }
-            package.manifest.bodies[index][keyPath: field] = value; changed = true
+            records[index][keyPath: field] = value; changed = true
         }
+        if changed { package.manifest.bodies = records }
         return changed
     }
     func feature(id: CADID) -> Feature? { featureIndices[id].map { package.manifest.features[$0] } }

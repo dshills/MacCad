@@ -96,7 +96,7 @@ public struct ProcurementList: Sendable, Encodable {
         var records: [CADID: BodyRecord] = [:]
         for record in part.package.manifest.bodies { records[record.id] = record }
         var result = [Row](), index = [Key:Int](), groups = [String:Key]()
-        var subtotal = 0.0, missing = 0, undecided = 0
+        var missing = 0, undecided = 0
         for line in list.rows {
             for id in line.memberIDs {
                 guard let body = records[id], let version = part.active[id], let solid = part.versions[version] else {
@@ -147,12 +147,21 @@ public struct ProcurementList: Sendable, Encodable {
                 if info == nil { undecided += 1 }
                 if let price = info?.unitPrice {
                     result[i].subtotalUSD = price * Double(result[i].quantity)
-                    subtotal += price
                 } else if info?.source == .buy { missing += 1 }
             }
         }
         rows = result
         incompleteReasons = issues
+        // Sum the quoted line totals once. Compensate for small hardware
+        // charges alongside expensive assemblies.
+        var subtotal = 0.0, correction = 0.0
+        for row in result {
+            guard let price = row.subtotalUSD else { continue }
+            let adjusted = price - correction
+            let next = subtotal + adjusted
+            correction = (next - subtotal) - adjusted
+            subtotal = next
+        }
         pricedSubtotalUSD = subtotal
         unpricedPurchases = missing
         unassignedQuantity = undecided

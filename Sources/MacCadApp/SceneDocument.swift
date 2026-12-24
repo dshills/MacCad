@@ -263,9 +263,8 @@ final class SceneDocument: ObservableObject {
     // An in-flight export can only populate the old snapshot's cache.
     private struct ManifestCache {
         let drawings = AssemblyProjectionCache()
-        var inventory: PartsList?
         var order: ProcurementList?
-        var partsReport: MCPServer.Object?
+        var partsReport: MCPServer.Object?, purchaseReport: MCPServer.Object?
         var hierarchy: ComponentHierarchy?
         var inspection: (bodies: MCPServer.EncodedMember, features: MCPServer.EncodedMember)?
         var parameterResolution: DocumentParameterResolution?, bodyDisplayNames: BodyDisplayNames?, visibleBodyIDs: Set<CADID>?
@@ -849,11 +848,13 @@ final class SceneDocument: ObservableObject {
         return result
     }
 
-    var inventory: PartsList {
-        if let saved = manifestCache.inventory { return saved }
-        let value = PartsList.build(from: part)
-        manifestCache.inventory = value
-        return value
+    var inventory: PartsList { PartsList.build(from: part) }
+
+    func purchaseReport(_ build: (ProcurementList) throws -> MCPServer.Object) rethrows -> MCPServer.Object {
+        if let report = manifestCache.purchaseReport { return report }
+        let report = try build(purchaseOrder)
+        manifestCache.purchaseReport = report
+        return report
     }
 
     var purchaseOrder: ProcurementList {

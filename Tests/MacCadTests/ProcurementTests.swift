@@ -99,6 +99,37 @@ final class ProcurementTests: XCTestCase {
         try check("Plate", hidden: 0)
         doc.undo()
         try check(nil, hidden: 0)
+        doc.redo()
+        try check("Plate", hidden: 0)
+        doc.redo()
+        try check("Plate", hidden: 1)
+    }
+
+    // MOD-120. A batch edit must refresh mass and cost without modifying a retained snapshot.
+    @MainActor func testBulkPricingAndDensityFollowSnapshot() async throws {
+        let (history, seed, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3)
+        let grid = try RectangularCutPattern(columns: 5, rows: 2, columnSpacing: 10, rowSpacing: 8)
+        try await add(.bodyPattern(try .init(plane: .xy, pattern: .rectangular(grid))),
+                      inputs: [.target(seed.version)], to: history)
+        let original = history.current
+        let members = Set(original.active.keys)
+        let initial = PartsList.build(from: original)
+        var screw = PartProcurement(code: "Hardware", source: .buy)
+        screw.unitPrice = 0.10
+        XCTAssertTrue(try history.setProcurement(screw, for: members))
+        XCTAssertFalse(try history.setProcurement(screw, for: members))
+        let order = ProcurementList(part: history.current)
+        XCTAssertEqual(order.rows.count, 1)
+        XCTAssertEqual(order.rows.first?.quantity, 10)
+        XCTAssertEqual(order.pricedSubtotalUSD, 1)
+        XCTAssertEqual(order.rows.first?.subtotalUSD, order.pricedSubtotalUSD)
+        XCTAssertTrue(try history.setBodyDensity(7_850, for: members))
+        let current = PartsList.build(from: history.current)
+        XCTAssertEqual(try XCTUnwrap(current.totalMassKg), 240e-9 * 7_850, accuracy: 1e-12)
+        XCTAssertEqual(PartsList.build(from: original), initial)
+        XCTAssertEqual(ProcurementList(part: original).unassignedQuantity, 10)
+        history.undo()
+        XCTAssertEqual(PartsList.build(from: history.current).totalMassKg, initial.totalMassKg)
     }
 
     func testInvalidSourceFieldsNeverEnterTheOrder() throws {

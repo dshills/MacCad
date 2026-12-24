@@ -41,6 +41,12 @@ def trial(build, number):
                 timings[name] = median(times)
 
             measure("model", "get_model", [{}] * 3)
+            if number in (355, 356):
+                request = {"revision": s.revision, "limit": 10}
+                measure("check_assembly", "check_assembly", [request])
+                measure("check_repeat", "check_assembly", [request] * 10)
+                if any(results["check_repeat", i] != results["check_assembly", 0] for i in range(10)):
+                    raise RuntimeError(f"Inconsistent assembly check for {source.name}")
             if number == 356:
                 measure("catalog", "standard_parts", [{"query": "M6 socket"}] * 25, caller=client)
                 for tool in ("procurement", "parts_list"):

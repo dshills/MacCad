@@ -838,6 +838,16 @@ final class AssemblyMotionPartBTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(outside).lowerBound, 30.25, accuracy: 1e-6)
         let eccentric = try await service.hingeRadii(offset.scene.solid, about: axis)
         XCTAssertEqual(try XCTUnwrap(eccentric).lowerBound, 29.75, accuracy: 1e-6)
+        // Clear concentric rings fill an entire candidate batch. The eccentric
+        // ring after them must still consume a probe and report the collision.
+        let clearRings = (0...AssemblyInterference.maximumPairProbes).map { _ in
+            AssemblyInterference.ProbeBody(id: CADID(), solid: ring.scene.solid, properties: ring.scene.properties)
+        }
+        let fit = try await AssemblyInterference.check(
+            solids: [.init(rotor)] + clearRings + [.init(offset)], moving: [rotor.id],
+            gapRule: .init(minimum: 0, bodyID: nil), using: service)
+        XCTAssertTrue(fit.isComplete)
+        XCTAssertEqual(fit.collidingBodyIDs, [rotor.id, offset.id])
         func travel(_ moving: EvaluatedBody, _ fixed: EvaluatedBody, _ gap: Double) async throws -> [AssemblyInterference.Sample] {
             try await AssemblyInterference.checkMotion(from: 0, to: 2 * .pi, moving: [moving.id],
                 sampling: .angular, gapRule: .init(minimum: gap, bodyID: nil), using: service) { angle in

@@ -30,10 +30,14 @@ public struct PartsList: Equatable, Sendable {
     public var isComplete: Bool { incompleteReasons.isEmpty }
 
     public static func build(from part: PartEvaluation) -> PartsList {
+        part.cachedInventory { buildInventory(from: part) }
+    }
+
+    private static func buildInventory(from part: PartEvaluation) -> PartsList {
         let manifest = part.package.manifest
         var incomplete = part.rebuildIssues
 
-        let records = Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0) })
+        let names = Dictionary(uniqueKeysWithValues: manifest.bodies.lazy.map { ($0.id, $0.name) })
         let ordered = manifest.bodies.lazy.filter { part.active[$0.id] != nil }
         var designs = DesignLookup(part)
         let nested = manifest.components.contains { $0.parentID != nil }
@@ -52,7 +56,7 @@ public struct PartsList: Equatable, Sendable {
             let root: BodyVersion
             let properties: SolidProperties
             if let found, let exact = part.versions[found]?.scene.properties,
-               usable(exact), agrees(actual, with: exact), records[found.bodyId] != nil {
+               usable(exact), agrees(actual, with: exact), names[found.bodyId] != nil {
                 root = found
                 properties = exact
             } else {
@@ -67,7 +71,7 @@ public struct PartsList: Equatable, Sendable {
             else {
                 index = groups.count
                 rowIndices[key] = index
-                groups.append(Group(design: root, name: records[root.bodyId]?.name ?? record.name,
+                groups.append(Group(design: root, name: names[root.bodyId] ?? record.name,
                                     properties: properties, owner: key.owner))
             }
             groups[index].append(record)
@@ -198,14 +202,12 @@ public struct PartsList: Equatable, Sendable {
     private struct DesignLookup {
         enum Resolution { case resolved(BodyVersion), unverified }
         private let part: PartEvaluation
-        private let features: [CADID: Feature]
         private var cached: [BodyVersion: Resolution] = [:]
         private var steps = 0
         private(set) var reachedLimit = false
 
         init(_ part: PartEvaluation) {
             self.part = part
-            features = Dictionary(uniqueKeysWithValues: part.package.manifest.features.map { ($0.id, $0) })
         }
 
         mutating func design(for version: BodyVersion) -> BodyVersion? {
@@ -215,7 +217,7 @@ public struct PartsList: Equatable, Sendable {
             while true {
                 if let known = cached[current] { resolution = known; break }
                 guard steps < maximumLineageSteps else { reachedLimit = true; break }
-                guard let feature = features[current.featureId],
+                guard let feature = part.feature(id: current.featureId),
                       part.states[feature.id] == .valid, part.versions[current] != nil else { break }
                 steps += 1
                 path.append(current)

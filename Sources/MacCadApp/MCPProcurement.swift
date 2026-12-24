@@ -23,11 +23,12 @@ extension MacCadMCP {
 
     func procurementSummary(in doc: SceneDocument) throws -> Object {
         guard doc.canShowPartsList else { throw MCPFailure("Close the active edit and choose a document with solids.") }
-        let list = doc.purchaseOrder
-        return ["revision": list.revision, "complete": list.complete, "currency": "USD",
+        return try doc.purchaseReport { list in
+            ["revision": list.revision, "complete": list.complete, "currency": "USD",
                 "pricedSubtotalUSD": list.pricedSubtotalUSD, "unpricedPurchases": list.unpricedPurchases,
                 "unassignedQuantity": list.unassignedQuantity, "incompleteReasons": list.incompleteReasons,
                 "rows": try MCPServer.EncodedMember(list.rows)]
+        }
     }
 
     func updateProcurement(_ args: Arguments, in doc: SceneDocument) throws -> Object {

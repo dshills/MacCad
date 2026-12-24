@@ -9,6 +9,59 @@ import MacCadSketch
 @testable import MacCadCore
 
 final class AssemblyGPU: XCTestCase {
+    @MainActor func testDenseSweepPreservesMovingOrderAndExactProbeLimit() async throws {
+        let service = geometry
+        let (_, stock, _) = try await makeStockHistory(thickness: 8, geometry: service)
+        let shifted = try await service.translatedScene(of: stock.scene, by: SIMD3(1, 0, 0))
+        let fixed = (0..<17).map { _ in
+            AssemblyInterference.ProbeBody(id: CADID(), solid: shifted.solid, properties: shifted.properties)
+        }
+        let moving = (0..<16).map { _ in
+            AssemblyInterference.ProbeBody(id: CADID(), solid: stock.scene.solid, properties: stock.scene.properties)
+        }
+        // The moving set sorts first spatially but comes last in the model.
+        // Its internal pairs are verified, leaving exactly 256 or 272 probes.
+        let stages = Dictionary(uniqueKeysWithValues: moving.map { ($0.id, 1) })
+        for count in [16, 17] {
+            let result = try await AssemblyInterference.check(
+                solids: Array(fixed.prefix(count)) + moving, moving: Set(stages.keys),
+                gapRule: .init(minimum: 0, bodyID: nil), verifiedStages: stages, using: service)
+            XCTAssertEqual(result.issues, count == 16 ? [] : [.probeLimit])
+            XCTAssertEqual(result.overlaps.count, AssemblyInterference.maximumPairProbes)
+            for (index, hit) in result.overlaps.enumerated() {
+                XCTAssertEqual(hit.firstBodyID, fixed[index % count].id)
+                XCTAssertEqual(hit.secondBodyID, moving[index / count].id)
+            }
+        }
+    }
+
+    @MainActor func testAuthoredSurveyStaysWithItsOwnSnapshot() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(thickness: 8, geometry: service)
+        func addInstance(_ x: Double) async throws -> CADID {
+            let feature = try await add(.bodyInstance(.init(translation: SIMD3(x, 0, 0))),
+                                        inputs: [.target(base.version)], to: history)
+            return try bodyFor(feature.id, in: history).id
+        }
+        func check(_ part: PartEvaluation, _ ids: Set<CADID>? = nil) async throws -> AssemblyInterference.Report {
+            try await AssemblyInterference.survey(in: part, involving: ids ?? Set(part.active.keys), using: service).report
+        }
+        let far = try await addInstance(90)
+        let original = history.current
+        let clear = try await check(original)
+        XCTAssertEqual(clear, .init())
+        XCTAssertEqual(original.assembledSurvey?.report, clear)
+        let near = try await addInstance(1)
+        let changed = try await check(history.current)
+        XCTAssertEqual(changed.collidingBodyIDs, [base.id, near])
+        let subset = try await check(history.current, [far])
+        XCTAssertEqual(subset, clear)
+        let repeated = try await check(history.current)
+        XCTAssertEqual(repeated, changed)
+        let previous = try await check(original)
+        XCTAssertEqual(previous, clear)
+    }
+
     // Run the same ordered Double-precision rejection as the production scan,
     // excluding OCCT narrow-phase work shared by both routes.
     private func probes(_ boxes: [AssemblyInterference.Box], mask: [UInt32]?, minimum: Double) -> [Int] {
