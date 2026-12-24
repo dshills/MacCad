@@ -57,6 +57,44 @@ final class AssemblyMotionTests: XCTestCase {
         }
     }
 
+    // MOD-33. A cap can clip a uniform profile, including its through hole.
+    // A blind recess or a crossing of the cylindrical wall changes the section.
+    func testRoundCapClippingMatchesIndependentClearance() async throws {
+        let service = geometry
+        func cylinder(_ radius: Double, _ height: Double) async throws -> Solid {
+            let bodies = try await service.extrude(.circleDraft(.zero, radius: radius),
+                                                    frame: SketchFrame(.xy), distance: height)
+            return try XCTUnwrap(bodies.first?.solid)
+        }
+        let disk = try await cylinder(6, 2)
+        let plate = try await service.extrude(.rectangle([-2, -1], [2, 1]), frame: SketchFrame(.xy), distance: 4)
+        let blank = try XCTUnwrap(plate.first?.solid)
+        let drill = try await cylinder(0.5, 5)
+        let pocket = try await cylinder(0.5, 1)
+        let through = try await service.cut(blank, with: [drill])
+        let blind = try await service.cut(blank, with: [pocket])
+        func move(_ solid: Solid, _ x: Double, _ z: Double) async throws -> Solid {
+            try await service.transform(solid, by: .init(translation: [x, 0, z]))
+        }
+        let pairs = try await [
+            (disk, move(through, 0, 1.75)), (move(blank, 0, -1), disk),
+            (disk, move(blind, 0, 1.75)), (move(blank, 5, 1.75), disk),
+            (disk, move(blank, 0, 2)), (disk, move(blank, 0, 1.999))
+        ]
+        let volumes = try await service.overlapVolumes(pairs).map { try $0.get() }
+        XCTAssertEqual(volumes[0], (8 - .pi / 4) / 4, accuracy: 1e-10)
+        XCTAssertEqual(volumes[1], 16, accuracy: 1e-10)
+        XCTAssertEqual(volumes[2], volumes[0], accuracy: 1e-8)
+        XCTAssertGreaterThan(volumes[3], 0)
+        XCTAssertLessThan(volumes[3], 2)
+        XCTAssertEqual(volumes[4], 0)
+        XCTAssertEqual(volumes[5], 0.008, accuracy: 1e-10)
+        for (index, pair) in pairs.enumerated() {
+            let reference = try await service.clearance(between: pair.0, and: pair.1, includeOverlapMesh: false)
+            XCTAssertEqual(volumes[index], reference.overlapVolume, accuracy: 1e-8)
+        }
+    }
+
     // MOD-33. The clearance operation uses a separate, unfiltered OCCT common.
     // Compare a contained solid, a crossing and an empty corner of the
     // support bounds after placing a curved skin far from the origin.

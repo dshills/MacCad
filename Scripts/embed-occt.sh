@@ -7,10 +7,12 @@ mkdir -p "$frameworks" "$resources/OCCT" "$resources/Notices"
 source "$SRCROOT/Dependencies/occt.env"
 patch_sha="$(shasum -a 256 "$SRCROOT/$OCCT_PATCH" | cut -d ' ' -f 1)"
 spline_sha="$(shasum -a 256 "$SRCROOT/$OCCT_SPLINE_PATCH" | cut -d ' ' -f 1)"
+vertex_sha="$(shasum -a 256 "$SRCROOT/$OCCT_VERTEX_PATCH" | cut -d ' ' -f 1)"
 if [[ ! -f "$MACCAD_OCCT/build-inventory.txt" ]] ||
    ! grep -Fxq "Source archive SHA-256: $OCCT_SHA256" "$MACCAD_OCCT/build-inventory.txt" ||
    ! grep -Fxq "Surface adaptor patch SHA-256: $patch_sha" "$MACCAD_OCCT/build-inventory.txt" ||
-   ! grep -Fxq "Spline evaluation patch SHA-256: $spline_sha" "$MACCAD_OCCT/build-inventory.txt"; then
+   ! grep -Fxq "Spline evaluation patch SHA-256: $spline_sha" "$MACCAD_OCCT/build-inventory.txt" ||
+   ! grep -Fxq "Intersection vertices patch SHA-256: $vertex_sha" "$MACCAD_OCCT/build-inventory.txt"; then
     echo "error: Run Scripts/build-occt.sh to build the current pinned OCCT dependency."
     exit 1
 fi

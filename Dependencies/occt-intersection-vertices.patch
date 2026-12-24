@@ -1,0 +1,117 @@
+--- a/src/ModelingAlgorithms/TKGeomAlgo/IntPatch/IntPatch_GLine.cxx
++++ b/src/ModelingAlgorithms/TKGeomAlgo/IntPatch/IntPatch_GLine.cxx
+@@ -16,6 +16,7 @@
+ 
+ #include <gp_Circ.hxx>
+ #include <IntPatch_GLine.hxx>
++#include <vector>
+ #include <IntPatch_Point.hxx>
+ #include <Standard_Type.hxx>
+ 
+@@ -439,24 +440,33 @@
+ 
+   constexpr double PrecisionPConfusion(Precision::PConfusion() * 1000.0);
+ 
++  // MacCad: index the linked sequence for the three duplicate scans.
++  // Remove unlinks just one node. Mirror its index in the table so that
++  // the original scan order, comparisons and endpoint updates stay intact.
++  std::vector<const IntPatch_Point*> points(size_t(nbvtx) + 1);
++  for (int k = 1; k <= nbvtx; ++k) points[k] = &svtx.Value(k);
++  auto erasePoint = [&](int index) {
++    svtx.Remove(index);
++    points.erase(points.begin() + index);
++  };
+   do
+   {
+     APointDeleted = false;
+     for (i = 1; (i <= nbvtx) && (!APointDeleted); i++)
+     {
+-      const IntPatch_Point& VTXi = svtx.Value(i);
++      const IntPatch_Point& VTXi = *points[i];
+       if (VTXi.IsOnDomS1() || VTXi.IsOnDomS2())
+       {
+         for (j = 1; (j <= nbvtx) && (!APointDeleted); j++)
+         {
+           if (i != j)
+           {
+-            const IntPatch_Point& VTXj = svtx.Value(j);
++            const IntPatch_Point& VTXj = *points[j];
+             if ((!VTXj.IsOnDomS1()) && (!VTXj.IsOnDomS2()))
+             {
+               if (std::abs(VTXi.ParameterOnLine() - VTXj.ParameterOnLine()) <= PrecisionPConfusion)
+               {
+-                svtx.Remove(j);
++                erasePoint(j);
+                 nbvtx--;
+                 if (lapt)
+                 {
+@@ -486,14 +496,14 @@
+     APointDeleted = false;
+     for (i = 1; (i <= nbvtx) && (!APointDeleted); i++)
+     {
+-      const IntPatch_Point& VTXi = svtx.Value(i);
++      const IntPatch_Point& VTXi = *points[i];
+       if (VTXi.IsOnDomS1() && (!VTXi.IsOnDomS2()))
+       {
+         for (j = 1; (j <= nbvtx) && (!APointDeleted); j++)
+         {
+           if (i != j)
+           {
+-            const IntPatch_Point& VTXj = svtx.Value(j);
++            const IntPatch_Point& VTXj = *points[j];
+             if (VTXj.IsOnDomS1() && (!VTXj.IsOnDomS2()))
+             {
+               if (std::abs(VTXi.ParameterOnArc1() - VTXj.ParameterOnArc1()) <= PrecisionPConfusion)
+@@ -502,7 +512,7 @@
+                 {
+                   if (VTXi.IsVertexOnS1())
+                   {
+-                    svtx.Remove(j);
++                    erasePoint(j);
+                     nbvtx--;
+                     if (lapt)
+                     {
+@@ -521,7 +531,7 @@
+                   }
+                   else
+                   {
+-                    svtx.Remove(i);
++                    erasePoint(i);
+                     nbvtx--;
+                     if (lapt)
+                     {
+@@ -553,14 +563,14 @@
+     APointDeleted = false;
+     for (i = 1; (i <= nbvtx) && (!APointDeleted); i++)
+     {
+-      const IntPatch_Point& VTXi = svtx.Value(i);
++      const IntPatch_Point& VTXi = *points[i];
+       if (VTXi.IsOnDomS2() && (!VTXi.IsOnDomS1()))
+       {
+         for (j = 1; (j <= nbvtx) && (!APointDeleted); j++)
+         {
+           if (i != j)
+           {
+-            const IntPatch_Point& VTXj = svtx.Value(j);
++            const IntPatch_Point& VTXj = *points[j];
+             if (VTXj.IsOnDomS2() && (!VTXj.IsOnDomS1()))
+             {
+               if (std::abs(VTXi.ParameterOnArc2() - VTXj.ParameterOnArc2()) <= PrecisionPConfusion)
+@@ -569,7 +579,7 @@
+                 {
+                   if (VTXi.IsVertexOnS1())
+                   {
+-                    svtx.Remove(j);
++                    erasePoint(j);
+                     nbvtx--;
+                     if (lapt)
+                     {
+@@ -588,7 +598,7 @@
+                   }
+                   else
+                   {
+-                    svtx.Remove(i);
++                    erasePoint(i);
+                     nbvtx--;
+                     if (lapt)
+                     {

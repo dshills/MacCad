@@ -1,12 +1,12 @@
 MacCad embeds Open CASCADE Technology 8.0.2 as dynamically linked libraries.
 The build inventory in Resources/OCCT records the exact upstream commit,
-source archive digest, surface adaptor and spline evaluation patch digests,
+source archive digest, surface adaptor, spline and intersection patch digests,
 enabled toolkits, and bundled resources.
 
 Open CASCADE Technology is distributed under LGPL version 2.1 with the
 Open CASCADE exception. The two accompanying notices contain those terms.
 Scripts/release-candidate.sh includes the original upstream source archive
-and both MacCad patches alongside the candidate. The recipe used
+and all three MacCad patches alongside the candidate. The recipe used
 to apply the patches, then compile and install the libraries, is
 Scripts/build-occt.sh. The release owner must retain the verified redistribution
 record for the exact distribution, including the mechanism for using

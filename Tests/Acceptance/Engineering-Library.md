@@ -175,3 +175,26 @@ A separate before-and-after comparison produced bit-identical results for 3,513,
 Checks of the saved poses also matched every pair and volume on Falco (351 overlaps), Argento Lens Barrel (191), Volta (845) and Banco (0). One Banco comparison during the test build took longer. In four isolated alternating pairs with `--models 356`, its median went from 127.44 to 123.30 ms with the same 1,728 probes.
 
 The hosted suite passed 2,243 tests with zero failures and five opt-in skips. The new cases check point contact and 0.01 mm penetration against independent clearance calculations. The standalone kernel regression compares a rational grid with pointwise evaluation across a knot in both directions.
+
+### Full Falco Pro collision check · MOD-33
+
+On December 24, 2026, we compared local arm64 Release builds before (`aeac125d`) and after this change on an M4 Pro. Both used the same compiler, ad hoc signatures and the existing shader library. Each headless process opened a disposable copy of the saved pose and ran `check_assembly` once before any other collision queries. We alternated which build ran first. The timings exclude opening the document and fetching results beyond the display limit. Other projects were active on the machine.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/benchmark-rebuild.py Before.app Final.app --assembly-only --models 355 --volume-roundoff --runs 8
+```
+
+| First full check | Median | Range | Under 2 seconds |
+| --- | ---: | ---: | ---: |
+| Before | 2,813 ms | 2,787–3,103 ms | 0 of 8 |
+| After | 1,923 ms | 1,892–1,974 ms | 8 of 8 |
+
+The median fell by 890 ms (31.6%). Opening time was 2.21 seconds before and 2.19 seconds after.
+
+Each check covered 103,740 pairs, ran 842 solid probes and identified the same 300 overlaps without issues. The benchmark checks every pair, including the 200 hits beyond the MCP display limit. It compares exact output by default. The optional `--volume-roundoff` permits only positive volumes within both eight units of last place and 10⁻¹⁰ mm³. It keeps pair identity, report metadata and displayed order exact. For Falco Pro, 260 volumes matched exactly. The remaining 40 were cooling slots cut by the motor bell caps and differed by at most 1.39 × 10⁻¹⁶ mm³.
+
+The solver starts expensive pairs early and prepares private geometry as workers become free. A batch can now include 1,024 pairs with at most 14 pairs of copies in flight. For straight extrusions entirely inside the radial boundary of solid round stock, a transverse cut preserves the cross section. The solver multiplies the verified volume by the fraction between the cap planes. Uncertain bounds, stepped sections, bores in the round stock and cuts close to contact keep the ordinary Boolean path.
+
+The OCCT patch indexes the linked list of intersection vertices while removing duplicates. In a separate comparison on 256 synthetic lines, all 9,670 output vertices matched the unmodified algorithm in count, order, parameter and boundary membership. Independent clearance tests cover a through hole, a blind recess, a side cut, contact and 0.001 mm of penetration.
+
+Across Falco Pro, Falco, Volta, Argento Lens Barrel and Banco, all 1,687 positive pairs matched. A single slower Banco check during the hosted run did not recur in four alternating pairs afterward. Banco’s median check fell from 134.75 to 117.30 ms, while its median opening time rose from 3.26 to 3.43 seconds. The full hosted suite passed 2,244 tests with five opt-in skips and zero failures.

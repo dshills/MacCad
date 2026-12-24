@@ -9,6 +9,7 @@ Add --body-names Keel Waist Seam Canopy Intake 'Intake · 2' with --models 355 f
 
 import argparse
 import json
+import math
 from pathlib import Path
 import shutil
 from statistics import median
@@ -44,10 +45,10 @@ def check_all_pairs(session, report, selected=None):
     if len(hits) != report["overlapCount"] or any(hit != hits[tuple(hit["inspection"]["bodyIDs"])]
                                                    for hit in report["overlaps"]):
         raise RuntimeError("Assembly and subset reports disagree")
-    return canonical_sha256([hits[key] for key in sorted(hits)])
+    return [hits[key] for key in sorted(hits)]
 
 
-def trial(build, number, assembly_only=False, body_names=None):
+def trial(build, number, assembly_only=False, body_names=None, volume_roundoff=False):
     source, = EXAMPLES.glob(f"{number} *.maccad")
     with temp_client(build, name="MacCad rebuild benchmark", timeout=300, isolate_home=True) as (client, directory):
         path = shutil.copytree(source, directory / source.name)
@@ -72,10 +73,20 @@ def trial(build, number, assembly_only=False, body_names=None):
                 start = perf_counter()
                 report = s.edit("check_assembly", limit=100, **scope)
                 timings["cold_check"] = perf_counter() - start
-                results["report"] = canonical_sha256(report)
-                results["all_overlaps"] = check_all_pairs(s, report, scope.get("bodyIDs"))
+                hits = check_all_pairs(s, report, scope.get("bodyIDs"))
+                fingerprint = canonical_sha256(hits)
+                if volume_roundoff:
+                    # Keep all pair IDs and metadata exact. Compare volumes separately
+                    # when a closed-form calculation changes only rounding.
+                    results["report"] = canonical_sha256({k: v for k, v in report.items() if k != "overlaps"})
+                    results["displayed"] = [hit["inspection"] for hit in report["overlaps"]]
+                    results["volumes"] = [hit.pop("volumeMM3") for hit in hits]
+                    results["all_overlaps"] = canonical_sha256(hits)
+                else:
+                    results["report"] = canonical_sha256(report)
+                    results["all_overlaps"] = fingerprint
                 print(number, report["scopePairCount"], "pairs,", report["solidProbes"], "probes,",
-                      report["overlapCount"], "overlaps", results["all_overlaps"], flush=True)
+                      report["overlapCount"], "overlaps", fingerprint, flush=True)
                 return timings, results
 
             def measure(name, tool, requests, *, caller=s, count=None):
@@ -132,11 +143,15 @@ def main():
     parser.add_argument("after", type=Path, help="Updated .app bundle")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--assembly-only", action="store_true")
+    parser.add_argument("--volume-roundoff", action="store_true",
+                        help="Compare assembly volumes within 8 ULPs and 1e-10 mm³. Default is exact.")
     parser.add_argument("--body-names", nargs="+", help="Check pairs involving these exact body names")
     parser.add_argument("--models", nargs="+", type=int, default=[270, 204, 218])
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("Choose at least one run")
+    if args.volume_roundoff and not args.assembly_only:
+        parser.error("Use --volume-roundoff with --assembly-only")
     if args.body_names and (not args.assembly_only or len(set(args.body_names)) != len(args.body_names)):
         parser.error("Use --body-names with --assembly-only and distinct names")
     for number in args.models:
@@ -144,7 +159,21 @@ def main():
         expected = None
         for iteration in range(args.runs):
             for side in (("before", "after") if iteration % 2 == 0 else ("after", "before")):
-                times, actual = trial(getattr(args, side), number, args.assembly_only, args.body_names)
+                times, actual = trial(getattr(args, side), number, args.assembly_only, args.body_names, args.volume_roundoff)
+                if args.volume_roundoff:
+                    volumes = actual.pop("volumes")
+                    if expected is None:
+                        reference = volumes
+                    if len(volumes) != len(reference):
+                        raise RuntimeError("Different overlap count")
+                    errors = []
+                    for a, b in zip(reference, volumes):
+                        delta = abs(a - b)
+                        if not (a > 0 and b > 0 and delta <= min(1e-10, 8 * min(math.ulp(a), math.ulp(b)))):
+                            raise RuntimeError(f"Different overlap volume: {a} vs {b}")
+                        if delta:
+                            errors.append(delta)
+                    print(f"{len(errors)} rounded volumes, maximum difference {max(errors, default=0):.3g} mm³")
                 if expected is None:
                     expected = actual
                 if actual != expected:

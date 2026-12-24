@@ -13,6 +13,7 @@ Dates follow the local release tags. The backfill starts with 0.38.0 and covers 
 
 ### Performance
 
+- Bring [Falco Pro’s full collision check](Tests/Acceptance/Engineering-Library.md#full-falco-pro-collision-check--mod-33) down from 2.81 to 1.92 seconds on an M4 Pro. Large assemblies now start expensive intersections earlier and hold fewer geometry copies in memory.
 - Reduce first collision check time for Falco Pro’s six curved skins by 32% in Release. The geometry kernel reuses spline calculations within each surface patch and keeps the same intersection tolerances.
 - Speed up the first assembly collision check for curved skins, hardware in slotted rails and through holes, flush stock, spokes, angled collars and shafts fitted through sleeves. [Cold-check benchmarks](Tests/Acceptance/Engineering-Library.md#first-assembly-check) cover Banco and Falco Pro.
 - Reuse complete assembly checks at the saved pose until the model changes. Selected parts and motor positions still get independent checks.

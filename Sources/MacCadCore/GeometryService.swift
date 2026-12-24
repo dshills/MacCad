@@ -3081,9 +3081,10 @@ public final class GeometryService: Sendable {
                     missing.append(index)
                 }
             }
-            for start in stride(from: 0, to: missing.count, by: 512) {
+            let batchSize = 1024
+            for start in stride(from: 0, to: missing.count, by: batchSize) {
                 try cancellation()
-                let indices = missing[start..<min(start + 512, missing.count)]
+                let indices = missing[start..<min(start + batchSize, missing.count)]
                 let solids = indices.flatMap { [pairs[$0].0, pairs[$0].1] }
                 var measured = Array(repeating: MCGOverlapResult(), count: indices.count)
                 let status = try Self.withSolidPointers(solids) { pointers in

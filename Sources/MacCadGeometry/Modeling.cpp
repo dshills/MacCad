@@ -1,6 +1,6 @@
 #include "GeometryInternal.h"
 #include "IntersectionScreen.h"
-#include <atomic>
+#include <mutex>
 
 #include <AdvApprox_ApproxAFunction.hxx>
 #include <BOPAlgo_Alerts.hxx>
@@ -14373,9 +14373,10 @@ struct AxialPrism {
 
 // Parallel walls and exactly two opposed caps exclude steps, tapers
 // and cross holes. A through opening contributes its own cap wire.
-std::optional<AxialPrism> axialPrism(const TopoDS_Shape &shape, const gp_Dir &axis, double angular) {
+std::optional<AxialPrism> axialPrism(const TopoDS_Shape &shape, const gp_Dir &axis, double angular,
+                                     int maxFaces = 64) {
     const auto faces = mapShapes(shape, TopAbs_FACE);
-    if (faces.Extent() > 64 || mapShapes(shape, TopAbs_EDGE).Extent() > 256) { return std::nullopt; }
+    if (faces.Extent() > maxFaces || mapShapes(shape, TopAbs_EDGE).Extent() > 256) { return std::nullopt; }
     TopoDS_Face trailing, leading;
     gp_Pnt start, end;
     for (int i = 1; i <= faces.Extent(); ++i) {
@@ -15432,6 +15433,7 @@ bool disjointGearWalls(const MCGShape &first, const MCGShape &second) {
 
 struct Intersection {
     TopoDS_Shape left, right;
+    bool spline;
 };
 
 // Axes reconstructed from separately rounded loft endpoints may differ
@@ -15660,8 +15662,34 @@ bool clearsSlot(const MCGShape &stock, const MCGProperties &a, const MCGShape &p
     return false;
 }
 
+// When a complete straight extrusion fits strictly within round stock,
+// a cap clips a constant cross section. Use the measured material volume
+// and the exact fraction of its length between the stock planes.
+std::optional<double> clippedPrism(const RoundStock &stock, const TopoDS_Shape &shape,
+                                   const MCGProperties &bounds) try {
+    const gp_Lin line(stock.start, stock.axis);
+    const auto lo = toPnt(bounds.minimum), hi = toPnt(bounds.maximum);
+    const double margin = 100 * Precision::Confusion();
+    if (stock.bore > 0 || stock.radius <= margin) { return std::nullopt; }
+    // A cylinder is convex. Enclosing all eight corners excludes side cuts.
+    for (int i = 0; i < 8; ++i) {
+        const gp_Pnt corner(i & 1 ? hi.X() : lo.X(), i & 2 ? hi.Y() : lo.Y(), i & 4 ? hi.Z() : lo.Z());
+        if (!(line.Distance(corner) < stock.radius - margin)) { return std::nullopt; }
+    }
+    const auto prism = axialPrism(shape, stock.axis, 1e-14, 96);
+    if (!prism) { return std::nullopt; }
+    const auto base = BRepAdaptor_Surface(prism->trailing).Plane().Location();
+    const double a = gp_Vec(stock.start, base).Dot(gp_Vec(stock.axis));
+    const double b = a + prism->depth;
+    const double span = std::min(stock.length, b) - std::max(0., a);
+    if (!(span > margin && prism->depth - span > margin)) { return std::nullopt; }
+    return bounds.volume * (span / prism->depth);
+} catch (const Standard_Failure &) {
+    return std::nullopt;
+}
+
 MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_Vec &center, bool &needsIntersect,
-                             bool &priority, BoundaryCache &cache) {
+                             bool &priority, BoundaryCache &cache, double &volume) {
     needsIntersect = false;
     if (!first || !second) { return status(MCG_MISSING_INPUT, "Select two solid bodies to check interference."); }
     return guarded([&] {
@@ -15694,6 +15722,10 @@ MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_V
             return status();
         }
 
+        if (bool(x) != bool(y)) {
+            const auto clipped = x ? clippedPrism(*x, second->solid, b) : clippedPrism(*y, first->solid, a);
+            if (clipped) { volume = *clipped; return status(); }
+        }
         if (clearsSlot(*first, a, *second, b, cache) || clearsSlot(*second, b, *first, a, cache)) { return status(); }
         center = pairCenter(a, b);
         if (disjointPrismFootprints(*first, *second, center)) { return status(); }
@@ -15705,7 +15737,7 @@ MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_V
 MCGStatus intersect(const Intersection &job, double &volume) {
     return guarded([&] {
         std::optional<overlap::SurveyFiller> filler;
-        if (overlap::hasSpline(job.left) || overlap::hasSpline(job.right)) {
+        if (job.spline) {
             filler.emplace();
             filler->SetArguments(NCollection_List<TopoDS_Shape>{job.left, job.right});
             filler->SetNonDestructive(true);
@@ -15742,9 +15774,8 @@ MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverl
     return guarded([&] {
         // Perform screening and read the verification caches serially. Only shapes
         // referenced by multiple surviving pairs need isolated geometry copies.
-        struct Probe { size_t index; gp_Vec center; };
+        struct Probe { size_t index; gp_Vec center; int weight; bool spline; };
         std::vector<Probe> pending;
-        size_t costly = 0;
         pending.reserve(count);
         std::unordered_map<const MCGShape *, size_t> uses;
         uses.reserve(count * 2);
@@ -15754,36 +15785,46 @@ MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverl
             results[i].volume = 0;
             gp_Vec center;
             bool needsIntersect = false, priority = false;
-            results[i].status = screenIntersection(pairs[2*i], pairs[2*i+1], center, needsIntersect, priority, cache);
+            results[i].status = screenIntersection(pairs[2*i], pairs[2*i+1], center, needsIntersect, priority, cache, results[i].volume);
             if (results[i].status.code == MCG_OK && needsIntersect) {
-                pending.push_back({i, center});
-                if (priority) { std::swap(pending.back(), pending[costly++]); }
+                // Start expensive pairs early without reordering the result slots.
+                const auto &a = pairs[2*i]->solid, &b = pairs[2*i+1]->solid;
+                const bool spline = overlap::hasSpline(a) || overlap::hasSpline(b);
+                const int weight = spline ? shapeCount(a, TopAbs_FACE) + shapeCount(b, TopAbs_FACE)
+                                          : priority ? std::numeric_limits<int>::max() : 0;
+                pending.push_back({i, center, weight, spline});
                 ++uses[pairs[2*i]];
                 ++uses[pairs[2*i+1]];
             }
         }
+        std::stable_sort(pending.begin(), pending.end(), [](const Probe &a, const Probe &b) { return a.weight > b.weight; });
         const size_t n = pending.size();
         if (n) {
-            std::vector<Intersection> jobs(n);
-            for (size_t k = 0; k < n; ++k) {
-                if (cancel && cancel(context)) { return status(MCG_CANCELLED); }
-                const size_t i = pending[k].index;
-                const auto *first = pairs[2*i], *second = pairs[2*i+1];
-                const auto local = localCenterLocation(pending[k].center);
-                const bool isolateLeft = n > 1 && uses[first] > 1;
-                const bool isolateRight = n > 1 && uses[second] > 1;
-                jobs[k].left = placeLocalCopy(first->solid, local, isolateLeft);
-                jobs[k].right = placeLocalCopy(second->solid, local, isolateRight);
-            }
-            // A threaded part may take much longer than a simple prism.
-            // Let each lane pick up another pair as soon as it becomes free.
-            std::atomic<size_t> next{0};
-            parallelLanes(std::min<size_t>(12, n), [&](size_t) {
-                while (true) {
-                    const size_t k = next.fetch_add(1, std::memory_order_relaxed);
-                    if (k >= n || (cancel && cancel(context))) { break; }
-                    const size_t i = pending[k].index;
-                    results[i].status = intersect(jobs[k], results[i].volume);
+            // Copy from the shared originals one pair at a time, while
+            // other lanes intersect their private copies. This also bounds
+            // live copies to at most one pair per worker.
+            std::mutex source;
+            size_t next = 0;
+            parallelLanes(std::min<size_t>(14, n), [&](size_t) {
+                while (!cancel || !cancel(context)) {
+                    Intersection job;
+                    size_t i;
+                    {
+                        std::lock_guard lock(source);
+                        if (next == n) { break; }
+                        const auto k = next++;
+                        job.spline = pending[k].spline;
+                        i = pending[k].index;
+                        results[i].status = guarded([&] {
+                            const auto *first = pairs[2*i], *second = pairs[2*i+1];
+                            const auto local = localCenterLocation(pending[k].center);
+                            job.left = placeLocalCopy(first->solid, local, uses.at(first) > 1);
+                            job.right = placeLocalCopy(second->solid, local, uses.at(second) > 1);
+                            return status();
+                        });
+                    }
+                    if (results[i].status.code != MCG_OK) { continue; }
+                    results[i].status = intersect(job, results[i].volume);
                 }
             });
         }

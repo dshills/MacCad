@@ -8,6 +8,7 @@ archive="$work/source.tar.gz"
 inventory="$work/install/build-inventory.txt"
 patch_sha="$(shasum -a 256 "$OCCT_PATCH" | cut -d ' ' -f 1)"
 spline_sha="$(shasum -a 256 "$OCCT_SPLINE_PATCH" | cut -d ' ' -f 1)"
+vertex_sha="$(shasum -a 256 "$OCCT_VERTEX_PATCH" | cut -d ' ' -f 1)"
 if [[ $# -gt 1 || (${1:-} != "" && "$1" != "--ensure") ]]; then
     echo "Usage: $0 [--ensure]" >&2
     exit 2
@@ -17,7 +18,8 @@ if [[ ${1:-} == "--ensure" && -f "$inventory" && -f "$work/install/lib/libTKOffs
       -f "$work/install/lib/libTKHLR.dylib" ]] &&
    grep -Fxq "Source archive SHA-256: $OCCT_SHA256" "$inventory" &&
    grep -Fxq "Surface adaptor patch SHA-256: $patch_sha" "$inventory" &&
-   grep -Fxq "Spline evaluation patch SHA-256: $spline_sha" "$inventory"; then
+   grep -Fxq "Spline evaluation patch SHA-256: $spline_sha" "$inventory" &&
+   grep -Fxq "Intersection vertices patch SHA-256: $vertex_sha" "$inventory"; then
     exit 0
 fi
 mkdir -p "$work"
@@ -47,13 +49,14 @@ fi
 # unchanged sources to avoid unnecessary incremental recompilation.
 files=(src/ModelingData/TKG3d/GeomAdaptor/GeomAdaptor_Surface.cxx
        src/FoundationClasses/TKMath/PLib/PLib.cxx
-       src/ModelingData/TKG3d/GeomGridEval/GeomGridEval_BSplineSurface.cxx)
+       src/ModelingData/TKG3d/GeomGridEval/GeomGridEval_BSplineSurface.cxx
+       src/ModelingAlgorithms/TKGeomAlgo/IntPatch/IntPatch_GLine.cxx)
 patched="$(mktemp -d "$work/patches.XXXXXX")"
 trap 'rm -rf "$patched"' EXIT
 members=()
 for file in "${files[@]}"; do members+=("OCCT-$OCCT_COMMIT/$file"); done
 tar -xzf "$archive" -C "$patched" --strip-components=1 "${members[@]}"
-for change in "$OCCT_PATCH" "$OCCT_SPLINE_PATCH"; do
+for change in "$OCCT_PATCH" "$OCCT_SPLINE_PATCH" "$OCCT_VERTEX_PATCH"; do
     patch -s -f -F 0 -p1 -d "$patched" < "$change"
 done
 for file in "${files[@]}"; do
@@ -84,6 +87,7 @@ cmake --install "$work/build"
     printf 'OCCT %s (%s)\nSource archive SHA-256: %s\n' "$OCCT_VERSION" "$OCCT_COMMIT" "$OCCT_SHA256"
     printf 'Surface adaptor patch SHA-256: %s\n' "$patch_sha"
     printf 'Spline evaluation patch SHA-256: %s\n' "$spline_sha"
+    printf 'Intersection vertices patch SHA-256: %s\n' "$vertex_sha"
     xcrun clang++ --version
     printf '\nCMake settings\n'
     grep -E '^(BUILD_|USE_|CMAKE_OSX_|CMAKE_BUILD_TYPE|INSTALL_NAME_DIR|CMAKE_INSTALL_RPATH)[^/]*=' "$work/build/CMakeCache.txt"
