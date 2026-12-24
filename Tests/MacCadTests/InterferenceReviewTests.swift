@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import MacCadSketch
 @testable import MacCad
 @testable import MacCadCore
@@ -39,6 +40,18 @@ final class InterferenceReviewTests: XCTestCase {
         XCTAssertFalse(review.reviewed)
         let subset = try await InterferenceReview.inspect(history.current, ids: [stock.id], using: kernel)
         XCTAssertTrue(subset.reviewed)
+        XCTAssertEqual(subset.probes, 0, "Use a complete survey of this exact pose")
+        // Mirror the instance. The contact moves to the other side without changing volume or IDs.
+        var mirrored = history.current.package
+        let version = try XCTUnwrap(history.current.active[near])
+        let index = try XCTUnwrap(mirrored.manifest.features.firstIndex { $0.id == version.featureId })
+        mirrored.manifest.features[index].parameters = .bodyInstance(.init(translation: [-59, 0, 0]))
+        let proposal = try await history.prepare(mirrored, editing: version.featureId)
+        let opposite = try await InterferenceReview.inspect(proposal.result, using: kernel)
+        let moved = try XCTUnwrap(opposite.findings.first)
+        XCTAssertEqual(moved.volume, approval[0].volume, accuracy: 1e-8)
+        XCTAssertTrue(moved.needsReview)
+        XCTAssertFalse(moved.approved)
         XCTAssertEqual(subset.findings.count, 1)
         XCTAssertEqual(subset.findings.first?.kind, .local)
         XCTAssertEqual(history.current.assembledSurvey?.report.overlaps.count, 2)
@@ -53,5 +66,20 @@ final class InterferenceReviewTests: XCTestCase {
         let unchanged = try await InterferenceReview.compare(base, base, onlyAffected: true, using: kernel)
         XCTAssertTrue(unchanged.affected.isEmpty)
         XCTAssertEqual(unchanged.after.probes, 0)
+
+        if let path = ProcessInfo.processInfo.environment["MACCAD_REVIEW_SHOT"] {
+            let url = try copyExample("357 Falco Pro II")
+            let file = url.appendingPathComponent("manifest.json")
+            var manifest = try JSONDecoder().decode(PartManifest.self, from: Data(contentsOf: file))
+            let axis = DesignStudy.Axis(name: "pack_width", values: [40])
+            manifest = try DesignStudy.adjusted(manifest, axes: [axis], values: [40])
+            try JSONEncoder().encode(manifest).write(to: file)
+            let doc = try await openDocument(at: url)
+            defer { doc.cancelOperations() }
+            let scan = try await InterferenceReview.inspect(doc.part, using: doc.geometry)
+            XCTAssertEqual(scan.outstanding.count, 2)
+            let sheet = EngineeringReviewSheet(document: doc, client: MacCadMCP(application: Application()), close: {})
+            try await captureHiddenPanel(sheet.frame(width: 1000, height: 720), size: CGSize(width: 1000, height: 720), delay: .seconds(5), toPath: path)
+        }
     }
 }

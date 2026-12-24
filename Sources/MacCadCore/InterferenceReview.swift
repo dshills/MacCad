@@ -113,8 +113,18 @@ public struct InterferenceReview: Sendable {
 
     public static func inspect(_ part: PartEvaluation, ids: Set<CADID>? = nil, motorFraction: Double? = nil,
                                using geometry: GeometryService) async throws -> Self {
-        let scan = try await AssemblyInterference.survey(in: part, involving: ids ?? Set(part.active.keys),
+        try Task.checkCancellation()
+        let scan: AssemblyInterference.Survey
+        if let ids, !ids.isEmpty, ids.count < part.active.count, ids.allSatisfy({ part.active[$0] != nil }),
+           motorFraction == nil, let saved = part.assembledSurvey, saved.report.isComplete {
+            // The complete survey belongs to these exact immutable assembled solids. Restricting it
+            // to the edited neighborhood avoids probing the old pose again during a live drag.
+            let hits = saved.report.overlaps.filter { ids.contains($0.firstBodyID) || ids.contains($0.secondBodyID) }
+            scan = .init(report: .init(overlaps: hits), probes: 0)
+        } else {
+            scan = try await AssemblyInterference.survey(in: part, involving: ids ?? Set(part.active.keys),
                                                         motorFraction: motorFraction, using: geometry)
+        }
         let decisions = Dictionary(uniqueKeysWithValues: (part.package.manifest.interferenceDecisions ?? []).map { ($0.pair, $0) })
         var rows = [Finding]()
         for hit in scan.report.overlaps {

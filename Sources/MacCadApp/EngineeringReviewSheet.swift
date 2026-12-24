@@ -113,7 +113,7 @@ import MacCadSketch
                     } else if issue == nil {
                         ProgressView("Checking assembled solids…").frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    Spacer(minLength: 0)
+                    if hit == nil { Spacer(minLength: 0) }
                 }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Divider()
@@ -132,7 +132,9 @@ import MacCadSketch
                 Spacer()
                 Button("Done", action: close).keyboardShortcut(.cancelAction).disabled(saving)
             }.padding(12)
-        }.task(id: input) { await load() }
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .task(id: input) { await load() }
         .task(id: Detail(input: input, selection: hit?.id)) { await inspect() }
     }
 
@@ -221,12 +223,12 @@ import MacCadSketch
             Spacer()
             Text(f.fraction.formatted(.percent.precision(.fractionLength(0...3))) + " of smaller body")
         }
-        ZStack {
-            RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.85))
-            if let image { Image(nsImage: image).resizable().scaledToFit() }
-            else if let sectionIssue { Text(sectionIssue).foregroundStyle(.white).padding() }
-            else { ProgressView("Preparing section…").colorScheme(.dark) }
-        }.clipShape(RoundedRectangle(cornerRadius: 10)).frame(minHeight: 108)
+        RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.055, green: 0.086, blue: 0.13)).frame(minHeight: 108)
+            .overlay {
+                if let image { Image(nsImage: image).resizable().scaledToFit() }
+                else if let sectionIssue { Text(sectionIssue).foregroundStyle(.white).padding() }
+                else { ProgressView("Preparing section…").colorScheme(.dark) }
+            }.clipShape(RoundedRectangle(cornerRadius: 10))
         Text(f.kind.advice).fixedSize(horizontal: false, vertical: true)
         if let d = f.decision {
             Text("\(f.approved ? d.intent.label : "Previous approval needs review") · \(d.reason)")
