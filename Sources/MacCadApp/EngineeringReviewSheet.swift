@@ -76,6 +76,7 @@ import MacCadSketch
     @State private var reason = ""
     @State private var saving = false
     @State private var driver = ""
+    @State private var linked = [Pair: [String]]()
     @State private var value = ""
     @State private var trial: Trial?
     @State private var search = ""
@@ -171,7 +172,9 @@ import MacCadSketch
             if let current = drivers.first(where: { $0.name == driver }) ?? drivers.first {
                 Text("Try a dimension").font(.headline)
                 Picker("Parameter", selection: Binding(get: { current.name }, set: { driver = $0; value = "" })) {
-                    ForEach(drivers) { Text($0.name).tag($0.name) }
+                    ForEach(drivers) { item in
+                        Text(item.name + ((hit.flatMap { linked[$0.id] } ?? []).contains(item.name) ? "  ·  linked" : "")).tag(item.name)
+                    }
                 }.labelsHidden().frame(maxWidth: .infinity)
                 HStack {
                     let number = StudySheet.parseDecimal(value)
@@ -229,7 +232,12 @@ import MacCadSketch
                 else if let sectionIssue { Text(sectionIssue).foregroundStyle(.white).padding() }
                 else { ProgressView("Preparing section…").colorScheme(.dark) }
             }.clipShape(RoundedRectangle(cornerRadius: 10))
-        Text(f.kind.advice).fixedSize(horizontal: false, vertical: true)
+        if let inputs = linked[f.id], !inputs.isEmpty {
+            Label("Check " + inputs.prefix(3).joined(separator: ", ") + ". Compare a new value to verify the fit.",
+                  systemImage: "point.3.connected.trianglepath.dotted").lineLimit(2).help(inputs.joined(separator: ", "))
+        } else {
+            Text(f.kind.advice).fixedSize(horizontal: false, vertical: true)
+        }
         if let d = f.decision {
             Text("\(f.approved ? d.intent.label : "Previous approval needs review") · \(d.reason)")
                 .font(.callout).foregroundStyle(.secondary).lineLimit(2).help(d.reason)
@@ -262,6 +270,9 @@ import MacCadSketch
                 next = try await InterferenceReview.inspect(base, using: document.geometry)
             }
             try Task.checkCancellation()
+            let inputs = await MacCadMCP.upstreamDrivers(Array(next.findings.prefix(100)).map(\.id), in: base)
+            try Task.checkCancellation()
+            linked = inputs
             report = next
             selection = next.findings.first?.id
         } catch { if !Task.isCancelled { issue = error.localizedDescription } }
@@ -270,6 +281,7 @@ import MacCadSketch
     private func inspect() async {
         image = nil; sectionIssue = nil
         guard let hit else { return }
+        if trial == nil, let preferred = linked[hit.id]?.first, value.isEmpty { driver = preferred }
         intent = hit.decision?.intent ?? .pressFit
         reason = hit.decision?.reason ?? ""
         do {

@@ -35,6 +35,7 @@ def exercise(doc):
     check(one["bodyIDs"] != two["bodyIDs"], "Repeated page")
     for finding in (one, two):
         near(finding["volumeMM3"], 345.6)
+        check("pack_width" in finding["drivers"], "The battery width must be linked to both pairs")
         check(finding["suggestion"] and finding["disposition"] == "open", "Missing advice")
     details = one["inspectClearance"]
     details.pop("document", None)

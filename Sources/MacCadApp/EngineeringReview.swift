@@ -30,9 +30,9 @@ extension MacCadMCP {
 
     static var engineeringReviewTool: Tool {
         inspectTool("engineering_review", """
-        Review physical interference, prior approvals, suggested corrections and optional manufacturing checks. Use a ready plan, study, configuration or variation to compare with the current document. affectedOnly limits both collision scans to pairs touching changed solids. Without a comparison, select bodyIDs or inspect the whole assembly. Use offset and limit to page findings. motorFraction checks one saved drive pose, never inheriting static approvals. Supply process for a full model manufacturing review and includeStacks to resolve all saved tolerance stacks. Both return before and after measurements for comparisons. No mutation. Only physicalClear with complete and scope all means the whole pose is clear.
+        Review physical interference, prior approvals, suggested corrections and optional manufacturing checks. Use a ready plan, study, configuration or variation to compare with the current document. affectedOnly limits both collision scans to pairs touching changed solids. Without a comparison, select bodyIDs or inspect the whole assembly. Use offset and limit to page findings. includeDrivers traces editable parameters upstream of each pair (default on for full scans, off for affectedOnly). motorFraction checks one saved drive pose, never inheriting static approvals. Supply process for a full model manufacturing review and includeStacks to resolve all saved tolerance stacks. Both return before and after measurements for comparisons. No mutation. Only physicalClear with complete and scope all means the whole pose is clear.
         """, ["bodyIDs":uniqueStrings, "motorFraction":range(0...1), "affectedOnly":boolean,
-              "includeStacks":boolean, "offset":integer, "limit":intRange(1...100), "process":choice(ManufacturingChecks.Process.self)],
+              "includeDrivers":boolean, "includeStacks":boolean, "offset":integer, "limit":intRange(1...100), "process":choice(ManufacturingChecks.Process.self)],
               requiring:["revision"])
     }
 
@@ -84,12 +84,15 @@ extension MacCadMCP {
         let names = Self.bodyRecords(in: part)
         let page = report.findings.dropFirst(offset).prefix(limit)
         if offset < report.findings.count && page.count < report.findings.count - offset { result["nextOffset"] = offset + page.count }
+        let trace: Bool = try args.optional("includeDrivers") ?? !affected
+        let inputs = trace ? await Self.upstreamDrivers(page.map(\.id), in: part) : [:]
         result["findings"] = page.map { f -> Object in
             let ids = f.id.ids
             var row: Object = ["bodyIDs":ids.map(\.description), "names":ids.map { names[$0]?.name ?? $0.description },
                                "volumeMM3":f.volume, "fractionOfSmaller":f.fraction, "classification":f.kind.rawValue,
                                "disposition":f.approved ? "approved" : f.needsReview ? "recheck" : "open",
                                "suggestion": f.kind.advice]
+            if trace { row["drivers"] = inputs[f.id] ?? [] }
             row["beforeVolumeMM3"] = prior[f.id]?.volume
             row["decision"] = f.decision.map(Self.approvalObject)
             var inspection = args.values.filter { Self.inspectionFields[$0.key] != nil || $0.key == "motorFraction" || $0.key == "document" }
@@ -120,6 +123,28 @@ extension MacCadMCP {
         result["adjustableParameters"] = RepairSuggestions.drivers(in: part.package.manifest).map(\.name)
         try source.validate()
         return result
+    }
+
+    /// Follow the actual feature graph. This narrows a repair search without guessing
+    /// whether a larger value increases or decreases clearance.
+    static func upstreamDrivers(_ pairs: [InterferenceDecision.Pair], in part: PartEvaluation) async -> [InterferenceDecision.Pair: [String]] {
+        guard !pairs.isEmpty else { return [:] }
+        let options = RepairSuggestions.drivers(in: part.package.manifest).map(\.name)
+        guard !options.isEmpty else { return [:] }
+        return await Task.detached {
+            let graph = DependencyGraph(part)
+            var byBody = [CADID: Set<DependencyNode.ID>]()
+            for id in Set(pairs.flatMap(\.ids)) {
+                let inputs = graph.trace(from: .body(id), in: .inputs).entries
+                byBody[id] = Set(inputs.lazy.filter { $0.node.kind == .parameter }.map(\.id))
+            }
+            var result = [InterferenceDecision.Pair: [String]]()
+            for pair in pairs {
+                let inputs = (byBody[pair.first] ?? []).union(byBody[pair.second] ?? [])
+                result[pair] = options.filter { inputs.contains(graph.parameter(named: $0)) }
+            }
+            return result
+        }.value
     }
 
     static func reviewStacks(_ part: PartEvaluation, using geometry: GeometryService) async throws -> [Object] {
