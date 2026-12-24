@@ -35,6 +35,22 @@ def exercise(doc):
     revised = doc.edit("stack_analysis", terms=terms, distribution="uniform", **args)["report"]
     check(revised["worstCasePass"] and revised["simulatedYieldPercent"] == 100, revised)
     check(doc.revision == revision, "The study edited the spindle")
+    grouped = [term | {"processGroup": "Fixture"} for term in terms]
+    saved = doc.edit("tolerance_studies", action="save", name="Matched races", terms=grouped, **args)
+    shared = saved["report"]
+    near(shared["sigmaMM"], .005 / 3)
+    near(shared["normalCpk"], 2)
+    check(shared["processCount"] == 1 and shared["independentSigmaMM"] > shared["sigmaMM"], shared)
+    doc.reopen()
+    check("Matched races" in doc.edit("stack_analysis")["studies"], "Missing saved study")
+    check(doc.edit("stack_analysis", name="Matched races")["report"] == shared, "Saved stack changed")
+    expect_error(lambda: doc.edit("stack_analysis", name="Matched races", terms=terms))
+    expect_error(lambda: doc.edit("tolerance_studies", action="save", name="Invalid",
+                                 terms=[grouped[0], grouped[1] | {"distribution": "uniform"}], **args))
+    doc.edit("tolerance_studies", action="remove", name="Matched races")
+    check(not doc.edit("stack_analysis")["studies"], "Stack was not removed")
+    doc.undo()
+    check(doc.edit("stack_analysis", name="Matched races")["report"] == shared, "Undo lost the study")
     if len(sys.argv) > 2:
         Path(sys.argv[2]).write_bytes(image)
     print(f"Leonardo · ±0.020 mm · 0–40 N · {report['simulatedYieldPercent']:.2f}% within limits · revised ±0.010 mm")

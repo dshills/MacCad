@@ -45,7 +45,7 @@ Compare two [Leonardo wheel spindle](../Examples/291%20Leonardo%20Wheel%20Spindl
 
 The study resolves the selected planes on the current assembled solids. Add available space, subtract occupied lengths. A positive balance means endplay. A negative balance means interference. Optional preload is interference multiplied by the supplied linear stiffness. Verify the actual force law and load path before relying on this estimate.
 
-Worst case uses the signed dimensional endpoints. Root-sum-square statistics assume independent lengths centered at each tolerance midpoint. **Normal** treats the endpoints as ±3σ, so random samples can fall outside manufacturing limits. **Uniform** stays within them. A fixed seed makes comparisons repeatable. A high simulated yield does not guarantee that every permissible assembly fits. The suggested correction first scales deviations, then shifts the signed nominal. This study leaves the model unchanged.
+Worst case uses the signed dimensional endpoints. By default, root-sum-square statistics assume independent lengths centered at each tolerance midpoint. **Normal** treats the endpoints as ±3σ, so random samples can fall outside manufacturing limits. **Uniform** stays within them. A fixed seed makes comparisons repeatable. A high simulated yield does not guarantee that every permissible assembly fits. The suggested correction first scales deviations, then shifts the signed nominal. Analysis leaves the solids unchanged.
 
 For MCP, obtain the plane IDs with `maccad_precision` and call `maccad_stack_analysis` with `revision`, ordered `terms` and `targetMM`. Each term supplies `body`, `firstFace`, `secondFace`, `direction` (`add` or `subtract`) and `deviationsMM`. Optional inputs include `stiffnessNPerMM`, `distribution`, `samples`, `seed` and `image`. [Run both cases on a copy](../Scripts/verify-stack-analysis.py).
 
@@ -114,3 +114,11 @@ Optional `datums` takes three IDs in A, B, C order. Use `farOffsetMM` for a seco
 ```
 
 `indexedCoverage` and `tiltedCoverage` are fractions from 0 to 1. The latter includes indexed samples. Read `setups`, `blockedMM2` and `recommendation` for planning. With `detail`, each contact includes a world position, normal, face ordinal, mode and a candidate spindle direction where reachable. Map ordinals to the catalog's `faces` list for a closer study.
+
+### Compare matched races and save a stack
+
+Using the revised dimensions from step 4, open **Independent process** under each race and enter **Fixture** for both. Choose **Normal ±3σ** and **Analyze stack**. The model now assumes both race widths respond to the same process variation. Because one subtracts from the other, the predicted standard deviation falls from 0.00264 to 0.00167 mm. The worst-case limits remain ±0.010 mm. Enter **Matched races** and choose **Save stack**, then save the document. Use **Load** and **Analyze stack** to remeasure the current solids after a change. Replace a missing face pair before updating the study.
+
+Use a shared name only for dimensions that move together in exactly the same standardized direction. Different groups vary independently. A term can override the distribution, but all members of a group must agree. Group variance is allocated by tolerance width. The predicted Cpk is the distance from the mean to the nearer specification limit divided by three process standard deviations. It appears for nonzero all-normal models and does not establish measured process capability.
+
+In MCP, add `processGroup` and optional `distribution` to each term. Use `maccad_tolerance_studies` with `action: "save"`, a `name`, current revision and the same stack inputs to store or replace a chain. Use `maccad_stack_analysis` with only document and revision to list definitions, or include `name` to remeasure one. Use `action: "remove"` and the name on `maccad_tolerance_studies` to delete it. Each edit supports Undo.

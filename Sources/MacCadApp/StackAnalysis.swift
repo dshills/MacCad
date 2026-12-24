@@ -5,23 +5,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 import simd
 
-/// Independent axial lengths. The signed sum is positive for free space,
+/// Signed axial lengths with optional shared variation. The signed sum is positive for free space,
 /// negative for compression. A caller chooses the physical load path.
 enum StackAnalysis {
-    enum Direction: String, Codable, CaseIterable, Sendable { case add, subtract }
-    enum Distribution: String, Codable, CaseIterable, Sendable { case normal, uniform }
-    struct Term: Codable, Sendable, Equatable {
-        let body: CADID, firstFace: String, secondFace: String
-        var direction: Direction
-        var deviationsMM: SIMD2<Double>
-    }
-    struct Study: Sendable, Equatable {
-        var terms: [Term] = []
-        var targetMM = SIMD2(0.0, 0.1)
-        var stiffnessNPerMM: Double?
-        var distribution = Distribution.normal
-        var samples = 10000, seed = 29
-    }
+    typealias Study = AxialToleranceStudy
+    typealias Term = Study.Term
+    typealias Direction = Study.Direction
+    typealias Distribution = Study.Distribution
+
     struct Span: Encodable, Sendable {
         let term: Term, name: String
         let firstMM, secondMM, axis: SIMD3<Double>
@@ -43,11 +34,13 @@ enum StackAnalysis {
         let distribution: Distribution, samples, seed, below, above: Int
         let simulatedYieldPercent: Double, percentilesMM: SIMD3<Double>
         let bins: [Int], binLimitsMM: SIMD2<Double>
+        let processCount: Int, independentSigmaMM: Double, normalCpk: Double?
+        let assumptions: String
     }
 
     @MainActor static func resolve(_ study: Study, in doc: SceneDocument) async throws -> Report {
         let part = doc.part, names = doc.bodyDisplayNames
-        guard (2...32).contains(study.terms.count) else { throw MCPFailure("Add 2 to 32 independent face pairs.") }
+        try study.validate()
         var catalogs = [CADID: PrecisionInspection.Catalog](), spans = [Span]()
         var seen = [CADID: Set<Set<UInt32>>]()
         for (index, term) in study.terms.enumerated() {
@@ -98,11 +91,7 @@ enum StackAnalysis {
 
     @concurrent static func compute(_ study: Study, spans: [Span]) async throws -> Report {
         let target = study.targetMM
-        guard target.x < target.y, max(abs(target.x), abs(target.y)) <= 100000,
-              (1000...100000).contains(study.samples), (0...2147483647).contains(study.seed),
-              study.stiffnessNPerMM.map({ (1e-9...1e12).contains($0) }) ?? true else {
-            throw MCPFailure("Use increasing target limits, 1,000–100,000 samples, a 31-bit nonnegative seed and positive stiffness.")
-        }
+        try study.validate()
         let stack = try ShopToleranceStack(spans.map { span in
             let d = span.term.deviationsMM
             guard d.x <= 0, d.y >= 0 else { throw MCPFailure("Each signed deviation pair must span zero.") }
@@ -111,9 +100,30 @@ enum StackAnalysis {
         })
         let worst = SIMD2(stack.minimum, stack.maximum)
         let mean = (stack.minimum + stack.maximum) / 2
-        let varianceWeights = spans.map { $0.halfWidth * $0.halfWidth }
-        let total = varianceWeights.reduce(0, +)
-        let sigma = sqrt(total / (study.distribution == .normal ? 9 : 3))
+        // A shared process uses one standardized draw. Signed sensitivities
+        // cancel or reinforce. Keep the independent dimensional envelope
+        // for acceptance even when the statistical model is correlated.
+        var groups = [String: Int](), indices = [Int](), models = [Distribution]()
+        var weights = [Double](), amounts = [Double](), independentVariance = 0.0
+        for span in spans {
+            let model = span.term.distribution ?? study.distribution
+            let i = span.term.processGroup.flatMap { groups[$0] } ?? models.count
+            if i == models.count {
+                if let key = span.term.processGroup { groups[key] = i }
+                models.append(model); weights.append(0); amounts.append(0)
+            }
+            indices.append(i)
+            weights[i] += span.sign * span.halfWidth
+            amounts[i] += span.halfWidth
+            independentVariance += span.halfWidth * span.halfWidth / (model == .normal ? 9 : 3)
+        }
+        let variances = weights.indices.map { weights[$0] * weights[$0] / (models[$0] == .normal ? 9 : 3) }
+        let total = variances.reduce(0, +), sigma = sqrt(total)
+        // Attribute shared variance pro rata by each contributor's tolerance width.
+        let varianceWeights = spans.indices.map { i -> Double in
+            let group = indices[i]
+            return amounts[group] == 0 ? 0 : variances[group] * spans[i].halfWidth / amounts[group]
+        }
         let spread = stack.maximum - stack.minimum
         let scale = spread > 0 ? min(1, (target.y - target.x) / spread) : 1
         var ranked: [Contributor] = spans.enumerated().map { i, span in
@@ -122,14 +132,13 @@ enum StackAnalysis {
                                rangeMM: 2 * span.halfWidth,
                                proposedDeviationsMM: d * scale)
         }
-        ranked.sort { $0.rangeMM == $1.rangeMM ? $0.index < $1.index : $0.rangeMM > $1.rangeMM }
+        ranked.sort { $0.variancePercent == $1.variancePercent ? $0.index < $1.index : $0.variancePercent > $1.variancePercent }
         var random = Generator(state: UInt64(study.seed)), values = [Double](), below = 0, above = 0
-        let weights = spans.map { $0.sign * $0.halfWidth }
         values.reserveCapacity(study.samples)
         for n in 0..<study.samples {
             if n % 256 == 0 { try Task.checkCancellation() }
             var value = mean
-            for weight in weights { value += weight * random.draw(study.distribution) }
+            for i in weights.indices { value += weights[i] * random.draw(models[i]) }
             if value < target.x { below += 1 }
             if value > target.y { above += 1 }
             values.append(value)
@@ -141,6 +150,7 @@ enum StackAnalysis {
             let i = hi > lo ? Int((value - lo) / (hi - lo) * Double(bins.count)) : bins.count / 2
             bins[min(i, bins.count - 1)] += 1
         }
+        let cpk = sigma > 0 ? min(mean - target.x, target.y - mean) / (3 * sigma) : Double.nan
         return Report(spans: spans, contributors: ranked, nominalMM: stack.nominal, worstCaseMM: worst,
             targetMM: target, worstCasePass: worst.x >= target.x && worst.y <= target.y,
             meanMM: mean, sigmaMM: sigma, threeSigmaMM: SIMD2(mean - 3 * sigma, mean + 3 * sigma),
@@ -150,27 +160,62 @@ enum StackAnalysis {
             distribution: study.distribution, samples: n, seed: study.seed, below: below, above: above,
             simulatedYieldPercent: 100 * Double(n - below - above) / Double(n),
             percentilesMM: SIMD3(values[n / 100], values[n / 2], values[n - 1 - n / 100]),
-            bins: bins, binLimitsMM: SIMD2(lo, hi))
+            bins: bins, binLimitsMM: SIMD2(lo, hi), processCount: weights.count,
+            independentSigmaMM: sqrt(independentVariance),
+            normalCpk: models.allSatisfy({ $0 == .normal }) && cpk.isFinite ? cpk : nil,
+            assumptions: "Each named process shares one standardized draw. Others vary independently. Normal limits span ±3σ, uniform draws stay inside limits. Worst case always combines independent extremes. Shared variance is allocated by tolerance width.")
     }
 }
 
 extension MacCadMCP {
+    private static let stackFields: Object = [
+        "revision": integer, "name": string, "image": boolean,
+        "terms": array(modelingObject([
+            "body": string, "firstFace": string, "secondFace": string, "direction": choice(StackAnalysis.Direction.self),
+            "deviationsMM": array(number, min: 2, max: 2), "processGroup": string,
+            "distribution": choice(StackAnalysis.Distribution.self)
+        ], requiring: ["body", "firstFace", "secondFace", "direction", "deviationsMM"]), min: 2, max: 32),
+        "targetMM": array(number, min: 2, max: 2), "stiffnessNPerMM": range(1e-9...1e12),
+        "distribution": choice(StackAnalysis.Distribution.self), "samples": intRange(1000...100000),
+        "seed": intRange(0...2147483647)
+    ]
     static let stackAnalysisTool = tool("stack_analysis", """
-        Resolve 2–32 independent axial dimensions from maccad_precision plane IDs on assembled bodies. Each term has
-        body, firstFace, secondFace, direction add/subtract and signed deviationsMM [lower,upper] spanning zero.
-        All planes must be parallel. Positive stack is endplay. Negative stack gives linear preload with optional
-        stiffnessNPerMM. Supply targetMM [min,max]. Returns worst case, RSS, seeded simulation, variance contributors
-        and suggested recentering after tolerance scaling. Normal models limits at ±3σ with unbounded tails.
-        Uniform samples within limits. Defaults normal, 10000 samples, seed 29. Optional image returns a PNG.
-        """, ["revision": integer, "terms": array(modelingObject(["body": string, "firstFace": string,
-              "secondFace": string, "direction": choice(StackAnalysis.Direction.self), "deviationsMM": array(number, min: 2, max: 2)],
-              requiring: ["body", "firstFace", "secondFace", "direction", "deviationsMM"]), min: 2, max: 32),
-              "targetMM": array(number, min: 2, max: 2), "stiffnessNPerMM": range(1e-9...1e12),
-              "distribution": choice(StackAnalysis.Distribution.self), "samples": intRange(1000...100000),
-              "seed": intRange(0...2147483647), "image": boolean], requiring: ["revision", "terms", "targetMM"], readOnly: true)
+        List stored stacks with revision alone, remeasure one by name, or supply terms and targetMM [min,max].
+        Resolve 2–32 axial dimensions from maccad_precision plane IDs. All planes must be parallel. Positive means endplay,
+        negative means compression with optional stiffnessNPerMM. Each term has body, firstFace, secondFace, direction
+        add/subtract and signed deviationsMM [lower,upper] spanning zero. Optional distribution per term overrides default.
+        Same processGroup shares one random draw. Other terms are independent. Normal limits span ±3σ with unbounded
+        tails. Uniform samples stay within limits. Defaults normal, 10000 samples, seed 29. Worst case combines independent
+        extremes. Returns process sigma, independent sigma, normal Cpk where defined, yield, contributors and suggested
+        recentering. Optional image returns a PNG.
+        """, stackFields, requiring: ["revision"], readOnly: true)
 
-    func stackAnalysis(_ args: Arguments, in doc: SceneDocument, pngs: inout [Data]) async throws -> Object {
+    static let toleranceStudiesTool = tool("tolerance_studies", """
+        Save or replace a named stack with action save and the terms, targetMM and optional settings of stack_analysis.
+        Remeasures all terms before storing a single undoable document edit. Failing limits are allowed, invalid references
+        are refused. Use remove with name to delete. Save the document to persist. Read through stack_analysis.
+        """, stackFields.merging(["action": choice(["save", "remove"])]) { _, v in v },
+        requiring: ["revision", "action", "name"])
+
+    func toleranceStudies(_ args: Arguments, in doc: SceneDocument, pngs: inout [Data]) async throws -> Object {
         try requireRevision(args, in: doc)
+        let action: String = try args.required("action"), name: String = try args.required("name")
+        if action == "remove" {
+            try args.requireKeys(["document", "revision", "action", "name"], "Remove needs only a name and revision.")
+            try doc.saveToleranceStudy(nil, named: name)
+            return ["revision": doc.part.package.manifest.revision, "removed": name]
+        }
+        guard action == "save" else { throw MCPFailure("Choose save or remove.") }
+        let study = try stackDefinition(args)
+        let report = try await StackAnalysis.resolve(study, in: doc)
+        try requireRevision(args, in: doc)
+        if try args.optional("image") ?? false { pngs.append(try StackGraphic(report: report).png()) }
+        let value = try json(report)
+        try doc.saveToleranceStudy(study, named: name)
+        return ["revision": doc.part.package.manifest.revision, "name": name, "report": value]
+    }
+
+    private func stackDefinition(_ args: Arguments) throws -> StackAnalysis.Study {
         var study = StackAnalysis.Study()
         study.terms = try args.required("terms")
         study.targetMM = try args.required("targetMM")
@@ -178,6 +223,23 @@ extension MacCadMCP {
         study.distribution = try args.optional("distribution") ?? study.distribution
         study.samples = try args.optional("samples") ?? study.samples
         study.seed = try args.optional("seed") ?? study.seed
+        return study
+    }
+
+    func stackAnalysis(_ args: Arguments, in doc: SceneDocument, pngs: inout [Data]) async throws -> Object {
+        try requireRevision(args, in: doc)
+        let manifest = doc.part.package.manifest
+        let study: StackAnalysis.Study
+        if let name: String = try args.optional("name") {
+            try args.requireKeys(["document", "revision", "name", "image"], "Use name alone to rerun a saved stack.")
+            guard let saved = manifest.toleranceStudies?[name] else { throw MCPFailure("Choose a saved study.") }
+            study = saved
+        } else if !args.has("terms") {
+            try args.requireKeys(["document", "revision"], "Supply terms with targetMM to measure an axial stack.")
+            return ["revision": manifest.revision, "studies": try json(manifest.toleranceStudies ?? [:])]
+        } else {
+            study = try stackDefinition(args)
+        }
         let image = try args.optional("image") ?? false
         let report = try await StackAnalysis.resolve(study, in: doc)
         try requireRevision(args, in: doc)
@@ -236,7 +298,9 @@ private struct StackGraphic: View {
         for boundary in [r.targetMM.x, r.targetMM.y] { bar(x(boundary), 116, 1, 128, mint) }
         bar(x(r.worstCaseMM.x), 248, max(2, x(r.worstCaseMM.y) - x(r.worstCaseMM.x)), 3, r.worstCasePass ? mint : amber)
         text(mm(lo), 24, 260, 14, slate)
-        text("\(r.samples) SAMPLES   ·   " + r.distribution.rawValue.uppercased(), 275, 260, 14, slate, 300)
+        let models = Set(r.spans.map { ($0.term.distribution ?? r.distribution).rawValue })
+        let model: StackAnalysis.Distribution? = models.count == 1 ? r.spans.first?.term.distribution ?? r.distribution : nil
+        text("\(r.samples) SAMPLES   ·   " + (model?.rawValue.uppercased() ?? "MIXED"), 275, 260, 14, slate, 300)
         text(mm(hi), 675, 260, 14, slate)
         text("WORST CASE   mm", 24, 300, 13, slate)
         text(range(r.worstCaseMM), 24, 321, 18, .white, 350)
@@ -317,6 +381,22 @@ struct StackControls: View {
                     Button { study.terms.remove(at: i) } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.plain).help("Remove this dimension")
                 }
+                DisclosureGroup(span.processGroup ?? "Independent process") {
+                    TextField("Shared process", text: Binding(get: { span.processGroup ?? "" }, set: { value in
+                        guard study.terms.indices.contains(i) else { return }
+                        study.terms[i].processGroup = value.isEmpty ? nil : value
+                    }))
+                    Picker("Variation", selection: Binding(get: { span.distribution }, set: { value in
+                        guard study.terms.indices.contains(i) else { return }
+                        study.terms[i].distribution = value
+                    })) {
+                        Text("Study default").tag(StackAnalysis.Distribution?.none)
+                        Text("Normal ±3σ").tag(Optional(StackAnalysis.Distribution.normal))
+                        Text("Uniform").tag(Optional(StackAnalysis.Distribution.uniform))
+                    }
+                    Text("Use the same name for dimensions driven by one process. Leave blank for independent variation.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         Section("Acceptance and process") {
@@ -356,6 +436,13 @@ struct StackResultView: View {
                         }
                     }
                 }.font(.headline)
+                HStack {
+                    Text(String(format: "Process σ   %.5g mm     ·     Independent σ   %.5g mm",
+                                report.sigmaMM, report.independentSigmaMM))
+                    Spacer()
+                    if let cpk = report.normalCpk { Text(String(format: "Predicted Cpk   %.3f", cpk)) }
+                }.font(.headline)
+                Text(report.assumptions).font(.caption).foregroundStyle(.secondary)
                 if let error { Text(error).foregroundStyle(.red) }
                 if !report.worstCasePass {
                     Text(String(format: "To meet both limits, scale each deviation to %.2f%% and shift the signed nominal by %+.5f mm.",

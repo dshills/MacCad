@@ -158,6 +158,7 @@ struct PrecisionPanel: View {
     private enum Study { case inspection, definition, access, stack }
     private var stack: Bool { study == .stack }
     @State private var chain = StackAnalysis.Study()
+    @State private var stackName = ""
     @State private var stackResult: StackAnalysis.Report?
     @State private var study = Study.inspection
     private var access: Bool { study == .access }
@@ -426,6 +427,36 @@ struct PrecisionPanel: View {
         }
     }
 
+    @ViewBuilder private var savedStacks: some View {
+        let stored = document.part.package.manifest.toleranceStudies ?? [:]
+        let name = stackName.trimmingCharacters(in: .whitespacesAndNewlines)
+        Section("Assembly stacks") {
+            HStack {
+                TextField("Study name", text: $stackName)
+                Menu("Load") {
+                    Button("New stack") { chain = .init(); stackName = "" }
+                    ForEach(stored.keys.sorted(), id: \.self) { key in
+                        Button(key) { stackName = key; chain = stored[key] ?? .init() }
+                    }
+                }.fixedSize()
+            }
+            HStack {
+                Button(stored[name] == nil ? "Save stack" : "Update stack") {
+                    do { try document.saveToleranceStudy(chain, named: name) }
+                    catch { self.error = error.localizedDescription }
+                }.disabled(name.isEmpty || stackResult == nil || stored[name] == chain)
+                if stored[name] != nil {
+                    Button("Remove", role: .destructive) {
+                        do { try document.saveToleranceStudy(nil, named: name); stackName = "" }
+                        catch { self.error = error.localizedDescription }
+                    }
+                }
+            }
+            Text("Analyze the current geometry before saving. Load a stack to remeasure it after an edit.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     @ViewBuilder private var definitionPicker: some View {
         Picker("Definition", selection: Binding(get: { selectedID }, set: { load($0) })) {
             Text("New…").tag(CADID?.none)
@@ -448,6 +479,7 @@ struct PrecisionPanel: View {
                         Text("Tool access").tag(Study.access)
                     }.labelsHidden().pickerStyle(.segmented)
                     if pmi { definitionPicker }
+                    if stack { savedStacks }
                     StudyBodyPicker(document:document,selection:Binding(get: { choice }, set: {
                         choice = $0; resetSelection()
                         if pmi { selectedID = nil }
