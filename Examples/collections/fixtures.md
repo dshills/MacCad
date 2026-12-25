@@ -14,7 +14,7 @@ Locate a bore, pattern a fixture and align a slide.
 | [173 Gacrux Mounting Rail](#173-gacrux-mounting-rail) | [179 Lesath Index Socket](#179-lesath-index-socket) | [188 Talitha Tab Fixture](#188-talitha-tab-fixture) |
 | [190 Marfik Clamp](#190-marfik-clamp) | [191 Alphecca Sliding Clamp](#191-alphecca-sliding-clamp) | [194 Saiph Mortise Plate](#194-saiph-mortise-plate) |
 | [197 Furud Index Plate](#197-furud-index-plate) | [233 Chertan Fixture Plate](#233-chertan-fixture-plate) | [237 Dione Linear Stage](#237-dione-linear-stage) |
-| [265 Como Index Plate](#265-como-index-plate) |
+| [265 Como Index Plate](#265-como-index-plate) | [364 Tempesta Brake Lever](#364-tempesta-brake-lever) |
 
 ### 29 Pulsar Socket Bank
 
@@ -454,3 +454,11 @@ Choose **Model → Assembly Lens → Dependencies** to [see all ten linked parts
 [Lay out a bore](../../docs/inspection-and-exchange.md#lay-out-a-bore) · [Change the spacing with MCP](../../docs/mcp.md#reposition-a-counterbore)
 
 On a copy, recall **Dial** to look down on the plate. Return to Model, select **Bore Layout** in History and choose **Edit Feature**. Reduce **Positions** from **24** to **12**. Preview and apply. The spacing changes from **15° to 30°** and each remaining shoulder lines up with every second long gold mark. The holes keep their **5.5 mm** pilots and **10 mm** counterbores.
+
+### 364 Tempesta Brake Lever
+
+[![Tempesta Brake Lever in MacCad](../thumbnails/364.jpg)](../screenshots/364-tempesta.png)
+
+**Intermediate** · [Model package](../364%20Tempesta%20Brake%20Lever.maccad) · [Drawing](../drawings/364-tempesta.pdf) · [Workshop guide](../../docs/tempesta-workshop.md#brake-lever) · [STEP model](../exchange/364-tempesta.step)
+
+Change pivot_bore from 6.4 to 8 mm. Open Shop Drawing and check that H05 grows while its center stays at X14 Y32. Use as a nonfunctional bench sample only.

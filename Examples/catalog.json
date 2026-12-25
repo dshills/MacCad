@@ -9865,6 +9865,84 @@
         "prism finder",
         "eyecup"
       ]
+    },
+    {
+      "id": 363,
+      "title": "Tempesta Suspension Demonstrator",
+      "difficulty": "Intermediate",
+      "fileName": "363 Tempesta Suspension Demonstrator.maccad",
+      "tags": [
+        "3D printing",
+        "Motion",
+        "Suspension"
+      ],
+      "exercise": "Run Bump travel and watch the wheel rise. In Parameters change rim_drill from 3.3 to 4 mm. All eight holes grow while the axle stays fixed.",
+      "bodyCount": 70,
+      "featureCount": 162,
+      "linkedIDs": [],
+      "collection": "printing",
+      "image": "screenshots/363-tempesta.png",
+      "thumbnail": "thumbnails/363.jpg",
+      "media": [
+        "drawings/363-tempesta.pdf",
+        "drawings/363-parts.pdf",
+        "prints/363/Anchors.3mf",
+        "prints/363/Frame.3mf",
+        "prints/363/Plinth.3mf",
+        "prints/363/Wheel.3mf"
+      ],
+      "anchor": "363-tempesta-suspension-demonstrator",
+      "guide": "collections/printing.md#363-tempesta-suspension-demonstrator"
+    },
+    {
+      "id": 364,
+      "title": "Tempesta Brake Lever",
+      "difficulty": "Intermediate",
+      "fileName": "364 Tempesta Brake Lever.maccad",
+      "tags": [
+        "Machining",
+        "Shop drawings",
+        "Hole table"
+      ],
+      "exercise": "Change pivot_bore from 6.4 to 8 mm. Open Shop Drawing and check that H05 grows while its center stays at X14 Y32. Use as a nonfunctional bench sample only.",
+      "bodyCount": 4,
+      "featureCount": 16,
+      "linkedIDs": [],
+      "collection": "fixtures",
+      "image": "screenshots/364-tempesta.png",
+      "thumbnail": "thumbnails/364.jpg",
+      "media": [
+        "drawings/364-tempesta.pdf",
+        "exchange/364-tempesta.step"
+      ],
+      "anchor": "364-tempesta-brake-lever",
+      "guide": "collections/fixtures.md#364-tempesta-brake-lever"
+    },
+    {
+      "id": 365,
+      "title": "Tempesta Phone Mount",
+      "difficulty": "Intermediate",
+      "fileName": "365 Tempesta Phone Mount.maccad",
+      "tags": [
+        "3D printing",
+        "Assembly",
+        "Parameters"
+      ],
+      "exercise": "Change jaw_gap from 80 to 88 mm. The two jaws and four screws move out by 4 mm per side. Recall Parts to inspect the bolt stacks.",
+      "bodyCount": 50,
+      "featureCount": 119,
+      "linkedIDs": [],
+      "collection": "printing",
+      "image": "screenshots/365-tempesta.png",
+      "thumbnail": "thumbnails/365.jpg",
+      "media": [
+        "drawings/365-tempesta.pdf",
+        "drawings/365-parts.pdf",
+        "prints/365/Deck.3mf",
+        "prints/365/Jaws.3mf"
+      ],
+      "anchor": "365-tempesta-phone-mount",
+      "guide": "collections/printing.md#365-tempesta-phone-mount"
     }
   ]
 }

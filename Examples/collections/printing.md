@@ -9,11 +9,11 @@ Print a marble machine, folding lamp or planetary gearbox.
 | [298 Cascata Marble Machine](#298-cascata-marble-machine) | [299 Scalo Phone Stand](#299-scalo-phone-stand) | [300 Banco Tool Organizer](#300-banco-tool-organizer) |
 | [301 Maglia Cable Chain](#301-maglia-cable-chain) | [302 Fiore Iris Box](#302-fiore-iris-box) | [303 Orbita Planetary Gearbox](#303-orbita-planetary-gearbox) |
 | [304 Segreto Puzzle Box](#304-segreto-puzzle-box) | [305 Fabbro Bench Vise](#305-fabbro-bench-vise) | [306 Luce Folding Lamp](#306-luce-folding-lamp) |
-| [307 Rosone Clock](#307-rosone-clock) |
+| [307 Rosone Clock](#307-rosone-clock) | [363 Tempesta Suspension Demonstrator](#363-tempesta-suspension-demonstrator) | [365 Tempesta Phone Mount](#365-tempesta-phone-mount) |
 
 ## Print Studio
 
-These ten editable designs include 3MF plates for a slicer. Meshes and layouts have been checked in software. Test the fit with your own printer, filament and hardware.
+These editable designs include 3MF plates for a slicer. Meshes and layouts have been checked in software. Test the fit with your own printer, filament and hardware.
 
 ### 298 Cascata Marble Machine
 
@@ -114,3 +114,19 @@ In **Model → Parameters…**, change **base_thickness** from 12 to 14 mm. The 
 [Build notes and plate files](../../docs/printable-examples.md#download-the-plates)
 
 In **Model → Parameters…**, change **index_height** from 6 to 7 mm. All twelve hour batons rise together by 1 mm. Inspect the result in **File → Print Studio**.
+
+### 363 Tempesta Suspension Demonstrator
+
+[![Tempesta Suspension Demonstrator in MacCad](../thumbnails/363.jpg)](../screenshots/363-tempesta.png)
+
+**Intermediate** · [Model package](../363%20Tempesta%20Suspension%20Demonstrator.maccad) · [Drawing](../drawings/363-tempesta.pdf) · [Workshop guide](../../docs/tempesta-workshop.md#suspension-demonstrator) · [Exploded view](../drawings/363-parts.pdf)
+
+Run Bump travel and watch the wheel rise. In Parameters change rim_drill from 3.3 to 4 mm. All eight holes grow while the axle stays fixed.
+
+### 365 Tempesta Phone Mount
+
+[![Tempesta Phone Mount in MacCad](../thumbnails/365.jpg)](../screenshots/365-tempesta.png)
+
+**Intermediate** · [Model package](../365%20Tempesta%20Phone%20Mount.maccad) · [Drawing](../drawings/365-tempesta.pdf) · [Workshop guide](../../docs/tempesta-workshop.md#phone-mount) · [Exploded view](../drawings/365-parts.pdf)
+
+Change jaw_gap from 80 to 88 mm. The two jaws and four screws move out by 4 mm per side. Recall Parts to inspect the bolt stacks.
