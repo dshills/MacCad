@@ -68,6 +68,8 @@ final class ScanFitTests: XCTestCase {
             XCTAssertEqual(r.samples.map(\.distanceMM), [1,0.5])
             XCTAssertEqual(r.intrusionCount, 0)
         }
+        let sheet = ScanCloud(points: [[0,0,0], [1,0,0], [1,1,0]], triangles: [[0,1,2], [0,2,1]])
+        XCTAssertFalse(try ScanFit.analyze(scan: observation, body: sheet).signed)
         XCTAssertThrowsError(try ScanFit.analyze(scan: observation, body: observation))
         XCTAssertThrowsError(try ScanFit.analyze(scan: observation, body: box, uncertaintyMM: -.infinity))
         XCTAssertThrowsError(try ScanFit.analyze(scan: observation, body: box, steps: 0))

@@ -154,8 +154,14 @@ enum ScanFit {
                 else { index.append(ids.count); ids[p] = ids.count }
             }
             var edges = [SIMD2<Int>: Int8]()
+            let anchor = mesh.points[mesh.triangles[0].x]
+            var volume6 = 0.0, magnitude = 0.0
             for (i, f) in mesh.triangles.enumerated() {
                 if i.isMultiple(of: 4096) { try Task.checkCancellation() }
+                let cross = simd_cross(mesh.points[f.y] - anchor, mesh.points[f.z] - anchor)
+                let signedTerm = simd_dot(mesh.points[f.x] - anchor, cross)
+                volume6 += signedTerm
+                magnitude += abs(signedTerm)
                 for j in 0..<3 {
                     let a = index[f[j]], b = index[f[(j+1)%3]]
                     let key = SIMD2(min(a,b), max(a,b))
@@ -166,7 +172,9 @@ enum ScanFit {
                     } else { edges[key] = direction }
                 }
             }
-            return edges.values.allSatisfy { $0 == 0 }
+            // Opposing copies of a sheet also pair all edges. Avoid reporting
+            // an interior when the enclosed volume vanishes or cancels out.
+            return abs(volume6) > magnitude * 1e-12 && edges.values.allSatisfy { $0 == 0 }
         }
 
         mutating func build(_ range: Range<Int>) throws {

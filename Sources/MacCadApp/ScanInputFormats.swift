@@ -142,13 +142,17 @@ extension ScanCloud {
             return little ? T(littleEndian: raw) : T(bigEndian: raw)
         }
 
-        mutating func skipSpace() {
-            while index < bytes.count, [9,10,13,32].contains(bytes[index]) { index += 1 }
+        mutating func skipSpace(allowNewline: Bool = true) {
+            while index < bytes.count {
+                let byte = bytes[index]
+                if byte == 9 || byte == 32 || (allowNewline && (byte == 10 || byte == 13)) { index += 1 }
+                else { break }
+            }
         }
 
         mutating func value(_ type: Scalar) throws -> Double {
             if ascii {
-                skipSpace()
+                skipSpace(allowNewline: false)
                 let start = index
                 while index < bytes.count, bytes[index] > 32 { index += 1 }
                 guard index - start <= 128, let value = Double(String(decoding: bytes[start..<index], as: UTF8.self)),
@@ -175,6 +179,7 @@ extension ScanCloud {
             for element in try cursor.header() {
                 for row in 0..<element.count {
                     if row.isMultiple(of: 1024) { try Task.checkCancellation() }
+                    if cursor.ascii { cursor.skipSpace() }
                     var p = Point.zero, face = [Int]()
                     for prop in element.properties {
                         if let countType = prop.listCount {
@@ -198,6 +203,11 @@ extension ScanCloud {
                             default: break
                             }
                         }
+                    }
+                    // A missing value must not shift all subsequent coordinates.
+                    if cursor.ascii {
+                        cursor.skipSpace(allowNewline: false)
+                        guard cursor.index == bytes.count || [10,13].contains(bytes[cursor.index]) else { throw badPLY }
                     }
                     if element.name == "vertex" { result.points.append(p) }
                     if element.name == "face" { try result.appendFace(face) }

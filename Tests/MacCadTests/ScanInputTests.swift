@@ -39,6 +39,8 @@ final class ScanInputTests: XCTestCase {
         for (file, format) in [(ply, "PLY"), (stl, "stl"), (obj, "obj")] {
             XCTAssertEqual(try ScanCloud.read(Data(file.utf8), format: format), base)
         }
+        let shifted = ply.replacingOccurrences(of: "4 0 0 0\n5", with: "4 0 0\n0 5")
+        XCTAssertThrowsError(try ScanCloud.read(Data(shifted.utf8), format: "ply"))
         let quad = Data("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4".utf8)
         XCTAssertEqual(try ScanCloud.read(quad, format: "obj").triangles, [[0,1,2],[0,2,3]])
         let xyz = Data("# test\n0 0 0\n2 0 0 255 0 0\n0 3 0\n".utf8)
