@@ -588,6 +588,10 @@ struct PhotoReferencePanel: View {
                 metric("Missing material",s.missingMM2,"mm²")
                 metric("Grid spacing",s.stepMM,"mm")
             }.monospacedDigit()
+            HStack(spacing:14) {
+                Label("Extra",systemImage:"square.fill").foregroundStyle(.pink)
+                Label("Missing",systemImage:"square.fill").foregroundStyle(.blue)
+            }.font(.callout.bold())
             Text("Projection estimates can miss differences in depth. Check the print scale against the 50 mm bar.").font(.callout).foregroundStyle(.secondary)
             HStack {
                 Button("Overlay…") { export(false) }

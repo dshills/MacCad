@@ -36,6 +36,11 @@ final class PhotoVerificationTests: XCTestCase {
         XCTAssertEqual(result.summary.maximumEdgeErrorMM, 1, accuracy: 0.08)
         XCTAssertEqual(result.summary.extraMM2, 4, accuracy: 0.15)
         XCTAssertEqual(result.summary.missingMM2, 4, accuracy: 0.15)
+        let left = result.differences.filter(\.extra)
+        let right = result.differences.filter { !$0.extra }
+        XCTAssertEqual(left.reduce(0) { $0+$1.width } * result.summary.stepMM, result.summary.extraMM2, accuracy: 1e-6)
+        XCTAssertEqual(right.reduce(0) { $0+$1.width } * result.summary.stepMM, result.summary.missingMM2, accuracy: 1e-6)
+        XCTAssertLessThan(try XCTUnwrap(left.map { $0.start.x }.min()), try XCTUnwrap(right.map { $0.start.x }.min()))
         XCTAssertEqual(try result.overlay(photo, loops: [moved], tolerance: 0.2).height, 960)
         XCTAssertThrowsError(try result.overlay(photo, loops: [moved], tolerance: -1))
 
@@ -48,9 +53,9 @@ final class PhotoVerificationTests: XCTestCase {
         XCTAssertEqual(sheet.numberOfPages, 1)
         let page = try XCTUnwrap(sheet.page(at: 1))
         XCTAssertEqual(page.getBoxRect(.mediaBox).width * 25.4 / 72, 210, accuracy: 0.01)
-        let tiles = PhotoVerification(summary: result.summary, strokes: result.strokes, low: [0,0], high: [349,469])
+        let tiles = PhotoVerification(summary: result.summary, strokes: result.strokes, low: [0,0], high: [349,469], differences: [])
         XCTAssertEqual(try pdf(tiles).numberOfPages, 4)
-        let oversized = PhotoVerification(summary: result.summary, strokes: [], low: [0,0], high: [2000,3000])
+        let oversized = PhotoVerification(summary: result.summary, strokes: [], low: [0,0], high: [2000,3000], differences: [])
         XCTAssertThrowsError(try oversized.template())
     }
 }

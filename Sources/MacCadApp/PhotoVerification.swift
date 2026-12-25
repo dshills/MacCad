@@ -18,9 +18,15 @@ struct PhotoVerification: Sendable {
         let a, b: Point2
         let deviation: Double
     }
+    struct Difference: Sendable {
+        let start: Point2
+        let width: Double
+        let extra: Bool
+    }
     let summary: Summary
     let strokes: [Stroke]
     let low, high: Point2
+    let differences: [Difference]
 
     private struct Grid {
         let w, h: Int
@@ -156,10 +162,25 @@ struct PhotoVerification: Sendable {
             count += 1; sum += mm*mm; maximum = max(maximum, mm)
         }
         var lines = [Stroke]()
+        // Store horizontal spans rather than a polygon per mismatched cell.
+        // This also lets the caller warp the comparison into the original photo.
+        var differences = [Difference]()
+        var start = 0
         for i in g.w..<(model.count-g.w) {
             if model[i] != 0 && trace[i] != 0 { overlap += 1 }
             else if model[i] != 0 { extra += 1 }
             else if trace[i] != 0 { missing += 1 }
+            if (model[i] != 0) != (trace[i] != 0) {
+                if start == 0 { start = i }
+                if model[i+1] != model[i] || trace[i+1] != trace[i] {
+                    let origin = g.low + Point2(Double(start % g.w), Double(start / g.w)) * g.step
+                    differences.append(Difference(start: origin, width: Double(i-start+1) * g.step, extra: model[i] != 0))
+                    guard differences.count <= 250_000 else {
+                        throw SketchError.invalid("Select fewer contours or reduce the comparison resolution.")
+                    }
+                    start = 0
+                }
+            }
             if g.edge(trace,i) { sample(toModel[i]) }
             guard g.edge(model,i) else { continue }
             sample(toTrace[i])
@@ -179,7 +200,7 @@ struct PhotoVerification: Sendable {
         let summary = Summary(stepMM:g.step, overlapFraction:Double(overlap)/Double(overlap+extra+missing),
                               extraMM2:Double(extra)*area, missingMM2:Double(missing)*area,
                               maximumEdgeErrorMM:maximum, rmsEdgeErrorMM:sqrt(sum/Double(count)))
-        return Self(summary:summary,strokes:lines,low:bodyLow,high:bodyHigh)
+        return Self(summary:summary,strokes:lines,low:bodyLow,high:bodyHigh,differences:differences)
     }
 
     // Trace in cyan. Model edges outside the tolerance turn orange.
@@ -203,6 +224,18 @@ struct PhotoVerification: Sendable {
             guard abs(p.x)<1e8, abs(p.y)<1e8 else { throw SketchError.invalid("The projection crosses the perspective horizon.") }
             return CGPoint(x:p.x,y:p.y)
         }
+        c.saveGState()
+        c.setShouldAntialias(false)
+        let up = Point2(0, summary.stepMM)
+        for band in differences {
+            let a = band.start, b = a + Point2(band.width, 0)
+            if band.extra { c.setFillColor(red:1,green:0.14,blue:0.32,alpha:0.65) }
+            else { c.setFillColor(red:0.26,green:0.53,blue:1,alpha:0.65) }
+            c.addLines(between:try [a,b,b+up,a+up].map(position))
+            c.closePath()
+            c.fillPath()
+        }
+        c.restoreGState()
         for loop in loops {
             c.addLines(between:try loop.points.map(position)); c.closePath()
         }

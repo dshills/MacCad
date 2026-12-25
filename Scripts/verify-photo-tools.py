@@ -128,6 +128,21 @@ def compare_galileo(client, directory, source):
                 assert data == png
             print(action, len(data), "bytes")
 
+        # Deliberate 2 mm translation. Both sides must change and undo must restore the pixels.
+        doc.edit(PHOTO, action="update", referenceID=REFERENCE, originMM=[-58,48,0])
+        args["revision"] = doc.revision
+        shifted = doc.call_with_content(TRACE, action="compare", includeImage=True, **args)
+        difference = shifted["structuredContent"]["comparison"]
+        near(difference["maximumEdgeErrorMM"], 2, tolerance=difference["stepMM"])
+        assert min(difference["extraMM2"], difference["missingMM2"]) > 220
+        assert decode_png(shifted, strict=True) != png
+        doc.undo()
+        args["revision"] = doc.revision
+        restored = doc.call_with_content(TRACE, action="compare", includeImage=True, **args)
+        assert decode_png(restored, strict=True) == png
+        doc.save()
+        print("2 mm shift detected. Undo restored the exact original overlay.")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
