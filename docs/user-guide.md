@@ -1,20 +1,20 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.50.0 · [Printable guide for 0.50.0 (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.50.0 · [Printable guide for 0.50.0 (PDF, 283 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 **Measure a motorcycle in motion.** [Watch Tempesta in motion](assets/tempesta-film.mp4). [Measure the suspension](tempesta.md#bank-into-a-turn), [edit a 12-second camera move](cinema.md#film-tempesta) or [print the desktop demonstrator](tempesta-workshop.md#suspension-demonstrator).
 
 **Build a desktop mechanism.** [Spin the Officina flywheel](officina.md), compare five wheel designs against your workshop limits and print an illustrated [Build Book](build-books.md).
 
-**Restore a measured part.** [Extend the Bronica ETR lens hood](scan-studio.md#measure-a-bronica-etr) by 5 mm, then use the saved caliper readings to bring it back to 42.34 mm. Print [the Scan Studio workshop on pages 249–255](../output/pdf/MacCad-Users-Guide.pdf#page=249).
+**Restore a measured part.** [Extend the Bronica ETR lens hood](scan-studio.md#measure-a-bronica-etr) by 5 mm, then use the saved caliper readings to bring it back to 42.34 mm. Print [the Scan Studio workshop on pages 251–257](../output/pdf/MacCad-Users-Guide.pdf#page=251).
 
 **Make a socket around a measured part.** [Open the Forma Fit Study](scan-studio.md#try-the-fit-in-two-minutes), compare contact on the shoe and receiver, then [make a test coupon](scan-studio.md#make-and-correct-a-coupon).
 
-**Make a part from a photograph.** Open [Galileo Ground Glass](../Examples/collections/products.md#359-galileo-ground-glass), [trace the adapter](photo-references.md) and compare it with a [printable template](../Examples/drawings/359-template.pdf). Print [the Galileo workshop on pages 242–248](../output/pdf/MacCad-Users-Guide.pdf#page=242) to follow along at the bench.
+**Make a part from a photograph.** Open [Galileo Ground Glass](../Examples/collections/products.md#359-galileo-ground-glass), [trace the adapter](photo-references.md) and compare it with a [printable template](../Examples/drawings/359-template.pdf). Print [the Galileo workshop on pages 244–250](../output/pdf/MacCad-Users-Guide.pdf#page=244) to follow along at the bench.
 
-**Will a wider battery fit?** Open [357 Falco Pro II](../Examples/collections/transport.md#357-falco-pro-ii) and try a 40 mm case. [See where the rails overlap](engineering-review.md), [test removal and installation](assembly-motion.md#check-a-service-route) and [check the proposed fix through MCP](mcp.md#review-a-battery-change). Print [the engineering exercises on pages 136–140](../output/pdf/MacCad-Users-Guide.pdf#page=136) or [the MCP exercise on pages 237–238](../output/pdf/MacCad-Users-Guide.pdf#page=237).
+**Will a wider battery fit?** Open [357 Falco Pro II](../Examples/collections/transport.md#357-falco-pro-ii) and try a 40 mm case. [See where the rails overlap](engineering-review.md), [test removal and installation](assembly-motion.md#check-a-service-route) and [check the proposed fix through MCP](mcp.md#review-a-battery-change). Print [the engineering exercises on pages 138–142](../output/pdf/MacCad-Users-Guide.pdf#page=138) or [the MCP exercise on pages 239–240](../output/pdf/MacCad-Users-Guide.pdf#page=239).
 
-**Build a cabinet to fit your space.** [Print the Banco lessons on pages 141–146](../output/pdf/MacCad-Users-Guide.pdf#page=141). [Resize Banco](engineering-library.md#fit-the-bench-to-the-room), compare the rails and drawer slides, then [add a standard component](engineering-library.md#add-a-component-to-your-own-design). [Fit a pair of M6 screws](solid-modeling.md#place-fasteners-through-plates) or [ask your AI to prepare the order](mcp.md#find-and-place-standard-parts).
+**Build a cabinet to fit your space.** [Print the Banco lessons on pages 143–148](../output/pdf/MacCad-Users-Guide.pdf#page=143). [Resize Banco](engineering-library.md#fit-the-bench-to-the-room), compare the rails and drawer slides, then [add a standard component](engineering-library.md#add-a-component-to-your-own-design). [Fit a pair of M6 screws](solid-modeling.md#place-fasteners-through-plates) or [ask your AI to prepare the order](mcp.md#find-and-place-standard-parts).
 
 **Check a folding joint.** [Measure Falco Pro’s pivot](digital-factory.md#check-the-falco-pro-pivot), [find an outdated operation](digital-factory.md#catch-an-outdated-operation) and [compare a proposed change through MCP](mcp.md#review-a-falco-pro-design-change).
 
@@ -36,7 +36,7 @@
 
 [![Argento with its 42 mm lens and raised script](../Examples/screenshots/296-notte.webp)](../Examples/videos/296-cinema.mp4)
 
-Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, open **Help → Example Gallery**, search for **296** and [run the Argento camera](argento.md). The [printable walkthrough starts on page 222](../output/pdf/MacCad-Users-Guide.pdf#page=222).
+Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, open **Help → Example Gallery**, search for **296** and [run the Argento camera](argento.md). The [printable walkthrough starts on page 224](../output/pdf/MacCad-Users-Guide.pdf#page=224).
 
 - **Print Studio** · [Choose a bed and calibrate fits](print-studio.md) · [Make a part fit](maker-tools.md) · [Print a mechanism](printable-examples.md) · [Assemble Cascata](cascata.md)
 - **New in 0.33.0** · [Light the camera](argento-studio.md) · [Compare finishes](argento-studio.md#explore-alternatives) · [Shape a dial](industrial-design.md) · [Direct a film](cinema.md)
