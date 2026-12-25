@@ -14,7 +14,7 @@ from falco_pro import Pro
 
 # This revision rearranges the feature sequence. A fresh namespace prevents a
 # saved link to the first prototype from assigning its finishes to new parts.
-NS = UUID("8388f358-8090-4272-9ab9-9a78bdab6f26")
+NS = UUID("41496061-3e93-4637-8852-86c6ac6e9920")
 MODEL = "358 Argento II.maccad"
 C = (9, 40)
 MAG = dict(hex="#BFC1C0", metallic=.78, roughness=.32, texture="brushed")
@@ -99,31 +99,25 @@ class Camera(Argento):
                 self.disk("Gate cutter "+str(i),C,-20,22.2,steel,d=12)
                 self.cut(body)
             if i < 3:
-                self.rect("Cell cutter "+str(i),(-52,-6),24,40,3,-2,61,steel,True)
+                self.rect("Cell cutter "+str(i),(-50,0),24,28,3,-2,61,steel,True)
                 self.cut(body)
-        self.section("Palm casting",(-1,0,0),32)
-        for i,(z,t,finish) in enumerate([(0,3,MAG),(3,4,black),(4,64,pebble),(64,64.6,black),(64.6,66,MAG)]):
-            self.rect(("Heel plate","Heel seam","Grip frame","Trigger seam","Trigger housing")[i],
-                      (-52,-25),38,14,5,z,t,finish,True)
-            if i<3:
-                body = len(self.bodies)-1
-                self.rect("Pocket cutter "+str(i),(-52,-6),24,40,3,-2,61,steel,True)
+            if i == 2:
+                # A rolled, editable leather insert sits in the front skin.
+                self.poly("Skin pocket",[(-58.8,3),(-32.8,3),(-32.8,65),(-58.8,65)],-20,-16.8,steel)
                 self.cut(body)
-        self.section("Palm pad",front,36)
-        surface = dict(origin=[-66,-34,7],axisU=X,axisV=Z,width=27,height=55,depth=2,
+        self.section("Palm pad",front,18)
+        surface = dict(origin=[-58.8,-18,4],axisU=X,axisV=Z,width=26,height=60,depth=1.2,
                        trimU=[0,1],trimV=[0,1],continuity="G2",
-                       patches=[dict(heights=[0,0,0,0, 0,8,9,0, 0,10,11,0, 0,0,0,0])])
+                       patches=[dict(heights=[0,0,0,0, 0,7.0,17.5,0, 0,10.5,21.0,0, 0,0,0,0])])
         self.feature("Palm rest","spatial",{"surface":{"_0":surface}},pebble)
-        for i,z in enumerate([5.5,63]):
-            self.rect("Grip edge "+str(i),(-52,z),25,1.6,.65,-33,-32,ebony)
         self.section("Battery cartridge",(0,0,-1),65)
-        self.rect("Battery pack",(-52,-6),23.3,39,2.9,3,59,oxide,True)
-        self.rect("Battery collar",(-52,-6),23.3,39,2.9,2,3,CARMINE,True)
-        self.rect("Battery hatch",(-52,-6),23.5,39.5,3,.6,2,black,True)
-        self.ring("Hatch lock",0,.6,5,steel,base=(-52,-4,0))
-        self.rect("Lock slot",(-52,-4),7,.85,.42,-.08,0,ink,True)
+        self.rect("Battery pack",(-50,0),23.3,27.3,2.9,3,59,oxide,True)
+        self.rect("Battery collar",(-50,0),23.3,27.3,2.9,2,3,CARMINE,True)
+        self.rect("Battery hatch",(-50,0),23.5,27.5,3,.6,2,black,True)
+        self.ring("Hatch lock",0,.6,5,steel,base=(-50,0,0))
+        self.rect("Lock slot",(-50,0),7,.85,.42,-.08,0,ink,True)
         for k in range(5):
-            self.rect("Cell contact "+str(k),(-52+3*(k-2),-18),2,8,.35,59,59.3,champagne,True)
+            self.rect("Cell contact "+str(k),(-50+3*(k-2),-8),2,8,.35,59,59.3,champagne,True)
         self.section("Image plane",Y,24)
         self.disk("IBIS carrier",C,-10,22,ebony,d=2)
         self.rect("Full frame sensor",C,36,24,.35,-11,-10,AQUA)
@@ -357,7 +351,8 @@ class Camera(Argento):
             return dict(name=name,id=uid("view "+name),pose=dict(center=center,radius=154,scale=h/(154*1.14),
                         yaw=radians(yaw),pitch=radians(pitch),projection="perspective",studio={**style,**settings}))
         return [view("Argento II",[0,-16,42],68,-111,13),
-                view("Palm rest",[-49,-24,38],43,-133,14),
+                view("Palm rest",[-46,-17,36],43,-149,27),
+                view("Grip profile",[-37,-10,53],43,-116,66),
                 view("Fifty",[9,-60,40],34,-90,0),
                 view("Monitor",[0,4,45],66,114,17),
                 view("Exchange",[0,-62,42],131,-33,25,explodedPercent=100,rayTracing=False,exposure=.46),

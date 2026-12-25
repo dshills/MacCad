@@ -9702,9 +9702,9 @@
         "Exploded view",
         "Studio"
       ],
-      "exercise": "Recall Monitor and play Compound Motion. The rear display tilts 90° and folds back. Set shade_depth to 8.4 mm to extend the lens shade by 6 mm without moving the glass.",
-      "bodyCount": 812,
-      "featureCount": 1635,
+      "exercise": "Recall Grip profile to see the curved leather panel. Recall Monitor and play Compound Motion. The rear display tilts 90° and folds back. Set shade_depth to 8.4 mm to extend the lens shade by 6 mm without moving the glass.",
+      "bodyCount": 803,
+      "featureCount": 1615,
       "linkedIDs": [],
       "collection": "products",
       "image": "screenshots/358-argento-ii.webp",
@@ -9717,8 +9717,10 @@
         "screenshots/358-dials.webp",
         "screenshots/358-fifty.webp",
         "screenshots/358-palm-rest.webp",
+        "screenshots/358-grip-profile.webp",
         "screenshots/358-exchange.webp",
-        "screenshots/358-battery.webp"
+        "screenshots/358-battery.webp",
+        "videos/358-argento-ii.mp4"
       ],
       "keywords": [
         "camera",

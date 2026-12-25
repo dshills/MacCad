@@ -396,14 +396,14 @@ Recall **Signature** to inspect the raised lettering and compass rose, then **He
 
 ### 358 Argento II
 
-[![Argento II mirrorless camera with a brushed magnesium deck, sculpted leather palm rest and 50 mm prime lens](../thumbnails/358.jpg)](../screenshots/358-argento-ii.webp)
+[![Argento II mirrorless camera with a brushed magnesium deck, curved leather palm rest and 50 mm prime lens](../thumbnails/358.jpg)](../screenshots/358-argento-ii.webp)
 
-**Advanced** · [Model package](../358%20Argento%20II.maccad) · [Live Link with MacPoly](../../docs/macpoly.md)
+**Advanced** · [Model package](../358%20Argento%20II.maccad) · [Live Link with MacPoly](../../docs/macpoly.md) · [Watch the 56-second demo](../videos/358-argento-ii.mp4)
 
 1. Recall [Monitor](../screenshots/358-monitor.webp). Return to Model, choose **Model → Compound Motion…** and press **Play**. The screen tips up for a waist-level shot, pauses at 90° and folds back. The hinge pin stays fixed. Stop and reset.
 2. Recall **Argento II**. In **Model → Parameters…**, change `shade_depth` from **2.4 mm** to **8.4 mm**. The front lip and its steel band move 6 mm. The name ring and glass stay in place. Undo.
-3. Recall [Palm rest](../screenshots/358-palm-rest.webp). In Live Link choose **Palm rest** as the sculpt surface. Shape the middle of the pad in MacPoly, leave the rim fixed and review the fit in MacCad before applying it. The metal casting and lens mount stay put.
-4. Recall [Exchange](../screenshots/358-exchange.webp) to see the mount, four glass elements and eleven iris leaves. [Battery](../screenshots/358-battery.webp) shows the cartridge below the grip.
+3. Recall [Grip profile](../screenshots/358-grip-profile.webp) to see how the leather curves about 8 mm out from the body. Switch to [Palm rest](../screenshots/358-palm-rest.webp). Choose **Palm rest** under **Sculpt access** in Live Link, raise the center in MacPoly and review the fit in MacCad. The rim and lens mount stay fixed.
+4. Recall [Exchange](../screenshots/358-exchange.webp) to see the mount, four glass elements and eleven iris leaves. [Battery](../screenshots/358-battery.webp) shows how the smaller cartridge slides into the body behind the grip.
 5. Recall [Dials](../screenshots/358-dials.webp) to read the shutter speeds, distance scale and aperture stops. Switch to [Fifty](../screenshots/358-fifty.webp) for a close view of the coated front element and name ring.
 
 The display uses a modelled landscape. The optics illustrate the assembly and carry no optical performance claim.
