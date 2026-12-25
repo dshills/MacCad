@@ -994,6 +994,10 @@ extension MacCadMCP {
     static let spatialLoftTool = tool("spatial_loft", """
     Create a sweep with one open 3D sketch ID in sources, or use profile sketch with a second closed linear profile.
     Circle or pipe width is diameter. Pipe follows a straight-leg sketch with bendRadius at every turn, including closed loops.
+    On an open pipe use lineStock to replace hose/cable cut settings or clearLineStock:true to remove them.
+    Set minimum centerline bend radius, straight per end and between bends, service slack, cut increment (0 exact)
+    and optional available stock in mm. Read linePlan.passed, spans, centerlineMM, requiredMM with slack,
+    rounded cutMM, optional remainingMM and linePlanCSV. Short stock or tight bends warn without blocking edits.
     Rectangle and pipe/circle support wall. Ellipse width is major diameter. Polygon vertices are [x,y] mm.
     Hold a projected up vector with fixedUp or follow the transported frame. Controls interpolate scale and absolute
     noncircular twistDegrees at increasing interior path fractions, from 1/0 to endScale/twistDegrees.
@@ -1009,6 +1013,9 @@ extension MacCadMCP {
           "profile":choice(SpatialLoft.Profile.allCases.map(\.rawValue)),
           "sources":["type":"array","minItems":1,"maxItems":20,"items":string] as Object,
           "width":number,"height":number,"wall":number,"twistDegrees":number,"endScale":number,"up":spatialPoint,
+          "lineStock":uniformObject(["minBendRadiusMM","endStraightMM","minStraightMM","slackMM","incrementMM","stockMM"],
+                                    requiring:["minBendRadiusMM","endStraightMM","minStraightMM","slackMM","incrementMM"]),
+          "clearLineStock":boolean,
           "polygon":["type":"array","items":["type":"array","items":number,"minItems":2,"maxItems":2] as Object] as Object,
           "endHeightScale":number,"clearEndHeight":boolean,"endOffset":sectionOffset,"ease":boolean,
           "fixedUp":boolean,"clearUp":boolean,"matchCorners":boolean,"controls":["type":"array","maxItems":12,
@@ -1039,6 +1046,9 @@ extension MacCadMCP {
         }
         let clearHeight: Bool = try args.optional("clearEndHeight") ?? false
         guard !clearHeight || args.values["endHeightScale"] == nil else { throw MCPFailure("Clear or set the final height scale.") }
+        let clearStock: Bool = try args.optional("clearLineStock") ?? false
+        guard !clearStock || !args.has("lineStock") else { throw MCPFailure("Clear or set the line stock settings.") }
+        let stock: SpatialLoft.LineStock? = try clearStock ? nil : args.optional("lineStock") ?? old?.lineStock
         let cubic: Bool? = try args.optional("cubic") ?? old?.cubic
         let p = try SpatialLoft(profile:profile,width:args.optional("width") ?? old?.width ?? 8,
                                 height:args.optional("height") ?? old?.height ?? 4,endScale:args.optional("endScale") ?? old?.endScale ?? 1,
@@ -1050,7 +1060,8 @@ extension MacCadMCP {
                                 startNormal:args.optional("startNormal") ?? (cubic == true ? old?.startNormal : nil),
                                 endNormal:args.optional("endNormal") ?? (cubic == true ? old?.endNormal : nil),
                                 endHeightScale:clearHeight ? nil : args.optional("endHeightScale") ?? old?.endHeightScale,
-                                endOffset:args.optional("endOffset") ?? old?.endOffset,ease:args.optional("ease") ?? old?.ease)
+                                endOffset:args.optional("endOffset") ?? old?.endOffset,ease:args.optional("ease") ?? old?.ease,
+                                lineStock:stock)
         let sources: [CADID] = try args.optional("sources") ?? earlier
         let edit = try SpatialEdit(.loft(p),sources:sources,editing:id,name:args.optional("name"))
         let preview = try args.optional("preview") ?? false
@@ -1059,8 +1070,15 @@ extension MacCadMCP {
         guard let body = result.versions.first(where:{$0.key.featureId == edit.id})?.value else { throw MCPFailure("No solid was generated.") }
         var design = try json(p) as? Object ?? [:]
         design["twistDegrees"] = design.removeValue(forKey:"twist")
-        return ["featureID":edit.id.description,"bodyID":body.id.description,"volumeMM3":body.scene.properties.volume,
-                "design":design,"sources":sources.map(\.description),"revision":doc.part.package.manifest.revision,"preview":preview]
+        var reply: Object = ["featureID":edit.id.description,"bodyID":body.id.description,"volumeMM3":body.scene.properties.volume,
+                             "design":design,"sources":sources.map(\.description),"revision":doc.part.package.manifest.revision,"preview":preview]
+        if p.lineStock != nil,
+           case .spatial(.path(let path)) = result.package.manifest.features.first(where: { $0.id == sources.first })?.parameters,
+           let plan = try p.linePlan(for: path) {
+            reply["linePlan"] = try json(plan)
+            reply["linePlanCSV"] = plan.csv
+        }
+        return reply
     }
 
 }
@@ -1154,7 +1172,9 @@ struct SpatialLoftEditor: View {
                     }
                 }.frame(width: 310)
                 Group {
-                    if let preview { ReferencePlot(lines: InspectionLine.outline(preview)) }
+                    if p.lineStock != nil, let path = pipePath {
+                        LineStockReport(design: p, path: path, preview: preview)
+                    } else if let preview { ReferencePlot(lines: InspectionLine.outline(preview)) }
                     else { ContentUnavailableView("Preview", systemImage: "cube.transparent", description: Text("Check the sections before applying.")) }
                 }.frame(width: 350, height: 340)
             }.disabled(busy)
@@ -1164,15 +1184,36 @@ struct SpatialLoftEditor: View {
         .onChange(of: p) { preview = nil; report = "" }.onChange(of: ids) { preview = nil; report = "" }
     }
 
+    private var pipePath: SpatialSketch? {
+        guard case .spatial(.path(let route)) = options.first(where: { $0.id == ids.first })?.parameters else { return nil }
+        return route
+    }
+
     @ViewBuilder private var sweepFields: some View {
         if p.profile == .pipe {
             field("Outside diameter",$p.width)
             field("Wall (0 for solid)",$p.wall)
             Text("Use a straight-leg route with a bend radius at every turn. Closed routes are supported.").font(.caption)
-            if let feature = options.first(where:{$0.id == ids.first}), case .spatial(.path(let route)) = feature.parameters {
-                if let schedule = try? route.pipeSchedule(diameter:p.width) {
-                    Text(String(format:"Centerline   %.3f mm",schedule.lengthMM)).font(.headline.monospacedDigit())
+            if p.lineStock == nil, let schedule = try? pipePath?.pipeSchedule(diameter:p.width) {
+                Text(String(format:"Centerline   %.3f mm",schedule.lengthMM)).font(.headline.monospacedDigit())
+            }
+            Divider()
+            Toggle("Hose & cable cut plan", isOn: .toggle($p.lineStock, default: SpatialLoft.LineStock()))
+                .disabled(pipePath?.closed == true && p.lineStock == nil)
+            if p.lineStock != nil {
+                let stock = Binding<SpatialLoft.LineStock>.optional($p.lineStock, default: .init())
+                field("Minimum bend radius", stock.minBendRadiusMM)
+                field("Straight at each end", stock.endStraightMM)
+                field("Straight between bends", stock.minStraightMM)
+                field("Service slack", stock.slackMM)
+                field("Round cut up by", stock.incrementMM)
+                Toggle("Check available stock", isOn: .toggle(stock.stockMM, default: 0))
+                if stock.wrappedValue.stockMM != nil {
+                    field("Available length", .optional(stock.stockMM, default: 0))
                 }
+                Text("Enter supplier limits in mm. Zero skips a limit. Slack and rounding add stock without moving the route.").font(.caption)
+            } else if pipePath?.closed == true {
+                Text("Choose an open route to check end fittings and cut length.").font(.caption)
             }
         } else { sweepDimensions }
     }
@@ -1309,5 +1350,109 @@ struct SpatialLoftEditor: View {
                 }
             } catch { report = error.localizedDescription }
         }
+    }
+}
+
+/// Distances along the modeled centerline. The extra blank length has no
+/// determined location on the route, so it stays out of the span strip.
+private struct LineStockReport: View {
+    let design: SpatialLoft
+    let path: SpatialSketch
+    let preview: DisplayMesh?
+    @State private var selected: Int?
+
+    var body: some View {
+        switch Result(catching: { try design.linePlan(for: path) }) {
+        case .success(let plan?):
+            VStack(spacing: 8) {
+                routePlot(plan)
+                summary(plan)
+            }.onChange(of: path) { selected = nil }
+        case .failure(let error):
+            Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
+                .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+        case .success(nil):
+            EmptyView()
+        }
+    }
+
+    private func routePlot(_ plan: SpatialLoft.LinePlan) -> some View {
+        var lines = preview.map(InspectionLine.outline) ?? []
+        var errors = [InspectionLine](), highlighted = [InspectionLine]()
+        for (index, span) in plan.spans.enumerated() {
+            let edges: [InspectionLine]
+            if let bend = plan.schedule.legs[span.toStation - 2].bend, span.radiusMM != nil {
+                edges = (0..<24).map { i in
+                    InspectionLine(bend.position(Double(i) / 24), bend.position(Double(i + 1) / 24))
+                }
+            } else {
+                edges = [InspectionLine(plan.schedule.legs[span.fromStation - 1].start,
+                                        plan.schedule.legs[span.toStation - 2].end)]
+            }
+            lines += edges
+            if !span.passed { errors += edges }
+            if selected == index { highlighted = edges }
+        }
+        return ReferencePlot(lines: lines, overlay: highlighted, errors: errors)
+            .accessibilityLabel("Hose and cable route. Select a row to highlight a straight or bend.")
+    }
+
+    private func summary(_ plan: SpatialLoft.LinePlan) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(String(format: "Cut %.3f mm", plan.cutMM),
+                      systemImage: plan.passed ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.headline).foregroundStyle(plan.passed ? Color.primary : Color.orange)
+                    .accessibilityValue(plan.passed ? "Checks passed" : "Review stock or route")
+                Spacer()
+                Button("Copy CSV") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(plan.csv, forType: .string)
+                }.controlSize(.small).help("Copy the cut length and all tangent and bend checks")
+            }
+            Text(String(format: "Route %.3f  ·  With slack %.3f mm", plan.centerlineMM, plan.requiredMM))
+            Canvas { context, size in
+                for span in plan.spans {
+                    let color: Color = span.passed ? (span.radiusMM == nil ? .secondary : .accentColor) : .orange
+                    let scale = size.width / plan.centerlineMM
+                    let rect = CGRect(x: span.startMM * scale, y: 0,
+                                      width: (span.endMM - span.startMM) * scale, height: size.height)
+                    context.fill(Path(rect), with: .color(color))
+                }
+            }.frame(height: 7).clipShape(Capsule()).accessibilityHidden(true)
+            if let remaining = plan.remainingMM {
+                Text(String(format: remaining < -1e-8 ? "Short %.3f mm" : "Stock left %.3f mm", abs(remaining)))
+                    .foregroundStyle(remaining < -1e-8 ? Color.orange : Color.primary)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(plan.spans.indices, id: \.self) { index in
+                        Button {
+                            selected = selected == index ? nil : index
+                        } label: {
+                            row(plan.spans[index]).contentShape(Rectangle())
+                                .background(selected == index ? Color.accentColor.opacity(0.14) : Color.clear)
+                        }
+                        .buttonStyle(.plain).help("Highlight this span on the route")
+                        .accessibilityAddTraits(selected == index ? .isSelected : [])
+                    }
+                }
+            }.frame(height: 62)
+        }
+        .font(.caption.monospacedDigit()).padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func row(_ span: SpatialLoft.LinePlan.Span) -> some View {
+        HStack {
+            let straight = span.radiusMM == nil
+            Image(systemName: span.passed ? "checkmark" : "exclamationmark.triangle.fill")
+                .frame(width: 13).accessibilityLabel(span.passed ? "Pass" : "Below minimum")
+            Text(straight ? "Straight \(span.fromStation)–\(span.toStation)" : "Bend \(span.toStation) · R")
+            Spacer()
+            Text(String(format: "%.2f / %.2f min mm", span.actualMM, span.minimumMM))
+        }
+        .foregroundStyle(span.passed ? (span.radiusMM == nil ? Color.primary : Color.accentColor) : Color.orange)
+        .accessibilityElement(children: .combine)
     }
 }

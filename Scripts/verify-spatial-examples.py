@@ -21,12 +21,31 @@ def replay(client, number, directory):
             route = feature("Primary route")
             before = s.edit("sketch_3d", featureID=route)
             near(before["schedule"]["lengthMM"], 965.673)
+            # MOD-142. A tighter allowance on the same stock changes the verdict, not the solid.
+            pipe = feature("Form tube")
+            original = s.edit("spatial_loft", featureID=pipe)
+            assert "linePlan" not in original
+            stock = dict(minBendRadiusMM=11, endStraightMM=20, minStraightMM=4,
+                         slackMM=10, incrementMM=5, stockMM=975)
+            expect_error(lambda: s.edit("spatial_loft", featureID=pipe, lineStock=stock, clearLineStock=True))
+            expect_error(lambda: s.edit("spatial_loft", featureID=pipe, lineStock=dict(stock, slackMM=-1)))
+            for preview in (True, False):
+                saved = s.edit("spatial_loft", featureID=pipe, lineStock=stock, preview=preview)
+                assert not saved["linePlan"]["passed"] and "Bend radius" in saved["linePlanCSV"]
+                near(saved["linePlan"]["cutMM"], 980)
+                near(saved["linePlan"]["remainingMM"], -5)
+                near(saved["volumeMM3"], original["volumeMM3"])
+                if preview:
+                    assert "linePlan" not in s.edit("spatial_loft", featureID=pipe)
             station = dict(before["sketch"]["stations"][1], bendRadius=13)
             for preview in (True, False):
                 changed = s.edit("sketch_3d", featureID=route, stationNumber=2, station=station, preview=preview)
                 near(changed["schedule"]["lengthMM"], 964.814)
             tube = s.edit("spatial_loft", featureID=feature("Form tube"))
             near(tube["volumeMM3"], math.pi * 1.2 * 10.8 * changed["schedule"]["lengthMM"], 0.01)
+            assert tube["linePlan"]["passed"]
+            near(tube["linePlan"]["cutMM"], 975)
+            near(tube["linePlan"]["remainingMM"], 0)
         elif number == 260:
             panel = feature("Surface")
             for preview in (True, False):
@@ -158,6 +177,9 @@ def replay(client, number, directory):
             raise AssertionError(f"Edits did not survive reopening {source.stem}")
         if {b["id"] for b in model["bodies"]} != {b["id"] for b in after["bodies"]}:
             raise AssertionError(f"Body identity changed in {source.stem}")
+        if number == 259:
+            assert s.edit("spatial_loft", featureID=pipe)["linePlan"] == tube["linePlan"]
+            assert "linePlan" not in s.edit("spatial_loft", featureID=pipe, clearLineStock=True)
         if number == 269:
             near(math.dist(s.edit("sketch_3d", featureID=stay)["stationsMM"][1], b), 0)
             near(math.dist(s.edit("sketch_3d", featureID=rail)["stationsMM"][0], pinned), 0)

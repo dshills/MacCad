@@ -25,6 +25,26 @@ To make a route from scratch, choose **Model → 3D Sketch…** in the Solid wor
 
 [Inspect and change a bend through MCP](mcp.md#inspect-a-bent-tube).
 
+### Plan a hose or cable cut
+
+Can you make a line from 975 mm of stock? Open [259 Savona Intercooler](../Examples/collections/transport.md#259-savona-intercooler) and edit the first **Form tube** in History. This exercise uses the tube as an example route with illustrative limits.
+
+1. Enable **Hose & cable cut plan**. Use an open **Pipe** profile. Set a positive wall for a hose or zero for a solid cable.
+2. Set **Minimum bend radius** to 11 mm, **Straight at each end** to 20 mm and **Straight between bends** to 4 mm. The plan measures centerline radii and the usable straights between tangent points. Collinear guide stations share one straight. A run without bends needs room for both fittings.
+3. Set **Service slack** to 10 mm and **Round cut up by** to 5 mm. Enable **Check available stock** and enter 975 mm. The 965.673 mm route needs 975.673 mm with slack. The rounded cut is **980 mm**, which exceeds the available stock by 5 mm.
+4. Choose a row to highlight its location in yellow. To test a warning, raise the minimum radius to 12 mm. Pink bends fall below that limit. Restore 11 mm and apply. A warning lets you save the design while you work on a correction.
+5. Edit **Primary route**, change the bend at station 2 from 11 to 13 mm and apply. Reopen **Form tube**. The larger arc shortens the two adjacent straights, bringing the centerline to 964.814 mm. The rounded cut now fits at **975 mm**. Choose **Copy CSV** for the nominal spans and stock calculation.
+
+Use supplier dimensions for an actual project. Slack and rounding add to the cut length only. The model does not place a service loop or test moving clearances. Check the fitting depths, connector orientation and motion before cutting.
+
+In MCP, add this complete settings object to [`maccad_spatial_loft`](mcp.md#inspect-a-bent-tube) with the document, revision and pipe feature ID.
+
+```json
+{"lineStock":{"minBendRadiusMM":11,"endStraightMM":20,"minStraightMM":4,"slackMM":10,"incrementMM":5,"stockMM":975}}
+```
+
+Send `preview:true` to try the settings. Inspect `linePlan.passed`, `spans`, `schedule`, `cutMM` and `remainingMM` within the plan, or read `linePlanCSV` in the response. A negative remainder is a shortage. Omit `stockMM` to skip the availability check or use zero for `incrementMM` to keep the exact length. Use `clearLineStock:true` alone with the identifiers to remove the plan.
+
 ### Drive a winding from a single station
 
 Open [Volta](../Examples/collections/cooling.md#267-volta-induction-coil), recall **Volta** and return to Model. Edit **Winding**. Station 2 rotates station 1 by 90° around Z and rises 4 mm. Each following station repeats the construction from its predecessor. Change station 1 from **46, −46, 16** to **49, −49, 16**. All five turns widen while the top end stays 96 mm high.

@@ -257,6 +257,59 @@ extension SpatialSketchTests {
         XCTAssertThrowsError(try path.samples())
     }
 
+    // MOD-142. The extra station on the second tangent is a guide, not another fitting.
+    func testLineStockUsesTangentLengthsAndChecksRoundedCut() throws {
+        let route = SpatialSketch([.init(.zero), .init([50,0,0], bendRadius:10), .init([50,20,0]),
+                                   .init([50,55,0], bendRadius:15), .init([50,55,40])], smooth:false)
+        var pipe = SpatialLoft(profile:.pipe, width:8, wall:1)
+        XCTAssertNil(try pipe.linePlan(for: route))
+        pipe.lineStock = .init(minBendRadiusMM:10, endStraightMM:25, minStraightMM:30,
+                               slackMM:8, incrementMM:5, stockMM:145)
+        let plan = try XCTUnwrap(pipe.linePlan(for: route))
+        XCTAssertTrue(plan.passed)
+        XCTAssertEqual(plan.centerlineMM, 95 + 12.5 * .pi, accuracy:1e-8)
+        XCTAssertEqual(plan.requiredMM, plan.centerlineMM + 8)
+        XCTAssertEqual(plan.cutMM, 145)
+        XCTAssertEqual(plan.remainingMM, 0)
+        XCTAssertEqual(plan.spans.map(\.toStation), [2,2,4,4,5])
+        XCTAssertEqual(plan.spans.compactMap(\.radiusMM), [10,15])
+        XCTAssertEqual(plan.spans[2].actualMM, 30, accuracy:1e-8)
+        XCTAssertEqual(plan.spans.last?.endMM, plan.centerlineMM)
+        XCTAssertTrue(plan.csv.contains("2,4,Straight,"))
+        let saved = try JSONDecoder().decode(SpatialLoft.self, from: JSONEncoder().encode(pipe))
+        XCTAssertEqual(try saved.linePlan(for: route), plan)
+        pipe.lineStock?.stockMM = 144
+        let short = try XCTUnwrap(pipe.linePlan(for: route))
+        XCTAssertFalse(short.passed)
+        XCTAssertEqual(short.remainingMM, -1)
+        pipe.lineStock = .init(minBendRadiusMM:12, endStraightMM:26, minStraightMM:31)
+        let tight = try XCTUnwrap(pipe.linePlan(for: route))
+        XCTAssertEqual(tight.spans.map(\.passed), [true,false,false,true,false])
+        XCTAssertFalse(tight.passed)
+        XCTAssertEqual(tight.cutMM, plan.centerlineMM)
+    }
+
+    func testLineStockReservesBothEndsOnStraightCableAndRejectsInvalidRoutes() throws {
+        var path = SpatialSketch([.init(.zero), .init([20,0,0])], smooth:false)
+        var cable = SpatialLoft(profile:.pipe, lineStock:.init(endStraightMM:10, incrementMM:5))
+        XCTAssertEqual(try cable.linePlan(for: path)?.cutMM, 20)
+        XCTAssertEqual(try cable.linePlan(for: path)?.passed, true)
+        path.stations[1].point = [19,0,0]
+        XCTAssertEqual(try cable.linePlan(for: path)?.passed, false)
+        cable.lineStock?.slackMM = -1
+        XCTAssertThrowsError(try cable.linePlan(for: path))
+        cable.lineStock = .init(incrementMM:0.0001)
+        XCTAssertThrowsError(try cable.linePlan(for: path))
+        cable.lineStock = .init()
+        cable.profile = .circle
+        XCTAssertThrowsError(try cable.linePlan(for: path))
+        cable.profile = .pipe
+        let loop = SpatialSketch([[0,0,0],[60,0,0],[60,40,0],[0,40,0]].map {
+            .init($0,bendRadius:9)
+        },smooth:false,closed:true)
+        XCTAssertThrowsError(try cable.linePlan(for: loop))
+    }
+
     func testClosedRoutedTubeAndInvalidReturnPath() async throws {
         let loop = SpatialSketch([[0,0,0],[60,0,0],[60,40,0],[0,40,0]].map {
             .init($0,bendRadius:9)

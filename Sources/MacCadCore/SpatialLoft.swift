@@ -7,6 +7,9 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
     public typealias Point = SIMD3<Double>
     public enum Profile: String, CaseIterable, Codable, Sendable { case circle, pipe, ellipse, rectangle, polygon, sketch, sections }
     public var profile: Profile
+    /// Optional manufacturing limits on an open pipe. Store the recipe, never a
+    /// cached cut length that could become stale when the driving sketch changes.
+    public var lineStock: LineStock?
     public struct Control: Equatable, Codable, Sendable {
         public var fraction, scale, twistDegrees: Double; public var heightScale: Double?; public var offset: SIMD2<Double>?
         public init(fraction: Double, scale: Double, twistDegrees: Double = 0, heightScale: Double? = nil, offset: SIMD2<Double>? = nil) {
@@ -68,7 +71,8 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
                 wall: Double = 0, ruled: Bool = false, railCount: Int = 0,
                 controls: [Control]? = nil, fixedUp: Bool? = nil, matchCorners: Bool? = nil,
                 cubic: Bool? = nil, startNormal: Double? = nil, endNormal: Double? = nil, endHeightScale: Double? = nil,
-                endOffset: SIMD2<Double>? = nil, ease: Bool? = nil) {
+                endOffset: SIMD2<Double>? = nil, ease: Bool? = nil, lineStock: LineStock? = nil) {
+        self.lineStock = lineStock
         self.endHeightScale = endHeightScale; self.endOffset = endOffset; self.ease = ease
         self.cubic = cubic; self.startNormal = startNormal; self.endNormal = endNormal
         self.profile = profile; self.width = width; self.height = height; self.endScale = endScale
@@ -79,6 +83,10 @@ public struct SpatialLoft: Equatable, Codable, Sendable {
 
     func validate(count: Int) throws {
         try validateControls()
+        if let lineStock {
+            guard profile == .pipe else { throw SketchError.invalid("Choose Pipe to plan hose or cable stock.") }
+            try lineStock.validate()
+        }
         let minimumWidth = keys.map { key in
             profile == .rectangle ? min(width*key.scale,height*(key.heightScale ?? key.scale)) : width*key.scale
         }.min() ?? 0
@@ -408,8 +416,96 @@ extension SpatialSketch {
     }
 }
 
+extension SpatialLoft {
+    public struct LineStock: Equatable, Codable, Sendable {
+        public var minBendRadiusMM, endStraightMM, minStraightMM, slackMM, incrementMM: Double
+        public var stockMM: Double?
+
+        public init(minBendRadiusMM: Double = 0, endStraightMM: Double = 0, minStraightMM: Double = 0,
+                    slackMM: Double = 0, incrementMM: Double = 0, stockMM: Double? = nil) {
+            self.minBendRadiusMM = minBendRadiusMM
+            self.endStraightMM = endStraightMM
+            self.minStraightMM = minStraightMM
+            self.slackMM = slackMM
+            self.incrementMM = incrementMM
+            self.stockMM = stockMM
+        }
+
+        fileprivate func validate() throws {
+            guard [minBendRadiusMM, endStraightMM, minStraightMM, slackMM, incrementMM, stockMM ?? 0]
+                .allSatisfy({ (0...1e9).contains($0) }), incrementMM == 0 || incrementMM >= 0.001 else {
+                throw SketchError.invalid("Use nonnegative line dimensions up to 10⁹ mm. Use a cut increment of at least 0.001 mm or zero for exact length.")
+            }
+        }
+    }
+
+    public struct LinePlan: Equatable, Encodable, Sendable {
+        public struct Span: Equatable, Encodable, Sendable {
+            public let fromStation, toStation: Int
+            public let startMM, endMM: Double
+            public let radiusMM: Double?
+            public let actualMM, minimumMM: Double
+            public let passed: Bool
+        }
+        public let centerlineMM, requiredMM, cutMM: Double
+        public let remainingMM: Double?
+        public let schedule: SpatialSketch.BendSchedule
+        public let spans: [Span]
+        public let passed: Bool
+
+        public var csv: String {
+            func n(_ value: Double) -> String { String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), value) }
+            var lines = ["From station,To station,Check,Start mm,End mm,Actual mm,Minimum mm,Span passed,Centerline mm,With slack mm,Cut mm,Remaining mm,Plan passed"]
+            let totals = [n(centerlineMM), n(requiredMM), n(cutMM), remainingMM.map(n) ?? "", String(passed)]
+            for s in spans {
+                let measure = s.radiusMM == nil ? "Straight" : "Bend radius"
+                let values = [String(s.fromStation), String(s.toStation), measure, n(s.startMM), n(s.endMM),
+                              n(s.actualMM), n(s.minimumMM), String(s.passed)]
+                lines.append((values + totals).joined(separator: ","))
+            }
+            return lines.joined(separator: "\n") + "\n"
+        }
+    }
+
+    /// MOD-142. Measure uninterrupted tangents, even across collinear guide points.
+    /// Slack and rounding affect the blank, never the geometry or bend positions.
+    public func linePlan(for path: SpatialSketch) throws -> LinePlan? {
+        guard let spec = lineStock else { return nil }
+        try validate(count: 1)
+        guard !path.closed else { throw SketchError.invalid("Use an open route with two ends to plan hose or cable stock.") }
+        let schedule = try path.pipeSchedule(diameter: width)
+        guard let layout = schedule.layout else { throw SketchError.invalid("Round every corner to plan line stock.") }
+        var spans: [LinePlan.Span] = []
+        var previous = 1
+        var position = 0.0
+        func span(to station: Int, end: Double, radius: Double? = nil, minimum: Double) {
+            let actual = radius ?? (end - position)
+            spans.append(.init(fromStation: previous, toStation: station, startMM: position, endMM: end,
+                               radiusMM: radius, actualMM: actual, minimumMM: minimum, passed: actual + 1e-8 >= minimum))
+            previous = station
+            position = end
+        }
+        for bend in layout.rows {
+            span(to: bend.station, end: position + bend.feedMM,
+                 minimum: previous == 1 ? spec.endStraightMM : spec.minStraightMM)
+            span(to: bend.station, end: bend.developedMM, radius: bend.radiusMM, minimum: spec.minBendRadiusMM)
+        }
+        // With no bend the two end fittings share the same continuous straight.
+        span(to: path.stations.count, end: schedule.lengthMM,
+             minimum: spec.endStraightMM * (layout.rows.isEmpty ? 2 : 1))
+        let required = schedule.lengthMM + spec.slackMM
+        let cut = spec.incrementMM == 0 ? required : max(required, ceil((required - 1e-8) / spec.incrementMM) * spec.incrementMM)
+        let remaining = spec.stockMM.map { $0 - cut }
+        return LinePlan(centerlineMM: schedule.lengthMM, requiredMM: required, cutMM: cut, remainingMM: remaining,
+                        schedule: schedule, spans: spans, passed: spans.allSatisfy(\.passed) && (remaining ?? 0) >= -1e-8)
+    }
+}
+
 extension GeometryService {
     private func routedPipe(_ design: SpatialLoft, sketch: SpatialSketch, id: CADID) throws -> SolidBuilder {
+        guard design.lineStock == nil || !sketch.closed else {
+            throw SketchError.invalid("Use an open route with two ends to plan hose or cable stock.")
+        }
         let route = try sketch.pipeSchedule(diameter:design.width)
         return { result in
             func point(_ p: SIMD3<Double>) -> MCGPoint { MCGPoint(x:p.x, y:p.y, z:p.z) }
