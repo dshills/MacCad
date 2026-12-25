@@ -1295,6 +1295,18 @@ public final class PartHistory {
         }
     }
 
+    public func saveScanStudy(_ study: ScanStudy) throws -> Bool {
+        try study.validate()
+        return try commitMetadata { part in
+            var manifest = part.package.manifest
+            guard (manifest.scanStudy ?? ScanStudy()) != study else { return false }
+            manifest.scanStudy = study == ScanStudy() ? nil : study
+            try Self.checkSaveSize(manifest, overLimit: "Reduce scan density to stay within the 32 MiB document limit.")
+            part.setParameterMetadata(manifest)
+            return true
+        }
+    }
+
     public func saveManufacturingDefinitions(_ definitions: [ManufacturingDefinition]) throws -> Bool {
         try commitMetadata {
             guard $0.package.manifest.manufacturingDefinitions != definitions else { return false }

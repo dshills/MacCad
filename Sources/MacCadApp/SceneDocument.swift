@@ -10559,6 +10559,13 @@ final class SceneDocument: ObservableObject {
         return blocked.isEmpty ? committedCanvasBodies : committedCanvasBodies.filter { !blocked.contains($0.version) }
     }
 
+    func saveScanStudy(_ study: ScanStudy, revision: UInt64) throws {
+        guard isIdleForEdit, !isExporting, canStartFeature, manifest.revision == revision else {
+            throw SketchError.invalid("Scan Studio needs the current document. Finish any other operation and retry.")
+        }
+        if try history.saveScanStudy(study) { refresh(retainingVisiblePicks: true) }
+    }
+
     func savePhotos(_ references: [PhotoReference], _ measurements: [PhotoMeasurement]) throws {
         guard isIdleForEdit, !isExporting, canStartFeature else {
             throw SketchError.invalid("Finish the current operation before changing reference photos.")

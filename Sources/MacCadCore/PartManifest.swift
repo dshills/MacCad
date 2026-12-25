@@ -1142,6 +1142,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var shopDrawings: [ShopDrawingSettings] { drawingLayouts ?? [] }
     private var cameraViews: [SavedCameraView]?
     public var savedCameraViews: [SavedCameraView] { cameraViews ?? [] }
+    public var scanStudy: ScanStudy?
     private var storedPhotos: [PhotoReference]?
     private var storedMeasurements: [PhotoMeasurement]?
     public var photoReferences: [PhotoReference] { storedPhotos ?? [] }
@@ -1176,6 +1177,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case assemblyDrawing
         case drawingLayouts = "shopDrawings"
         case cameraViews = "savedCameraViews"
+        case scanStudy
         case storedPhotos = "photoReferences", storedMeasurements = "photoMeasurements"
         case savedDefinitions = "manufacturingDefinitions"
         case motorDrive, designRequirements, interferenceDecisions, toleranceStudies
@@ -1316,7 +1318,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "interferenceDecisions", "toleranceStudies", "dimensionLinks", "manufacturingDefinitions",
         "explodedView", "mechanism", "suspension", "compoundMotion", "robotCell", "factory", "flexibleComponents",
         "assemblyJoints", "screwDrives", "parameterIdentities", "lockedParameterIds",
-        "configurations", "configurationRules", "savedCameraViews", "components", "photoReferences", "photoMeasurements"
+        "configurations", "configurationRules", "savedCameraViews", "components", "photoReferences", "photoMeasurements", "scanStudy"
     ]
 
     public init(from decoder: Decoder) throws {
@@ -1353,6 +1355,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
             }
             return values.isEmpty ? nil : values
         }
+        scanStudy = try o.getPresent("scanStudy")
+        try scanStudy?.validate()
         storedPhotos = try bounded("photoReferences", limit: PhotoReference.maximumCount)
         storedMeasurements = try bounded("photoMeasurements", limit: PhotoMeasurement.maximumCount)
         motorDrive = try o.getPresent("motorDrive"); designRequirements = try o.getPresent("designRequirements")
@@ -2059,6 +2063,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
             throw SketchError.invalid("A saved view with this name already exists.")
         }
         for view in savedCameraViews { try define(view.id) }
+        try scanStudy?.validate()
         try PhotoReference.validate(photoReferences, measurements: photoMeasurements)
         for reference in photoReferences { try define(reference.id) }
         for measurement in photoMeasurements { try define(measurement.id) }
