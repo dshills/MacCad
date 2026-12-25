@@ -8,6 +8,7 @@ Dates follow the local release tags. The backfill starts with 0.38.0 and covers 
 
 - [Scan Studio](docs/scan-studio.md) imports, cleans and registers mesh and point observations. Recover supported plates, cylinders and curved surfaces as editable features.
 - Link measured spans and photo readings to length parameters. Preview updates, check sampled clearance along an insertion and apply measured gap corrections to a prototype. [MCP workflow](docs/mcp.md#scan-studio).
+- [Bronica ETR](Examples/collections/products.md#362-bronica-etr) connects ten measurements to an editable camera. Inspect the detachable rubber eyecup, lift the finder and compare a photo trace with the hood.
 - [Forma Camera Rig](Examples/collections/products.md#360-forma-camera-rig) and [Forma Fit Study](Examples/collections/products.md#361-forma-fit-study) demonstrate the mounting interface from the complete assembly down to a two-body fit check. Explore the drilled cage, adjust the side grip, then switch between the open and closed travel case to check the lens clearance.
 
 ## [0.47.0](https://github.com/dshills/MacCad/releases/tag/v0.47.0) · 2026-12-24

@@ -24,11 +24,11 @@
 
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
 
-## From the camera to the workshop
+## Inside a medium-format camera
 
-[![Forma camera rig with a walnut grip, articulated monitor and quick-release shoe](Examples/screenshots/360-forma.webp)](Examples/collections/products.md#360-forma-camera-rig)
+[![Bronica ETR with 75 mm lens, prism finder and Speed Grip in MacCad Photo Studio](Examples/screenshots/362-bronica.webp)](Examples/collections/products.md#362-bronica-etr)
 
-**In development for 0.48** · Tilt the monitor, raise the handle and pack [Forma](Examples/collections/products.md#360-forma-camera-rig) into its fitted travel case. In [Scan Studio](docs/scan-studio.md), turn a scan of its mounting shoe into an editable part. Check the gap in the [matching receiver](Examples/collections/products.md#361-forma-fit-study) and print a thin test ring before making the whole thing.
+**In development for 0.48** · Take apart a [Bronica ETR](Examples/collections/products.md#362-bronica-etr) built from photos and ten caliper readings. Lift the prism, watch the reflex mirror swing up and trace the shade back to its measured shape in [Scan Studio](docs/scan-studio.md). Then design a fitted receiver for [Forma](Examples/collections/products.md#361-forma-fit-study).
 
 ## From a photograph to a fitted part
 

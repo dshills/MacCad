@@ -34,6 +34,7 @@ final class LearningGalleryTests: XCTestCase {
         XCTAssertTrue(Set(1...357).isSubset(of: Set(gallery.examples.map(\.id))))
         XCTAssertEqual(gallery.search("Galileo", tag: "Photo references").map(\.id), [359])
         XCTAssertEqual(Set(gallery.search("", tag: "3D printing").map(\.id)), Set(298...307).union([361]))
+        XCTAssertEqual(gallery.search("prism finder", tag:"Scan Studio", collection:"products").map(\.id), [362])
         XCTAssertEqual(gallery.search("Forma", tag:"Scan Studio", collection:"products").map(\.id), [360,361])
         XCTAssertEqual(gallery.search("fit coupon", tag:"3D printing").map(\.id), [361])
         XCTAssertEqual(Set(gallery.search("", tag: "Toymaker").map(\.id)), Set(308...318))

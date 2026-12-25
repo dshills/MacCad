@@ -1,4 +1,4 @@
-# Scan Studio and Forma · local 0.48 acceptance
+# Scan Studio and Bronica ETR · local 0.48 acceptance
 
 [User guide](../../docs/scan-studio.md) · [MCP](../../docs/mcp.md#scan-studio) · [Modeling requirements](../../specs/requirements/modeling.md#design-around-reality)
 
@@ -7,6 +7,7 @@ Use the local Debug app in the standard DerivedData folder. Run the [catalog che
 ```sh
 python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-scan-studio.py
 python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-forma.py --poses
+python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-bronica.py --poses
 ```
 
 | Requirement | Evidence to reproduce |
@@ -20,7 +21,15 @@ python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-forma.py --poses
 
 ## Flagship
 
-The local catalog contains 360 examples across 22 collections. MCP reads the native thumbnails for 360 and 361. Run `verify-forma.py --poses` against a disposable copy. The generator and example manifest must agree before the check starts.
+The catalog contains 361 examples across 22 collections. In **362 Bronica ETR**, verify all ten caliper dimensions, including the opening tool immediately before subtraction. Apply and reopen eight configurations. Confirm the cup follows the finder during motion and disappears in Bare finder while the ocular remains.
+
+- MOD-137 · Set the shade to 47.34 mm and refresh all ten saved links. The collar stays at Y = −137.91 mm. The front returns to Y = −180.25 mm.
+- MOD-139 · All 73 points touch the throat mask at default settings. The RMS deviation is below 0.005 mm, with worst absolute deviation below 0.014 mm. This compares a projected photo contour to a profile derived from that same contour.
+- Check 961 active solids in Portrait and 982 in Field kit. Expect no solid overlaps at rest or in the three frozen Portrait poses at 90°, 145° and 180°. Continuous clearance, optical performance and physical retention remain unverified.
+
+## Forma
+
+MCP reads the native thumbnails for 360 and 361. Run `verify-forma.py --poses` against a disposable copy. The generator and example manifest must agree before the check starts.
 
 | Configuration or motion sample | Active solids | Candidate pairs | Scope |
 | --- | ---: | ---: | --- |

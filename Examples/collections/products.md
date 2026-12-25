@@ -15,7 +15,7 @@ Explore cameras, lighting, electronics and an espresso machine.
 | [222 Errai Control Housing](#222-errai-control-housing) | [239 Pyxis Motion Enclosure](#239-pyxis-motion-enclosure) | [240 Mintaka Travel Case](#240-mintaka-travel-case) |
 | [258 Bellini Espresso Machine](#258-bellini-espresso-machine) | [284 Sonora Monitor Baffle](#284-sonora-monitor-baffle) | [286 Galileo Reflector](#286-galileo-reflector) |
 | [296 Argento Rangefinder](#296-argento-rangefinder) | [359 Galileo Ground Glass](#359-galileo-ground-glass) | [360 Forma Camera Rig](#360-forma-camera-rig) |
-| [361 Forma Fit Study](#361-forma-fit-study) | | |
+| [361 Forma Fit Study](#361-forma-fit-study) | [362 Bronica ETR](#362-bronica-etr) | |
 
 ### 30 Eclipse Aperture Stack
 
@@ -458,3 +458,31 @@ With the home settings, the hood lip has **6.1 mm** of room to the plane of the 
 The brass insert and blue receiver come from the same [synthetic scan](../references/360-shoe.obj) of Forma’s shoe. The reference is embedded. Open **File → Scan Studio… → Fit**. Check **Dock shoe** and then **Receiver**. The insert follows the measured points. The receiver touches the underside and leaves clearance around the walls. Select **Links** to see how the measured Z span drives the insert.
 
 For a separate curved cover exercise use the [first grip scan](../references/360-grip.xyz) and [second scan](../references/360-grip-second.ply) in a new document. [Align the observations](../../docs/scan-studio.md#align-two-scans) and make a small coupon before committing to the full cover.
+
+### 362 Bronica ETR
+
+[![Bronica ETR with a 75 mm lens and Speed Grip](../thumbnails/362.jpg)](../screenshots/362-bronica.webp)
+
+**Advanced** · [Model package](../362%20Bronica%20ETR.maccad) · [Scan Studio](../../docs/scan-studio.md#measure-a-bronica-etr) · [Projected hood contour](../references/362-hood.xyz)
+
+Start in **Portrait** and recall **Darkroom** for warm light on the focusing ring. Apply **Field kit** and recall **System** to separate the prism, rubber eyecup, magazine, grip, lens and hood from the mirror box.
+
+| Field kit | System |
+| --- | --- |
+| [![Camera with its rectangular shade](../screenshots/362-field.webp)](../screenshots/362-field.webp) | [![Six modules in exploded view](../screenshots/362-system.webp)](../screenshots/362-system.webp) |
+
+1. With **Field kit** active, recall **Field**. Change `shade_depth` from **42.34 mm** to **47.34 mm**. The front rim moves forward 5 mm. Its mounting collar stays fixed.
+2. In **File → Scan Studio… → Links**, preview the saved links and choose **Update All** to return to the caliper reading. In **Fit**, compare **Throat mask** with the 73 embedded points.
+3. Apply **Body** and recall **Gate** to see the offset rear opening. Return to **Portrait** for the motion study. Watch the mirror lift as the magazine pulls away.
+4. Apply **Finder**. Recall **Shoulder**, **Eyepiece** and **Underside** to inspect the roof, the rectangular viewing window and the runners alongside the glass.
+5. Recall **Remove cup** to see how the rubber eyecup sits on the eyepiece. Recall [**Rear window**](../screenshots/362-rear-window.webp) and switch between **Finder** and **Bare finder**. The glass stays in place.
+
+[![Rubber eyecup withdrawn from the fixed rectangular eyepiece](../screenshots/362-remove-cup.webp)](../screenshots/362-remove-cup.webp)
+
+| [Shoulder](../screenshots/362-shoulder.webp) | [Eyepiece](../screenshots/362-eyepiece.webp) | [Underside](../screenshots/362-underside.webp) |
+| --- | --- | --- |
+| ![Prism profile](../screenshots/362-shoulder.webp) | ![Rubber eyecup](../screenshots/362-eyepiece.webp) | ![Guide rails and entrance glass](../screenshots/362-underside.webp) |
+
+[Gate](../screenshots/362-gate.webp) · [Prism](../screenshots/362-prism.webp) · [Darkroom](../screenshots/362-darkroom.webp)
+
+Ten measurements constrain the interfaces. The remaining geometry and motion illustrate the camera's construction. Check the actual hardware before making a mating part.

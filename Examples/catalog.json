@@ -1,8 +1,8 @@
 {
   "version": 1,
   "featured": [
+    362,
     339,
-    296,
     338,
     273,
     278,
@@ -9813,6 +9813,57 @@
         "point cloud",
         "receiver",
         "scan alignment"
+      ]
+    },
+    {
+      "id": 362,
+      "title": "Bronica ETR",
+      "difficulty": "Advanced",
+      "fileName": "362 Bronica ETR.maccad",
+      "tags": [
+        "Scan Studio",
+        "Camera",
+        "Reverse engineering",
+        "Assembly",
+        "Motion",
+        "Configurations"
+      ],
+      "exercise": "Apply Field kit and recall Field. Change shade_depth from 42.34 to 47.34 mm. The hood extends 5 mm without moving its collar. In Scan Studio, choose Links and Update All to restore the measured depth.",
+      "bodyCount": 1004,
+      "featureCount": 2066,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/362-bronica.webp",
+      "thumbnail": "thumbnails/362.jpg",
+      "anchor": "362-bronica-etr",
+      "guide": "collections/products.md#362-bronica-etr",
+      "media": [
+        "screenshots/362-bronica.webp",
+        "screenshots/362-field.webp",
+        "screenshots/362-system.webp",
+        "screenshots/362-gate.webp",
+        "screenshots/362-prism.webp",
+        "screenshots/362-darkroom.webp",
+        "screenshots/362-shoulder.webp",
+        "screenshots/362-eyepiece.webp",
+        "screenshots/362-underside.webp",
+        "screenshots/362-remove-cup.webp",
+        "screenshots/362-rear-window.webp",
+        "references/362-hood.xyz"
+      ],
+      "keywords": [
+        "645",
+        "120 roll film",
+        "film back",
+        "SLR",
+        "75 mm",
+        "reflex mirror",
+        "calipers",
+        "photo trace",
+        "lens hood",
+        "Speed Grip",
+        "prism finder",
+        "eyecup"
       ]
     }
   ]

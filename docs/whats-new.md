@@ -4,9 +4,13 @@
 
 ## MacCad 0.48.0 · In development
 
-**Scan Studio and Forma** · Build 51
+**Scan Studio and Bronica ETR** · Build 51
 
-[![Forma packed with the camera and display](../Examples/screenshots/360-in-transit.webp)](../Examples/collections/products.md#360-forma-camera-rig)
+[![Exploded Bronica ETR with the finder and rubber eyecup separated](../Examples/screenshots/362-system.webp)](../Examples/collections/products.md#362-bronica-etr)
+
+Start with **362 Bronica ETR**. Apply **Finder** and recall **Rear window**. Switch to **Bare finder** to remove the rubber cup without moving the glass. Apply **Field kit** to [change the hood and restore the measured depth](scan-studio.md#measure-a-bronica-etr).
+
+To practice with a synthetic scan, try Forma.
 
 1. Open **360 Forma Camera Rig** from the Example Gallery. Recall **Dock** and change `shoe_thickness` from 6 to 8 mm. Reset it before checking against the [reference mesh](../Examples/references/360-shoe.obj). Try the **Packed** and **Closed** configurations to see how the operator display, carry handle and lens fit in the case.
 2. Open **361 Forma Fit Study**. In **File → Scan Studio…**, [compare the insert with the receiver](scan-studio.md#try-the-fit-in-two-minutes). Look for contact under the shoe and clearance along its sides.

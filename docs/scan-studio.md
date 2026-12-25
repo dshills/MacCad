@@ -1,6 +1,28 @@
-# Design a receiver for Forma
+# Scan Studio
 
-[MacCad](../README.md) · [Forma Camera Rig](../Examples/collections/products.md#360-forma-camera-rig) · [Fit Study](../Examples/collections/products.md#361-forma-fit-study) · [MCP commands](mcp.md#scan-studio)
+[MacCad](../README.md) · [Bronica ETR](../Examples/collections/products.md#362-bronica-etr) · [Forma Camera Rig](../Examples/collections/products.md#360-forma-camera-rig) · [Fit Study](../Examples/collections/products.md#361-forma-fit-study) · [MCP commands](mcp.md#scan-studio)
+
+## Measure a Bronica ETR
+
+[![The measured shade fitted to a Bronica ETR](../Examples/screenshots/362-field.webp)](../Examples/collections/products.md#362-bronica-etr)
+
+In **Help → Example Gallery**, open **362 Bronica ETR**. Apply **Field kit** and recall **Field** to mount the shade. Change `shade_depth` from **42.34 mm** to **47.34 mm**. The rim advances 5 mm while the lens stays seated. In **File → Scan Studio… → Links**, preview the saved links, then choose **Update All**. The ten readings restore the measured values. In **Fit**, select **Throat mask** to compare the contour with the opening.
+
+| Caliper reference | Dimensions in mm |
+| --- | --- |
+| Lens seat to rear magazine seat | 68.91 |
+| Body’s rear mounting face | 90.56 wide × 83.54 high |
+| Opening in that face | 54.61 wide × 43.34 high |
+| From the left and top edges, looking at the rear with the finder up | 15 left, 20.93 top |
+| Hood mouth and overall depth | 95.37 wide × 81.08 high × 42.34 deep |
+
+The rear opening sits 2.975 mm left and 0.83 mm below the face center. These are body measurements. The separate magazine uses the [ETR manual’s nominal frame size](https://www.butkus.org/chinon/bronica/bronica_etr/bronica_etr-splash.htm). The 0.05 mm comparison band on the readings is a modeling choice. Instrument uncertainty is unknown.
+
+The [73 embedded points](../Examples/references/362-hood.xyz) come from a photograph calibrated at the four corners of the front rim. The trace is centered on the lens axis and placed at the modeled throat. Perspective affects a recessed edge. The fit checks how closely the shortened 64-vertex profile follows that projection. It cannot establish the actual throat size. The gallery includes no original photos.
+
+Apply **Finder** and recall **Remove cup** to separate the rubber eyecup from the fixed eyepiece. Recall **Rear window** and compare **Finder** with **Bare finder**. The shape of the seat, other unmeasured dimensions and the motion are estimates. Measure the mating surfaces and check retention before making parts.
+
+## Design a receiver for Forma
 
 [![Forma camera rig and adjustable monitor](../Examples/screenshots/360-forma.webp)](../Examples/collections/products.md#360-forma-camera-rig)
 
