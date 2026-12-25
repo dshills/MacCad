@@ -10397,6 +10397,13 @@ final class SceneDocument: ObservableObject {
         if try history.saveToleranceStudy(study, named: name) { refresh(retainingVisiblePicks: true) }
     }
 
+    func savePhotos(_ references: [PhotoReference], _ measurements: [PhotoMeasurement]) throws {
+        guard isIdleForEdit, !isExporting, canStartFeature else {
+            throw SketchError.invalid("Finish the current operation before changing reference photos.")
+        }
+        if try history.savePhotoReferences(references, measurements: measurements) { refresh(retainingVisiblePicks: true) }
+    }
+
     func saveInterferenceDecisions(_ decisions: [InterferenceDecision]) throws {
         guard isIdleForEdit, !isExporting, canStartFeature else {
             throw SketchError.invalid("Finish the current operation before changing interference approvals.")

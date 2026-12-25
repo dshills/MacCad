@@ -428,6 +428,8 @@ public struct NativePartInsertion: Sendable {
         identities.formUnion(manifest.parameterIDsByName.values)
         identities.formUnion(manifest.configurations.map(\.id))
         identities.formUnion(manifest.savedCameraViews.map(\.id))
+        identities.formUnion(manifest.photoReferences.map(\.id))
+        identities.formUnion(manifest.photoMeasurements.map(\.id))
         identities.formUnion(manifest.shopDrawings.map(\.bodyID))
         identities.formUnion(manifest.explodedView?.groups.flatMap(\.bodyIDs) ?? [])
         for joint in manifest.assemblyJoints {

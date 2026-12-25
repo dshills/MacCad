@@ -1142,6 +1142,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var shopDrawings: [ShopDrawingSettings] { drawingLayouts ?? [] }
     private var cameraViews: [SavedCameraView]?
     public var savedCameraViews: [SavedCameraView] { cameraViews ?? [] }
+    private var storedPhotos: [PhotoReference]?
+    private var storedMeasurements: [PhotoMeasurement]?
+    public var photoReferences: [PhotoReference] { storedPhotos ?? [] }
+    public var photoMeasurements: [PhotoMeasurement] { storedMeasurements ?? [] }
     public internal(set) var motorDrive: MotorDrive?
     var savedDefinitions: [ManufacturingDefinition]?
     public var manufacturingDefinitions: [ManufacturingDefinition] { savedDefinitions ?? [] }
@@ -1172,6 +1176,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case assemblyDrawing
         case drawingLayouts = "shopDrawings"
         case cameraViews = "savedCameraViews"
+        case storedPhotos = "photoReferences", storedMeasurements = "photoMeasurements"
         case savedDefinitions = "manufacturingDefinitions"
         case motorDrive, designRequirements, interferenceDecisions, toleranceStudies
         case savedDimensionLinks = "dimensionLinks"
@@ -1311,7 +1316,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "interferenceDecisions", "toleranceStudies", "dimensionLinks", "manufacturingDefinitions",
         "explodedView", "mechanism", "suspension", "compoundMotion", "robotCell", "factory", "flexibleComponents",
         "assemblyJoints", "screwDrives", "parameterIdentities", "lockedParameterIds",
-        "configurations", "configurationRules", "savedCameraViews", "components"
+        "configurations", "configurationRules", "savedCameraViews", "components", "photoReferences", "photoMeasurements"
     ]
 
     public init(from decoder: Decoder) throws {
@@ -1335,6 +1340,21 @@ public struct PartManifest: Codable, Equatable, Sendable {
         writtenWithOCCT = try o.get("writtenWithOCCT")
         assemblyDrawing = try o.getPresent("assemblyDrawing"); try assemblyDrawing?.validate()
         drawingLayouts = try nonEmpty("shopDrawings"); cameraViews = try nonEmpty("savedCameraViews")
+        // Bound the reference collections before expanding compressed pixels.
+        func bounded<T: Decodable>(_ key: WireKey, limit: Int) throws -> [T]? {
+            guard o.contains(key) else { return nil }
+            var items = try o.nestedUnkeyedContainer(forKey: key)
+            let error = SketchError.invalid("Store at most \(limit) items in \(key.stringValue).")
+            guard (items.count ?? 0) <= limit else { throw error }
+            var values = [T]()
+            while !items.isAtEnd {
+                guard values.count < limit else { throw error }
+                values.append(try items.decode(T.self))
+            }
+            return values.isEmpty ? nil : values
+        }
+        storedPhotos = try bounded("photoReferences", limit: PhotoReference.maximumCount)
+        storedMeasurements = try bounded("photoMeasurements", limit: PhotoMeasurement.maximumCount)
         motorDrive = try o.getPresent("motorDrive"); designRequirements = try o.getPresent("designRequirements")
         toleranceStudies = try o.getPresent("toleranceStudies")
         interferenceDecisions = try o.getPresent("interferenceDecisions")
@@ -1356,6 +1376,12 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     mutating func setSavedCameraViews(_ views: [SavedCameraView]) { cameraViews = views.isEmpty ? nil : views }
+
+    public mutating func setPhotoReferences(_ references: [PhotoReference], measurements: [PhotoMeasurement]) throws {
+        try PhotoReference.validate(references, measurements: measurements)
+        storedPhotos = references.isEmpty ? nil : references
+        storedMeasurements = measurements.isEmpty ? nil : measurements
+    }
 
     public mutating func setParameters(_ values: [DocumentParameter]) {
         let names = Set(values.map(\.name))
@@ -1626,6 +1652,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         ids.formUnion(assemblyJoints.map(\.id))
         ids.formUnion(screwDrives.map(\.id))
         ids.formUnion(savedCameraViews.map(\.id))
+        ids.formUnion(photoReferences.map(\.id))
+        ids.formUnion(photoMeasurements.map(\.id))
         ids.formUnion(manufacturingDefinitions.map(\.id))
         if let identities = savedParameterIdentities { ids.formUnion(identities.values) }
         if let designRequirements { ids.formUnion(designRequirements.bindings.values) }
@@ -2024,6 +2052,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
             throw SketchError.invalid("A saved view with this name already exists.")
         }
         for view in savedCameraViews { try define(view.id) }
+        try PhotoReference.validate(photoReferences, measurements: photoMeasurements)
+        for reference in photoReferences { try define(reference.id) }
+        for measurement in photoMeasurements { try define(measurement.id) }
         if let definitions = savedDefinitions {
             let validBodies = Set(bodies.map(\.id))
             guard definitions.count <= 256, Set(definitions.map { $0.name.lowercased() }).count == definitions.count else {

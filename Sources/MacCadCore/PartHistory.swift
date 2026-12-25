@@ -1264,6 +1264,18 @@ public final class PartHistory {
         }
     }
 
+    @discardableResult
+    public func savePhotoReferences(_ references: [PhotoReference], measurements: [PhotoMeasurement]) throws -> Bool {
+        try commitMetadata { part in
+            var manifest = part.package.manifest
+            guard manifest.photoReferences != references || manifest.photoMeasurements != measurements else { return false }
+            try manifest.setPhotoReferences(references, measurements: measurements)
+            try Self.checkSaveSize(manifest, overLimit: "The photographs would exceed the 32 MiB native manifest limit.")
+            part.setParameterMetadata(manifest)
+            return true
+        }
+    }
+
     public func saveManufacturingDefinitions(_ definitions: [ManufacturingDefinition]) throws -> Bool {
         try commitMetadata {
             guard $0.package.manifest.manufacturingDefinitions != definitions else { return false }
