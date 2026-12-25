@@ -4,19 +4,19 @@
   <a href="docs/assets/maccad-showcase.mp4">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/maccad-showcase.jpg">
-      <img width="100%" src="docs/assets/maccad-showcase.webp" alt="Watch Falco unfold its arms, look inside Argento’s lens, lift the deck off Portofino and tilt an impeller under Galvani’s spindle.">
+      <img width="100%" src="docs/assets/maccad-showcase.webp" alt="Watch a Bronica ETR come apart in MacCad. The prism lifts, the rubber eyecup slides off and the reflex mirror swings up.">
     </picture>
   </a>
 </p>
 
 <p align="center">
-  <strong><a href="docs/assets/maccad-showcase.mp4">Watch the Falco film with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; 1080p MP4
+  <strong><a href="docs/assets/maccad-showcase.mp4">Watch the Bronica ETR film with sound</a></strong> &nbsp; · &nbsp; 40 seconds &nbsp; · &nbsp; 1080p MP4
 </p>
 
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">360 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">361 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0470">What’s new in 0.47.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
@@ -24,11 +24,7 @@
 
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
 
-## Inside a medium-format camera
-
-[![Bronica ETR with 75 mm lens, prism finder and Speed Grip in MacCad Photo Studio](Examples/screenshots/362-bronica.webp)](Examples/collections/products.md#362-bronica-etr)
-
-**In development for 0.48** · Take apart a [Bronica ETR](Examples/collections/products.md#362-bronica-etr) built from photos and ten caliper readings. Lift the prism, watch the reflex mirror swing up and trace the shade back to its measured shape in [Scan Studio](docs/scan-studio.md). Then design a fitted receiver for [Forma](Examples/collections/products.md#361-forma-fit-study).
+**In development for 0.48** · Open the [Bronica ETR from the film](Examples/collections/products.md#362-bronica-etr), built from photographs and ten caliper readings. Extend the lens hood, then restore its measured depth in [Scan Studio](docs/scan-studio.md#measure-a-bronica-etr). Try the same tools on [Forma’s mounting shoe](Examples/collections/products.md#361-forma-fit-study).
 
 ## From a photograph to a fitted part
 
