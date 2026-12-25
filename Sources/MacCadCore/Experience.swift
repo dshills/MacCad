@@ -249,9 +249,12 @@ extension Experience {
         let pairs = (contacts ?? []).map { (indices[$0.left]!,indices[$0.right]!,$0) }
         let commands = cues ?? []
         var cue = 0, time = 0.0, result = Run(), touching = Set<Int>()
+        // The instrument sampling rate must not change motor integration,
+        // contact impulses or cutoff timing. Interpolate within the last step.
+        var previous = [State](), previousTime = 0.0
         for frame in 0..<samples {
             try Task.checkCancellation()
-            let target = seconds * Double(frame) / Double(samples - 1)
+            let target = frame == samples-1 ? seconds : seconds * Double(frame) / Double(samples - 1)
             while true {
                 while cue < commands.count && commands[cue].time <= time {
                     let c = commands[cue], index = indices[c.joint]!
@@ -259,11 +262,15 @@ extension Experience {
                     cue += 1
                 }
                 if time >= target { break }
-                let boundary = cue < commands.count ? min(target,commands[cue].time) : target
+                let boundary = cue < commands.count ? commands[cue].time : seconds
                 let next = min(boundary,time + 0.001)
                 let h = next - time
+                if h < 1e-12 { time = next; continue }
+                if next > target {
+                    previousTime = time
+                    previous = moving.map(\.state)
+                }
                 time = next
-                if h < 1e-12 { continue }
                 for i in moving.indices { try moving[i].step(h,time,&result) }
                 for (l,r,c) in pairs {
                     var a = moving[l], b = moving[r]
@@ -280,7 +287,19 @@ extension Experience {
                     moving[l] = a; moving[r] = b
                 }
             }
-            let states = moving.map(\.state)
+            var states = moving.map(\.state)
+            if target + 1e-12 < time {
+                let f = (target - previousTime) / (time - previousTime)
+                for i in states.indices {
+                    let b = states[i]
+                    var a = previous[i]
+                    a.position += f * (b.position - a.position)
+                    a.velocity += f * (b.velocity - a.velocity)
+                    a.currentA += f * (b.currentA - a.currentA)
+                    a.motorRPM += f * (b.motorRPM - a.motorRPM)
+                    states[i] = a
+                }
+            }
             var slack: Double?
             if let lead {
                 let joint = rig.joints[lead.joint]
@@ -290,7 +309,7 @@ extension Experience {
                 let rotation = simd_quatd(angle:p.angle,axis:p.axis)
                 let end = rotation.act(lead.tip - p.pivot) + p.pivot + p.translation
                 let remaining = lead.lengthMM - simd_length(end - lead.anchor)
-                if remaining < 0 && (result.minimumSlackMM ?? 0) >= 0 { result.record(time,lead.joint,"cable") }
+                if remaining < 0 && (result.minimumSlackMM ?? 0) >= 0 { result.record(target,lead.joint,"cable") }
                 result.minimumSlackMM = min(remaining,result.minimumSlackMM ?? .infinity)
                 slack = remaining
             }
