@@ -32,11 +32,27 @@ public struct ConfigurationComparison: Sendable {
 }
 
 public struct ConfigurationMeshBudget {
+    // A single configuration can be much larger than a row in a comparison grid.
+    // Keep independent samples and multi-row comparisons on the original shared cap.
+    struct Limits {
+        let single: Bool
+        func check(triangles: Int, bytes: Int) throws {
+            let factor = single ? 4 : 1
+            guard triangles <= ConfigurationComparison.maximumTriangles * factor,
+                  bytes <= ConfigurationComparison.maximumMeshBytes * factor else {
+                throw SketchError.invalid(single
+                    ? "This configuration adds more than 1,000,000 display triangles or 256 MiB of mesh data. Simplify the part."
+                    : "These variants would add more than 250,000 display triangles or 64 MiB of mesh data. Compare one variant at a time or simplify the part.")
+            }
+        }
+    }
+    private let limits: Limits
     private var meshIDs, bufferIDs: Set<UUID>; private(set) var triangles = 0, bytes = 0
     /// For independent display samples that can outlive the original model.
-    public init() { meshIDs = []; bufferIDs = [] }
+    public init() { meshIDs = []; bufferIDs = []; limits = .init(single: false) }
 
-    init(live: PartEvaluation) {
+    init(live: PartEvaluation, single: Bool = false) {
+        limits = .init(single: single)
         // A comparison expires when its live history changes. Only additional
         // meshes retained by the preview rows consume the comparison budget.
         meshIDs = Set(live.versions.values.lazy.map { $0.scene.mesh.id })
@@ -60,10 +76,7 @@ public struct ConfigurationMeshBudget {
                 next.triangles += mesh.indices.count / 3
                 next.bytes += mesh.bufferStorageBytes
             }
-            guard next.triangles <= ConfigurationComparison.maximumTriangles,
-                  next.bytes <= ConfigurationComparison.maximumMeshBytes else {
-                throw SketchError.invalid("These variants would add more than 250,000 display triangles or 64 MiB of mesh data. Compare fewer variants or simplify the part.")
-            }
+            try limits.check(triangles: next.triangles, bytes: next.bytes)
         }
         self = next
     }

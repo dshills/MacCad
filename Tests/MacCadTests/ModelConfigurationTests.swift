@@ -6,6 +6,19 @@ import XCTest
 @testable import MacCadCore
 
 final class ModelConfigurationTests: XCTestCase {
+    func testSingleConfigurationAndCombinedMeshLimits() throws {
+        // MOD-38. Returning from a bare chassis can restore a full surface assembly.
+        let small = ConfigurationMeshBudget.Limits(single:false)
+        let large = ConfigurationMeshBudget.Limits(single:true)
+        let mib = 1024 * 1024
+        try small.check(triangles:250_000,bytes:64*mib)
+        XCTAssertThrowsError(try small.check(triangles:250_001,bytes:0))
+        XCTAssertThrowsError(try small.check(triangles:0,bytes:64*mib+1))
+        try large.check(triangles:1_000_000,bytes:256*mib)
+        XCTAssertThrowsError(try large.check(triangles:1_000_001,bytes:0))
+        XCTAssertThrowsError(try large.check(triangles:0,bytes:256*mib+1))
+    }
+
     @MainActor func testDerivedFamilyChangesAreOrderIndependentAndAtomic() async throws {
         let history = makeHistory()
         try await setParameters([parameter("depth","4 mm")],in:history)

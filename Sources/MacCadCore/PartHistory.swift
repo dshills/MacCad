@@ -560,7 +560,7 @@ public final class PartHistory {
         let request = UUID()
         configurationComparisonRequest = request
         var rows: [ConfigurationComparison.Row] = []
-        var budget = ConfigurationMeshBudget(live: base)
+        var budget = ConfigurationMeshBudget(live: base, single: selections.count == 1)
         for selection in selections {
             try checkConfigurationComparison(request: request, generation: preparing)
             do {

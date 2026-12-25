@@ -256,7 +256,7 @@ Choose **Apply Rules** to store up to 32 checks together in one undoable edit. R
 
 Parameter renames carry through to saved formulas. Newly added parameters keep their current values when a variant is recalled. After removing a captured parameter or locking it, recapture any affected configuration you want to reuse. A document can store up to 16 configurations.
 
-In [Monarch](../Examples/collections/lathe.md#204-monarch-toolroom-lathe), compare **32 mm stock** with **40 mm stock**. Both rows should show 567 bodies. MacCad shares unchanged display meshes across the live document and its previews. If rebuilt variants together add more than 250,000 display triangles or 64 MiB of mesh data, compare fewer variants at a time.
+In [Monarch](../Examples/collections/lathe.md#204-monarch-toolroom-lathe), compare **32 mm stock** with **40 mm stock**. Both rows should show 567 bodies. MacCad shares unchanged display meshes across the live document and its previews. Multi-row comparisons share a budget of 250,000 extra display triangles and 64 MiB of additional mesh data. For a large assembly such as Tempesta, select just one row and choose **Compare**. A single row can add up to 1,000,000 display triangles and 256 MiB.
 
 After each selected configuration compares successfully, choose **Export STL Archive…** to save a ZIP. Each variant includes a separate binary STL for every active solid, including hidden bodies, in its modeled position. The manifest records the variant formulas and native and STL measurements in millimeters. Export keeps the current design and comparison available. If a distant part loses too much coordinate precision in STL, move it closer to the origin and compare again, or use STEP for that geometry. Archives are limited to 64 MiB.
 
