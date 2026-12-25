@@ -80,11 +80,12 @@ Choose **Tool access** and **Blade 1 · swept foil**. Set **Surface** to **Entir
 
 - **Mint** points have a clear approach along at least one of ±X, ±Y or ±Z. The ranked list adds the orientation that reaches the most remaining samples. Each bar shows cumulative coverage. The axis points from cutter toward spindle.
 - **Amber** points need an inclined approach among those tested. Consider an indexed 3+2 setup for a patch with similar directions or five-axis finishing where they change continuously.
-- **Red** points have no clear approach among the candidates. Try a smaller tool or holder, adjust stickout or examine a single face with more samples.
+- **Violet** points need review. At least one approach has a small overlap that the mesh cannot resolve. MacCad excludes these points from coverage and setup suggestions.
+- **Red** points are obstructed on every tested approach. Try a smaller tool or holder, adjust stickout or examine a single face with more samples.
 
 Raise the tilt limit to **90°** and repeat. More of the blade now qualifies for indexed machining because the tool may approach at steeper angles to the surface normal. This limit describes a surface finish preference, independent of machine rotary travel.
 
-The study distributes 24–1,200 samples by triangle area on the displayed mesh. Each point tests straight retraction of a ball cutter, cylindrical shank and rounded holder using swept capsules. Where no cardinal axis works, it tries the normal and four inclined alternatives up to about 26.6° from the normal, respecting the tilt limit. Choosing one face retains the rest of that body as obstacles. The blocked area is an estimate. The cutter check allows up to 0.2 mm of overlap for display facets on curved surfaces. Small features can fall between samples. A rounded holder approximation can miss a square shoulder. Verify actual tool geometry, machine limits, workholding, stock, neighboring parts, surface finish and continuous toolpaths separately.
+The study distributes 24–1,200 samples by triangle area on the displayed mesh. Each point tests straight retraction of a ball cutter, cylindrical shank and rounded holder using swept capsules. Where no cardinal axis works, it tries the normal and four inclined alternatives up to about 26.6° from the normal, respecting the tilt limit. Choosing one face retains the rest of that body as obstacles. Blocked and uncertain areas are estimates. On cylindrical walls with a matching circular edge, MacCad checks tangency against the cylinder. Other overlaps within the estimated facet error (up to 0.2 mm) need review against the exact surfaces. Small features can fall between samples. A rounded holder approximation can miss a square shoulder. Verify actual tool geometry, machine limits, workholding, stock, neighboring parts, surface finish and continuous toolpaths separately.
 
 ## Repeat through MCP
 
@@ -121,4 +122,4 @@ Optional `datums` takes three IDs in A, B, C order. Use `farOffsetMM` for a seco
 }
 ```
 
-`indexedCoverage` and `tiltedCoverage` are fractions from 0 to 1. The latter includes indexed samples. Read `setups`, `blockedMM2` and `recommendation` for planning. With `detail`, each contact includes a world position, normal, face ordinal, mode and a candidate spindle direction where reachable. Map ordinals to the catalog's `faces` list for a closer study.
+`indexedCoverage` and `tiltedCoverage` are fractions from 0 to 1. The latter includes indexed samples. Read `setups`, `blockedMM2`, `uncertainMM2` and `recommendation` for planning. Contacts with mode `uncertain` have no suggested direction and count toward neither coverage nor blocked area. With `detail`, each contact includes a world position, normal, face ordinal, mode and a candidate spindle direction where reachable. Map ordinals to the catalog's `faces` list for a closer study.

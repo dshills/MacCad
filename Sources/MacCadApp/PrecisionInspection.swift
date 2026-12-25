@@ -352,8 +352,13 @@ struct CutterAccess: Equatable, Codable, Sendable {
         let contacts: [Contact]
         let setups: [Setup]
         let indexedCoverage, tiltedCoverage: Double
-        var blockedMM2: Double { surfaceMM2 * (1 - tiltedCoverage) }
+        private func area(_ mode: String) -> Double {
+            surfaceMM2 * Double(contacts.count { $0.mode == mode }) / Double(contacts.count)
+        }
+        var blockedMM2: Double { area("blocked") }
+        var uncertainMM2: Double { area("uncertain") }
         var recommendation: String {
+            if uncertainMM2 > 0 { return "Check violet regions against the exact surfaces. Mesh precision cannot establish cutter clearance there." }
             if indexedCoverage == 1 { return "Try indexed machining in the suggested order. Check fixture clearance before cutting." }
             if tiltedCoverage > indexedCoverage {
                 return tiltedCoverage == 1 ? "Consider 3+2 or five-axis finishing for inclined surfaces." :
@@ -417,27 +422,93 @@ struct CutterAccess: Equatable, Codable, Sendable {
         }
     }
 
-    /// Pass the contact facet's error to ignore overlaps within the display mesh tolerance.
-    private func clear(_ mesh: DisplayMesh, from: P, to: P, radius: Double, contactError: Double? = nil, budget: inout Int) throws -> Bool {
-        guard simd_length_squared(to-from) > 1e-16 else { return true }
+    // On a cylindrical wall the ball can touch the smooth surface while cutting
+    // through its polygonal chords. Match an analytic rim to the wall before
+    // correcting the contact. A similar radius on another axis is insufficient.
+    private struct Cylinder {
+        let rim: DisplayMesh.CircularEdge
+        let face: UInt32
+        let inward: Bool
+
+        func radial(_ point: P) -> P {
+            let offset = point - rim.center
+            return offset - rim.normal * simd_dot(offset, rim.normal)
+        }
+
+        func matches(_ triangle: Triangle) -> Bool {
+            for p in [triangle.a, triangle.b, triangle.c] {
+                if abs(simd_length(radial(p)) - rim.radius) > 1e-7 { return false }
+            }
+            return true
+        }
+
+        // A fitting ball starts inside every supporting half-space of a bore.
+        // It stays clear of this patch if it recedes from all its tangents.
+        // For an outside wall the contact tangent alone separates the ball.
+        func recedes(from triangle: Triangle, on mesh: DisplayMesh, ordinal: Int,
+                     along travel: P, radius: Double, budget: inout Int) -> Bool {
+            let key = mesh.faceKeys[ordinal]
+            if !inward { return key == face && matches(triangle) }
+            guard radius <= rim.radius,
+                  simd_dot(travel, radial(triangle.a)) <= 1e-10,
+                  simd_dot(travel, radial(triangle.b)) <= 1e-10,
+                  simd_dot(travel, radial(triangle.c)) <= 1e-10 else { return false }
+            if key == face { return matches(triangle) }
+            // An end face shares the bore's chord. Only correct the sliver
+            // between that chord and the arc for a verified, exterior cap.
+            guard mesh.planarFaceKeys.contains(key),
+                  abs(simd_dot(simd_normalize(triangle.areaVector),rim.normal)) > 1 - 1e-12 else { return false }
+            let vertices = [triangle.a, triangle.b, triangle.c]
+            let edge = vertices.filter { abs(simd_length(radial($0)) - rim.radius) < 1e-7 }
+            guard edge.count == 2, let outer = vertices.first(where: { !edge.contains($0) }) else { return false }
+            let mid = (edge[0]+edge[1])/2, axis = radial(mid)
+            guard simd_dot(outer-mid,axis) > 0 else { return false }
+            let planes = CutterAccess.bounds(from: mid, to: mid, radius: 1e-7)
+            var shared = false
+            mesh.pickIndex.triangles.forEach(overlapping:planes) { i in
+                guard !shared, budget > 0, mesh.faceKeys[i] == face else { return }
+                budget -= 1
+                let other = Triangle(mesh,i)
+                let wall = [other.a, other.b, other.c]
+                shared = edge.allSatisfy { p in wall.contains { simd_distance_squared(p,$0) < 1e-14 } }
+            }
+            return shared
+        }
+    }
+
+    private static func bounds(from: P, to: P, radius: Double) -> [SIMD4<Double>] {
         let rise = P(repeating:radius)
         let lo = simd_min(from,to) - rise, hi = simd_max(from,to) + rise
-        let planes = [SIMD4<Double>(1,0,0,-lo.x), SIMD4(-1,0,0,hi.x),
-                      SIMD4(0,1,0,-lo.y), SIMD4(0,-1,0,hi.y),
-                      SIMD4(0,0,1,-lo.z), SIMD4(0,0,-1,hi.z)]
-        var hit = false
+        return [SIMD4(1,0,0,-lo.x), SIMD4(-1,0,0,hi.x),
+                SIMD4(0,1,0,-lo.y), SIMD4(0,-1,0,hi.y),
+                SIMD4(0,0,1,-lo.z), SIMD4(0,0,-1,hi.z)]
+    }
+
+    private enum Clearance { case clear, uncertain, blocked }
+
+    private func clearance(_ mesh: DisplayMesh, from: P, to: P, radius: Double,
+                           contactError: Double? = nil, cylinder: Cylinder? = nil, budget: inout Int) throws -> Clearance {
+        guard simd_length_squared(to-from) > 1e-16 else { return .clear }
+        let planes = Self.bounds(from: from, to: to, radius: radius)
+        var result = Clearance.clear
         mesh.pickIndex.triangles.forEach(overlapping:planes) { ordinal in
-            guard !hit, budget > 0 else { return }
+            guard result != .blocked, budget > 0 else { return }
             budget -= 1
             let triangle = Triangle(mesh,ordinal)
-            hit = triangle.intersects(from,to,radius:radius)
-            if hit, let contactError {
+            guard triangle.intersects(from,to,radius:radius) else { return }
+            if let cylinder, cylinder.recedes(from: triangle, on: mesh, ordinal: ordinal,
+                                               along: to-from, radius: radius, budget: &budget) { return }
+            if let contactError {
                 let allowance = min(contactError + triangle.facetError(mesh,ordinal),radius / 2)
-                if allowance > 0 { hit = triangle.intersects(from,to,radius:radius-allowance) }
+                if allowance > 0, !triangle.intersects(from,to,radius:radius-allowance) {
+                    result = .uncertain
+                    return
+                }
             }
+            result = .blocked
         }
         guard budget > 0 else { throw MCPFailure("The cutter sweep reached its triangle budget. Choose one face or fewer samples.") }
-        return !hit
+        return result
     }
 
     func analyze(scene: SolidScene) async throws -> Analysis {
@@ -465,6 +536,8 @@ struct CutterAccess: Equatable, Codable, Sendable {
         let slopeLimit = min(tan(tilt),0.5)
         let exit = simd_length(scene.properties.maximum - scene.properties.minimum) + diameterMM + holderMM
         var contacts = [Contact]()
+        var cylinders = [UInt32: Cylinder]()
+        var checkedCylinders = Set<UInt32>()
         var covered = Array(repeating:Set<Int>(), count:axes.count)
         var cumulative = 0.0, index = 0, budget = 8_000_000
         for sample in 0..<samples {
@@ -485,24 +558,47 @@ struct CutterAccess: Equatable, Codable, Sendable {
             let t = Double(sample+1)
             let u = sqrt((t*0.754877666).truncatingRemainder(dividingBy:1))
             let v = (t*0.569840291).truncatingRemainder(dividingBy:1)
-            let point = triangle.a*(1-u) + triangle.b*(u*(1-v)) + triangle.c*(u*v)
+            var point = triangle.a*(1-u) + triangle.b*(u*(1-v)) + triangle.c*(u*v)
             let orientation = mesh.vertices[Int(mesh.indices[index*3])].normal
             var normal = simd_normalize(triangle.areaVector)
             if simd_dot(normal,P(orientation)) < 0 { normal = -normal }
             let contactError = triangle.facetError(mesh,index)
-            if contactError > 0 {
-                let na = P(orientation), nb = P(mesh.vertices[Int(mesh.indices[index*3+1])].normal)
-                let nc = P(mesh.vertices[Int(mesh.indices[index*3+2])].normal)
-                let blend: P = na*(1-u) + nb*(u*(1-v)) + nc*(u*v)
-                normal = simd_normalize(blend)
+            // Keep the sampled point and tangent on the same surface. Using
+            // a blended normal at a point on a flat facet creates a false hit.
+            let key = mesh.faceKeys[index]
+            if mesh.cylindricalFaceKeys.contains(key), checkedCylinders.insert(key).inserted {
+                for rim in mesh.circularEdges {
+                    let delta = triangle.a - rim.center
+                    let radial = delta - rim.normal * simd_dot(delta,rim.normal)
+                    guard abs(simd_length(radial) - rim.radius) <= 1e-7 else { continue }
+                    let alignment = simd_dot(simd_normalize(radial),P(orientation))
+                    guard abs(alignment) > 0.999999 else { continue }
+                    let candidate = Cylinder(rim: rim, face: key, inward: alignment < 0)
+                    guard candidate.matches(triangle) else { continue }
+                    cylinders[key] = candidate
+                    break
+                }
+            }
+            let cylinder = cylinders[key].flatMap { $0.matches(triangle) ? $0 : nil }
+            if let cylinder {
+                let radial = cylinder.radial(point), unit = simd_normalize(radial)
+                point += unit * cylinder.rim.radius - radial
+                normal = cylinder.inward ? -unit : unit
             }
             let center = point + normal * radius
+            var uncertain = false
             func accessible(_ direction: P) throws -> Bool {
                 // Holder capsule begins with its lower pole at the stickout plane.
                 let start = stickoutMM - radius + holderRadius
                 let end = center + direction * exit
-                guard try clear(mesh,from:center,to:end,radius:radius-1e-7,contactError:contactError,budget:&budget) else { return false }
-                return start >= exit ? true : try clear(mesh,from:center + direction*start,to:end,radius:holderRadius-1e-7,budget:&budget)
+                let cutter = try clearance(mesh,from:center,to:end,radius:radius-1e-7,
+                                           contactError:contactError,cylinder:cylinder,budget:&budget)
+                guard cutter != .blocked else { return false }
+                if start < exit, try clearance(mesh,from:center + direction*start,to:end,radius:holderRadius-1e-7,budget:&budget) == .blocked {
+                    return false
+                }
+                if cutter == .uncertain { uncertain = true; return false }
+                return true
             }
             var preferred: P?
             for (k,axis) in axes.enumerated() where simd_dot(axis,normal) >= minimumDot {
@@ -521,7 +617,8 @@ struct CutterAccess: Equatable, Codable, Sendable {
                     if try accessible(candidate) { preferred = candidate; mode = "tilted"; break }
                 }
             }
-            contacts.append(.init(positionMM:mesh.worldPoint(point),normal:normal,ordinal:mesh.faceKeys[index],direction:preferred,mode:mode))
+            if preferred == nil, uncertain { mode = "uncertain" }
+            contacts.append(.init(positionMM:mesh.worldPoint(point),normal:normal,ordinal:key,direction:preferred,mode:mode))
         }
         var uncovered = Set(contacts.indices), setups = [Setup]()
         while let best = covered.indices.max(by: { covered[$0].count < covered[$1].count }), !covered[best].isEmpty {

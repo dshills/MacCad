@@ -135,6 +135,16 @@ final class PrecisionInspectionTests: XCTestCase {
         let fits = try await tool.analyze(scene: scene)
         XCTAssertEqual(fits.indexedCoverage, 1)
         XCTAssertEqual(fits.tiltedCoverage, 1)
+        XCTAssertEqual(fits.uncertainMM2, 0)
+        // A small real gouge is within the mesh error band, but must never be
+        // turned into an indexed setup or suggested tool direction.
+        tool.diameterMM = 16.001
+        let marginal = try await tool.analyze(scene: scene)
+        XCTAssertEqual(marginal.tiltedCoverage, 0)
+        XCTAssertTrue(marginal.setups.isEmpty)
+        XCTAssertGreaterThan(marginal.uncertainMM2, 0)
+        XCTAssertEqual(marginal.uncertainMM2 + marginal.blockedMM2, marginal.surfaceMM2, accuracy: 1e-8)
+        XCTAssertTrue(marginal.contacts.allSatisfy { $0.direction == nil })
         tool.diameterMM = 20
         let large = try await tool.analyze(scene: scene)
         XCTAssertEqual(large.tiltedCoverage, 0)
@@ -164,6 +174,7 @@ final class PrecisionInspectionTests: XCTestCase {
         args["detail"] = true
         let access = try await api.call("maccad_cutter_access",args)
         XCTAssertGreaterThan(try XCTUnwrap(access.value["blockedMM2"] as? Double),0)
+        XCTAssertNotNil(access.value["uncertainMM2"] as? Double)
         XCTAssertEqual((access.value["contacts"] as? [MacCadMCP.Object])?.count,240)
         XCTAssertEqual(access.pngs.first?.prefix(4),Data([137,80,78,71]))
         XCTAssertEqual(doc.part.package.manifest.revision,revision)

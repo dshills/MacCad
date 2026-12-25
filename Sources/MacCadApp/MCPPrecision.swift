@@ -14,7 +14,7 @@ extension MacCadMCP {
         requiring: ["revision", "body"], readOnly: true)
 
     static let cutterAccessTool = tool("cutter_access", """
-        Screen ball-end cutter and holder access on one assembled body or selected face (ID from maccad_precision). Defaults Ø8 mm, 40 mm stickout, Ø24 mm holder, 240 area samples (24–1200). Limit axis tilt from each surface normal with maximumTiltDegrees (0–90, default 90). Estimate indexed and total coverage including tilted approaches, rank setups and flag obstructions. Detail adds contact positions and accessible tool axes in world coordinates. Image returns a PNG. Sampled mesh only, excluding stock, fixtures and neighbors. Does not verify toolpaths.
+        Screen ball-end cutter and holder access on one assembled body or selected face (ID from maccad_precision). Defaults Ø8 mm, 40 mm stickout, Ø24 mm holder, 240 area samples (24–1200). Limit axis tilt from each surface normal with maximumTiltDegrees (0–90, default 90). Estimate indexed and total coverage including tilted approaches, rank setups and flag obstructions. Uncertain contacts within mesh tolerance contribute to uncertainMM2 and never count as reachable. Detail adds contact positions and accessible tool axes in world coordinates. Image returns a PNG. Sampled mesh only, excluding stock, fixtures and neighbors. Does not verify toolpaths.
         """, ["revision": integer, "body": string, "face": string, "diameterMM": number, "stickoutMM": number,
               "holderMM": number, "maximumTiltDegrees": number, "samples": integer, "image": boolean, "detail": boolean],
         requiring: ["revision", "body"], readOnly: true)
@@ -32,7 +32,7 @@ extension MacCadMCP {
             t.holderMM = try args.optional("holderMM") ?? t.holderMM; t.maximumTiltDegrees = try args.optional("maximumTiltDegrees") ?? t.maximumTiltDegrees
             t.samples = try args.optional("samples") ?? t.samples; t.face = try args.optional("face")
             let r = try await t.analyze(scene: body.scene)
-            output.merge(["tool": try json(t), "surfaceMM2": r.surfaceMM2, "blockedMM2": r.blockedMM2,
+            output.merge(["tool": try json(t), "surfaceMM2": r.surfaceMM2, "blockedMM2": r.blockedMM2, "uncertainMM2": r.uncertainMM2,
                           "indexedCoverage": r.indexedCoverage, "tiltedCoverage": r.tiltedCoverage,
                           "setups": try json(r.setups), "recommendation": r.recommendation,
                           "scope": "Area sampled on one mesh. No machine limits, fixtures, stock, neighbors or toolpath verification."]) { _, v in v }

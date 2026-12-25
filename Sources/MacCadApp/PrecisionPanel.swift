@@ -16,6 +16,7 @@ struct PrecisionGraphic: View {
     private let muted = Color(red:0.65,green:0.76,blue:0.87)
     private let amber = Color(red:1,green:0.76,blue:0.33)
     private let coral = Color(red:1,green:0.41,blue:0.43)
+    private let violet = Color(red:0.78,green:0.65,blue:1)
 
     var body: some View {
         Canvas { c, size in
@@ -106,13 +107,14 @@ struct PrecisionGraphic: View {
             let scale = min(432/max(extent.x,1e-10),290/max(extent.y,1e-10))
             for (point,mode) in points {
                 let p = (point-center)*scale
-                let color = mode == "indexed" ? mint : mode == "tilted" ? amber : coral
+                let color = mode == "indexed" ? mint : mode == "tilted" ? amber : mode == "uncertain" ? violet : coral
                 let opacity = 0.67+0.33*(point.z-lo.z)/max(extent.z,1e-10)
                 c.fill(circle(245+p.x,220+p.y,points.count > 500 ? 3.2 : 4.6),with:.color(color.opacity(opacity)))
             }
-            label("●  Indexed",54,388,16,mint)
-            label("●  Tilt required",180,388,16,amber)
-            label("●  Blocked",351,388,16,coral)
+            label("● Indexed",24,388,15,mint)
+            label("● Tilt required",126,388,15,amber)
+            label("● Blocked",260,388,15,coral)
+            label("● Uncertain",366,388,15,violet)
             label("INDEXED ORDER   /   AREA",510,95,15,muted)
             for (i,setup) in r.setups.enumerated() {
                 let d = setup.direction
@@ -125,8 +127,9 @@ struct PrecisionGraphic: View {
             }
             label("Ball Ø\(mm(r.tool.diameterMM))  ·  Reach \(mm(r.tool.stickoutMM)) mm",510,345,16)
             label("Holder Ø\(mm(r.tool.holderMM))  ·  Mesh estimate",510,373,15,muted)
+            label("Surface  \(mm(r.surfaceMM2)) mm²",510,397,15,muted)
             metrics = [("INDEXED",percent(r.indexedCoverage)),("WITH TILT",percent(r.tiltedCoverage)),
-                       ("BLOCKED   mm²",mm(r.blockedMM2)),("SURFACE   mm²",mm(r.surfaceMM2))]
+                       ("BLOCKED   mm²",mm(r.blockedMM2)),("UNCERTAIN   mm²",mm(r.uncertainMM2))]
         }
         for (i,pair) in metrics.enumerated() {
             let x = 24+Double(i)*192
