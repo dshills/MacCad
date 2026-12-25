@@ -393,9 +393,9 @@ private struct StockTurntable: View {
             }
             .accessibilityLabel("Part preview")
             .accessibilityAdjustableAction { direction in offset.x += direction == .increment ? 0.3 : -0.3 }
-            .task(id:FrameKey(angle:angle,size:proxy.size)) {
+            .task(id:FrameKey(angle:angle,size:proxy.size, evaluation:part.evaluationID)) {
                 do {
-                    let size = CGSize(width:max(32,min(2048,proxy.size.width * 2)),height:472)
+                    let size = CGSize(width:max(32,min(2048,proxy.size.width * 2)),height:max(32,min(2048,proxy.size.height * 2)))
                     if renderer == nil { renderer = try ViewportRenderer() }
                     let result = try await capture(size,angle:angle)
                     try Task.checkCancellation()
@@ -408,7 +408,7 @@ private struct StockTurntable: View {
         }
     }
 
-    private struct FrameKey: Equatable { let angle: SIMD2<Float>; let size: CGSize }
+    private struct FrameKey: Equatable { let angle: SIMD2<Float>; let size: CGSize; let evaluation: UUID }
 
     private func movement(_ value: DragGesture.Value) -> SIMD2<Float> {
         SIMD2(Float(value.translation.width),Float(value.translation.height)) * 0.012
@@ -426,7 +426,9 @@ private struct StockTurntable: View {
         }
         var camera = Camera()
         camera.fit(minimum:minimum,maximum:maximum)
-        camera.orbit(horizontal:angle.x,vertical:angle.y)
+        // Drag and accessibility offsets are radians, whereas Camera.orbit takes pixels.
+        camera.angles.x -= angle.x
+        camera.angles.y = min(.pi / 2, max(-.pi / 2, camera.angles.y + angle.y))
         let snapshot = ViewportPNG.Snapshot(bodies:inputs, camera:camera, viewportSize:size, studio:StudioSettings.Preset.gallery.settings)
         return try await ViewportPNG.image(snapshot,resolution:.viewport,renderer:renderer)
     }
