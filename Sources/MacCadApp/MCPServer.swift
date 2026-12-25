@@ -168,7 +168,15 @@ final class MCPServer {
     var requestSnapshot: (() -> [Object])?
     private var notifying = false
     private var changed = false
-    private var calls: [AnyHashable: Task<Void, Never>] = [:]
+    // One cancellation handle per tool, even when several share a response frame.
+    @MainActor private final class Call {
+        let id: AnyHashable
+        var cancelled = false
+        var running: Task<Data?, Never>?
+        init(_ id: AnyHashable) { self.id = id }
+        func cancel() { cancelled = true; running?.cancel() }
+    }
+    private var calls: [AnyHashable: Call] = [:]
     private var disconnected = false
 
     func requestsChanged() {
@@ -211,6 +219,38 @@ final class MCPServer {
         }
     }
 
+    private func requestID(_ value: Any?) -> AnyHashable? {
+        if let string = value as? String { return string }
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number
+    }
+
+    private func cancel(_ request: Object) {
+        guard request["jsonrpc"] as? String == "2.0", request["id"] == nil,
+              request["method"] as? String == "notifications/cancelled",
+              let id = requestID((request["params"] as? Object)?["requestId"]) else { return }
+        calls[id]?.cancel()
+    }
+
+    /// Register before waiting for earlier frames or earlier members of a batch.
+    private func register(_ message: Any?) -> [Int: Call] {
+        guard let message else { return [:] }
+        let items = message as? [Any] ?? [message]
+        var pending = [Int: Call]()
+        for (index, item) in items.enumerated() {
+            guard let request = item as? Object, request["jsonrpc"] as? String == "2.0",
+                  request["method"] as? String == "tools/call",
+                  let id = requestID(request["id"]) else { continue }
+            let call = Call(id)
+            calls[id] = call
+            pending[index] = call
+        }
+        if acceptsBatches, message is [Any] {
+            for case let item as Object in items { cancel(item) }
+        }
+        return pending
+    }
+
     /// Requests run one at a time in arrival order. Only ping and cancellation
     /// are handled while a tool call is still running.
     func serve(_ lines: AsyncStream<Data?>, write: @escaping @MainActor @Sendable (Data) async -> Bool) async {
@@ -223,22 +263,23 @@ final class MCPServer {
                 if let response = await answer(message), !(await write(response)) { disconnected = true }
                 continue
             }
-            if id == nil, method == "notifications/cancelled" {
-                if let target = (request?["params"] as? Object)?["requestId"] as? AnyHashable { calls[target]?.cancel() }
+            if let request, id == nil, method == "notifications/cancelled" {
+                cancel(request)
                 continue
             }
-            let key = method == "tools/call" ? (id as? AnyHashable) : nil
+            let pending = register(message)
             let previous = last
             let task = Task {
                 _ = await previous?.value
-                defer { if let key { calls[key] = nil } }
+                defer {
+                    for call in pending.values where calls[call.id] === call { calls[call.id] = nil }
+                }
                 guard !disconnected, !Task.isCancelled else { return }
                 var response = refusal
-                if let message { response = await reply(to: message) }
+                if let message { response = await reply(to: message, pending: pending) }
                 guard !Task.isCancelled, let response else { return }
                 if !(await write(response)) { disconnected = true }
             }
-            if let key { calls[key] = task }
             last = task
         }
         _ = await last?.value
@@ -291,17 +332,31 @@ final class MCPServer {
     }
 
     // MCP 2025-03-26 requires servers to accept batches. Other versions do not have them.
-    private func reply(to message: Any) async -> Data? {
-        guard acceptsBatches, let batch = message as? [Any], !batch.isEmpty else { return await answer(message) }
+    private func reply(to message: Any, pending: [Int: Call] = [:]) async -> Data? {
+        guard let batch = message as? [Any] else { return await answer(message, call: pending[0]) }
+        guard acceptsBatches, !batch.isEmpty else { return await answer(message) }
         var frame = Data()
-        for item in batch {
-            guard let response = await answer(item) else { continue }
+        for (index, item) in batch.enumerated() {
+            guard let response = await answer(item, call: pending[index]) else { continue }
             frame.append(frame.isEmpty ? 0x5B : 0x2C)
             frame.append(response)
         }
         guard !frame.isEmpty else { return nil }
         frame.append(0x5D)
         return frame
+    }
+
+    private func answer(_ item: Any, call: Call?) async -> Data? {
+        guard let call else { return await answer(item) }
+        guard !call.cancelled else { return nil }
+        let task = Task { @MainActor () -> Data? in
+            guard !Task.isCancelled else { return nil }
+            return await answer(item)
+        }
+        call.running = task
+        let response = await task.value
+        call.running = nil
+        return call.cancelled ? nil : response
     }
 
     private func answer(_ raw: Any) async -> Data? {
@@ -313,7 +368,7 @@ final class MCPServer {
             if method == "notifications/initialized", phase == .initializing { phase = .ready }
             return nil
         }
-        guard id is String || (id as? NSNumber).map({ CFGetTypeID($0) != CFBooleanGetTypeID() }) == true else {
+        guard requestID(id) != nil else {
             return failure(-32600, "Expected a string or numeric request ID.", id: NSNull())
         }
         let params = request["params"] as? Object ?? [:]

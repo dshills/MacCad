@@ -75,6 +75,38 @@ extension CollaborationTransportTests {
         XCTAssertEqual(replies.events, ["0", "ping", "2"])
     }
 
+    @MainActor func testBatchCancellationSkipsQueuedEditAndPreservesSiblingReplies() async throws {
+        let (lines, input) = AsyncStream.makeStream(of: Data?.self)
+        let calls = Log(), replies = Log()
+        let server = MCPServer(tools: [.init("wait", "Wait"), .init("edit", "Mutate"), .init("read", "Read")]) { name, _ in
+            calls.events.append(name)
+            if name == "wait" {
+                input.yield(Data(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"queued"}}"#.utf8))
+                input.yield(Data(#"[{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}]"#.utf8))
+                input.finish()
+                do { try await Task.sleep(for: .seconds(3)) }
+                catch { calls.events.append("cancelled"); throw error }
+            }
+            return MCPServer.ToolResult(value: [:], pngs: [])
+        }
+        _ = await server.respond(to: Data(#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#.utf8))
+        _ = await server.respond(to: Data(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.utf8))
+        input.yield(Data(#"""
+        [{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"wait"}},
+         {"jsonrpc":"2.0","id":"queued","method":"tools/call","params":{"name":"edit"}},
+         {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"read"}}]
+        """#.utf8))
+        await server.serve(lines) { message in
+            guard let items = try? JSONSerialization.jsonObject(with: message) as? [MCPServer.Object] else {
+                XCTFail("Expected a batch response"); return false
+            }
+            for item in items { replies.events.append(String(describing: item["id"] ?? "missing")) }
+            return true
+        }
+        XCTAssertEqual(calls.events, ["wait", "cancelled", "read"])
+        XCTAssertEqual(replies.events, ["3"])
+    }
+
     @MainActor func testBatchesAreAnsweredOnlyForTheVersionThatDefinesThem() async throws {
         for version in ["2025-03-26", "2025-11-25"] {
             let server = MCPServer(tools: []) { _, _ in throw MCPFailure("Unexpected tool call") }
