@@ -61,7 +61,7 @@ struct SurfaceQuiltControls: View {
                     Text(strength,format:.percent.precision(.fractionLength(0))).monospacedDigit()
                 }
                 Text("Smooth relaxes interior poles and holds the rim.").font(.caption)
-                SurfaceFairControls(design: $item.design, message: $message, task: $task)
+                SurfaceFairControls(design: $item.design, message: $message, task: $task, driven: item.driven)
                 Divider()
                 Picker("Rebuild",selection:$boundary) {
                     Text("Through points").tag(false)
@@ -120,12 +120,16 @@ private struct SurfaceFairControls: View {
     @Binding var design: SurfaceDesign
     @Binding var message: String
     @Binding var task: Task<Void, Never>?
+    let driven: [ModelInputError.Field]
     @State private var options = SurfaceDesign.Fairing()
     @State private var comparison: (before: SurfaceDesign, result: SurfaceDesign.FairingResult)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Label("Curvature fairing", systemImage: "waveform.path").font(.headline)
+            if !driven.isEmpty {
+                Label("Shape Study coordinates stay fixed.", systemImage: "lock").font(.caption)
+            }
             Picker("Hold rim", selection: $options.hold) {
                 Text("Position · G0").tag(SurfaceDesign.Continuity.G0)
                 Text("Tangent · G1").tag(SurfaceDesign.Continuity.G1)
@@ -178,7 +182,7 @@ private struct SurfaceFairControls: View {
         task = Task {
             defer { task = nil }
             do {
-                let result = try await before.fairingPreview(settings)
+                let result = try await before.fairingPreview(settings, driven: driven)
                 guard !Task.isCancelled, design == before else { return }
                 guard result.report.movedPoles > 0 else {
                     message = "No lower curvature variation found within this hold and travel limit."

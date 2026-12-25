@@ -1465,7 +1465,7 @@ extension SurfaceDesign {
     /// Only the original support poles move. With positive unchanged weights,
     /// every displacement at fixed UV is a convex combination of pole moves.
     /// This bounds the entire front surface, not its normal-offset underside.
-    public func faired(_ settings: Fairing) throws -> FairingResult {
+    public func faired(_ settings: Fairing, driven: [ModelInputError.Field] = []) throws -> FairingResult {
         let net = try requireCage()
         guard sew == nil, region == nil, trimU == [0,1], trimV == [0,1] else {
             throw SketchError.invalid("Fair an untrimmed NURBS surface before trimming or sewing its rims.")
@@ -1485,7 +1485,22 @@ extension SurfaceDesign {
         guard u0 < u1, v0 < v1 else {
             throw SketchError.invalid("No free poles. Insert a knot or reduce the rim hold. Linked edges keep their requested continuity.")
         }
-        let locked = net.poles.indices.map { !((u0..<u1).contains($0/net.rows) && (v0..<v1).contains($0%net.rows)) }
+        // A Shape Study can drive a single coordinate without locking the
+        // other two. Exclude those components before normalizing the step.
+        var movable = Array(repeating: Point(repeating: 1), count: net.poles.count)
+        for field in driven {
+            guard case .stationCoordinate(let station,let axis) = field else { continue }
+            guard (1...net.poles.count).contains(station), (0...2).contains(axis) else {
+                throw SketchError.invalid("Restore the driven cage or detach its dimension links in Shape Study.")
+            }
+            movable[station-1][axis] = 0
+        }
+        let locked = net.poles.indices.map {
+            movable[$0] == .zero || !(u0..<u1).contains($0/net.rows) || !(v0..<v1).contains($0%net.rows)
+        }
+        guard locked.contains(false) else {
+            throw SketchError.invalid("Shape Study drives every free pole. Detach one dimension before fairing.")
+        }
         let us = FairStation.stations(net.knots(alongU:true), degree:net.degreeU)
         let vs = FairStation.stations(net.knots(alongU:false), degree:net.degreeV)
         let uv = vs.flatMap { v in us.map { u in SIMD2(u.t,v.t) } }
@@ -1500,7 +1515,8 @@ extension SurfaceDesign {
         var best = self, poles = net.poles, step = limit, passes = 0
         for _ in 0..<settings.iterations where bend.rms > 1e-12 {
             try Task.checkCancellation()
-            let g = bend.gradient(samples,basis,count:poles.count)
+            var g = bend.gradient(samples,basis,count:poles.count)
+            for i in g.indices { g[i] *= movable[i] }
             let longest = g.reduce(0.0) { max($0,simd_length($1)) }
             guard longest > 0 && longest.isFinite else { break }
             var accepted = false
@@ -1539,8 +1555,8 @@ extension SurfaceDesign {
         return FairingResult(design:best, report:report)
     }
 
-    public func fairingPreview(_ settings: Fairing) async throws -> FairingResult {
-        let worker = Task.detached(priority:.userInitiated) { try faired(settings) }
+    public func fairingPreview(_ settings: Fairing, driven: [ModelInputError.Field] = []) async throws -> FairingResult {
+        let worker = Task.detached(priority:.userInitiated) { try faired(settings, driven:driven) }
         return try await withTaskCancellationHandler(operation:{ try await worker.value },onCancel:{ worker.cancel() })
     }
 }

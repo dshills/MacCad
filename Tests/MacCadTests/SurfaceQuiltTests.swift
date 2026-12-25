@@ -22,6 +22,13 @@ final class SurfaceQuiltTests: XCTestCase {
         let report = trial.report
         XCTAssertEqual(report.lockedPoles, 48)
         XCTAssertEqual(report.movedPoles, 1)
+        let drives: [ModelInputError.Field] = [.stationCoordinate(25,0), .stationCoordinate(25,1)]
+        let heightOnly = try crown.faired(.init(hold:.G2), driven:drives)
+        let center = try XCTUnwrap(heightOnly.design.cage).poles[24]
+        XCTAssertEqual(center.x, poles[24].x)
+        XCTAssertEqual(center.y, poles[24].y)
+        XCTAssertLessThan(center.z, poles[24].z)
+        XCTAssertThrowsError(try crown.faired(.init(hold:.G2), driven:drives + [.stationCoordinate(25,2)]))
         XCTAssertLessThan(report.afterRMSPerMM, report.beforeRMSPerMM)
         XCTAssertGreaterThan(report.sampledDeviationMM, 0)
         XCTAssertLessThanOrEqual(report.maxPoleMoveMM, 0.8 + 1e-9)

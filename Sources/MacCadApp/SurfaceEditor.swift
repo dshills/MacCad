@@ -9,11 +9,12 @@ struct SurfaceEdit: Identifiable {
     var design: SurfaceDesign
     var editing = false
     var mutual: (id:CADID,design:SurfaceDesign)?
+    var driven: [ModelInputError.Field] = []
 
     static func existing(_ id: CADID, in part: PartEvaluation) -> Self? {
         guard let feature = part.package.manifest.features.first(where: { $0.id == id && $0.enabled }),
               case .spatial(.surface(let design)) = feature.parameters else { return nil }
-        return Self(id: id, design: design, editing: true)
+        return Self(id: id, design: design, editing: true, driven: feature.expressions.map(\.field))
     }
 }
 
@@ -164,7 +165,8 @@ extension MacCadMCP {
             detaches all links. smooth (0–1) relaxes interior poles. Alternatively fair an untrimmed
             NURBS cage to reduce sampled normal curvature changes along U, V or both. Set fair.hold
             to G0/G1/G2 for 1/2/3 fixed bands at every rim, iterations 1–32 and maxDeviationMM
-            0.001–1000 to bound motion of each pole and the front skin. Existing stronger links hold.
+            0.001–1000 to bound motion of each pole and the front skin. Existing stronger links
+            and Shape Study parameter-driven coordinates hold.
             The fairing report includes beforeRMSPerMM, afterRMSPerMM, sampledDeviationMM,
             maxPoleMoveMM and movedPoles. Preview before applying. With trimBy and keepUV, add
             linkTrim:true for an upstream live cutter or otherKeepUV for a simultaneous snapshot
@@ -369,7 +371,10 @@ extension MacCadMCP {
         if brush != nil && !edit.design.matches.isEmpty { edit.design = try edit.design.resolvingSurfaces(other) }
         var fairing: SurfaceDesign.FairingReport?
         if let fair {
-            let result = try await edit.design.fairingPreview(fair)
+            if !edit.driven.isEmpty && (design != nil || pole != nil || knot != nil || extend != nil) {
+                throw MCPFailure("Finish edits to the parameter-driven cage before fairing it.")
+            }
+            let result = try await edit.design.fairingPreview(fair, driven: edit.driven)
             try requireRevision(args, in:doc)
             edit.design = result.design
             fairing = result.report

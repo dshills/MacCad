@@ -34,6 +34,8 @@ Look along the motorcycle tank in **Zebra**. A sudden change in stripe spacing c
 
 The limit caps each pole's **total** travel from the start of one fairing operation. With knots and positive weights unchanged, the same bound holds at every fixed UV position on the front skin. The displayed sampled deviation can be smaller. Check the offset wall separately because its normal can rotate. Every new **Fair cage** operation starts from the current draft.
 
+Fairing keeps coordinates driven by Shape Study fixed. For example, a width parameter can hold X while fairing adjusts the other two coordinates. Complete any separate pole or knot edits on a linked design first.
+
 ## Link a rim or trim two faces
 
 Choose **Other face**. **From** selects the current rim and **To** selects the rim of the earlier feature. Reverse the second rim if the endpoints pair backward. Choose **G0** for position, **G1** for tangent or **G2** for curvature, then **Match & link**. Preview and apply. The next rebuild resolves the current rim from the source. Repeat for up to four distinct driven edges. Linking the same edge again replaces its source. Use **Detach** beside one edge to free only that rim.
