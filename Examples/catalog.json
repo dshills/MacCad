@@ -9964,17 +9964,20 @@
         "fairing"
       ],
       "exercise": "Open Compound Motion and pause. Set the drive angle to 90° to compress the fork 48 mm. Set Pitch to −22° and Steer to 3° to bank into a turn.",
-      "bodyCount": 1152,
-      "featureCount": 2222,
+      "bodyCount": 1507,
+      "featureCount": 2704,
       "linkedIDs": [],
       "collection": "transport",
       "image": "screenshots/366-tempesta.png",
       "thumbnail": "thumbnails/366.jpg",
       "media": [
+        "screenshots/366-nightfall.webp",
+        "screenshots/366-profile.webp",
         "screenshots/366-apex.webp",
         "screenshots/366-bodywork.webp",
         "screenshots/366-service.webp",
         "screenshots/366-belt.webp",
+        "screenshots/366-cockpit.webp",
         "screenshots/366-crown.webp",
         "screenshots/366-caliper.webp"
       ],

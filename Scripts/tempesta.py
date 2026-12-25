@@ -19,8 +19,14 @@ FRONT, REAR = (720,0,305), (-720,0,325)
 PIVOT = (-114,0,443)
 RAKE = (-sin(radians(24)),0,cos(radians(24)))
 UPPER = add(add(FRONT,RAKE,710),X,-38)
-RED, CF, TIRE = "rossoMetallic","carbonTwill","slickRubber"
-MG, TI, MILLED = "forgedMagnesium","brushedTitanium","milledAluminum"
+RED = dict(hex="#E41022",metallic=.46,roughness=.255,texture="metallicFlake")
+CF, TIRE = "carbonTwill", "slickRubber"
+GRAPHITE = dict(hex="#32333A",metallic=.77,roughness=.34,texture="anodized")
+RIM = dict(hex="#A68453",metallic=.80,roughness=.32,texture="anodized")
+ALLOY = dict(hex="#999C9E",metallic=.78,roughness=.355)
+IVORY = dict(hex="#FCF9EE",metallic=.21,roughness=.28)
+SCARLET = dict(hex="#FF3027",metallic=.24,roughness=.26)
+MG, TI, MILLED = GRAPHITE,"brushedTitanium","milledAluminum"
 GOLD = dict(hex="#EBA637",metallic=.84,roughness=.23,texture="anodized")
 ICE = dict(hex="#CCF7FF",metallic=.13,roughness=.12)
 INK = dict(hex="#090C11",metallic=.31,roughness=.29)
@@ -96,6 +102,26 @@ class Tempesta(Nautilus):
         self.features[-1].update(inputs=[dict(kind="body",role="target",bodyId=body,featureId=turn)],
                                  outputs=[dict(bodyId=body,disposition="update",provenanceKey="target/"+body)])
 
+    def compound_mark(self,c,front,s):
+        # Project the race-compound mark onto the same elliptical section as
+        # the revolved slick. The molded artwork rotates with the wheel.
+        h,w = (70,60) if front else (90,100)
+        def mark(name,angle,lo,hi,inner,outer,paint):
+            def point(u,r):
+                y = w*(1-((r-235)/h)**2)**.5
+                return polar(c,r,angle+s*(u-.22*(r-246))/247,s*(y+1.25))
+            self.skin(name,[[point(lo+(hi-lo)*i/5,r) for r in [inner,(inner+outer)/2,outer]]
+                            for i in range(6)],paint,.48)
+        for angle in (radians(3),radians(183)):
+            for a,b,i,j in [(-17,-2,253,257),(-17,-2,244,248),(-17,-2,235,239),
+                            (-17,-13,247,254),(-6,-2,238,245),(6,11,235,257),(2,7,252,256)]:
+                mark("S1",angle,a,b,i,j,IVORY)
+            for k in range(3):
+                a = -30-8*k
+                mark("Compound index",angle,a,a+5,235,257,SCARLET if not k else IVORY)
+            mark("Mold line",angle,18,96,246,249,SCARLET)
+            mark("Mold line",angle,-106,-57,246,249,IVORY)
+
     def wheel(self,front,parent):
         c = FRONT if front else REAR
         side = "Front" if front else "Rear"
@@ -106,21 +132,30 @@ class Tempesta(Nautilus):
         self.tyre(side+" slick",c,not front)
         def rim(n,a,b,r,t,finish):
             self.ring(side+" "+n,a,b,r,finish,t,Y,c)
-        rim("rim well",-w,w,215,203,MG)
-        rim("carrier",-57,57,50,22,MG)
+        rim("rim well",-w,w,215,203,RIM)
+        rim("carrier",-57,57,50,22,RIM)
         for s in (-1,1):
-            rim("rolled lip",s*(w-6),s*(w+4),224,204,MG)
-            rim("pinstripe",s*(w+4),s*(w+5),219,214,RED)
-            rim("bead",s*(w+4),s*(w+5),211,209,TI)
+            self.compound_mark(c,front,s)
+            rim("rolled lip",s*(w-6),s*(w+4),224,204,RIM)
+            rim("pinstripe",s*(w+4),s*(w+5),222,218,INK)
+            rim("bead",s*(w+4),s*(w+5),216,214,GOLD)
             rim("bearing",s*57,s*60,36,21,steel)
             rim("seal",s*60,s*61,31,21,black)
-        for a in angles(5,.14):
+            # Turned sealing ribs on the rubber, with a machined outer rim.
+            rim("rim edge",s*(w+4),s*(w+5),224,222,ALLOY)
+            for r in (229,234):
+                rim("sidewall rib",s*(w+1),s*(w+6),r,r-2,TIRE)
+        for a in angles(7,.14):
             def fan(label,coords,d):
                 pts = [polar(c,r,a+b) for r,b in coords]
-                self.plate(side+" "+label,[(x,z) for x,y,z in pts],-d,d,MG)
-            fan("forged root",[(42,-.36),(42,.43),(119,.25),(130,.05),(110,-.01)],17)
-            fan("trailing spoke",[(92,.02),(117,.13),(210,-.07),(210,-.16),(149,-.02)],12)
-            fan("leading spoke",[(91,.15),(99,.31),(210,.57),(210,.45),(141,.24)],12)
+                self.plate(side+" "+label,[(x,z) for x,y,z in pts], -d,d,RIM)
+            fan("forged root",[(41,-.29),(40,.32),(71,.26),(112,.23),(123,.10),(90,.03)],19)
+            fan("trailing spoke",[(87,.035),(115,.174),(160,.045),(208,-.026),(208,-.12),(150,-.002)],12)
+            fan("leading spoke",[(91,.13),(96,.25),(149,.315),(208,.45),(208,.342),(146,.24)],12)
+            for s in (-1,1):
+                self.tube("Spoke fillet",polar(c,58,a+.06,17*s),polar(c,118,a+.15,12*s),9,RIM)
+        self.tube("Valve stem",polar(c,206,-.15),polar(c,186,-.15,-24),9,black)
+        self.tube("Valve cap",polar(c,186,-.15,-24),polar(c,182,-.15,-29),11,RED)
         for s in ([-1,1] if front else [-1]):
             self.rotor(side,c,s,front)
         if not front:
@@ -139,7 +174,7 @@ class Tempesta(Nautilus):
         face = s*y
         # Through-drilled rings and separate bobbins rotate with the wheel.
         target = len(self.bodies)
-        self.ring(side+" floating disc",face-3,face+3,r,steel,inner,Y,c)
+        self.ring(side+" floating disc",face-3,face+3,r,ALLOY,inner,Y,c)
         for a in angles(18 if front else 12):
             for k in range(3):
                 p = polar(c,r-7-k*11,a+.045*k,face)
@@ -149,7 +184,7 @@ class Tempesta(Nautilus):
         self.ring("Disc spider",face-3,face+3,inner,MG,inner-18,Y,c)
         self.ring("Carrier flange",s*60,face+3*s,57,black,30,Y,c)
         for a in angles(10 if front else 8):
-            self.tube("Spider arm",polar(c,49,a,face),polar(c,inner-11,a+.20,face),13,MG)
+            self.tube("Spider arm",polar(c,49,a,face),polar(c,inner-11,a+.20,face),16,GRAPHITE)
             p = polar(c,inner-4,a+.2,face)
             self.ring("Drive bobbin",-5,5,9,GOLD,4,Y,p)
             self.socket("Hub bolt",polar(c,45,a,face+s*3),s,5,TI)
@@ -189,6 +224,11 @@ class Tempesta(Nautilus):
             for t in (0,.045,.33,.38,.74,.79,.96):
                 self.tube("Grip rib",add(bar,(-60,s*132,6),t),add(bar,(-60,s*132,6),t+.03),36,INK)
             self.tube("Bar end",end,add(end,(-8,14*s,-2)),36,MG)
+            self.tube("Bar end ring",add(end,(-8,14*s,-2)),add(end,(-10,18*s,-2)),36,RED)
+            self.tube("Bar bobbin",add(end,(-10,18*s,-2)),add(end,(-13,25*s,-2)),31,black)
+            self.loft("Lever guard",[add(end,v) for v in [(-10,19*s,-2),(42,36*s,-4),
+                       (91,34*s,-10),(116,13*s,-9),(133,-42*s,-8)]],14,GRAPHITE)
+            self.tube("Guard end",add(end,(133,-42*s,-8)),add(end,(137,-54*s,-8)),15,RED)
             self.tube("Master cylinder",add(bar,(-21,0,0)),add(bar,(43,0,0)),39,black)
             self.loft("Adjustable lever",[add(bar,v) for v in [(34,0,0),(62,s*26,3),(36,s*84,-8),
                                                             (8,s*144,-22),(14,s*153,-23)]],14,TI)
@@ -196,6 +236,8 @@ class Tempesta(Nautilus):
             self.section("Fork sliders",X,196,self.fork)
             for a,b,r,f in [(-13,105,28,MG),(95,108,30,black),(107,388,21,chrome),(110,121,23,steel)]:
                 self.tube("Stanchion",leg(s,a),leg(s,b),2*r,f)
+            self.ring("Axle counterbore",s*138,s*142,32,ALLOY,20,Y,FRONT)
+            self.ring("Axle collar",s*142,s*144,27,black,20,Y,FRONT)
             self.ring("Axle clamp",s*91,s*139,35,MG,20,Y,FRONT)
             self.socket("Axle nut",leg(s,0,29*s),s,20,TI)
             # Radial calipers straddle the swept band, tangential to the disc.
@@ -210,9 +252,20 @@ class Tempesta(Nautilus):
             for t,q in [(20,(560,s*104,347)),(93,(602,s*104,435))]:
                 self.tube("Radial mount",leg(s,t),q,29,MG)
                 self.socket("Caliper fixing",q,s,10)
+            self.flank(s,"Fender skirt",[((652,80,585),(608,90,541)),((731,80,603),(620,96,478)),
+                       ((867,80,574),(717,98,497)),((917,80,535),(854,90,509)),
+                       ((976,80,444),(946,83,449))],RED,6)
+            self.stripe(s,"Fender reveal",.08,.96,(.40,.97),(.48,.87),CF,5)
+            self.stripe(s,"Fender point",.16,.81,(.38,.63),(.38,.46),IVORY,6)
+            self.socket("Fender bolt",(675,94*s,558),s,6,GRAPHITE)
+            self.flank(s,"Fork guard",[((641,117,506),(588,127,502)),((681,128,462),(615,145,464)),
+                       ((699,138,374),(669,151,344)),((731,128,314),(680,147,325))],CF,7)
+            self.socket("Slider mount",leg(s,64,37*s),s,6,ALLOY)
+            self.socket("Slider anchor",leg(s,123,32*s),s,6,ALLOY)
+            self.stripe(s,"Guard stripe",.14,.92,(.79,.85),(.82,.88),IVORY)
             self.tube("Mudguard stay",leg(s,97),(575,80*s,598),24,CF,profile="rectangle",height=9,up=X)
         self.ring("Front spindle",-139,139,20,steel,13,Y,FRONT)
-        for i,(a,b) in enumerate([(26,87),(87,164)]):
+        for i,(a,b) in enumerate([(26,104),(104,164)]):
             rows = []
             for j in range(7):
                 angle = radians(a+(b-a)*j/6)
@@ -226,18 +279,30 @@ class Tempesta(Nautilus):
         for s in (-1,1):
             y = -142 if s < 0 else 169
             self.plate("Box swingarm",[(-773,309),(-745,361),(-590,398),(-408,500),(-300,520),
-                      (-124,499),(-87,412),(-220,359),(-493,329),(-740,288)],y-20,y+20,TI)
+                      (-124,499),(-87,412),(-220,359),(-493,329),(-740,288)],y-20,y+20,ALLOY)
             face = y+s*20
             self.plate("Swingarm relief",[(-680,332),(-554,375),(-387,469),(-283,489),(-164,465),
-                      (-245,399),(-495,355)],face,face+2*s,MG)
+                      (-245,399),(-495,355)],face,face+2*s,GRAPHITE)
             self.plate("Forging rib",[(-658,333),(-446,375),(-259,410),(-171,475),(-243,386),
-                       (-468,355)],face+s*2,face+s*5,TI)
+                       (-468,355)],face+s*2,face+s*5,ALLOY)
+            rail = [(-744,350),(-565,389),(-433,469),(-319,504),(-136,483)]
+            self.flank(s,"Arm crown",[((x,abs(y)+17,z),(x,abs(y)-8,z+18))
+                       for x,z in rail],ALLOY,7,3)
+            self.plate("Pivot recess",[(-399,399),(-361,439),(-262,462),(-205,456),
+                        (-247,424),(-336,399)],face+s*5,face+s*7,black)
+            self.plate("Pivot bevel",[(-392,398),(-268,422),(-209,455),(-244,420),
+                       (-336,394)],face+s*7,face+s*9,ALLOY)
             self.rect("Axle adjuster",(-718,325),112,50,13,face,face+s*5,black)
             self.socket("Rear lock",(-720,face+s*5,325),s,21,TI)
+            self.ring("Lock collar",face+s*6,face+s*9,26,ALLOY,21,Y,REAR)
             self.socket("Swingarm plug",(-114,188*s,443),s,27,MG)
             self.socket("Pivot lock",(-114,205*s,443),s,16,chrome)
             self.tube("Hugger bracket",(-504,y,395),(-428,s*106,550),17,MG)
             self.tube("Shock bridge",(-336,y,457),(-315,0,450),35,MG)
+        for theta in (-.27,-.64):
+            lock = polar(REAR,97,theta,-122)
+            self.ring("Rear piston",0,-8,22,RUBY,axis=Y,base=lock)
+            self.socket("Pad lock",add(lock,Y,-8),-1,7,ALLOY)
         self.plate("Rear caliper",[(-667,240),(-616,254),(-585,314),(-594,344),(-648,335),(-682,270)],-125,-96,RED)
         self.skin("Rear hugger",[[polar(REAR,358-47*v*v,radians(a),v*112) for v in (-1,-.89,-.5,.5,.89,1)]
                                 for a in (12,29,46,63,80,94)],CF,3)
@@ -346,20 +411,24 @@ class Tempesta(Nautilus):
 
     def tank(self):
         self.section("Tank cover",Z,410)
-        top = [(-332,84,821,17),(-279,132,844,55),(-187,202,882,142),(-64,219,925,152),
-               (75,211,935,139),(205,179,897,85),(270,100,879,34)]
+        top = [(-338,94,813,19),(-257,137,829,46),(-164,185,899,85),(-36,210,936,98),
+               (101,214,934,96),(218,171,896,73),(288,112,873,29)]
         self.crown("Tank crown",top,RED,"tank_rise")
-        bottom = [(-335,75,798),(-250,135,771),(-172,162,744),(-52,177,738),
-                  (91,189,768),(192,180,820),(276,87,841)]
+        bottom = [(-339,76,787),(-249,128,749),(-178,161,723),(-52,173,725),
+                  (91,190,767),(192,180,809),(285,100,823)]
         for s in (-1,1):
-            self.flank(s,"Sculpted knee recess",list(zip([p[:3] for p in top],bottom)),RUBY,-21)
+            self.flank(s,"Sculpted knee recess",list(zip([p[:3] for p in top],bottom)),RED,9)
+            self.stripe(s,"Tank scallop",.05,.82,(.25,.95),(.91,.97),CF)
+            self.stripe(s,"Tank insignia",.332,.486,(.04,.19),(.12,.21),IVORY,5)
+            self.stripe(s,"Tank insignia",.359,.428,(.21,.52),(.22,.30),IVORY,5)
             self.flank(s,"Tank seal",[(p,add(p,Z,-14)) for p in bottom],CF,1)
         self.section("Filler",Z,475)
         start = len(self.features)
-        for h,d,r,f in [(1057,9,62,black),(1066,3,57,TI),(1069,3,44,MG),(1072,4,32,black)]:
-            self.ring("Charge hatch",h,h+d,r,f,axis=Z,base=(-17,0,0))
-        self.bolts("Hatch screw",1069,50,6,3.3,base=(-17,0,0),washers=False)
-        self.rect("Charge latch",(-17,0),40,17,5,1076,1078,TI,True)
+        self.tube("Charge port",(13,0,981),(13,0,1015),109,INK)
+        for h,d,r,f in [(1012,15,62,black),(1027,3,57,TI),(1030,3,44,MG),(1033,4,32,black)]:
+            self.ring("Charge hatch",h,h+d,r,f,axis=Z,base=(13,0,0))
+        self.bolts("Hatch screw",1030,50,6,3.3,base=(13,0,0),washers=False)
+        self.rect("Charge latch",(13,0),40,17,5,1037,1039,TI,True)
         # Keep the rigid insert seated as the crown moves. Approximate local
         # lift by the uniform cubic basis at midspan in each direction.
         lift = ((4+2*.23)/6)*((4+2*sin(pi/3))/6)
@@ -373,15 +442,17 @@ class Tempesta(Nautilus):
 
     def saddle(self):
         self.section(TAIL,(-1,0,0),290)
-        self.crown("Tail deck",[(-946,62,986,16),(-863,104,952,60),(-719,131,913,67),
-                               (-591,147,857,56),(-553,148,836,16)],RED)
+        self.crown("Tail deck",[(-951,48,994,10),(-869,92,980,23),(-715,126,920,41),
+                               (-596,143,876,35),(-542,142,839,11)],RED)
         self.crown("Suede saddle",[(-620,143,866,18),(-543,161,808,29),(-440,166,795,25),
                    (-349,128,798,26),(-269,108,828,30)],"blackLeather",depth=4)
         for s in (-1,1):
-            line = [(-946,62,986),(-863,104,952),(-719,131,913),(-591,147,857),(-553,148,836)]
-            under = [(-945,60,965),(-863,100,896),(-751,117,826),(-573,137,748),(-485,127,733)]
-            self.flank(s,"Tail blade",list(zip(line,under)),RED,20)
-            self.stripe(s,"Tail flash",.16,.74,(.39,.51),(.28,.78),"pearlWhite")
+            line = [(-951,48,994),(-869,92,980),(-715,126,920),(-596,143,876),(-542,142,839)]
+            under = [(-948,49,963),(-850,101,911),(-751,117,839),(-578,144,746),(-481,139,730)]
+            self.flank(s,"Tail blade",list(zip(line,under)),RED,10)
+            self.stripe(s,"Tail flash",.06,.93,(.19,.24),(.06,.70),IVORY)
+            self.stripe(s,"Tail reveal",.21,.95,(.53,.65),(.73,.92),INK)
+            self.stripe(s,"Tail keyline",.11,.89,(.42,.45),(.95,.98),SCARLET)
             self.flank(s,"Rear diffuser",[(a,(x,0,z-26)) for a in under for x,y,z in [a]],CF,5)
             self.flank(s,"Seat pan",[((-608,153,854),(-661,134,768)),((-534,166,792),(-477,148,703)),
                 ((-379,175,774),(-343,155,681)),((-274,145,823),(-179,162,703))],CF)
@@ -398,77 +469,128 @@ class Tempesta(Nautilus):
         self.crown("Smoked screen",[(314,184,1012,122),(439,187,979,149),
                    (590,178,955,112),(727,151,912,65),(839,93,880,16)],
                    dict(hex="#14243C",metallic=.63,roughness=.12,opacity=.68),"screen_lift",2)
-        self.crown("Nose bridge",[(730,111,912,72),(822,134,899,42),(911,92,869,13),(951,42,843,7)],RED)
+        self.crown("Nose bridge",[(717,126,912,68),(823,139,896,30),(909,105,856,20),(953,39,830,8)],RED)
+        self.skin("Nose inlet",[[(x-abs(y)*.09,y,z) for y in (-47,0,47)]
+                    for x,z in [(907,772),(936,782),(947,808),(950,835)]],INK)
+        self.skin("Inlet splitter",[[(x,y,z-abs(y)*.18) for y in (-53,0,53)]
+                    for x,z in [(919,788),(942,790),(957,808)]],CF)
+        for z in (806,814,822):
+            self.tube("Inlet grille",(943,-39,z),(943,39,z),3,GRAPHITE)
         self.crown("Ram air collector",[(566,180,742,21),(675,195,718,41),(871,123,778,48),(940,47,814,15)],INK)
         for s in (-1,1):
             lip = [(314,184,1012),(439,187,979),(590,178,955),(727,151,912),(839,93,880)]
             self.loft("Canopy bead",[(x,y*s,z) for x,y,z in lip],8,black)
             self.flank(s,"Cowl shoulder",list(zip(lip,[(404,211,955),(484,232,926),(651,238,876),
                       (766,211,865),(924,70,853)])),RED,12)
-            brow = [(400,232,957),(512,282,905),(681,271,838),(855,168,835),(948,35,840)]
+            brow = [(400,232,957),(512,282,926),(681,271,841),(855,168,805),(948,35,834)]
             upper = [(365,196,1006),(520,241,958),(674,226,914),(858,135,884),(952,33,849)]
             self.flank(s,"Brow",list(zip(upper,brow)),RED,7)
-            low = [(399,229,914),(545,277,816),(700,266,766),(842,168,787),(932,36,810)]
-            self.flank(s,"Projector visor",list(zip(brow,low)),INK,4)
-            self.flank(s,"Matrix light",[((574,281,863),(583,281,853)),((693,269,830),(696,268,809)),
-                  ((827,193,831),(833,188,814)),((918,80,833),(913,84,830))],ICE,9,2)
+            self.stripe(s,"Brow blade",.31,.93,(.87,.91),(.25,.58),IVORY,5)
+            low = [(399,229,927),(544,271,808),(694,264,773),(856,161,758),(932,36,794)]
+            self.flank(s,"Projector visor",list(zip(brow,low)),INK,5)
+            self.stripe(s,"Running light",.18,.92,(.06,.12),(.035,.33),ICE,5)
+            self.stripe(s,"Lower lens",.42,.83,(.89,.925),(.49,.55),GRAPHITE,5)
+            for j in range(4):
+                u = .46+j*.054
+                self.stripe(s,"Projector",u,u+.032,(.47,.71),(.45,.67),ALLOY,5)
             self.flank(s,"Lower beak",list(zip(low,[(357,216,705),(536,235,688),
-                   (703,201,699),(828,122,750),(928,35,801)])),RED,14)
-            for z in (0,-42):
-                self.flank(s,"Downforce vane",[((515,244,784+z),(498,308,757+z)),
-                    ((623,245,776+z),(634,331,764+z)),((729,206,768+z),(733,300,758+z)),
-                    ((800,157,776+z),(769,203,757+z))],CF,4,6)
+                   (703,201,682),(828,122,707),(928,35,785)])),RED,14)
+            self.stripe(s,"Beak return",.14,.86,(.88,.995),(.55,.98),CF)
+            self.flank(s,"Downforce vane",[((515,244,784),(498,320,741)),((623,245,754),(634,341,739)),
+                          ((729,206,730),(733,314,750)),((803,157,746),(785,201,772))],CF,4,8)
+            self.flank(s,"End fence",[((498,320,741),(491,321,709)),((634,341,739),(614,335,684)),
+                          ((733,314,750),(712,279,711)),((785,201,772),(778,195,758))],GRAPHITE,0,4)
+            self.stripe(s,"Wing tip",.09,.76,(.08,.15),(.12,.25),RED)
             for x,y,z in [(447,199,983),(553,202,958),(654,191,927)]:
                 self.socket("Screen nut",(x,s*y,z),s,6,TI)
 
     def fairing(self):
         for s in (-1,1):
             self.section("Left fairing" if s<0 else "Right fairing",(0,s,0),465)
-            top = [(-69,206,786),(130,258,824),(328,251,937),(403,235,974),(552,285,865)]
-            fold = [(61,234,607),(213,250,608),(386,276,665),(447,267,688),(564,252,697)]
-            self.flank(s,"Intake shoulder",list(zip(top,fold)),RED,24)
-            self.stripe(s,"Intake flash",.05,.75,(.12,.145),(.04,.56),"pearlWhite")
-            self.stripe(s,"Race green",.754,.785,(.04,.56),(.05,.53),"emeraldGlaze")
-            self.stripe(s,"Race black",.788,.805,(.05,.53),(.06,.52),INK)
-            self.stripe(s,"Intake pinstripe",.09,.70,(.23,.25),(.60,.62),INK)
-            # Competition numbers follow the crown of the side fairing.
-            for digit,anchor in zip(("4","9") if s<0 else ("9","4"),(.475,.593)):
-                strokes = [(0,0,.19,.57),(.79,0,1,1),(.16,.42,.82,.57)]
+            # The cut line follows the sill, turns up beside the radiator and
+            # runs back to the headstock. Adjacent skins share control rails.
+            top = [(-155,192,759),(16,231,791),(190,249,881),(326,267,948),
+                   (410,267,963),(543,261,895)]
+            fold = [(-30,234,507),(89,239,533),(235,265,597),(385,259,659),
+                    (476,256,691),(560,248,731)]
+            self.flank(s,"Coaming",[(a,(x,y-92,z-24)) for a in top for x,y,z in [a]],CF,-4)
+            self.flank(s,"Shoulder return",[((-155,192,759),(-199,174,740)),((-97,212,622),(-148,184,651)),
+                          ((-30,234,507),(-87,199,541))],RUBY,7)
+            self.flank(s,"Intake shoulder",list(zip(top,fold)),RED,37)
+            self.stripe(s,"Shoulder shadow",.04,.741,(.38,.399),(.076,.892),INK,3)
+            self.stripe(s,"Race shield",.03,.722,(.36,.38),(.076,.836),IVORY,5)
+            self.stripe(s,"Race keyline",.095,.717,(.53,.55),(.90,.94),SCARLET,6)
+            self.stripe(s,"Tricolor",.747,.766,(.17,.805),(.175,.797),"emeraldGlaze",5)
+            self.stripe(s,"Tricolor",.768,.787,(.175,.797),(.18,.789),IVORY,5)
+            self.stripe(s,"Tricolor",.789,.808,(.18,.789),(.185,.781),SCARLET,5)
+            self.stripe(s,"Fastener",.105,.116,(.762,.804),(.762,.804),ALLOY,5)
+            self.stripe(s,"Fastener",.651,.669,(.941,.973),(.941,.973),ALLOY,5)
+            self.stripe(s,"Intake lip",.06,.68,(.92,.98),(.95,.98),RUBY)
+            # The 49 reads forward on both sides. Each bar is a swept surface.
+            for digit,anchor in zip(("4","9") if s<0 else ("9","4"),(.347,.49)):
+                strokes = [(0,0,.245,.6),(.715,0,1,1),(.18,.4,.83,.60)]
                 if digit == "9":
-                    strokes += [(.15,0,.85,.15),(.14,.85,.81,1)]
+                    strokes += [(.14,0,.85,.20),(.04,.8,.82,1)]
                 for i,(l,t,r,b) in enumerate(strokes):
                     if s>0: l,r = 1-r,1-l
-                    self.stripe(s,f"Race {digit} stroke {i+1}",anchor+l*.101,anchor+r*.101,
-                                (.13+t*.264,.13+b*.264),(.13+t*.264,.13+b*.264),INK,offset=6.5)
-            self.flank(s,"Leading shroud",[((552,285,865),(566,243,705)),((567,277,755),(490,235,604)),
-                ((489,263,581),(400,202,417)),((414,252,357),(352,194,278)),
-                ((346,205,206),(325,159,184))],RED,5)
-            self.flank(s,"Radiator exit",list(zip(fold,[(-40,202,494),(113,224,471),(274,213,487),
-                     (387,218,527),(510,228,607)])),INK,-32)
+                    self.stripe(s,f"Race {digit} stroke {i+1}",anchor+l*.128,anchor+r*.128,
+                                (.205+t*.316,.205+b*.316),(.195+t*.316,.195+b*.316),INK,offset=8,slant=.236)
+            # Deep, tapering cooling slot, with rolled rims and inset vanes.
+            scoop = [(-126,212,295),(13,239,377),(196,258,443),(353,267,535),
+                     (449,256,595),(537,243,655)]
+            self.flank(s,"Radiator exit",list(zip(fold,scoop)),GRAPHITE,-7,1.5)
             for k in range(3):
-                x,z = 118*k,36*k
-                self.flank(s,"Extractor",[((x,232,561+z),(x+37,236,557+z)),
-                          ((x+83,240,579+z),(x+92,246,528+z)),
-                          ((x+153,248,584+z),(x+143,246,488+z))],CF,14)
-            self.flank(s,"Side blade",[((-217,183,235),(-242,167,196)),((40,223,446),(-124,227,288)),
-                       ((213,243,524),(186,260,307)),((404,262,610),(322,252,382)),
-                       ((504,271,700),(388,241,408))],RED,17)
-            self.flank(s,"Keel",[((-261,138,229),(-256,124,198)),((-139,200,203),(-130,154,135)),
-                       ((107,252,381),(169,194,121)),((306,263,455),(296,175,151)),
-                       ((416,253,498),(377,157,265))],RUBY,18)
-            self.stripe(s,"Sill flash",.16,.91,(.82,.88),(.07,.30),"pearlWhite")
-            self.flank(s,"Chin",[((-263,140,232),(-260,73,198)),((-132,202,209),(-109,108,126)),
-                       ((122,244,201),(149,118,115)),((295,216,226),(292,101,152)),
-                       ((373,183,270),(364,102,213))],CF,7)
-            for x,y,z in [(46,254,667),(406,279,722),(364,257,406),(187,259,299),(-146,209,221)]:
-                self.socket("Quarter turn",(x,y*s,z),s,6,TI)
+                x,z = 95*k,42*k
+                lip = [(x+25,239+10*k,529+z),(x+46,251+9*k,479+z),(x+69,249+7*k,414+z),
+                       (x+131,243+10*k,376+z)]
+                self.flank(s,"Extractor",[(a,(i+31,y-15,j+8)) for a in lip for i,y,j in [a]],CF,18,2)
+                self.stripe(s,"Extractor edge",.07,.96,(.01,.11),(.01,.16),ALLOY)
+            edge = [(-248,174,203),(-122,211,231),(95,245,300),(277,254,390),
+                    (385,237,487),(477,222,533)]
+            self.flank(s,"Side blade",list(zip(scoop,edge)),RED,26)
+            self.stripe(s,"Speed sweep",.075,.95,(.88,.91),(.035,.44),IVORY)
+            self.stripe(s,"Blade shadow",.27,.91,(.84,.86),(.46,.53),RUBY)
+            self.stripe(s,"Blade crest",.13,.89,(.04,.095),(.04,.08),SCARLET)
+            base = [(-251,154,185),(-130,193,143),(78,219,123),(248,223,134),
+                    (347,217,196),(397,189,311)]
+            self.flank(s,"Keel",list(zip(edge,base)),CF,10)
+            self.stripe(s,"Keel paint",.04,.97,(.015,.222),(.015,.245),RED)
+            self.stripe(s,"Keel inlay",.135,.92,(.045,.072),(.058,.18),IVORY,6.5)
+            self.stripe(s,"Keel keyline",.12,.91,(.82,.89),(.88,.91),SCARLET)
+            self.wordmark(s)
+            self.flank(s,"Chin",list(zip(base,[(-253,74,181),(-130,106,138),(75,111,117),
+                      (247,107,131),(347,103,189),(370,98,256)])),GRAPHITE,0)
+            self.flank(s,"Turn in",[((537,243,655),(472,177,660)),((477,222,533),(421,171,529)),
+                           ((397,189,311),(380,160,321))],RED,5)
+            self.flank(s,"Leading shroud",[((559,254,719),(535,205,716)),((494,249,615),(451,192,607)),
+                         ((441,228,534),(405,187,509)),((414,221,410),(389,175,423)),
+                         ((395,196,316),(389,167,319)),((368,205,232),(352,175,221))],RED,8)
+            for x,y,z in [(-28,235,651),(371,271,714),(333,265,472),(87,258,351),(-132,211,246)]:
+                self.socket("Quarter turn",(x,y*s,z),s,5,TI)
         self.section(BODY,(0,0,-1),225)
         self.skin("Cooling duct sill",[[(x,-w,z),(x+8,0,z+bow),(x,w,z)] for x,w,z,bow in
                    [(381,170,433,-13),(391,188,361,-36),(384,165,260,-40),(362,106,209,-11)]],CF)
         self.skin("Undertray",[[(x,-w,z),(x,0,z-4),(x,w,z)] for x,w,z in
-                   [(-267,73,195),(-109,108,122),(149,118,110),(292,101,147),(364,102,207)]],CF)
+                   [(-253,74,181),(-130,106,138),(75,111,117),(247,107,131),(347,103,189),(370,98,256)]],CF)
 
-    def stripe(self,s,name,u0,u1,v0,v1,finish,offset=3.9):
+    def wordmark(self,s):
+        # Strokes on the carbon keel use its own UVs so the lettering follows
+        # the swept line without mirroring the text on the opposite panel.
+        bars = [(0,0,1,.2),(0,.41,1,.59),(0,.8,1,1),(0,0,.215,1),
+                (.785,0,1,1),(.39,0,.61,1),(0,0,.215,.5),(.785,0,1,.5),
+                (.785,.5,1,1),(.392,0,.608,.62)]
+        strokes = dict(T=[0,5], E=[0,1,2,3], M=[0,3,4,9], P=[0,1,3,7],
+                       S=[0,1,2,6,8], A=[0,1,3,4])
+        for n,char in enumerate("TEMPESTA"):
+            anchor = .32 + (n if s<0 else 7-n)*.058
+            for j in strokes[char]:
+                l,t,r,b = bars[j]
+                if s>0: l,r=1-r,1-l
+                def band(v): return .415+.238*v
+                self.stripe(s, f"Keel {char} {j}",anchor+l*.046,anchor+r*.046,
+                            (band(t),band(b)),(band(t),band(b)),IVORY,4.5,.061)
+
+    def stripe(self,s,name,u0,u1,v0,v1,finish,offset=3.9,slant=0):
         """Offset a narrow inlay on the last flank in normalized surface coordinates."""
         def curve(controls,t):
             n = len(controls)
@@ -483,15 +605,19 @@ class Tempesta(Nautilus):
                     pts[j] = [x+(y-x)*ratio for x,y in zip(pts[j-1],pts[j])]
             return pts[p]
         rows = []
-        for i in range(15):
+        count = 4 if u1-u0 < .05 else 12
+        for i in range(count+3):
             # Greville stations for a cubic open knot vector.
-            t = sum(min(12,max(0,i-j)) for j in range(3))/36
+            t = sum(min(count,max(0,i-j)) for j in range(3))/(3*count)
             u = u0+t*(u1-u0)
             def at(v):
-                edge = curve([curve(row,v if s<0 else 1-v) for row in self.last_flank],u)
+                edge = curve([curve(row,v if s<0 else 1-v) for row in self.last_flank],u+slant*(.41-v))
                 return add(edge,Y,s*offset)
             low,high = (a+t*(b-a) for a,b in zip(v0,v1))
-            row = [at(v) for v in [low,(low+high)/2,high]]
+            # Reconstruct the quadratic control point for a trimmed interval.
+            # A point sampled in the middle would pull broad decals into the panel.
+            a,mid,b = [at(v) for v in [low,(low+high)/2,high]]
+            row = [a,tuple(2*m-(x+y)*.5 for x,m,y in zip(a,mid,b)),b]
             rows.append(row if s<0 else row[::-1])
         self.skin(name,rows,finish,.85)
 
@@ -549,8 +675,10 @@ class Tempesta(Nautilus):
             for x,z in [(-266,476),(-198,508)]:
                 self.socket("Heel stud",(x,218*s,z),s,5,TI)
             self.section("Left fairing" if s<0 else "Right fairing",(0,s,0),465)
-            self.flank(s,"Splitter",[((-254,139,183),(-229,137,169)),((-62,173,128),(-51,177,114)),
+            self.flank(s,"Splitter",[((-245,139,180),(-229,137,169)),((-62,173,128),(-51,177,114)),
                           ((167,177,126),(163,184,109)),((325,174,169),(329,178,155))],CF,2,6)
+            self.flank(s,"Duct wall",[((537,243,655),(392,162,701)),((477,222,533),(390,162,541)),
+                       ((397,189,311),(385,151,340))],CF,-9,3)
             self.flank(s,"Wheel liner",[((368,169,239),(351,23,233)),((411,226,397),(387,66,364)),
                           ((474,226,577),(399,135,464)),((554,229,705),(478,154,675))],CF,12)
             self.flank(s,"Intake duct",[((-37,198,466),(29,205,375)),((35,202,507),(133,214,393)),
@@ -566,6 +694,15 @@ class Tempesta(Nautilus):
                 self.tube("Tension scale",(x,y+s*3,333),(x,y+s*3,342+(j%4==0)*7),2,chrome)
             for x,z in [(-754,324),(-625,344),(-349,458),(-241,441)]:
                 self.socket("Adjuster screw",(x,y+3*s,z),s,5)
+            self.section(FRAME)
+            self.plate("Rearset carrier",[(-334,405),(-312,461),(-218,482),(-167,448),(-215,410),(-276,395)],
+                       s*207,s*222,GRAPHITE)
+            self.plate("Rearset insert",[(-316,412),(-302,450),(-219,467),(-199,446),(-234,420)],
+                       s*222,s*226,ALLOY)
+            for x,z in [(-298,429),(-241,448),(-212,444)]:
+                self.socket("Rearset fastener",(x,226*s,z),s,7,black)
+            self.ring("Axle washer",s*223,s*232,31,ALLOY,17,Y,PIVOT)
+            self.socket("Pivot hex",(-114,230*s,443),s,18,GRAPHITE)
             self.section("Steering head",Z,170,self.steer)
             self.ring("Fluid pot",0,43,25,"frostedGlass",axis=Z,base=(312,s*186,989))
             self.ring("Reservoir cap",43,51,27,MG,axis=Z,base=(312,s*186,989))
@@ -577,6 +714,9 @@ class Tempesta(Nautilus):
                 self.tube("Pad fin",(549+i*7,-110 if s<0 else 110,344+i*12),
                           (570+i*7,s*110,332+i*12),4,TI)
             self.section(FRAME)
+            self.ring("Heel stop",s*262,s*270,15,ALLOY,axis=Y,base=(-107,0,351))
+            for t in range(4):
+                self.ring("Footpeg step",s*(257+9*t),s*(260+9*t),17,GRAPHITE,13,Y,(-281,0,426))
             self.tube("Seat cross brace",(-305,s*79,774),(-535,s*79,810),24,MG)
             self.ring("Pivot trim",s*214,s*215,33,MILLED,29,Y,PIVOT)
             self.ring("Bearing cap",s*216,s*222,22,black,10,Y,PIVOT)
@@ -588,8 +728,6 @@ class Tempesta(Nautilus):
             for a in angles(18):
                 self.tube("Motor vane",polar((-77,0,351),71,a,(-190 if s<0 else 96)),
                           polar((-77,0,351),117,a+.15,(-190 if s<0 else 96)),5,MG)
-        self.section("Filler",Z,475)
-        self.tube("Charge port",(-17,0,1015),(-17,0,1059),109,INK)
 
     def layout(self,m):
         # A single bank joint carries the whole motorcycle without double-posing child parts.
@@ -613,24 +751,33 @@ class Tempesta(Nautilus):
 
     def views(self):
         studio = super().views()[0]["pose"]["studio"]
-        studio.update(exposure=.08,lightRotation=-18,occlusionRadiusMM=30,gradientStart="#090F1A",
-                      gradientEnd="#526479",keyFilter="#FFF0DB",softboxSize=130, rimIntensity=130)
+        studio.update(exposure=.08,lightRotation=-18,occlusionRadiusMM=82,gradientStart="#090F1A",
+                      shadowQuality="fine",shadowSoftness=44,
+                      gradientEnd="#48515D",gradientAngle=8,keyFilter="#FFF3ED",softboxSize=136, rimIntensity=130)
         def view(name,p,h,a,b,**opts):
             return dict(id=uid("view "+name),name=name,pose=dict(center=p,radius=1200,scale=h/(1200*1.14),
                         yaw=radians(a),pitch=radians(b),projection="perspective",studio={**studio,**opts}))
-        return [view("Tempesta",[52,0,520],725,-57,12,exposure=.31,lightRotation=-12),
-                view("Apex",[98,0,487],714,-42,15,lightRotation=31,exposure=.34,gradientEnd="#546477"),
+        return [view("Tempesta",[48,0,514],725,-59,10,lightRotation=-46,exposure=.37,
+                     environmentRotation=26,softboxShape="tall",softboxSize=158,softboxLift=22,
+                     keyIntensity=152,fillIntensity=96,rimIntensity=173,gradientStart="#070910",
+                     gradientEnd="#4A5568",gradientAngle=-7),
+                view("Apex",[102,0,493],704,-43,10,lightRig="rim",lightRotation=-22,exposure=.52,
+                     environmentRotation=138,softboxShape="tall",softboxLift=18,rimIntensity=151,
+                     keyIntensity=134,gradientStart="#0B0D12",gradientEnd="#555967"),
                 view("Paddock",[36,0,515],716,-63,11,lightRotation=-44,exposure=.28,
                      softboxSize=171,softboxLift=19,softboxShape="tall",keyIntensity=158,fillIntensity=110,
                      environmentRotation=20,rimIntensity=200,gradientStart="#0B101A",gradientEnd="#6C8299"),
+                view("Nightfall",[48,0,517],753,-60,17,lightRotation=-61,environmentRotation=109,
+                     softboxLift=-9,keyIntensity=147,rimIntensity=145,exposure=.35,gradientAngle=-10,
+                     gradientStart="#020203",gradientEnd="#303237"),
                 view("Nose",[620,0,730],468,-21,14,lightRotation=22),
                 view("Cockpit",[50,0,820],481,-132,39,lightRotation=-7),
                 view("Crown",[-25,0,950],275,-118,32,zebraStripes=True),
-                view("Service",[0,0,518],710,-67,12,exposure=.42),
-                view("Profile",[0,0,550],710,-90,2),
-                view("Belt drive",[-50,0,520],733,124,17),
-                view("Caliper",[720,-40,327],348,-68,13),
-                view("Bodywork",[0,0,646],1050,-62,25,explodedPercent=80)]
+                view("Service",[0,0,518],710,-67,12,exposure=.48,fillIntensity=84),
+                view("Profile",[0,0,550],710,-90,2,lightRotation=-45,fillIntensity=99,exposure=.31),
+                view("Belt drive",[-48,0,510],732,124,16,exposure=.26,fillIntensity=74),
+                view("Caliper",[720,-40,327],348,-68,13,exposure=.35,fillIntensity=92),
+                view("Bodywork",[0,0,646],1050,-62,25,explodedPercent=80,exposure=.31,fillIntensity=83)]
 
     def construct(self):
         self.chassis()

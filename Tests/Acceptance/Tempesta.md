@@ -13,10 +13,10 @@ python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-spatial-examples.p
 
 | Requirement | Evidence on the local Debug build |
 | --- | --- |
-| MOD-141 | SurfaceQuiltTests and Tempesta's 7 × 7 tank crown. Eight G1 passes moved nine poles. The two border bands and driven heights stayed fixed. RMS curvature variation dropped from 0.0030121 to 0.0029956 per mm. Peak sampled displacement was 0.307 mm. Preview left the source unchanged, apply matched preview and undo restored it. A 12 mm rise moved the center pole by 12 mm. |
+| MOD-141 | SurfaceQuiltTests and Tempesta's 7 × 7 tank crown. Eight G1 passes moved nine poles. The two border bands and driven heights stayed fixed. RMS curvature variation dropped from 0.0036898 to 0.0036678 per mm. Peak sampled displacement was 0.309 mm. Preview left the source unchanged, apply matched preview and undo restored it. A 12 mm rise moved the center pole by 12 mm. |
 | MOD-142 | SpatialSketchTests and the 338.20 mm front hose. The 365 mm cut leaves 55 mm on the original stock. Check a 5 mm shortage in preview and after reopening. Restore the plan. On Savona, change a bend and verify clearing the stock plan persists. |
 | MOD-143 | CompoundMotionTests and two mount pairs. Check 48 mm fork stroke while upright and banked. Test the 440 mm minimum and inspect the first failing sample at 70°. Compare the 14.163 mm rear stroke against the independently rotated swingarm mount. Reject identical frames and excess samples. |
-| MOD-38 | ModelConfigurationTests cover separate budgets for single and multiple variants. Reopen Powertrain, Pit lane and Track after applying each plan to the same copy. Check 865, 936 and 1,008 active bodies with no rebuild issues. |
+| MOD-38 | ModelConfigurationTests cover separate budgets for single and multiple variants. Reopen Powertrain, Pit lane and Track after applying each plan to the same copy. Check 1,097, 1,199 and 1,363 active bodies with no rebuild issues. |
 
 ## Gallery and fabrication checks
 

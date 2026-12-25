@@ -4,7 +4,13 @@
 
 ![Tempesta in Track trim with the gold fork, fairing and drilled front discs](../Examples/screenshots/366-tempesta.png)
 
-In **Help → Example Gallery**, search for **Tempesta** and open **366**. The full motorcycle has a 1,440 mm wheelbase and 1,008 active bodies. The race number, tread profiles, rotor holes and body panels are editable geometry. Start with **Tempesta** in Saved Views. Try **Apex** for a tighter front view or **Belt drive** to see the other side.
+In **Help → Example Gallery**, search for **Tempesta** and open **366**. The full motorcycle has a 1,440 mm wheelbase and 1,363 active bodies. Start with **Tempesta** in Saved Views. Switch to **Profile** to follow the sweep of the fairing from the front duct to the carbon keel. The number 49, lettering and tire markings are editable geometry.
+
+[![Side profile of the red and ivory Tempesta with bronze split-spoke wheels](../Examples/screenshots/366-profile.webp)](../Examples/screenshots/366-profile.webp)
+
+Choose **Nightfall** for a high three-quarter view with a narrow reflection along the tail. Compare **Apex** from low over the front wheel and **Belt drive** from the other side.
+
+![Tempesta under a narrow studio light](../Examples/screenshots/366-nightfall.webp)
 
 ## Bank into a turn
 
@@ -32,6 +38,10 @@ Press **Command-K** and open **Product Configurations**. Select **Powertrain** a
 ![Service view of the electric powertrain](../Examples/screenshots/366-service.webp)
 
 ## Refine the crown
+
+Start with **Cockpit** to inspect the hatch and tank shoulder.
+
+![Charge hatch, carbon coaming and lever guards](../Examples/screenshots/366-cockpit.webp)
 
 Recall **Crown** to read the reflections as zebra stripes. Edit **Tank crown** and [fair the surface](professional-surfaces.md#fair-the-crown-of-tempesta) with **Tangent · G1**, **Both**, **8 passes** and a **0.5 mm** limit. Nine of the 49 poles move. The outer two bands stay fixed. Check the curvature readout and preview the result before applying.
 
