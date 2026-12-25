@@ -82,6 +82,7 @@ struct DesignComparison: Sendable {
         if a.assemblyJoints != b.assemblyJoints || a.screwDrives != b.screwDrives || a.components != b.components ||
             a.motorDrive != b.motorDrive { sections.append("Assembly") }
         if a.manufacturingDefinitions != b.manufacturingDefinitions { sections.append("3D PMI") }
+        if a.workshop != b.workshop { sections.append("Workshop brief") }
         if a.designRequirements != b.designRequirements { sections.append("Design checks") }
         if a.shopDrawings != b.shopDrawings || a.assemblyDrawing != b.assemblyDrawing { sections.append("Drawings") }
         if a.savedCameraViews != b.savedCameraViews || a.explodedView != b.explodedView { sections.append("Views") }

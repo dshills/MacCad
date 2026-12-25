@@ -1150,6 +1150,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public internal(set) var motorDrive: MotorDrive?
     var savedDefinitions: [ManufacturingDefinition]?
     public var manufacturingDefinitions: [ManufacturingDefinition] { savedDefinitions ?? [] }
+    public internal(set) var workshop: WorkshopBrief?
     public internal(set) var designRequirements: SavedDesignChecks?
     public internal(set) var toleranceStudies: [String: AxialToleranceStudy]?
     public internal(set) var interferenceDecisions: [InterferenceDecision]?
@@ -1180,7 +1181,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case scanStudy
         case storedPhotos = "photoReferences", storedMeasurements = "photoMeasurements"
         case savedDefinitions = "manufacturingDefinitions"
-        case motorDrive, designRequirements, interferenceDecisions, toleranceStudies
+        case motorDrive, workshop, designRequirements, interferenceDecisions, toleranceStudies
         case savedDimensionLinks = "dimensionLinks"
         case explodedLayout = "explodedView"
         case mechanism, suspension, compoundMotion, robotCell, factory, flexibleComponents
@@ -1315,7 +1316,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private static let allowedKeys: Set<String> = [
         "schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
         "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-        "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "interferenceDecisions", "toleranceStudies", "dimensionLinks", "manufacturingDefinitions",
+        "assemblyDrawing", "shopDrawings", "motorDrive", "workshop", "designRequirements", "interferenceDecisions", "toleranceStudies", "dimensionLinks", "manufacturingDefinitions",
         "explodedView", "mechanism", "suspension", "compoundMotion", "robotCell", "factory", "flexibleComponents",
         "assemblyJoints", "screwDrives", "parameterIdentities", "lockedParameterIds",
         "configurations", "configurationRules", "savedCameraViews", "components", "photoReferences", "photoMeasurements", "scanStudy"
@@ -1359,6 +1360,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         try scanStudy?.validate()
         storedPhotos = try bounded("photoReferences", limit: PhotoReference.maximumCount)
         storedMeasurements = try bounded("photoMeasurements", limit: PhotoMeasurement.maximumCount)
+        workshop = try o.getPresent("workshop")
         motorDrive = try o.getPresent("motorDrive"); designRequirements = try o.getPresent("designRequirements")
         toleranceStudies = try o.getPresent("toleranceStudies")
         interferenceDecisions = try o.getPresent("interferenceDecisions")
@@ -1773,6 +1775,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     func validateResolved() throws {
+        try workshop?.validate()
         if (mechanism != nil || !assemblyJoints.isEmpty || !screwDrives.isEmpty) && features.contains(where: { !$0.projectedEdgeInputs.isEmpty }) {
             throw SketchError.invalid("Assembly joints require a part without linked solid-edge projections. Make those sketch projections independent first.")
         }

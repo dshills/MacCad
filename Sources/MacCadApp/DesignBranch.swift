@@ -81,7 +81,7 @@ enum DesignBranch {
             try Task.checkCancellation()
             // Checks are taken from the receiving design. An incoming branch
             // cannot silently relax its own admission criteria or change locks.
-            if ["documentId", "revision", "writtenWithOCCT", "schemaVersion", "designRequirements", "lockedParameterIds"].contains(field) { continue }
+            if ["documentId", "revision", "writtenWithOCCT", "schemaVersion", "designRequirements", "workshop", "lockedParameterIds"].contains(field) { continue }
             let a = ancestor[field], b = current[field], c = incoming[field]
             if try same(a, c) || same(b, c) { continue }
             if try same(a, b) { next[field] = c; continue }

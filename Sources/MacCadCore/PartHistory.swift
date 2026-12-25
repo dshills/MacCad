@@ -1345,6 +1345,17 @@ public final class PartHistory {
         }
     }
 
+    public func saveWorkshop(_ brief: WorkshopBrief?) throws -> Bool {
+        try brief?.validate()
+        return try commitMetadata {
+            var manifest = $0.package.manifest
+            guard manifest.workshop != brief else { return false }
+            manifest.workshop = brief
+            $0.setParameterMetadata(manifest)
+            return true
+        }
+    }
+
     public func saveDesignChecks(_ checks: SavedDesignChecks?) throws -> Bool {
         try commitMetadata {
             guard $0.package.manifest.designRequirements != checks else { return false }
