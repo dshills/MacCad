@@ -1,3 +1,4 @@
+import Accelerate
 import CoreGraphics
 import Foundation
 import MacCadCore
@@ -86,11 +87,12 @@ enum PhotoTrace {
         raster.fill(box)
         raster.interpolationQuality = .high
         raster.draw(crop, in: box)
-        let bytes = withExtendedLifetime(raster) {
-            Array(UnsafeBufferPointer(start: storage.assumingMemoryBound(to: UInt8.self), count: w * h))
+        raster.flush()
+        let outlines = try withExtendedLifetime(raster) {
+            var pixels = vImage_Buffer(data:storage, height:UInt(h), width:UInt(w), rowBytes:w)
+            let threshold = try options.threshold.map { Int(($0 * 255).rounded()) } ?? automaticThreshold(&pixels)
+            return try boundaries(&pixels, w:w, h:h, threshold:threshold, dark:options.dark)
         }
-        let threshold = options.threshold.map { Int(($0 * 255).rounded()) } ?? automaticThreshold(bytes)
-        let outlines = try boundaries(bytes, w: w, h: h, threshold: threshold, dark: options.dark)
         var candidates: [(area: Double, hole: Bool, points: [Point2])] = []
         for path in outlines {
             try Task.checkCancellation()
@@ -118,17 +120,20 @@ enum PhotoTrace {
 
     /// Otsu's between-class variance. Use the midpoint of a flat maximum so both
     /// polarities can use the same threshold on scans with two distinct tones.
-    private static func automaticThreshold(_ bytes: [UInt8]) -> Int {
+    private static func automaticThreshold(_ pixels: inout vImage_Buffer) throws -> Int {
         var histogram = [Int](repeating: 0, count: 256)
-        for v in bytes { histogram[Int(v)] += 1 }
+        guard vImageHistogramCalculation_Planar8(&pixels, &histogram, 0) == kvImageNoError else {
+            throw SketchError.invalid("Could not read the contrast of this image.")
+        }
+        let pixelCount = Int(pixels.width * pixels.height)
         let total = histogram.indices.reduce(0) { $0 + histogram[$1] * $1 }
         var count = 0, sum = 0, best = 0.0, first = 0, last = 255
         for i in histogram.indices {
             count += histogram[i]
             sum += i * histogram[i]
-            guard count > 0 && count < bytes.count else { continue }
-            let delta = Double(sum) / Double(count) - Double(total - sum) / Double(bytes.count - count)
-            let score = Double(count) * Double(bytes.count - count) * delta * delta
+            guard count > 0 && count < pixelCount else { continue }
+            let delta = Double(sum) / Double(count) - Double(total - sum) / Double(pixelCount - count)
+            let score = Double(count) * Double(pixelCount - count) * delta * delta
             if score > best { best = score; first = i }
             if score == best { last = i }
         }
@@ -137,39 +142,44 @@ enum PhotoTrace {
 
     /// Directed pixel boundaries. Keep foreground on the right at diagonal contacts.
     /// A loop clipped by the image/crop edge is incomplete, not a measured outline.
-    private static func boundaries(_ bytes: [UInt8], w: Int, h: Int, threshold: Int, dark: Bool) throws -> [[Point2]] {
+    private static func boundaries(_ pixels: inout vImage_Buffer, w: Int, h: Int, threshold: Int, dark: Bool) throws -> [[Point2]] {
         let stride = w + 1, steps = [1, stride, -1, -stride]
         var edges = [UInt8](repeating: 0, count: stride * (h + 1))
-        let mask = bytes.map { (Int($0) <= threshold) == dark }
-        var ink = mask
-        // Suppress isolated scan noise without progressively rounding corners. Only
-        // replace a pixel when at least seven of its eight neighbours disagree.
-        if w >= 3 && h >= 3 {
-            for y in 1..<(h - 1) {
-                if y % 32 == 0 { try Task.checkCancellation() }
-                for i in (y*w + 1)..<((y+1)*w - 1) {
-                    let v = mask[i]
-                    if mask[i-1] == v && mask[i+1] == v { continue }
-                    var matches = 0
-                    for k in (i-1)...(i+1) {
-                        if mask[k-w] == v { matches += 1 }
-                        if mask[k+w] == v { matches += 1 }
-                        if mask[k] == v { matches += 1 }
-                    }
-                    if matches <= 2 { ink[i] = !v }
-                }
-            }
+        // The two lookup tables encode exactly the seven-of-eight noise rule.
+        // Foreground starts at 8. Convolving and dividing by 8 gives a count
+        // of neighbours plus 9 for a filled centre. Copied border pixels keep
+        // their original 0 or 8, which map to background and foreground.
+        let binary: [UInt8] = (0..<256).map { ($0 <= threshold) == dark ? 8 : 0 }
+        let clean: [UInt8] = (0..<256).map { $0 == 7 || $0 == 8 || $0 >= 11 ? 1 : 0 }
+        let count: [Int16] = [1,1,1, 1,9,1, 1,1,1]
+        // Encode the four pixels touching each vertex. Bits 0..3 describe
+        // SE, SW, NE and NW. A directed edge has ink only on its right.
+        let corners: [Int16] = [8,4,0, 2,1,0, 0,0,0]
+        let directions: [UInt8] = (0..<256).map { bits in
+            var result: UInt8 = 0
+            if bits & 5 == 1 { result |= 1 }
+            if bits & 3 == 2 { result |= 2 }
+            if bits & 10 == 8 { result |= 4 }
+            if bits & 12 == 4 { result |= 8 }
+            return result
         }
-        for y in 0..<h {
-            if y % 32 == 0 { try Task.checkCancellation() }
-            for x in 0..<w {
-                let i = y * w + x
-                guard ink[i] else { continue }
-                let v = y * stride + x
-                if y == 0 || !ink[i - w] { edges[v] |= 1 }
-                if x == w - 1 || !ink[i + 1] { edges[v + 1] |= 2 }
-                if y == h - 1 || !ink[i + w] { edges[v + stride + 1] |= 4 }
-                if x == 0 || !ink[i - 1] { edges[v + stride] |= 8 }
+        try edges.withUnsafeMutableBytes { bytes in
+            var work = vImage_Buffer(data:bytes.baseAddress, height:UInt(h), width:UInt(w), rowBytes:stride)
+            guard vImageTableLookUp_Planar8(&pixels,&pixels,binary,0) == kvImageNoError,
+                  vImageConvolve_Planar8(&pixels,&work,nil,0,0,count,3,3,8,0,vImage_Flags(kvImageCopyInPlace)) == kvImageNoError,
+                  vImageTableLookUp_Planar8(&work,&work,clean,0) == kvImageNoError else {
+                throw SketchError.invalid("Could not isolate this photo's edges.")
+            }
+            try Task.checkCancellation()
+            // Include a blank last row and column for paths cut by the crop.
+            work.width += 1; work.height += 1
+            var codes = [UInt8](repeating:0,count:bytes.count)
+            try codes.withUnsafeMutableBytes { ptr in
+                var temp = vImage_Buffer(data:ptr.baseAddress,height:work.height,width:work.width,rowBytes:stride)
+                guard vImageConvolve_Planar8(&work,&temp,nil,0,0,corners,3,3,1,0,vImage_Flags(kvImageBackgroundColorFill)) == kvImageNoError,
+                      vImageTableLookUp_Planar8(&temp,&work,directions,0) == kvImageNoError else {
+                    throw SketchError.invalid("Could not trace the boundaries in this photo.")
+                }
             }
         }
         var paths: [[Point2]] = [], work = 0
@@ -254,14 +264,21 @@ enum PhotoTrace {
         while i < count {
             let a = ordered[pivots[i]], b = ordered[pivots[i + 1]]
             var stop = i + 1, span = Span.line(a, b)
+            var fittedError: Double?
             // Fit runs by true point-to-arc deviation, not just control vertices.
             if count - i >= 3 {
                 for j in stride(from:min(i + 14,count), through:i + 3, by:-1) {
                     let mid = ordered[pivots[(i + j) / 2]], end = ordered[pivots[j]]
                     guard let arc = try? Curve.through(a,mid,end),
                           case let .arc(c,r,angle,sweep) = arc, abs(sweep) <= .pi * 1.2,
-                          abs(sweep) > 0.2, arc.isValid(in:.datum),
-                          ordered[pivots[i]...pivots[j]].allSatisfy({ arc.distance(to:$0) <= tolerance }) else { continue }
+                          abs(sweep) > 0.2, arc.isValid(in:.datum) else { continue }
+                    var deviation = 0.0
+                    for p in ordered[pivots[i]...pivots[j]] {
+                        deviation = max(deviation,arc.distance(to:p))
+                        if deviation > tolerance { break }
+                    }
+                    guard deviation <= tolerance else { continue }
+                    fittedError = deviation
                     span = .arc(c,r,angle,sweep)
                     stop = j
                     break
@@ -272,13 +289,26 @@ enum PhotoTrace {
                 let before = ordered[pivots[(i + count - 1) % count]], after = ordered[pivots[(i + 2) % count]]
                 let d = simd_distance(a,b) / 3
                 let cubic = Span.cubic(a,a + simd_normalize(b - before) * d,b - simd_normalize(after - a) * d,b)
-                if cubic.curve.isValid(in:.datum), samples.allSatisfy({ cubic.curve.distance(to:$0, splineDeviation:0.01) <= tolerance }) {
-                    span = cubic
+                // Flatten once per candidate. Reserve the chord error in the
+                // fit budget, including for tolerances below 0.01 mm.
+                let chord = min(tolerance * 0.05, 0.01)
+                if cubic.curve.isValid(in:.datum), let pts = cubic.curve.splinePoints(maximumDeviation:chord) {
+                    let segments = zip(pts,pts.dropFirst()).map { Curve.line($0,$1) }
+                    var deviation = 0.0
+                    for p in samples {
+                        let nearest = segments.reduce(Double.infinity) { min($0,$1.distance(to:p)) }
+                        deviation = max(deviation,nearest + chord)
+                        if deviation > tolerance { break }
+                    }
+                    if deviation <= tolerance { span = cubic; fittedError = deviation }
                 }
             }
-            let geometry = span.curve
-            guard geometry.isValid(in:.datum) else { return nil }
-            for pt in samples { error = max(error,geometry.distance(to:pt,splineDeviation:0.01)) }
+            if let fittedError { error = max(error,fittedError) }
+            else {
+                let line = span.curve
+                guard line.isValid(in:.datum) else { return nil }
+                for pt in samples { error = max(error,line.distance(to:pt)) }
+            }
             spans.append(span)
             i = stop
         }

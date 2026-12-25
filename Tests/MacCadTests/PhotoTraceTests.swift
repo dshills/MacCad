@@ -34,6 +34,22 @@ final class PhotoTraceTests: XCTestCase {
         XCTAssertThrowsError(try PhotoTrace.detect(photo, options: .init(threshold: .nan)))
     }
 
+    /// MOD-130. A thin raster with an odd stride exercises both the copied
+    /// border and the two possible outgoing edges at a diagonal contact.
+    func testTouchingCornersAndClippedNoise() throws {
+        let context = try XCTUnwrap(CGContext(data:nil,width:37,height:21,bitsPerComponent:8,bytesPerRow:37,
+            space:CGColorSpaceCreateDeviceGray(),bitmapInfo:0))
+        context.setFillColor(gray:1,alpha:1)
+        context.fill(CGRect(x:0,y:0,width:37,height:21))
+        context.setFillColor(gray:0,alpha:1)
+        for (x,y,w,h) in [(0,2,4,6),(6,4,9,6),(15,10,8,8),(25,8,1,1),(34,6,3,8)] {
+            context.fill(CGRect(x:x,y:y,width:w,height:h))
+        }
+        let loops = try PhotoTrace.detect(XCTUnwrap(context.makeImage()),options:.init(),map:{ $0 })
+        XCTAssertEqual(loops.map(\.areaMM2),[64,54])
+        XCTAssertEqual(loops.map(\.center),[[19,7],[10.5,14]])
+    }
+
     /// MOD-130. Asymmetric geometry catches a flipped pixel origin. Fitting must not close an
     /// outline at a crop boundary or lose its position when the image is cropped.
     func testRasterFreeformAndPosition() throws {
