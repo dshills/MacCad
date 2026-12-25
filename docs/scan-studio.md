@@ -18,6 +18,8 @@ The camera slides onto a removable mounting shoe. Start with the shoe’s measur
 
 Start with an empty document. In **Scan Studio → Scan**, load [360-shoe.obj](../Examples/references/360-shoe.obj). Leave the scale at **1 mm per unit** and both filters at zero. Choose **Find Shapes** with the default Z axis.
 
+![Scan Studio showing the measured points, four holes and bounds of the Forma shoe](screenshots/scan-studio.png)
+
 - Look for a **60 × 38 × 6 mm** plate with **R4** corners. Four **Ø4** bores form a **44 × 24 mm** pattern. The mesh contains the wall strips. Matching top and bottom rims support this interpretation.
 - Review the residuals. Choose **Create Solid** at **6 mm**. The sketch and extrusion are editable. The ideal volume is **13,296 mm³**.
 - Choose **Design** and **Pocket**. Keep **6 mm** depth, **2 mm** wall and floor and **0.25 mm** clearance. Preview the amber wire overlay before choosing **Create Part**. The pocket opens along the sketch normal. For an open ring choose **Sleeve**.

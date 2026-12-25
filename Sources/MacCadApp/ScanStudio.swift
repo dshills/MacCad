@@ -9,7 +9,7 @@ extension ScanObservation {
 
 /// One command path for the Mac sheet and MCP. Read-only analyses capture an
 /// immutable observation. Any change is committed against the captured revision.
-struct ScanStudio: Sendable {
+struct ScanStudio: Sendable, Equatable {
     typealias Point = SIMD3<Double>
     enum Action: String, Codable, CaseIterable, Sendable {
         case status, load, clean, merge, remove, recognize, reconstruct
@@ -275,7 +275,7 @@ extension ScanStudio {
             }
             output.overlay = mesh
             output.fit = result
-            output.message = String(format:"Nearest signed limit %.3f mm · RMS %.3f mm",result.minimumMM,result.rmsMM)
+            output.message = String(format:"Signed minimum %.3f mm · RMS %.3f mm",result.minimumMM,result.rmsMM)
             if !result.signed { output.message = String(format:"Unsigned minimum %.3f mm · Open mesh",result.minimumMM) }
             return output
         }

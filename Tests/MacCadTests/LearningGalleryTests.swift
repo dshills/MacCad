@@ -33,7 +33,9 @@ final class LearningGalleryTests: XCTestCase {
         let gallery = LearningGallery.shared
         XCTAssertTrue(Set(1...357).isSubset(of: Set(gallery.examples.map(\.id))))
         XCTAssertEqual(gallery.search("Galileo", tag: "Photo references").map(\.id), [359])
-        XCTAssertEqual(Set(gallery.search("", tag: "3D printing").map(\.id)), Set(298...307))
+        XCTAssertEqual(Set(gallery.search("", tag: "3D printing").map(\.id)), Set(298...307).union([361]))
+        XCTAssertEqual(gallery.search("Forma", tag:"Scan Studio", collection:"products").map(\.id), [360,361])
+        XCTAssertEqual(gallery.search("fit coupon", tag:"3D printing").map(\.id), [361])
         XCTAssertEqual(Set(gallery.search("", tag: "Toymaker").map(\.id)), Set(308...318))
         XCTAssertEqual(Set(gallery.search("", tag: "Inventor").map(\.id)), Set(319...325))
         XCTAssertEqual(Set(gallery.search("", tag: "Precision Art").map(\.id)), Set(326...331))

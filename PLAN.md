@@ -14,10 +14,12 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now · [v0.48.0 Scan Studio and Forma](specs/proposals/v0.48.0-scan-studio.md)
 
-- [ ] MOD-135–136 · Import, clean, align and reconstruct scans.
-- [ ] MOD-137–138 · Drive model dimensions and design fitted parts.
-- [ ] MOD-139–140 · Inspect contact, prototype and correct fit.
-- [ ] Verify Forma in the native app and exercise all six workflows through MCP.
+- [x] MOD-135–136 · Import, clean, align and reconstruct scans.
+- [x] MOD-137–138 · Drive model dimensions and design fitted parts.
+- [x] MOD-139–140 · Inspect contact, prototype and correct fit.
+- [x] Verify Forma in the native app and exercise all six workflows through MCP.
+
+[Local verification](Tests/Acceptance/Scan-Studio.md) covers the synthetic observations. Physical fit remains unverified.
 
 ## Open items
 

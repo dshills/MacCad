@@ -12,6 +12,7 @@ struct ScanStudioPanel: View {
     @State private var stage = Stage.scan
     @State private var options = ScanStudio()
     @State private var result = ScanStudio.Output()
+    @State private var lastRevision: UInt64?
     @State private var problem = ""
     @State private var job: Task<Void,Never>?
     @State private var yaw = 0.47
@@ -39,7 +40,7 @@ struct ScanStudioPanel: View {
                 Spacer()
                 Picker("Stage",selection:$stage) {
                     ForEach(Stage.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                }.labelsHidden().pickerStyle(.segmented).fixedSize().disabled(job != nil)
             }
             HStack(spacing:18) {
                 viewport
@@ -54,7 +55,7 @@ struct ScanStudioPanel: View {
                             recognitionControls
                         }
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(5)
-                }.frame(width:332)
+                }.frame(width:332).disabled(job != nil)
             }
             Divider()
             HStack {
@@ -69,7 +70,7 @@ struct ScanStudioPanel: View {
                 Spacer()
                 Button("Done") { _ = close() }.keyboardShortcut(.cancelAction).disabled(job != nil)
             }.frame(minHeight:26)
-        }.padding(20)
+        }.padding(20).background(Color(nsColor:.windowBackgroundColor))
         .onDisappear { job?.cancel() }
         .onChange(of:stage) { _,_ in clear() }
         .onChange(of:options.axis) { _,_ in invalidate() }
@@ -77,7 +78,11 @@ struct ScanStudioPanel: View {
         .onChange(of:crop) { _,_ in invalidate() }
         .onChange(of:low) { _,_ in invalidate() }
         .onChange(of:high) { _,_ in invalidate() }
-        .onChange(of:manifest.revision) { _,_ in if job == nil { invalidate() } }
+        .onChange(of:manifest.revision) { _,r in if job == nil && lastRevision != r { invalidate() } }
+        .onChange(of:options) { old,new in
+            if job == nil && old.candidate == new.candidate && (result.preview || result.fit != nil) { clear() }
+        }
+        .onChange(of:operation) { _,_ in clear() }
     }
 
     private var viewport: some View {
@@ -97,6 +102,7 @@ struct ScanStudioPanel: View {
                     Text(scan.name).font(.headline).lineLimit(1)
                     Text("\(scan.points.count) points   ·   \(scan.triangles.count) faces").font(.caption)
                     Spacer()
+                    if result.overlay != nil { Text("▱ CAD overlay").font(.caption.bold()).foregroundStyle(.orange) }
                     if result.fit != nil {
                         HStack(spacing:12) {
                             Text("● Contact").foregroundStyle(.mint)
@@ -153,6 +159,24 @@ struct ScanStudioPanel: View {
         }.pickerStyle(.segmented)
     }
 
+    private func landmarksEditor(_ label: String, _ text: Binding<String>) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(label).font(.callout.weight(.medium))
+            TextEditor(text:text)
+                .accessibilityLabel(label + " landmarks")
+                .font(.body.monospaced()).scrollContentBackground(.hidden)
+                .padding(6).frame(height:88)
+                .background(.quaternary,in:RoundedRectangle(cornerRadius:6))
+                .overlay(RoundedRectangle(cornerRadius:6).stroke(.secondary.opacity(0.3)))
+                .overlay(alignment:.topLeading) {
+                    if text.wrappedValue.isEmpty {
+                        Text("x   y   z").font(.body.monospaced()).foregroundStyle(.secondary)
+                            .padding(10).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+        }
+    }
+
     @ViewBuilder private var importControls: some View {
         Text("Reference geometry").font(.headline)
         Text("STL, OBJ, PLY or XYZ · 32 MB maximum").foregroundStyle(.secondary)
@@ -170,16 +194,26 @@ struct ScanStudioPanel: View {
                 Button("Remove") { run(.remove) }
             }
         }
-        if scan != nil {
+        if let scan {
             Divider()
-            Text("Align another scan").font(.headline)
-            Text("Enter matching landmarks in mm after scaling. Use three or more noncollinear points, one x y z per line.").foregroundStyle(.secondary)
             HStack {
-                VStack { Text("Incoming"); TextEditor(text:$from).font(.body.monospaced()).frame(height:92) }
-                VStack { Text("Fixed"); TextEditor(text:$to).font(.body.monospaced()).frame(height:92) }
+                Text("Bounds · X, Y, Z").font(.headline)
+                Spacer()
+                Button("Find Shapes →") { stage = .shape; run(.recognize) }.buttonStyle(.borderedProminent)
             }
-            Button("Align and Merge…") { choose(.merge) }
-            Button("Find Shapes →") { stage = .shape; run(.recognize) }
+            Text([scan.minimum,scan.maximum].map { p in String(format:"%.3f   %.3f   %.3f",p.x,p.y,p.z) }.joined(separator:"\n"))
+                .font(.callout.monospacedDigit()).textSelection(.enabled)
+            Divider()
+            HStack {
+                Text("Align another scan").font(.headline)
+                Spacer()
+                Button("Align and Merge…") { choose(.merge) }
+            }
+            Text("Match at least three noncollinear points after scaling. Enter one x y z per line, in mm.").foregroundStyle(.secondary)
+            HStack {
+                landmarksEditor("Incoming",$from)
+                landmarksEditor("Fixed",$to)
+            }
         }
     }
 
@@ -286,7 +320,7 @@ struct ScanStudioPanel: View {
 
     @ViewBuilder private var fitControls: some View {
         Text("Deviation from a body").font(.headline)
-        TextField("Filter visible bodies",text:$search)
+        TextField("Filter visible bodies",text:$search).onChange(of:search) { _,_ in options.bodyID = nil }
         Picker("Body",selection:$options.bodyID) {
             Text("Choose…").tag(CADID?.none)
             ForEach(bodies) { b in Text(b.name).tag(Optional(b.id)) }
@@ -296,7 +330,7 @@ struct ScanStudioPanel: View {
         Text("Body start offset → current position").font(.callout)
         vector($options.insertionMM)
         Stepper("Insertion steps   \(options.steps)",value:$options.steps,in:1...128)
-        TextField("Sample limit",value:$options.sampleLimit,format:.number)
+        HStack { Text("Sample limit"); Spacer(); TextField("Sample limit",value:$options.sampleLimit,format:.number).frame(width:96) }
         Button("Check Fit") { run(.fit) }.buttonStyle(.borderedProminent).disabled(options.bodyID == nil || scan == nil)
         if let f = result.fit {
             Divider()
@@ -374,6 +408,7 @@ struct ScanStudioPanel: View {
                     selection = nil; crop = false; options.scale = 1
                     options.voxelMM = 0; options.noiseRadiusMM = 0
                 }
+                lastRevision = manifest.revision
                 if action == .resetTrials { options.useCorrection = false }
                 if let report = output.recognition {
                     selection = report
