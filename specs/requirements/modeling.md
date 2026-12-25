@@ -277,3 +277,11 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-139.** Compare scan samples with assembled CAD geometry, report contact and uncertainty and sample a linear insertion path. Distinguish unsigned distances and partial coverage from solid collision checks.
 
 **MOD-140.** Produce a small fit test, record measured corrections and reuse them in the design. Provide native and MCP access through all six stages.
+
+## Industrial design and motion studies
+
+**MOD-141.** Fair a surface cage with selectable axis and protected boundary bands. Show the effect on smoothness and displacement before changing the model.
+
+**MOD-142.** Calculate flexible line stock from a routed path including tangent bends, end requirements, allowance and stock rounding. Preserve the plan with the model and explain infeasible routes.
+
+**MOD-143.** Sample the separation between two mounting points over a compound drive cycle. Report extrema and their phases, stroke and violations of optional travel limits. Let a designer inspect the limiting poses. Provide the analysis in the app and through MCP.
