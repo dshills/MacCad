@@ -14,7 +14,7 @@ Explore cameras, lighting, electronics and an espresso machine.
 | [189 Sulafat Lens Mount](#189-sulafat-lens-mount) | [219 Lacerta Optical Stage](#219-lacerta-optical-stage) | [221 Grus Instrument Tray](#221-grus-instrument-tray) |
 | [222 Errai Control Housing](#222-errai-control-housing) | [239 Pyxis Motion Enclosure](#239-pyxis-motion-enclosure) | [240 Mintaka Travel Case](#240-mintaka-travel-case) |
 | [258 Bellini Espresso Machine](#258-bellini-espresso-machine) | [284 Sonora Monitor Baffle](#284-sonora-monitor-baffle) | [286 Galileo Reflector](#286-galileo-reflector) |
-| [296 Argento Rangefinder](#296-argento-rangefinder) |
+| [296 Argento Rangefinder](#296-argento-rangefinder) | [359 Galileo Ground Glass](#359-galileo-ground-glass) |
 
 ### 30 Eclipse Aperture Stack
 
@@ -393,3 +393,31 @@ At 61 mm spread, [set `rail_od` to 22 mm](../../docs/skeleton-frames.md#drive-ma
 [Try Argento](../../docs/argento.md)
 
 Recall **Signature** to inspect the raised lettering and compass rose, then **Helicoid** for the 15-start focus thread. Return to Model and set **hood_depth** to **9.5 mm** in **Model → Parameters…**. The front lip extends by 5 mm while the glass stays put. Undo and choose **Run Compound Motion** to see the twelve-leaf iris.
+
+### 359 Galileo Ground Glass
+
+[![A raised black leather shade surrounds Galileo’s frosted focusing screen, with brass trim dials and a silver deck](../thumbnails/359.jpg)](../screenshots/359-galileo.webp)
+
+**Advanced** · [Model package](../359%20Galileo%20Ground%20Glass.maccad) · [Photo references](../../docs/photo-references.md) · [Synthetic plan](../references/359-galileo-plate.png) · [Synthetic section](../references/359-galileo-section.png)
+
+Galileo is a bench prototype for a removable camera focusing screen. The model includes a replaceable adapter, a gold depth spacer and four folding shade panels. Both reference images come from the nominal plate dimensions. Camera fit, latch geometry and optical registration still need physical measurements.
+
+1. Open **File → Photo References…**. Choose the XY silhouette, then **Trace → Find Contours**. Look for the outer edge, the 56 × 44 mm opening and four holes 4 mm across. Keep all six contours selected, choose **Plate**, set depth to **2.5 mm** and clearance to **0 mm**, then click **Check** to preview the build without adding a duplicate plate.
+2. In **Verify**, select **Adapter plate** and click **Compare**. The [overlay](../screenshots/359-overlay.png) shows about 99.97% overlap at 0.08 mm grid spacing. In **Measure**, compare the image and design readings for **Mount pitch**. Both give 80 mm.
+3. In **3D points**, match the upper pair of holes to the two gaps in the XZ section. Pick the same edge in both views, switching with the photo menu, then click **Add 3D Point**. Repeat for each row below. Leave **Close path** off and choose **Check → Create 3D Sketch**. The path climbs the first bore wall, crosses 76 mm of plate and descends the other wall. Undo to remove it.
+
+   | Pick | XY pixel | XZ pixel | Expected XYZ in mm |
+   | --- | --- | --- | --- |
+   | Left hole, right edge at bottom | 220, 180 | 220, 100 | −38, 30, 0 |
+   | Same edge at top | 220, 180 | 220, 75 | −38, 30, 2.5 |
+   | Right hole, left edge at top | 980, 180 | 980, 75 | 38, 30, 2.5 |
+   | Same edge at bottom | 980, 180 | 980, 100 | 38, 30, 0 |
+
+4. Return to Model. In **Model → Parameters…**, change `screen_lift` from **1 to 1.8 mm** and `plate_thickness` from **2.5 to 3 mm**. The glass and retainer rise 0.8 mm. The underside of the adapter moves down 0.5 mm while the housing stays put. Recall **Service** to see how the stack fits together, then undo the edit.
+5. Recall **Fold** and choose **Run Compound Motion**. The side leaves tuck in before the wider front and rear panels close over them. At **180°** the shade is flat. Continue to see it reopen.
+
+[Reticle](../screenshots/359-ground-glass.webp) · [Hinge and trim dial](../screenshots/359-pivot.webp) · [Folded](../screenshots/359-fold.webp) · [Mounting face](../screenshots/359-datum.webp) · [Exploded stack](../screenshots/359-service.webp)
+
+Print the [1:1 A4 template](../drawings/359-template.pdf) at actual size. Check the 50 mm scale bar before matching the outline to a physical part.
+
+[Adapter shop drawing](../drawings/359-plate.pdf) · [Assembly, section and parts list](../drawings/359-assembly.pdf) · [Presentation sheet](../drawings/359-service.pdf)
