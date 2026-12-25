@@ -18,19 +18,19 @@
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">361 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0470">What’s new in 0.47.0</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0480">What’s new in 0.48.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
 
-**In development for 0.48** · Open the [Bronica ETR from the film](Examples/collections/products.md#362-bronica-etr), built from photographs and ten caliper readings. Extend the lens hood, then restore its measured depth in [Scan Studio](docs/scan-studio.md#measure-a-bronica-etr). Try the same tools on [Forma’s mounting shoe](Examples/collections/products.md#361-forma-fit-study).
+**New in 0.48 · Scan Studio** · Open the [Bronica ETR from the film](Examples/collections/products.md#362-bronica-etr), built from photographs and ten caliper readings. Extend the lens hood, then restore its measured depth in [Scan Studio](docs/scan-studio.md#measure-a-bronica-etr). Try the same tools on [Forma’s mounting shoe](Examples/collections/products.md#361-forma-fit-study).
 
 ## From a photograph to a fitted part
 
 [![Galileo Ground Glass with its folding shade and focusing screen](Examples/screenshots/359-galileo.webp)](docs/photo-references.md)
 
-**New in 0.47 · Photo References** lets you design around something you already own. Start with Galileo’s camera back. Trace the adapter plate, find its four mounting holes and turn the opening into an editable ring. Add 0.25 mm of clearance on each side, then print a full-size template to check against the hardware.
+**Photo References** lets you design around something you already own. Start with Galileo’s camera back. Trace the adapter plate, find its four mounting holes and turn the opening into an editable ring. Add 0.25 mm of clearance on each side, then print a full-size template to check against the hardware.
 
 [Try Galileo in two minutes](docs/photo-references.md#try-galileo-in-two-minutes) · [See the plate drawing](Examples/drawings/359-plate.pdf) · [Trace it through MCP](docs/mcp.md#trace-and-verify-a-photograph)
 
@@ -75,7 +75,7 @@
   </tr>
 </table>
 
-All six models come with [MacCad 0.47.0](https://github.com/dshills/MacCad/releases/tag/v0.47.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
+All six models come with [MacCad 0.48.0](https://github.com/dshills/MacCad/releases/tag/v0.48.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
 
 ## Give your AI a CAD workbench
 

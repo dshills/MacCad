@@ -4,7 +4,9 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
-## Unreleased · 0.48.0
+## [0.48.0](https://github.com/dshills/MacCad/releases/tag/v0.48.0) · 2026-12-25
+
+### Added
 
 - [Scan Studio](docs/scan-studio.md) imports, cleans and registers mesh and point observations. Recover supported plates, cylinders and curved surfaces as editable features.
 - Link measured spans and photo readings to length parameters. Preview updates, check sampled clearance along an insertion and apply measured gap corrections to a prototype. [MCP workflow](docs/mcp.md#scan-studio).

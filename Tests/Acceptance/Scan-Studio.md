@@ -1,6 +1,6 @@
-# Scan Studio and Bronica ETR · local 0.48 acceptance
+# Scan Studio and Bronica ETR · 0.48.0 acceptance
 
-[User guide](../../docs/scan-studio.md) · [MCP](../../docs/mcp.md#scan-studio) · [Modeling requirements](../../specs/requirements/modeling.md#design-around-reality)
+[Release plan](../../specs/history/v0.48.0-scan-studio.md) · [User guide](../../docs/scan-studio.md) · [MCP](../../docs/mcp.md#scan-studio) · [Modeling requirements](../../specs/requirements/modeling.md#design-around-reality)
 
 Use the local Debug app in the standard DerivedData folder. Run the [catalog check](../../Scripts/example-catalog.py) and these probes from the repository root. They operate on disposable documents.
 
