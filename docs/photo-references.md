@@ -30,7 +30,7 @@ Place a ruler or rectangular target in the same plane as the part. Leave a contr
 | First pin | Enter the world coordinates of pin 1. For a centered 120 × 96 mm XY image at Z = 0, enter **−60, 48, 0**. |
 | Opacity | Choose how strongly the photo appears behind a coplanar sketch. A four-corner underlay shows the calibrated rectangle. |
 
-Click **Save Reference**. Zoom in for precise picks. Placing another pin after a complete set starts a new set. The photo travels with the document. Its stored pixel dimensions can differ from those of the original phone image. MacCad reads single images up to 40 MiB and 64 megapixels, orients them and limits the longest side to 4,096 pixels. Each stored image must fit in 5 MiB, with up to 12 images totaling 16 MiB per document.
+Click **Save Reference**. Zoom in for precise picks. If a perspective pick falls beyond the calibrated plane, move the pin closer to the part or retake the photo more squarely. Placing another pin after a complete set starts a new set. The photo travels with the document. Its stored pixel dimensions can differ from those of the original phone image. MacCad reads single images up to 40 MiB and 64 megapixels, orients them and limits the longest side to 4,096 pixels. Each stored image must fit in 5 MiB, with up to 12 images totaling 16 MiB per document.
 
 ## Trace and build
 
@@ -57,13 +57,13 @@ Save two or three calibrated views of the same object on different planes. In **
 
 For Galileo, use the [XY view](../Examples/references/359-galileo-plate.png) and [XZ section](../Examples/references/359-galileo-section.png) at Y = 30 mm. Match the inner wall of the upper-left bore with its lower edge in section. Choose **Add 3D Point**. Repeat for its upper edge, then for the upper and lower edges of the right bore’s inner wall. The open path should rise 2.5 mm, cross 76 mm and descend 2.5 mm. Use **Check → Create 3D Sketch** to keep the result.
 
-Repeated coordinates are averaged. The largest residual measures how far the reconstructed point projects from the marks. If it is too large, recheck the pins and plane choices. The calculation assumes orthogonal views. It cannot recover hidden surfaces or correct parallax from objects at different depths in a perspective photograph.
+Repeated coordinates are averaged. The largest residual measures how far the reconstructed point projects from the marks. If it is too large, recheck the pins and plane choices. **Allowed error** applies to every point already in the path. Lowering it can block creation until you correct the affected points. The calculation assumes orthogonal views. It cannot recover hidden surfaces or correct parallax from objects at different depths in a perspective photograph.
 
 ## Check a fit
 
 Use the same dimension name to compare photo, known and caliper readings. Give each photo measurement positive uncertainty in millimeters. When all ranges intersect, MacCad prefers caliper, then known, then photo readings. A conflict leaves the group without a preferred reading. Remove linked photo readings before deleting their reference.
 
-In **Verify**, compare the selected traced profiles against a visible body or the union of visible bodies. Cyan shows the trace. Projected model edges are green within the selected tolerance and orange beyond it. Pink shading marks extra material on the model. Blue shading marks material missing from the model. Overlap is the shared area divided by the combined area. Maximum and RMS edge differences sample both directions on a physical grid, including through openings. Small gaps can disappear at the grid spacing. Hidden depths and blind pockets require a section or direct measurement.
+In **Verify**, compare the selected traced profiles against a visible body or the union of visible bodies. Hide or isolate parts before comparing to exclude them from the template. Compare again after changing visibility. Cyan shows the trace. Projected model edges are green within the selected tolerance and orange beyond it. Pink shading marks extra material on the model. Blue shading marks material missing from the model. Overlap is the shared area divided by the combined area. Maximum and RMS edge differences sample both directions on a physical grid, including through openings. Small gaps can disappear at the grid spacing. Hidden depths and blind pockets require a section or direct measurement.
 
 To see both colors, use a copy of Galileo. Change the XY reference’s first pin X coordinate from −60 to −58 mm, save the reference and find contours again. Compare **Adapter plate**. Expect about 89.27% overlap and a 2 mm shift. Close the panel and undo to restore calibration.
 

@@ -12,6 +12,15 @@ Dates follow the local release tags. The backfill starts with 0.38.0 and covers 
 - Create fitted plates, rings, cases, pockets and adapters. Compare the projected solid with the reference and export an annotated PNG or tiled 1:1 PDF. The [MCP walkthrough](docs/mcp.md#trace-and-verify-a-photograph) covers both new tools.
 - [Galileo Ground Glass](Examples/collections/products.md#359-galileo-ground-glass) includes a folding shade, adjustable screen, two calibrated reference images and four printable drawings.
 
+### Improved
+
+- Photo tracing uses Accelerate for contrast and edge detection. Repeated comparisons reuse the last matching trace and projection. Long straight edges produce smaller 1:1 templates.
+
+### Fixed
+
+- Photo proofs respect temporary hiding and isolation. Changing the visible selection invalidates the old proof.
+- Perspective picks outside the modeling workspace now explain why they cannot be measured. Tightening the landmark tolerance rechecks the whole 3D path.
+
 ## [0.46.0](https://github.com/dshills/MacCad/releases/tag/v0.46.0) · 2026-12-24
 
 ### Added

@@ -3308,7 +3308,7 @@ In 0.47.0 use the full catalog or `--mcp --mcp-mode headless --mcp-tools spatial
 
 Other modes are `sketch`, `plate`, `caseShell`, `pocket` and `adapter`. Shells and pockets also accept `floorMM`. See [how selection and clearance work](photo-references.md#trace-and-build).
 
-4. For the original **Adapter plate**, use its body ID from the open model. Call `maccad_photo_trace` with the following arguments. Expect about 0.99966 overlap at 0.08 mm grid spacing. Use `action:"overlay"` and a new absolute PNG `path`, or `action:"template"` and a new absolute PDF `path`. Both exports return the comparison. Omit `bodyIDs` to project every visible body.
+4. For the original **Adapter plate**, use its body ID from the open model. Call `maccad_photo_trace` with the following arguments. Expect about 0.99966 overlap at 0.08 mm grid spacing. Use `action:"overlay"` and a new absolute PNG `path`, or `action:"template"` and a new absolute PDF `path`. Both exports return the comparison. Omit `bodyIDs` to project every visible body. Temporary hiding and isolation apply to previews and exports. Explicitly selecting a hidden body returns an error. Keep the same trace settings, visible selection and resolution across calls to reuse the comparison. Change `edgeToleranceMM` to recolor the overlay without recalculating distances.
 
 ```json
 {"action":"compare","referenceID":"XY_ID","bodyIDs":["ADAPTER_BODY_ID"],"resolution":1200,"edgeToleranceMM":0.3,"includeImage":true}

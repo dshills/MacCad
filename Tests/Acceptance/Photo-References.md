@@ -35,6 +35,35 @@ The adapter comparison at 1,200 samples gave **99.966%** intersection over union
 
 A 2 mm reference translation gave 2.042 mm maximum displacement on a 0.0817 mm grid, with about 269 mm² each of extra and missing material. Undo reproduced the original PNG byte for byte.
 
+## MOD-130 and MOD-134 · Local performance check
+
+Add `--benchmark` to the photo tools command above. It prints first-call times and warm medians in order on a disposable Galileo document. Compare follows analyze, then PNG reuses the comparison. Plate preview still evaluates the proposed geometry. Times include MCP transport and do not gate acceptance.
+
+Measured locally on the same Mac, comparing `a37f6810` with `ba3ae37a`. The ad hoc Debug app reused the existing Metal library. Values are milliseconds.
+
+| Headless MCP operation | First before | First after | Warm before | Warm after |
+| --- | ---: | ---: | ---: | ---: |
+| Analyze the XY reference | 415 | 99 | 415 | 0.28 |
+| Compare adapter after analyze | 1,540 | 185 | 1,559 | 1.44 |
+| Request comparison with PNG | 2,329 | 15 | 2,340 | 14.57 |
+| Preview plate | 522 | 108 | 520 | 107 |
+
+Warm medians use five repeats for analyze and compare, three for PNG and preview. Opening the example took about 2.8 seconds in both runs. Opacity edits stayed around 98 ms.
+
+A separate optimized Swift probe used Release libraries and one warm-up followed by seven uncached runs per operation. It timed the computation alone, excluding MCP, cache hits and PNG encoding.
+
+| Operation | Before (ms) | After (ms) |
+| --- | ---: | ---: |
+| Trace six profiles | 5.83 | 2.66 |
+| Compare adapter at 600 samples | 5.84 | 1.94 |
+| Compare adapter at 1,200 samples | 22.41 | 4.87 |
+| Compare adapter at 2,400 samples | 94.98 | 15.35 |
+| Compare all 311 bodies at 1,200 samples | 58.06 | 41.81 |
+| Draw adapter overlay | 730.30 | 5.03 |
+| Generate adapter template | 6.24 | 1.70 |
+
+Compared with the original implementation, 1,540 generated masks gave identical ordered contours. Across 72 variations of scale, position, selection and resolution, all summary fields, extra and missing spans and 114,452 edge classifications matched. These checks cover the sampled silhouette. Antialiasing at joins can change when combining line segments. The template shrank from 61,991 to 24,621 bytes.
+
 ## Galileo assembly
 
 Change `screen_lift` from 1 to 1.8 mm and `plate_thickness` from 2.5 to 3 mm. Confirm that the glass and retainer rise 0.8 mm, the mounting face drops 0.5 mm and the carrier stays fixed. The rested assembly, adjusted stack and four sampled folding poses (36°, 72°, 123.5° and 180°) each passed 48,205 body-pair checks with no overlaps. This is a discrete pose check. The assembly drawing reports sampled quality across 18 sheets.

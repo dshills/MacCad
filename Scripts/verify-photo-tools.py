@@ -3,6 +3,8 @@
 import argparse
 import math
 from pathlib import Path
+from statistics import median
+from time import perf_counter
 
 from maccad_mcp import (DEFAULT_APP, EXAMPLES, PDF_SIGNATURE, PNG_SIGNATURE, DocSession,
                         decode_png, expect_error, near, temp_client)
@@ -112,11 +114,36 @@ def trace_modes(doc, xy):
         print(mode, "→", ", ".join(preview["featureNames"]), "→ one undo")
 
 
-def compare_galileo(client, directory, source):
+def benchmark_galileo(doc):
+    """Report latency independently of acceptance. Leave the model untouched."""
+    revision = doc.revision
+    first_proof = None
+    for label, action, count, arguments in (
+        ("Trace", "analyze", 5, {}),
+        ("Adapter", "compare", 5, dict(bodyIDs=[ADAPTER])),
+        ("Adapter + PNG", "compare", 3, dict(bodyIDs=[ADAPTER], includeImage=True)),
+        ("Plate preview", "create", 3, dict(mode="plate", preview=True)),
+    ):
+        times = []
+        for _ in range(count + 1):
+            start = perf_counter()
+            reply = doc.edit(TRACE, action=action, referenceID=REFERENCE, **arguments)
+            times.append((perf_counter() - start) * 1000)
+            assert reply["revision"] == revision
+            if action == "compare":
+                if first_proof is None:
+                    first_proof = reply["comparison"]
+                assert reply["comparison"] == first_proof
+        print(f"{label} first {times[0]:.2f} ms, median of {count} repeats {median(times[1:]):.2f} ms")
+
+
+def compare_galileo(client, directory, source, benchmark):
     with DocSession.open_copy(client, source, directory) as doc:
         assert not doc.opened["rebuildIssues"]
         state = doc.call(PHOTO, action="status")
         assert REFERENCE in {r["id"] for r in state["references"]}
+        if benchmark:
+            benchmark_galileo(doc)
         args = dict(referenceID=REFERENCE, bodyIDs=[ADAPTER], resolution=1200, revision=doc.revision)
         expect_error(lambda: doc.call(TRACE, action="compare", edgeToleranceMM=-1, **args), "tolerance")
         result = doc.call_with_content(TRACE, action="compare", includeImage=True, **args)
@@ -154,6 +181,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", nargs="?", type=Path, default=DEFAULT_APP)
     parser.add_argument("--model", type=Path, default=MODEL)
+    parser.add_argument("--benchmark", action="store_true", help="Time repeated calls on the same Galileo snapshot")
     options = parser.parse_args()
     with temp_client(options.app, "--mcp-mode", "headless", "--mcp-tools", "spatial",
                      name="Galileo photo tools", isolate_home=True) as (host, folder):
@@ -166,4 +194,4 @@ if __name__ == "__main__":
             assert len(session.call(PHOTO, action="status")["resolved"]) == 2
             trace_modes(session, front)
             session.save()
-        compare_galileo(host, folder, options.model.resolve())
+        compare_galileo(host, folder, options.model.resolve(), options.benchmark)
