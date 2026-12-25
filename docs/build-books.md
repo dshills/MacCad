@@ -30,7 +30,7 @@ Choose **Manufacturing ZIP** to export the illustrated PDF, `Guide.json`, `Parts
 
 The preview follows the model while the window is open. Exported files are snapshots. A changed or closed document interrupts an export before replacement. Review the book again if you change the design or the template selection.
 
-Try the same command on [368 Officina](../Examples/368%20Officina.maccad). The workshop’s 567 bodies appear across 20 steps. The worktop has a walnut cut line. The unassigned rows flag the sourcing work that remains for this scale study.
+Try the same command on [368 Officina](../Examples/368%20Officina.maccad). The workshop’s 567 bodies appear across 20 steps. The worktop has a walnut cut line. The printed nameplate is one purchase. Codes are local identifiers. Get supplier quotes and check the fit of the scale parts before building.
 
 ## Generate the same book through MCP
 

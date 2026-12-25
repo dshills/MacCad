@@ -66,7 +66,8 @@ def check_workshop(client, scratch, source):
         assert guide["quantity"] == len({i for step in guide["steps"] for i in step["members"]})
         assert "Cut.csv" in book["packageFiles"]
         assert any(r.get("lengthMM") == 520 for r in book["rows"])
-        assert guide["unassigned"] > 0
+        assert guide["unassigned"] == 0
+        assert any(r.get("name") == "Printed Officina nameplate" and r["quantity"] == 1 for r in book["rows"])
         output = scratch / "Shop.pdf"
         report = doc.edit("generate_build_book", path=str(output))
         assert output.read_bytes().startswith(b"%PDF") and report["pageCount"] > len(guide["steps"])

@@ -4,6 +4,8 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Flick a rotor and measure its energy | [Officina Flywheel](collections/machine-tools.md#367-officina-flywheel) | [Test a virtual material](../docs/playground.md) |
+| Inspect a miniature workshop | [Officina](collections/machine-tools.md#368-officina) | [Follow the illustrated assembly](drawings/368-build-book.pdf) |
 | Check measured holes | [Blind Counterbore Grid](14%20Blind%20Counterbore%20Grid.maccad) | [Align a rotated fixture](../docs/shop-drawings.md#align-a-rotated-fixture) |
 | Export an assembly to another CAD app | [Gemini Twin Screws](collections/mechanisms.md#24-gemini-twin-screws) | [Preserve the STEP hierarchy](../docs/inspection-and-exchange.md#keep-components-in-one-step-file) |
 | Price hardware and revise a cut list | [Banco](collections/hardware.md#356-banco) | [Engineering Library](../docs/engineering-library.md) |

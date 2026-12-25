@@ -4,7 +4,7 @@
 
 Follow the drive through a lathe, index a blank or change tools on a five-axis mill.
 
-**Start here** · [Operate Torricelli](#339-torricelli) · [Explore Galvani](#294-galvani-five-axis-machining-center)
+**Start here** · [Spin the Officina flywheel](#367-officina-flywheel) · [Run Officina](#368-officina) · [Operate Torricelli](#339-torricelli) · [Explore Galvani](#294-galvani-five-axis-machining-center)
 
 | Model | Model | Model |
 | --- | --- | --- |
@@ -15,6 +15,7 @@ Follow the drive through a lathe, index a blank or change tools on a five-axis m
 | [238 Atlas Rotary Indexer](#238-atlas-rotary-indexer) | [245 Imperial Turret](#245-imperial-turret) | [246 Imperial Cartridge](#246-imperial-cartridge) |
 | [283 Universal Dividing Head](#283-universal-dividing-head) | [289 Leonardo Precision Tool Grinder](#289-leonardo-precision-tool-grinder) | [291 Leonardo Wheel Spindle](#291-leonardo-wheel-spindle) |
 | [292 Stradivari Automatic Tool Changer](#292-stradivari-automatic-tool-changer) | [294 Galvani Five-Axis Machining Center](#294-galvani-five-axis-machining-center) | [339 Torricelli](#339-torricelli) |
+| [367 Officina Flywheel](#367-officina-flywheel) | [368 Officina](#368-officina) | |
 
 ### 19 Aster Indexer Housing
 
@@ -462,3 +463,19 @@ Recall **Operator** and open **Model → Compound Motion…** to try the selecto
 [Inspect the T16 toolholder](../screenshots/339-t16.png) · [Six-sheet machining packet](../drawings/339-t16-cartridge.pdf)
 
 Recall **T16**. Change `tool_shim` from 1 to 1.25 mm in Parameters. The shank, insert and three clamp screws rise 0.25 mm while the carrier stays fixed. Restore 1 mm before Turning. [Release and withdraw the cartridge](../../docs/toolroom.md).
+
+### 367 Officina Flywheel
+
+[![Perforated rotor, M6 axle and rounded black plinth](../thumbnails/367.jpg)](../screenshots/367-officina.png)
+
+**Intermediate** · [Model package](../367%20Officina%20Flywheel.maccad) · [Exploded view](../screenshots/367-assembly.webp) · [Build Book](../drawings/367-build-book.pdf) · [Base](../prints/367/Base.3mf) · [Rotor](../prints/367/Rotor.3mf)
+
+Choose **Model → Physics Playground…**, set gravity to zero, enable free spin and restart the test. Flick at 120 rpm and watch the speed decay. Compare steel with aluminum at the same speed. Then [try five wheel designs](../../docs/officina.md#compare-five-wheels) and [check your printer and hardware](../../docs/workshop.md).
+
+### 368 Officina
+
+[![Lathe, mill, drill press and articulated lamp on the miniature workbench](../thumbnails/368.jpg)](../screenshots/368-officina.png)
+
+**Advanced** · [Model package](../368%20Officina.maccad) · [Visit the workshop](../../docs/officina.md) · [Build Book](../drawings/368-build-book.pdf) · [Presentation PDF](../drawings/368-exploded.pdf) · [Drive train](../screenshots/368-drive-train.webp) · [Exploded stations](../screenshots/368-stations.webp)
+
+Recall **Drive train**, open **Model → Physics Playground…** and select **Lathe spindle**. With linked rotors on, flick at 60 rpm. The brass idler reverses the direction of rotation between the steel gears. Close the preview and recall **Tool chest** to pull out the upper tray.

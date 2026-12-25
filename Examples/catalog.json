@@ -1,12 +1,12 @@
 {
   "version": 1,
   "featured": [
+    368,
     366,
     362,
     339,
     338,
-    273,
-    278
+    273
   ],
   "collections": [
     {
@@ -9983,6 +9983,87 @@
       ],
       "anchor": "366-tempesta",
       "guide": "collections/transport.md#366-tempesta"
+    },
+    {
+      "id": 367,
+      "title": "Officina Flywheel",
+      "difficulty": "Intermediate",
+      "fileName": "367 Officina Flywheel.maccad",
+      "tags": [
+        "Physics Playground",
+        "3D printing",
+        "Build Book",
+        "Workshop"
+      ],
+      "keywords": [
+        "rotor",
+        "inertia",
+        "design alternatives",
+        "washer"
+      ],
+      "exercise": "Open Physics Playground, set gravity to zero and enable free spin. Restart the test and flick at 120 rpm to watch the speed decay.",
+      "bodyCount": 19,
+      "featureCount": 42,
+      "linkedIDs": [],
+      "collection": "machine-tools",
+      "image": "screenshots/367-officina.png",
+      "thumbnail": "thumbnails/367.jpg",
+      "media": [
+        "drawings/367-build-book.pdf",
+        "exchange/367-officina.zip",
+        "prints/367/Base.3mf",
+        "prints/367/Rotor.3mf",
+        "screenshots/367-assembly.webp"
+      ],
+      "anchor": "367-officina-flywheel",
+      "guide": "collections/machine-tools.md#367-officina-flywheel"
+    },
+    {
+      "id": 368,
+      "title": "Officina",
+      "difficulty": "Advanced",
+      "fileName": "368 Officina.maccad",
+      "tags": [
+        "Physics Playground",
+        "Motion",
+        "Machine tools",
+        "Exploded view"
+      ],
+      "keywords": [
+        "miniature machine shop",
+        "lathe",
+        "milling machine",
+        "drill press",
+        "vise",
+        "task light",
+        "drawer"
+      ],
+      "exercise": "Recall Drive train. Open Physics Playground, choose Lathe spindle and flick at 60 rpm with linked rotors. Watch the brass idler turn opposite the steel gears.",
+      "bodyCount": 569,
+      "featureCount": 1140,
+      "linkedIDs": [],
+      "collection": "machine-tools",
+      "image": "screenshots/368-officina.png",
+      "thumbnail": "thumbnails/368.jpg",
+      "media": [
+        "drawings/368-build-book.pdf",
+        "drawings/368-exploded.pdf",
+        "exchange/368-face.step",
+        "exchange/368-lamp-pivot.step",
+        "exchange/368-pencil-pull.step",
+        "exchange/368-round-table.step",
+        "exchange/368-spindle-race.step",
+        "exchange/368-table.step",
+        "screenshots/368-bench-vise.webp",
+        "screenshots/368-bridge.webp",
+        "screenshots/368-drive-train.webp",
+        "screenshots/368-quill.webp",
+        "screenshots/368-stations.webp",
+        "screenshots/368-tool-chest.webp",
+        "screenshots/368-turn.webp"
+      ],
+      "anchor": "368-officina",
+      "guide": "collections/machine-tools.md#368-officina"
     }
   ]
 }
