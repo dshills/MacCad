@@ -57,12 +57,19 @@ final class PhotoReferenceTests: XCTestCase {
         let placement = try XCTUnwrap(PhotoSketchPlacement(photo, in: face))
         let paper = Paper(size: CGSize(width: 800, height: 600), center: [3,8], zoom: 1.5)
         let center = CGPoint(x: 0.5, y: 0.5).applying(placement.transform(in: paper))
-        let expected = paper.screen([-21,37])
+        let expected = paper.screen([-23,37])
         XCTAssertEqual(center.x, expected.x, accuracy: 1e-8)
         XCTAssertEqual(center.y, expected.y, accuracy: 1e-8)
         let bitmap = try await PhotoSketchRasterizer.shared.bitmap(photo, pixelBudget: 100_000)
         XCTAssertGreaterThan(bitmap.width, 100)
         XCTAssertGreaterThan(bitmap.height, 50)
+        // The plate meets the upper edge but stops 10 px above the lower one.
+        let pixels = try XCTUnwrap(CGContext(data: nil, width: 10, height: 10, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        pixels.draw(bitmap, in: CGRect(x: 0, y: 0, width: 10, height: 10))
+        let samples = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
+        XCTAssertLessThan(samples[pixels.bytesPerRow + 5], 32)
+        XCTAssertGreaterThan(samples[9 * pixels.bytesPerRow + 5], 200)
         photo.visible = false
         XCTAssertNil(PhotoSketchPlacement(photo, in: face))
     }
