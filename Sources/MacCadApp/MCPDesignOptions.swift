@@ -1,3 +1,4 @@
+import simd
 import SwiftUI
 import MacCadCore
 import MacCadSketch
@@ -22,6 +23,7 @@ import MacCadSketch
         let alloy: Alloy
         let fixedAxis: Int
         let forceN: SIMD3<Double>
+        var divisions: Int? = nil
 
         func estimate(_ bodies: [EvaluatedBody]) async throws -> Object {
             guard let scene = bodies.first(where: { $0.id == body })?.scene else {
@@ -29,7 +31,7 @@ import MacCadSketch
             }
             let result = try await MacCadMCP.runDetached {
                 try StructuralStudy.solve(scene, axis: fixedAxis, fixedMax: false,
-                                          forceN: forceN, material: alloy.material, divisions: 14)
+                                          forceN: forceN, material: alloy.material, divisions: divisions ?? 14)
             }
             return ["body": body.description, "alloy": alloy.rawValue, "fixedMinAxis": fixedAxis,
                     "forceN": [forceN.x, forceN.y, forceN.z], "divisions": result.divisions,
@@ -215,6 +217,13 @@ import MacCadSketch
     }
 
     init(_ part: PartEvaluation, additional: [Object], loadCase: LoadCase? = nil) throws {
+        if let loadCase {
+            guard (0...2).contains(loadCase.fixedAxis), (6...28).contains(loadCase.divisions ?? 14),
+                  (1e-6...1e9).contains(simd_length(loadCase.forceN)),
+                  part.visibleAssembledBodies.contains(where: { $0.id == loadCase.body }) else {
+                throw MCPFailure("Choose a visible solid, axis 0–2, nonzero force (1e-6 to 1e9 N) and 6–28 grid divisions.")
+            }
+        }
         self.loadCase = loadCase
         self.additional = additional
         evaluation = part.evaluationID
@@ -288,7 +297,14 @@ import MacCadSketch
                 if option == nil { baselineVolume = metrics.volume }
                 else { totals["volumeDeltaMM3"] = metrics.volume - baselineVolume }
                 if let loadCase {
-                    row["strength"] = try await loadCase.estimate(bodies)
+                    do {
+                        row["strength"] = try await loadCase.estimate(bodies)
+                    } catch {
+                        // A coarse mesh can lose thin webs. Retain the other measurements,
+                        // but never offer an unchecked alternative for preview.
+                        row["strength"] = ["unavailable": error.localizedDescription, "divisions": loadCase.divisions ?? 14] as Object
+                        failed.append("Strength")
+                    }
                     try current()
                 }
                 row["metrics"] = totals
@@ -352,7 +368,7 @@ import MacCadSketch
         if let time = shop?["printHours"] as? Double { fields.append(String(format: "~%.2f h", time)) }
         if let stress = (row["strength"] as? Object)?["maxStressMPa"] as? Double {
             fields.append(String(format: "~%.3g MPa", stress))
-        }
+        } else if row["strength"] != nil { fields.append("Stress unavailable") }
         return fields.joined(separator: " · ")
     }
 
@@ -412,11 +428,11 @@ extension MacCadMCP {
             "onlyBodies": array(string, min: 1, max: 256, unique: true),
             "dimensions": array(dimension, min: 1, max: 8), "finishes": array(finish, min: 1, max: 16)], requiring: ["name"])
         let load = modelingObject(["body": string, "alloy": choice(DesignOptionReview.LoadCase.Alloy.self),
-                                    "fixedAxis": intRange(0...2), "forceN": array(number, min: 3, max: 3)],
+                                    "fixedAxis": intRange(0...2), "divisions": intRange(6...28), "forceN": array(number, min: 3, max: 3)],
                                    requiring: ["body", "alloy", "fixedAxis", "forceN"])
         return tool(explore ? "explore_variants" : "design_options", (explore
             ? "Five matched alternatives by default. Supply parameter and values for an automatic dimensional sweep. "
-            : "Three curated palettes by default. ") + "Optional loadCase compares one visible assembled solid at 14 divisions, fixed minimum X/Y/Z (fixedAxis 0/1/2), vector forceN at the opposite end. Indicative linear stress only. Saved workshop limits block failing variants. Workshop estimates cover the project. Use yawDegrees and pitchDegrees to orbit the matched views relative to the model. Reuse reviewID alone to redraw the same options or add branches to inherit passing dimensionsFrom and finishesFrom by name, optionally limiting finishes to onlyBodies. Dimensions override inherited values. Additional finish rules must be disjoint. The returned recipes can be compared again as alternatives. Keep the latest reviewID. Compare up to five named alternatives and the original on one matched Studio PNG. Each option can change unlocked driving dimensions (mm, degrees or scalar) and finishes (from preset or explicit bodies, including hidden active bodies, evaluated simultaneously). No density changes. Metrics cover visible assembled bodies. Saved checks always run, extra named requirements are additive. With only revision, reviewID and an eligible name, recheck and stage the option as one undoable native preview. Poll plan_status, review_changes, then apply_plan or cancel_plan.",
+            : "Three curated palettes by default. ") + "Optional loadCase compares one visible assembled solid at 6–28 divisions (default 14, unresolved strength blocks preview), fixed minimum X/Y/Z (fixedAxis 0/1/2), vector forceN at the opposite end. Indicative linear stress only. Saved workshop limits block failing variants. Workshop estimates cover the project. Use yawDegrees and pitchDegrees to orbit the matched views relative to the model. Reuse reviewID alone to redraw the same options or add branches to inherit passing dimensionsFrom and finishesFrom by name, optionally limiting finishes to onlyBodies. Dimensions override inherited values. Additional finish rules must be disjoint. The returned recipes can be compared again as alternatives. Keep the latest reviewID. Compare up to five named alternatives and the original on one matched Studio PNG. Each option can change unlocked driving dimensions (mm, degrees or scalar) and finishes (from preset or explicit bodies, including hidden active bodies, evaluated simultaneously). No density changes. Metrics cover visible assembled bodies. Saved checks always run, extra named requirements are additive. With only revision, reviewID and an eligible name, recheck and stage the option as one undoable native preview. Poll plan_status, review_changes, then apply_plan or cancel_plan.",
                     ["revision": integer, "alternatives": array(option, min: 1, max: 5), "preset": choice(StudioSettings.Preset.self),
                      "yawDegrees": range(-360...360), "pitchDegrees": range(-180...180),
                      "branches": array(branch, min: 1, max: 5),
@@ -505,12 +521,13 @@ struct CompareFinishesSheet: View {
     @State private var fixedAxis = 0
     @State private var forceAxis = 2
     @State private var load = -10.0
+    @State private var divisions = 14
 
     private var loadCase: DesignOptionReview.LoadCase? {
         guard let solidID else { return nil }
         var vector = SIMD3<Double>.zero
         vector[forceAxis] = load
-        return .init(body: solidID, alloy: alloy, fixedAxis: fixedAxis, forceN: vector)
+        return .init(body: solidID, alloy: alloy, fixedAxis: fixedAxis, forceN: vector, divisions: divisions)
     }
 
     private var loadControls: some View {
@@ -534,10 +551,12 @@ struct CompareFinishesSheet: View {
                 TextField("Newtons", value: $load, format: .number).frame(width: 64)
                     .onChange(of: load) { comparisonID = UUID() }
                 Text("N")
+                Stepper("Grid \(divisions)", value: $divisions, in: 6...28)
+                    .fixedSize().onChange(of: divisions) { comparisonID = UUID() }
             }
             Spacer()
         }.controlSize(.small)
-        .help("Single solid, 14 divisions. Load the opposite end. Compare trends, then refine in Structural Study.")
+        .help("Single solid, 6–28 divisions. Load the opposite end. Compare trends, then refine in Structural Study.")
     }
 
     private var drivers: [String] {
@@ -653,7 +672,8 @@ struct CompareFinishesSheet: View {
                     ForEach(rows.indices, id: \.self) { index in
                         let row = rows[index], name = row["name"] as? String ?? ""
                         let failures = row["failed"] as? [String] ?? []
-                        let note = row["error"] as? String ?? (failures.isEmpty
+                        let reason = (row["strength"] as? MacCadMCP.Object)?["unavailable"] as? String
+                        let note = row["error"] as? String ?? reason ?? (failures.isEmpty
                             ? "\(row["recoloredBodies"] as? Int ?? 0) finishes change"
                             : "Failed " + failures.joined(separator: ", "))
                         VStack(spacing: 5) {
