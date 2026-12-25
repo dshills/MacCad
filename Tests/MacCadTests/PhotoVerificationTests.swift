@@ -62,6 +62,13 @@ final class PhotoVerificationTests: XCTestCase {
         let opposite = try XCTUnwrap(loops.first { $0.center.x > 30 && $0.center.y > 25 })
         let far = try await analysis.compare(trace, indices: [opposite.index], meshes: meshes, resolution: 600)
         XCTAssertEqual(far.summary.maximumEdgeErrorMM, 80, accuracy: 0.2)
+        // The body sits above the lower bore. A mirrored grid would print it upside down.
+        let below = try XCTUnwrap(loops.first { $0.center.x < -30 && $0.center.y < -25 })
+        let upright = try await analysis.compare(trace, indices: [below.index], meshes: meshes, resolution: 600)
+        XCTAssertFalse(upright.strokes.isEmpty)
+        XCTAssertTrue(upright.strokes.allSatisfy { $0.a.y > 25 && $0.b.y > 25 })
+        XCTAssertTrue(upright.differences.contains(where: \.extra))
+        XCTAssertTrue(upright.differences.allSatisfy { $0.extra == ($0.start.y > 0) })
         let result = try PhotoVerification.compare(reference: photo, loops: [moved], meshes: meshes, resolution: 300)
         XCTAssertEqual(result.summary.maximumEdgeErrorMM, 1, accuracy: 0.08)
         XCTAssertEqual(result.summary.extraMM2, 4, accuracy: 0.15)

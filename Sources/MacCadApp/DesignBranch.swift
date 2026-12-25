@@ -75,7 +75,8 @@ enum DesignBranch {
         var next = current
         let keyed = ["features": "id", "bodies": "id", "parameters": "name", "components": "id",
                      "shopDrawings": "bodyID", "savedCameraViews": "id", "assemblyJoints": "id",
-                     "screwDrives": "id", "configurations": "id", "payloads": "path"]
+                     "screwDrives": "id", "configurations": "id", "payloads": "path",
+                     "photoReferences": "id", "photoMeasurements": "id"]
         for field in Set(ancestor.keys).union(current.keys).union(incoming.keys).sorted() {
             try Task.checkCancellation()
             // Checks are taken from the receiving design. An incoming branch

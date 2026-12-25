@@ -540,7 +540,7 @@ public struct NativePartInsertion: Sendable {
     }
 
     /// Fresh IDs can change face names. Only transfer an exact kernel match
-    /// or a uniquely verified planar boundary, never a mesh ordinal.
+    /// or a verified planar boundary. Curved faces need the same area and centroid.
     private func copyFinishes(into manifest: inout PartManifest, evaluated: PartEvaluation,
                               using geometry: GeometryService) async throws {
         struct Face: Hashable {
@@ -571,7 +571,9 @@ public struct NativePartInsertion: Sendable {
                                                                                from: old.scene, to: new.scene, using: geometry)
                         try Task.checkCancellation()
                     } else {
-                        replacement = nil
+                        let moved = try? await IndependentReference.matchingFinishes([key: finish], from: old.scene, to: new.scene, using: geometry)
+                        try Task.checkCancellation()
+                        replacement = moved?.keys.first
                     }
                     matches.updateValue(replacement, forKey: face)
                 }

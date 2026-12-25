@@ -42,9 +42,30 @@ public struct PhotoImage: Codable, Equatable, Sendable {
     private static func hasCompleteContainer(_ bytes: Data, type: String, importing: Bool) -> Bool {
         switch type {
         case "public.png": bytes.suffix(12).elementsEqual([0,0,0,0,73,69,78,68,174,66,96,130]) // IEND
-        case "public.jpeg": bytes.suffix(2).elementsEqual([0xff,0xd9]) // EOI
+        case "public.jpeg": hasJPEGEnd(bytes)
         case "public.heic", "public.heif": importing
         default: false
+        }
+    }
+
+    // Phones append metadata or a motion clip after EOI. Skip whole segments,
+    // since an embedded EXIF thumbnail has its own end marker.
+    private static func hasJPEGEnd(_ bytes: Data) -> Bool {
+        if bytes.suffix(2).elementsEqual([0xff,0xd9]) { return true }
+        return bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+            var i = 2
+            while i + 1 < raw.count {
+                guard raw[i] == 0xff else { i += 1; continue }
+                switch raw[i + 1] {
+                case 0xd9: return true
+                case 0xff: i += 1
+                case 0x00, 0x01, 0xd0...0xd8: i += 2
+                default:
+                    guard i + 3 < raw.count else { return false }
+                    i += 2 + max(2, Int(raw[i + 2]) << 8 | Int(raw[i + 3]))
+                }
+            }
+            return false
         }
     }
 

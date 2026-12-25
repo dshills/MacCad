@@ -221,15 +221,15 @@ struct RolledSheetPanel: View {
     }
 
     private final class ProposalCache {
-        private var key: (sheet: RolledSheet, formulas: [String:String], source: CADID?, name: String, evaluationID: UUID)?
+        private var key: (sheet: RolledSheet, formulas: [String:String], source: CADID?, name: String, evaluationID: UUID, revision: UInt64)?
         private var cached: Result<Proposal,Error>?
 
-        func evaluate(_ form: RollForm, source: CADID?, name: String, evaluationID: UUID,
+        func evaluate(_ form: RollForm, source: CADID?, name: String, evaluationID: UUID, revision: UInt64,
                       build: () throws -> Proposal) -> Result<Proposal,Error> {
             if let key, let cached, key.sheet == form.value, key.formulas == form.formulas, key.source == source,
-               key.name == name, key.evaluationID == evaluationID { return cached }
+               key.name == name, key.evaluationID == evaluationID, key.revision == revision { return cached }
             let built = Result { try build() }
-            key = (form.value,form.formulas,source,name,evaluationID)
+            key = (form.value,form.formulas,source,name,evaluationID,revision)
             cached = built
             return built
         }
@@ -251,7 +251,8 @@ struct RolledSheetPanel: View {
     }
 
     var body: some View {
-        let result = proposals.evaluate(form,source:source,name:name,evaluationID:document.part.evaluationID) { try preview() }
+        let result = proposals.evaluate(form,source:source,name:name,evaluationID:document.part.evaluationID,
+                                        revision:document.part.package.manifest.revision) { try preview() }
         let proposed = try? result.get()
         return VStack(alignment:.leading,spacing:12) {
             Label("Rolled Sheet",systemImage:"cone").font(.title2.bold())

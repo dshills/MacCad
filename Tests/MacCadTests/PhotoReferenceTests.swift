@@ -19,6 +19,18 @@ final class PhotoReferenceTests: XCTestCase {
         return data as Data
     }
 
+    // MOD-129
+    func testJPEGMayCarryATrailerButMustBeComplete() throws {
+        let data = NSMutableData()
+        let output = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(output, try PhotoImage(data: plate()).cgImage(), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(output))
+        let jpeg = data as Data, trailer = Data("SEFH motion clip SEFT".utf8)
+        XCTAssertEqual(try PhotoImage(data: jpeg + trailer).width, 200)
+        XCTAssertThrowsError(try PhotoImage(data: jpeg.dropLast(20)))
+        XCTAssertThrowsError(try PhotoImage(data: jpeg.dropLast(20) + trailer))
+    }
+
     private func reference(_ plane: PhotoPlane = .xy) throws -> PhotoReference {
         try PhotoReference(name: "Plate", image: PhotoImage(data: plate()), plane: plane,
                            calibration: .init(points: [[0,100],[100,100]], widthMM: 100))
@@ -78,6 +90,30 @@ final class PhotoReferenceTests: XCTestCase {
         XCTAssertGreaterThan(samples[9 * pixels.bytesPerRow + 5], 200)
         photo.visible = false
         XCTAssertNil(PhotoSketchPlacement(photo, in: face))
+    }
+
+    // MOD-129, MOD-132
+    @MainActor func testSnapshotMergeAndComparisonIncludePhotosFromBothBranches() async throws {
+        let history = makeHistory(), base = history.current.package
+        let front = try reference(), side = try reference(.xz)
+        let width = PhotoMeasurement(name: "Width", source: .known, valueMM: 80, uncertaintyMM: 0)
+        let pitch = PhotoMeasurement(name: "Pitch", source: .caliper, valueMM: 20, uncertaintyMM: 0.1)
+        var live = base, branch = base
+        try live.manifest.setPhotoReferences([front], measurements: [width])
+        try branch.manifest.setPhotoReferences([side], measurements: [pitch])
+        let merged = try DesignBranch.merge(base: base, live: live, branch: branch)
+        XCTAssertEqual(Set(merged.manifest.photoReferences.map(\.id)), [front.id, side.id])
+        XCTAssertEqual(Set(merged.manifest.photoMeasurements.map(\.id)), [width.id, pitch.id])
+
+        var local = live, remote = live, first = width, second = width
+        first.valueMM = 81; second.valueMM = 82
+        try local.manifest.setPhotoReferences([front], measurements: [first])
+        try remote.manifest.setPhotoReferences([front], measurements: [second])
+        XCTAssertThrowsError(try DesignBranch.merge(base: live, live: local, branch: remote))
+
+        XCTAssertTrue(try history.savePhotoReferences([front], measurements: [width]))
+        let review = try await DesignComparison.compare(base, with: history.current, using: geometry, includeImages: false)
+        XCTAssertEqual(review.report.sections, ["Reference photos"])
     }
 
     // MOD-129, MOD-132
