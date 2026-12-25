@@ -135,7 +135,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     private var checkingClose = false
     private let drawingBodyRequests = PassthroughSubject<ShopDrawingPanel.BodyRequest, Never>()
     private enum PanelKey: Hashable {
-        case shopDrawing, assemblyDrawing, explodedDrawing, partsList, modelingWorkflows, dependencyInspector
+        case shopDrawing, assemblyDrawing, explodedDrawing, partsList, buildBook, modelingWorkflows, dependencyInspector
 
         var helpArticleID: String? {
             switch self {
@@ -391,6 +391,14 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     func showExplodedDrawing() {
         guard sceneDocument.canShowExplodedDrawing else { return }
         openPanel(.explodedDrawing, title: "Exploded Assembly Drawing") { ExplodedAssemblyDrawingPanel(document: sceneDocument) }
+    }
+
+    func showBuildBook() {
+        guard sceneDocument.canShowPartsList else { return }
+        openPanel(.buildBook, title: "Build Book", preferredSize: NSSize(width: 1000, height: 720),
+                  minimumSize: NSSize(width: 700, height: 510)) {
+            BuildBookPanel(document: sceneDocument)
+        }
     }
 
     func showPartsList() {
@@ -1606,6 +1614,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Shop Drawing…", to: file, when: \.canShowShopDrawing) { [weak self] _ in self?.current?.showShopDrawing() }
         docCmd("Assembly Drawing…", to: file, when: \.canShowAssemblyDrawing) { [weak self] _ in self?.current?.showAssemblyDrawing() }
         docCmd("Exploded Assembly Drawing…", to: file, when: \.canShowExplodedDrawing) { [weak self] _ in self?.current?.showExplodedDrawing() }
+        docCmd("Build Book…", to: file, when: \.canShowPartsList) { [weak self] _ in self?.current?.showBuildBook() }
         docCmd("Parts List…", to: file, when: \.canShowPartsList) { [weak self] _ in self?.current?.showPartsList() }
         file.addItem(.separator())
         add("Close", #selector(closeDocument), key: "w", to: file)
@@ -1711,6 +1720,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         sheetCmd("Linked Dimensions…", to: modeling, when: \.canLinkDimensions, min: NSSize(width: 710, height: 500), pref: NSSize(width: 900, height: 590)) { [weak self] doc, close in
             LinkedDimensionsSheet(document: doc, client: MacCadMCP(application: self ?? Application())) { _ = close() }
+        }
+        docCmd("Physics Playground…", to: modeling, when: \.canMoveJoint) { $0.beginPhysicsPlayground() }
+        sheetCmd("My Workshop…", to: modeling, when: \.canStartFeature,
+                 min: NSSize(width: 760, height: 530), pref: NSSize(width: 1000, height: 720)) { doc, close in
+            WorkshopSheet(document: doc) { _ = close() }
         }
         sheetCmd("Compare Finishes…", to: modeling, when: \.canReviewDesign, extra: { !$0.part.active.isEmpty },
                  min: NSSize(width: 740, height: 540), pref: NSSize(width: 1080, height: 860)) { doc, close in

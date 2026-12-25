@@ -6,6 +6,39 @@ import MacCadSketch
 /// option that passed against the live revision can enter the native preview.
 @MainActor final class DesignOptionReview {
     typealias Object = MacCadMCP.Object
+    // Use a single load case for every rebuild. Appearance is independent of the alloy.
+    struct LoadCase: Codable, Sendable {
+        enum Alloy: String, CaseIterable, Codable, Sendable {
+            case aluminum, steel, titanium
+            var material: StructuralStudy.Material {
+                switch self {
+                case .aluminum: .aluminum
+                case .steel: .steel
+                case .titanium: .titanium
+                }
+            }
+        }
+        let body: CADID
+        let alloy: Alloy
+        let fixedAxis: Int
+        let forceN: SIMD3<Double>
+
+        func estimate(_ bodies: [EvaluatedBody]) async throws -> Object {
+            guard let scene = bodies.first(where: { $0.id == body })?.scene else {
+                throw MCPFailure("Choose one visible body for the strength comparison.")
+            }
+            let result = try await MacCadMCP.runDetached {
+                try StructuralStudy.solve(scene, axis: fixedAxis, fixedMax: false,
+                                          forceN: forceN, material: alloy.material, divisions: 14)
+            }
+            return ["body": body.description, "alloy": alloy.rawValue, "fixedMinAxis": fixedAxis,
+                    "forceN": [forceN.x, forceN.y, forceN.z], "divisions": result.divisions,
+                    "maxStressMPa": result.maxStressMPa, "maxDisplacementMM": result.maxDisplacementMM,
+                    "relativeResidual": result.relativeResidual, "volumeError": result.volumeError]
+        }
+    }
+    private let loadCase: LoadCase?
+
     struct Option: Codable {
         struct Dimension: Codable { let name: String; let value: Double }
         struct Finish: Codable {
@@ -66,7 +99,9 @@ import MacCadSketch
 
         /// Group repeated polished custom finishes with similar metalwork.
         /// Keep transparent covers, rubber and individual accents intact.
-        static func palettes(_ part: PartEvaluation) -> [Option] {
+        static let names = ["Midnight", "Glacier", "Ember", "Regatta", "Foundry"]
+
+        static func palettes(_ part: PartEvaluation, count: Int = 3) -> [Option] {
             var groups: [[BodyAppearancePreset]] = [
                 [.default, .steel, .brushedTitanium, .aluminum, .brushedAluminum, .polishedSteel, .polishedChrome, .turnedAluminum, .groundSteel, .turnedSteel, .knurledSteel],
                 [.brass, .turnedBrass, .polishedGold, .agedBrass, .copper, .satinBronze, .brushedBronze, .knurledBrass, .engravedBrass],
@@ -94,11 +129,14 @@ import MacCadSketch
                 }
                 return .init(name: name, dimensions: nil, finishes: rules)
             }
-            return [
+            let choices = [
                 palette("Midnight", [.anodizedBlack, .polishedGold, .walnut, .garnetMetallic, .cobaltMetallic, .anodizedBlack]),
                 palette("Glacier", [.brushedTitanium, .polishedChrome, .oak, .anodizedBlue, .pearlWhite, .cobaltMetallic]),
-                palette("Ember", [.turnedBrass, .copper, .mahogany, .anodizedBlack, .ceramicIvory, .garnetMetallic])
+                palette("Ember", [.turnedBrass, .copper, .mahogany, .anodizedBlack, .ceramicIvory, .garnetMetallic]),
+                palette("Regatta", [.turnedAluminum, .brushedBronze, .marineVarnish, .cobaltMetallic, .ceramicIvory, .polishedSteel]),
+                palette("Foundry", [.castIron, .turnedBrass, .walnut, .rossoMetallic, .brushedTitanium, .groundSteel])
             ]
+            return Array(choices.prefix(count))
         }
     }
 
@@ -173,10 +211,11 @@ import MacCadSketch
             throw MCPFailure("The document changed. Compare the options again.")
         }
         let options = try branches?.map { try branch($0, in: part) } ?? recipes
-        return (try DesignOptionReview(part, additional: additional), options)
+        return (try DesignOptionReview(part, additional: additional, loadCase: loadCase), options)
     }
 
-    init(_ part: PartEvaluation, additional: [Object]) throws {
+    init(_ part: PartEvaluation, additional: [Object], loadCase: LoadCase? = nil) throws {
+        self.loadCase = loadCase
         self.additional = additional
         evaluation = part.evaluationID
         revision = part.package.manifest.revision
@@ -192,10 +231,10 @@ import MacCadSketch
         camera.angles.y = max(-.pi/2, min(.pi/2, camera.angles.y))
         var passing: [String: Option] = [:]
         let names = options.map(\.name)
-        guard (1...3).contains(options.count), Set(names.map { $0.lowercased() }).count == names.count,
+        guard (1...5).contains(options.count), Set(names.map { $0.lowercased() }).count == names.count,
               names.allSatisfy({ !$0.isEmpty && $0.count <= 28 && !$0.contains(where: \.isNewline) &&
                   $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) && $0.lowercased() != "original" }) else {
-            throw MCPFailure("Give 1–3 distinct option names of up to 28 characters. Original is reserved.")
+            throw MCPFailure("Give 1–5 distinct option names of up to 28 characters. Original is reserved.")
         }
         func current() throws {
             try Task.checkCancellation()
@@ -236,12 +275,22 @@ import MacCadSketch
                 let source = MacCadMCP.InspectionSource(part: part, details: [:], validate: current)
                 let report = try await checks?.evaluate(source, geometry: doc.geometry, requirePass: false, detail: .study)
                 try current()
-                let failed = report?.failed ?? []
+                var failed = report?.failed ?? []
+                if part.package.manifest.workshop != nil {
+                    let shop = try await MacCadMCP.runDetached { WorkshopReport(part: part) }
+                    try current()
+                    row["workshop"] = Self.workshopSummary(shop)
+                    failed += shop.checks.filter { $0.state == .fail }.map { $0.title }
+                }
                 var totals: Object = ["sizeMM": [metrics.size.x, metrics.size.y, metrics.size.z], "volumeMM3": metrics.volume,
                                       "visibleBodies": bodies.count, "missingDensityCount": metrics.missingDensityCount]
                 totals["massGrams"] = metrics.massGrams
                 if option == nil { baselineVolume = metrics.volume }
                 else { totals["volumeDeltaMM3"] = metrics.volume - baselineVolume }
+                if let loadCase {
+                    row["strength"] = try await loadCase.estimate(bodies)
+                    try current()
+                }
                 row["metrics"] = totals
                 row["checks"] = report?.rows ?? []
                 row["failed"] = failed
@@ -257,8 +306,15 @@ import MacCadSketch
                     let common = counts.filter { BodyAppearancePreset.allCases.contains($0.key) }
                         .sorted { ($0.value.count, $0.key.rawValue) > ($1.value.count, $1.key.rawValue) }
                     let palette = common.prefix(2).map(\.key.displayName).joined(separator: "  ·  ")
-                    let label = palette.isEmpty || options.contains(where: { $0.dimensions != nil }) ? size : palette
-                    let verdict = failed.isEmpty ? (checks == nil ? "REBUILT" : "CHECKS PASS") : "CHECKS FAILED"
+                    let fallback = palette.isEmpty || options.contains(where: { $0.dimensions != nil }) ? size : palette
+                    let shop = row["workshop"] as? Object
+                    let label = shop != nil || loadCase != nil ? Self.caption(row) : fallback
+                    let edited = option?.dimensions
+                    let verdict: String
+                    if !failed.isEmpty { verdict = "CHECKS FAILED" }
+                    else if let edit = edited?.first, edited?.count == 1, edit.name.count < 22 {
+                        verdict = edit.name + "  " + StudySheet.number(edit.value)
+                    } else { verdict = checks == nil ? "REBUILT" : "CHECKS PASS" }
                     panels.append(.init(bodies: meshes, label: name, dimensions: label, measurement: verdict, flagged: !failed.isEmpty))
                 }
                 if let option, failed.isEmpty { passing[name] = option }
@@ -282,6 +338,33 @@ import MacCadSketch
                  "alternatives": results, "checks": checks?.names ?? [], "panelCount": pictures.isEmpty ? 0 : panels.count], pictures)
     }
 
+    static func caption(_ row: Object) -> String {
+        let shop = row["workshop"] as? Object
+        let metrics = row["metrics"] as? Object
+        var fields: [String] = []
+        if let state = shop?["state"] as? String { fields.append(state.capitalized) }
+        if let grams = (shop ?? metrics)?["massGrams"] as? Double {
+            fields.append(String(format: "%.1f g", grams))
+        } else if let volume = metrics?["volumeMM3"] as? Double {
+            fields.append(String(format: "%.1f cm³", volume / 1000))
+        }
+        if let price = shop?["costUSD"] as? Double { fields.append(String(format: "$%.2f", price)) }
+        if let time = shop?["printHours"] as? Double { fields.append(String(format: "~%.2f h", time)) }
+        if let stress = (row["strength"] as? Object)?["maxStressMPa"] as? Double {
+            fields.append(String(format: "~%.3g MPa", stress))
+        }
+        return fields.joined(separator: " · ")
+    }
+
+    static func workshopSummary(_ report: WorkshopReport) -> Object {
+        var data: Object = ["state": report.state.rawValue,
+                            "issues": report.checks.filter { $0.state != .pass }.map { $0.detail }]
+        data["massGrams"] = report.massGrams
+        data["costUSD"] = report.costUSD
+        data["printHours"] = report.printHours
+        return data
+    }
+
     func preview(_ name: String, in doc: SceneDocument) throws {
         guard doc.part.evaluationID == evaluation, doc.part.package.manifest.revision == revision,
               let selected = eligible[name] else { throw MCPFailure("Choose an eligible option from a comparison of this revision.") }
@@ -301,6 +384,12 @@ import MacCadSketch
             try history.acceptModelingPlanStep(try await history.prepareParameterEdit(package))
             let source = MacCadMCP.InspectionSource(part: history.current, details: [:]) { try Task.checkCancellation() }
             let report = try await checks?.evaluate(source, geometry: geometry, requirePass: true, detail: .study)
+            if history.current.package.manifest.workshop != nil {
+                let shop = WorkshopReport(part: history.current)
+                if let failure = shop.checks.first(where: { $0.state == .fail }) {
+                    throw MCPFailure("Workshop · " + failure.detail)
+                }
+            }
             var result = edit.details
             result["checks"] = report?.rows ?? []
             progress(commands.count)
@@ -310,7 +399,9 @@ import MacCadSketch
 }
 
 extension MacCadMCP {
-    static var designOptionsTool: Tool {
+    static var designOptionsTool: Tool { alternativesTool(explore: false) }
+
+    static func alternativesTool(explore: Bool) -> Tool {
         let dimension = modelingObject(["name": string, "value": number], requiring: ["name", "value"])
         let preset = choice(BodyAppearancePreset.allCases.map(\.rawValue))
         let finish = modelingObject(["from": preset, "bodies": array(string, min: 1, max: 256, unique: true),
@@ -320,15 +411,28 @@ extension MacCadMCP {
         let branch = modelingObject(["name": string, "dimensionsFrom": string, "finishesFrom": string,
             "onlyBodies": array(string, min: 1, max: 256, unique: true),
             "dimensions": array(dimension, min: 1, max: 8), "finishes": array(finish, min: 1, max: 16)], requiring: ["name"])
-        return tool("design_options", "Use yawDegrees and pitchDegrees to orbit the matched views relative to the model. Reuse reviewID alone to redraw the same options or add branches to inherit passing dimensionsFrom and finishesFrom by name, optionally limiting finishes to onlyBodies. Dimensions override inherited values. Additional finish rules must be disjoint. The returned recipes can be compared again as alternatives. Keep the latest reviewID. Compare up to three named alternatives and the original on one matched Studio PNG. Omit alternatives for three curated palettes. Each option can change unlocked driving dimensions (mm, degrees or scalar) and finishes (from preset or explicit bodies, including hidden active bodies, evaluated simultaneously). No density changes. Metrics cover visible assembled bodies. Saved checks always run, extra named requirements are additive. With only revision, reviewID and an eligible name, recheck and stage the option as one undoable native preview. Poll plan_status, review_changes, then apply_plan or cancel_plan.",
-                    ["revision": integer, "alternatives": array(option, min: 1, max: 3), "preset": choice(StudioSettings.Preset.self),
+        let load = modelingObject(["body": string, "alloy": choice(DesignOptionReview.LoadCase.Alloy.self),
+                                    "fixedAxis": intRange(0...2), "forceN": array(number, min: 3, max: 3)],
+                                   requiring: ["body", "alloy", "fixedAxis", "forceN"])
+        return tool(explore ? "explore_variants" : "design_options", (explore
+            ? "Five matched alternatives by default. Supply parameter and values for an automatic dimensional sweep. "
+            : "Three curated palettes by default. ") + "Optional loadCase compares one visible assembled solid at 14 divisions, fixed minimum X/Y/Z (fixedAxis 0/1/2), vector forceN at the opposite end. Indicative linear stress only. Saved workshop limits block failing variants. Workshop estimates cover the project. Use yawDegrees and pitchDegrees to orbit the matched views relative to the model. Reuse reviewID alone to redraw the same options or add branches to inherit passing dimensionsFrom and finishesFrom by name, optionally limiting finishes to onlyBodies. Dimensions override inherited values. Additional finish rules must be disjoint. The returned recipes can be compared again as alternatives. Keep the latest reviewID. Compare up to five named alternatives and the original on one matched Studio PNG. Each option can change unlocked driving dimensions (mm, degrees or scalar) and finishes (from preset or explicit bodies, including hidden active bodies, evaluated simultaneously). No density changes. Metrics cover visible assembled bodies. Saved checks always run, extra named requirements are additive. With only revision, reviewID and an eligible name, recheck and stage the option as one undoable native preview. Poll plan_status, review_changes, then apply_plan or cancel_plan.",
+                    ["revision": integer, "alternatives": array(option, min: 1, max: 5), "preset": choice(StudioSettings.Preset.self),
                      "yawDegrees": range(-360...360), "pitchDegrees": range(-180...180),
-                     "branches": array(branch, min: 1, max: 3),
+                     "branches": array(branch, min: 1, max: 5),
+                     "loadCase": load, "parameter": string, "values": array(number, min: 1, max: 5, unique: true),
                      "includeImage": boolean, "requirements": requirementList, "reviewID": string, "name": string], requiring: ["revision"])
     }
 
-    func designOptions(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
+    func designOptions(_ args: Arguments, in doc: SceneDocument, explore: Bool = false) async throws -> (Object, [Data]) {
         try requireRevision(args, in: doc)
+        if args.has("loadCase") && args.hasAny(["reviewID", "branches", "name"]) {
+            throw MCPFailure("Keep the original load case or start a new comparison.")
+        }
+        let sweep = args.hasAny(["parameter", "values"])
+        if sweep && args.hasAny(["name", "reviewID", "alternatives", "branches"]) {
+            throw MCPFailure("Use a new comparison for a parameter sweep.")
+        }
         if args.has("name") {
             guard !args.hasAny(["alternatives", "requirements", "preset", "includeImage", "branches", "yawDegrees", "pitchDegrees"]),
                   let review = optionReviews.object(forKey: doc), review.id == (try args.required("reviewID") as UUID) else {
@@ -351,8 +455,19 @@ extension MacCadMCP {
             }
             (review, options) = try previous.next(doc.part, branches: args.optional("branches"))
         } else {
-            review = try DesignOptionReview(doc.part, additional: additional)
-            options = try args.optional("alternatives") ?? DesignOptionReview.Option.palettes(doc.part)
+            review = try DesignOptionReview(doc.part, additional: additional, loadCase: args.optional("loadCase"))
+            if sweep {
+                let axis: String = try args.required("parameter")
+                let values: [Double] = try args.required("values")
+                guard (1...5).contains(values.count), Set(values).count == values.count else {
+                    throw MCPFailure("Supply one to five distinct driving values.")
+                }
+                options = zip(DesignOptionReview.Option.palettes(doc.part, count: values.count), values).map {
+                    .init(name: $0.name, dimensions: [.init(name: axis, value: $1)], finishes: $0.finishes)
+                }
+            } else {
+                options = try args.optional("alternatives") ?? DesignOptionReview.Option.palettes(doc.part, count: explore ? 5 : 3)
+            }
         }
         let preset = try args.choice("preset", as: StudioSettings.Preset.self) ?? .gallery
         let result = try await review.compare(options, in: doc, preset: preset,
@@ -377,12 +492,53 @@ struct CompareFinishesSheet: View {
     @State private var orbit = SIMD2<Double>.zero
     @State private var redraw: Task<Void, Never>?
     @State private var axis = ""
-    @State private var values = ["", "", ""]
+    @State private var values = Array(repeating: "", count: 5)
+    @State private var count = 3
+    @State private var baseline = ""
     @State private var comparisonID = UUID()
     @State private var comparedAxis = ""
     @State private var comparedValues: [String] = []
-    @State private var mixes = [0, 1, 2]
+    @State private var mixes = Array(0..<5)
     @State private var pairCheck = false
+    @State private var solidID: CADID?
+    @State private var alloy: DesignOptionReview.LoadCase.Alloy = .aluminum
+    @State private var fixedAxis = 0
+    @State private var forceAxis = 2
+    @State private var load = -10.0
+
+    private var loadCase: DesignOptionReview.LoadCase? {
+        guard let solidID else { return nil }
+        var vector = SIMD3<Double>.zero
+        vector[forceAxis] = load
+        return .init(body: solidID, alloy: alloy, fixedAxis: fixedAxis, forceN: vector)
+    }
+
+    private var loadControls: some View {
+        let active = Set(document.part.visibleAssembledBodies.map(\.id))
+        let choices = document.part.package.manifest.bodies.filter { active.contains($0.id) }
+        return HStack {
+            Picker("Strength", selection: $solidID) {
+                Text("Off").tag(CADID?.none)
+                ForEach(choices, id: \.id) { body in Text(body.name).tag(Optional(body.id)) }
+            }.frame(maxWidth: 220).onChange(of: solidID) { comparisonID = UUID() }
+            if solidID != nil {
+                Picker("Material", selection: $alloy) {
+                    ForEach(DesignOptionReview.LoadCase.Alloy.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }.labelsHidden().fixedSize().onChange(of: alloy) { comparisonID = UUID() }
+                Picker("Fix min", selection: $fixedAxis) {
+                    ForEach(0..<3, id: \.self) { Text(["X","Y","Z"][$0]).tag($0) }
+                }.fixedSize().onChange(of: fixedAxis) { comparisonID = UUID() }
+                Picker("Load", selection: $forceAxis) {
+                    ForEach(0..<3, id: \.self) { Text(["X","Y","Z"][$0]).tag($0) }
+                }.fixedSize().onChange(of: forceAxis) { comparisonID = UUID() }
+                TextField("Newtons", value: $load, format: .number).frame(width: 64)
+                    .onChange(of: load) { comparisonID = UUID() }
+                Text("N")
+            }
+            Spacer()
+        }.controlSize(.small)
+        .help("Single solid, 14 divisions. Load the opposite end. Compare trends, then refine in Structural Study.")
+    }
 
     private var drivers: [String] {
         let model = document.part.package.manifest
@@ -394,7 +550,7 @@ struct CompareFinishesSheet: View {
     }
 
     private var validValues: Bool {
-        axis.isEmpty || values.allSatisfy { StudySheet.parseDecimal($0) != nil }
+        axis.isEmpty || values.prefix(count).allSatisfy { StudySheet.parseDecimal($0) != nil }
     }
 
     private func orbitBy(_ movement: SIMD2<Double>) {
@@ -425,7 +581,7 @@ struct CompareFinishesSheet: View {
                     guard let parameter = model.parameters?.first(where: { $0.name == axis }),
                           let value = try? model.parameterValues()[axis]?.value else { return }
                     let display = parameter.kind == .angle ? value * 180 / .pi : value
-                    values = [0.85, 1.0, 1.15].map { StudySheet.number($0 * display) }
+                    values = [0.85, 1.0, 1.15, 0.925, 1.075].map { StudySheet.number($0 * display) }
                     comparisonID = UUID()
                 }
             }
@@ -441,11 +597,11 @@ struct CompareFinishesSheet: View {
             Button("Reset camera", systemImage: "viewfinder") { orbitBy(-orbit) }
         }.labelStyle(.iconOnly).controlSize(.small)
         if !axis.isEmpty {
-            HStack {
-                Text("mm, degrees or scalar").font(.caption).foregroundStyle(.secondary)
-                ForEach(0..<3, id: \.self) { i in
-                    Text(["Midnight", "Glacier", "Ember"][i])
-                    TextField("Value", text: $values[i]).frame(maxWidth: 90)
+            HStack(spacing: 5) {
+                Text(count == 3 ? "mm, degrees or scalar" : "Values").font(.caption).foregroundStyle(.secondary)
+                ForEach(0..<count, id: \.self) { i in
+                    Text(DesignOptionReview.Option.names[i])
+                    TextField("Value", text: $values[i]).frame(minWidth: 36, maxWidth: 76)
                         .onSubmit { if validValues { comparisonID = UUID() } }
                 }
                 Button("Compare") { comparisonID = UUID() }.disabled(!validValues)
@@ -459,10 +615,14 @@ struct CompareFinishesSheet: View {
                 Image(systemName: "swatchpalette").font(.title2).foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Design Alternatives").font(.title2.weight(.semibold))
-                    Text("The same camera and lighting across all options. Densities stay fixed.")
+                    Text(baseline.isEmpty ? "Matched cameras and lighting. Densities stay fixed." : "Original · " + baseline)
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Picker("Options", selection: $count) {
+                    Text("3").tag(3)
+                    Text("5").tag(5)
+                }.pickerStyle(.segmented).fixedSize().onChange(of: count) { comparisonID = UUID() }
                 Picker("Lighting", selection: $preset) {
                     ForEach([StudioSettings.Preset.gallery, .cinema, .showcase], id: \.self) {
                         Text($0.title).tag($0)
@@ -471,10 +631,10 @@ struct CompareFinishesSheet: View {
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
             }.padding(16)
             Divider()
-            VStack(spacing: 8) { controls }.padding(.horizontal, 14).padding(.vertical, 6)
+            VStack(spacing: 8) { controls; loadControls }.padding(.horizontal, 14).padding(.vertical, 6)
             Group {
                 if let issue {
-                    ContentUnavailableView("Unable to compare finishes", systemImage: "exclamationmark.triangle",
+                    ContentUnavailableView("Unable to compare designs", systemImage: "exclamationmark.triangle",
                                            description: Text(issue))
                 } else if let image {
                     Image(nsImage: image).resizable().scaledToFit()
@@ -522,6 +682,7 @@ struct CompareFinishesSheet: View {
                                 } catch { issue = error.localizedDescription }
                             }.disabled(row["eligible"] as? Bool != true || review == nil ||
                                 comparedAxis != axis || (!axis.isEmpty && comparedValues != values))
+                            Text(DesignOptionReview.caption(row)).font(.caption.monospacedDigit()).lineLimit(2).help(DesignOptionReview.caption(row))
                             Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2).help(note)
                         }.frame(maxWidth: .infinity)
                     }
@@ -536,7 +697,7 @@ struct CompareFinishesSheet: View {
 
     private func compare() async {
         redraw?.cancel()
-        review = nil; image = nil; issue = nil; rows = []; mixes = [0, 1, 2]
+        baseline = ""; review = nil; image = nil; issue = nil; rows = []; mixes = Array(0..<5)
         comparedAxis = axis
         comparedValues = values
         do {
@@ -545,8 +706,8 @@ struct CompareFinishesSheet: View {
                 ["name": "Pair clearance", "clearancePair": pair,
                  "constraints": [["metric": "gapMM", "minimum": 0.0] as MacCadMCP.Object]]
             ] : []
-            let next = try DesignOptionReview(document.part, additional: extra)
-            var options = DesignOptionReview.Option.palettes(document.part)
+            let next = try DesignOptionReview(document.part, additional: extra, loadCase: loadCase)
+            var options = DesignOptionReview.Option.palettes(document.part, count: count)
             if !axis.isEmpty {
                 for i in options.indices {
                     guard let number = StudySheet.parseDecimal(values[i]) else { throw MCPFailure("Enter a finite value for each option.") }
@@ -559,6 +720,7 @@ struct CompareFinishesSheet: View {
             guard let data = images.first, let picture = NSImage(data: data) else {
                 throw MCPFailure("No alternate finishes could be shown. Choose a visible part with a standard metal, wood or enamel finish.")
             }
+            baseline = DesignOptionReview.caption(result["original"] as? MacCadMCP.Object ?? [:])
             image = picture
             rows = result["alternatives"] as? [MacCadMCP.Object] ?? []
             review = next

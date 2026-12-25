@@ -100,15 +100,15 @@ struct StudySheet {
     }
 
     @MainActor static func render(_ panels: [Panel], view: Camera, preset: StudioSettings.Preset, plot: Plot? = nil) async throws -> Data {
-        guard (2...4).contains(panels.count),
+        guard (2...6).contains(panels.count),
               let camera = view.framedForHD(meshes: panels.flatMap(\.bodies).map({ ($0.mesh, $0.offset) }), fill: 0.89) else {
-            throw MCPFailure("Choose two to four views with visible geometry.")
+            throw MCPFailure("Choose two to six views with visible geometry.")
         }
-        let columns = panels.count == 4 ? 2 : panels.count
+        let columns = panels.count == 4 ? 2 : min(panels.count, 3)
         let width = columns == 3 ? 720 : 864
         let photo = width * 9 / 16, height = photo + 100, gutter = 12
         let w = (width + gutter) * columns + gutter
-        let h = (height + gutter) * (panels.count / columns) + gutter + (plot == nil ? 0 : 400 + gutter)
+        let h = (height + gutter) * ((panels.count + columns - 1) / columns) + gutter + (plot == nil ? 0 : 400 + gutter)
         let context = try makeBitmapContext(width: w, height: h)
         context.setFillColor(CGColor(gray: 0.035, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: w, height: h))

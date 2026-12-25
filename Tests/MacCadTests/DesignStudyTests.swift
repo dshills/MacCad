@@ -545,6 +545,44 @@ final class DesignStudyPartBTests: XCTestCase {
         XCTAssertThrowsError(try review.branch(selection(body), in: doc.part))
     }
 
+    // MOD-146. Compare five rebuilt alternatives in one call and keep a failing candidate out of preview.
+    @MainActor func testWorkshopSweepReportsMassAndGuardsSelection() async throws {
+        typealias Object = MacCadMCP.Object
+        let h = makeHistory()
+        try await setParameters([.init(name: "wall", kind: .length, formula: try .init("4 mm", unit: .mm))], in: h)
+        let sketch = try await add(Feature.rectSketch(.zero, Point2(10, 10)), to: h)
+        var pad = Feature.extrude(sketch.id, distance: 4)
+        pad.expressions = [.init(field: .amount, formula: try .init("wall", unit: .mm))]
+        try await append(pad, to: h)
+        try await edit(h) { package in
+            package.manifest.bodies[0].densityKgM3 = 1000
+            package.manifest.bodies[0].appearance = .steel
+            var brief = WorkshopBrief(title: "Limit")
+            brief.maxMassGrams = 0.65
+            package.manifest.workshop = brief
+        }
+        let doc = try await openDocument(copyOf: h.current.package)
+        defer { doc.cancelOperations() }
+        let base = doc.part.package.manifest, client = MacCadMCP(application: Application())
+        let request: Object = ["revision": base.revision, "parameter": "wall",
+                               "values": [2, 3, 5, 6, 7], "includeImage": false,
+                               "loadCase": ["body": base.bodies[0].id.description, "fixedAxis": 0,
+                                            "forceN": [0,0,-10], "alloy": "aluminum"] as Object]
+        let schema = try XCTUnwrap(MacCadMCP.tools.first { $0.name == "maccad_explore_variants" })
+        XCTAssertTrue(schema.accepts(request, excluding: ["document"]))
+        let (result, _) = try await client.designOptions(.init(values: request), in: doc, explore: true)
+        let rows = try XCTUnwrap(result["alternatives"] as? [Object])
+        XCTAssertEqual(rows.compactMap { $0["eligible"] as? Bool }, [true,true,true,true,false])
+        let stress = rows.compactMap { ($0["strength"] as? Object)?["maxStressMPa"] as? Double }
+        XCTAssertEqual(stress.count, 5)
+        XCTAssertGreaterThan(try XCTUnwrap(stress.first), try XCTUnwrap(stress.last))
+        let last = try XCTUnwrap(rows.last?["workshop"] as? Object)
+        XCTAssertEqual(try XCTUnwrap(last["massGrams"] as? Double), 0.7, accuracy: 0.0001)
+        XCTAssertEqual(last["state"] as? String, "fail")
+        XCTAssertEqual(doc.part.package.manifest, base)
+        XCTAssertFalse(doc.canUndo)
+    }
+
     @MainActor func testDesignOptionsCompareAndRecheckDimensionsAndFinishesAsOneUndo() async throws {
         typealias Object = MacCadMCP.Object
         let h = makeHistory()

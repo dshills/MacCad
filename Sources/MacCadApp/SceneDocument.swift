@@ -10580,6 +10580,13 @@ final class SceneDocument: ObservableObject {
         if try history.saveInterferenceDecisions(decisions) { refresh(retainingVisiblePicks: true) }
     }
 
+    func saveWorkshop(_ brief: WorkshopBrief?) throws {
+        guard isIdleForEdit, !isExporting, canStartFeature else {
+            throw SketchError.invalid("Finish editing before updating the workshop brief.")
+        }
+        if try history.saveWorkshop(brief) { refresh(retainingVisiblePicks: true) }
+    }
+
     func saveDesignChecks(_ checks: SavedDesignChecks?) throws {
         guard isIdleForEdit, !isExporting, canStartFeature else {
             throw SketchError.invalid("Finish the current operation before changing saved design checks.")
@@ -10647,7 +10654,10 @@ final class SceneDocument: ObservableObject {
         return motorPose
     }
 
-    func beginMovingJoint() {
+    func beginMovingJoint() { beginMovingJoint(physics: false) }
+    func beginPhysicsPlayground() { beginMovingJoint(physics: true) }
+
+    private func beginMovingJoint(physics: Bool) {
         guard canMoveJoint else { return }
         var initial: JointPlayback?, failure: Error?
         for choice in jointChoices {
@@ -10661,14 +10671,71 @@ final class SceneDocument: ObservableObject {
         guard let initial else {
             if let failure { report(failure) } else { error = "Show the moving body before starting Move Joint." }; return
         }
-        openJointPlayback(initial, automated: false)
+        openJointPlayback(initial, automated: false, preparing: physics)
+        if physics { preparePhysics() }
     }
 
-    func openJointPlayback(_ state: JointPlayback, automated: Bool) {
+    func openJointPlayback(_ state: JointPlayback, automated: Bool, preparing: Bool = false) {
         guard canMoveJoint else { return }
         finishMeasurement(); stopCameraTurn(); picks = []
         automatedJointSession = automated ? UUID() : nil; jointPlayback = state; assemblyMotionEditorID = UUID()
+        if !preparing && state.physics == nil { checkCurrentAssemblyInterference() }
+    }
+
+    func preparePhysics(_ setup: PhysicsPlayground.Setup = .init()) {
+        guard let playback = jointPlayback, let editor = assemblyMotionEditorID else { return }
+        stopJointCycle(); assemblyMotionDraftChanged(); automatedJointSession = nil
+        run(previewing: true) { document in
+            let run = try await PhysicsPlayground.prepare(motion: playback.motion, in: document.part,
+                                                          geometry: document.geometry, setup: setup)
+            try Task.checkCancellation()
+            guard document.assemblyMotionEditorID == editor else { return }
+            document.jointPlayback?.present(run)
+        }
+    }
+
+    func leavePhysics() {
+        guard let playback = jointPlayback, playback.physics != nil else { return }
+        stopJointCycle(); assemblyMotionDraftChanged(); automatedJointSession = nil
+        jointPlayback = JointPlayback(playback.motion, bodies: part.assembledBodies)
         checkCurrentAssemblyInterference()
+    }
+
+    func playPhysics(velocity: Double? = nil) {
+        guard var run = jointPlayback?.physics, let editor = assemblyMotionEditorID, !isWorking else { return }
+        stopJointCycle()
+        do {
+            if let velocity {
+                try run.release(at: run.position, velocity: velocity)
+                jointPlayback?.present(run)
+            }
+        } catch { report(error); return }
+        error = nil; jointPlayback?.playing = true
+        startCancellableTask(\.jointCycleTask) { document in
+            var previous = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                guard document.assemblyMotionEditorID == editor, document.jointPlayback?.playing == true,
+                      var simulation = document.jointPlayback?.physics else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                let dt = min(0.05, max(0, now - previous)) * (document.jointPlayback?.speed ?? 1)
+                previous = now
+                do {
+                    try simulation.advance(dt)
+                    document.jointPlayback?.present(simulation)
+                    if simulation.speed == 0 && simulation.trace.suffix(3).allSatisfy({ $0 == 0 }) {
+                        document.stopJointCycle(); return
+                    }
+                } catch {
+                    document.stopJointCycle(); document.report(error); return
+                }
+            }
+        }
+    }
+
+    func showPhysics(_ run: PhysicsPlayground) {
+        stopJointCycle()
+        jointPlayback?.present(run)
     }
 
     private func initialCoordinate(for id: CADID) -> AssemblyJoint.Axis? { assemblyMotionJoints.first { $0.id == id }?.movableCoordinates.first ?? nil }
@@ -10682,7 +10749,7 @@ final class SceneDocument: ObservableObject {
             stopJointCycle(); assemblyMotionDraftChanged()
             var state = JointPlayback(next, bodies: part.assembledBodies)
             state.stopAtContact = current.stopAtContact; automatedJointSession = nil; jointPlayback = state
-            checkCurrentAssemblyInterference()
+            if current.physics != nil { preparePhysics() } else { checkCurrentAssemblyInterference() }
         } catch { report(error) }
     }
 
@@ -10732,10 +10799,17 @@ final class SceneDocument: ObservableObject {
     }
     func scrubJoint(to value: Double, finish: Bool = false) {
         guard jointPlayback != nil, value.isFinite else { return }
-        stopJointCycle(); requestJointPosition(value, finish: finish)
+        if var physics = jointPlayback?.physics {
+            stopJointCycle()
+            let target = physics.setup.continuous ? value : min(physics.limits.upperBound, max(physics.limits.lowerBound, value))
+            do {
+                try physics.release(at: target, velocity: 0)
+                jointPlayback?.present(physics)
+            } catch { report(error) }
+        } else { stopJointCycle(); requestJointPosition(value, finish: finish) }
     }
     func settleJoint() {
-        stopJointCycle(); guard let playback = jointPlayback else { return }
+        stopJointCycle(); guard let playback = jointPlayback, playback.physics == nil else { return }
         if playback.pendingContact != nil && isWorking { jointPlayback?.pendingContact?.finish = true; return }
         if playback.position == playback.motion.saved { checkCurrentAssemblyInterference() }
         else { do { previewAssemblyMotion(try playback.motion.configuration(at: playback.position)) } catch { report(error) } }
@@ -10750,6 +10824,7 @@ final class SceneDocument: ObservableObject {
     func toggleJointCycle() {
         guard let playback = jointPlayback, let editor = assemblyMotionEditorID else { return }
         if playback.playing { settleJoint(); return }
+        if playback.physics != nil { playPhysics(); return }
         guard playback.pendingContact == nil else { return }
         assemblyMotionDraftChanged(); jointPlayback?.playing = true
         startCancellableTask(\.jointCycleTask) { document in

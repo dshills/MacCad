@@ -548,7 +548,8 @@ struct MacCadMCP {
     ]
 
     static let tools: [Tool] = [
-        primaryTools, [exportConfigurationDrawingsTool], designStudyTools, parameterTools,
+        primaryTools, workshopTools, buildBookTools,
+        [physicsPlaygroundTool, testDesignTool, alternativesTool(explore: true), exportConfigurationDrawingsTool], designStudyTools, parameterTools,
         dimensionLinkTools, assemblyLinkTools, projectTools, configurationTools, libraryTools,
         explodedTools, partsListTools, procurementTools, standardPartsTools, motorTools
     ].flatMap { $0 }
@@ -733,6 +734,13 @@ struct MacCadMCP {
         case "maccad_repair_design", "maccad_design_study", "maccad_goal_seek", "maccad_tolerance_study", "maccad_probe_drivers", "maccad_solve_pair",
              "maccad_study_status", "maccad_cancel_study", "maccad_preview_study":
             return try studyCall(name, args, in: doc)
+        case "maccad_check_buildability", "maccad_workshop", "maccad_set_design_brief":
+            return try await workshopRequest(name, args, in: doc)
+        case "maccad_build_book", "maccad_export_build_book", "maccad_generate_build_book", "maccad_prepare_manufacturing":
+            return try await buildBook(name, args, in: window)
+        case "maccad_physics_playground": return try await physicsPlayground(args, in: doc)
+        case "maccad_test_design": return try await testDesign(args, in: doc)
+        case "maccad_explore_variants": return withPNGs(try await designOptions(args, in: doc, explore: true), into: &pngs)
         case "maccad_design_options": return withPNGs(try await designOptions(args, in: doc), into: &pngs)
         case "maccad_render_study", "maccad_export_study":
             try requireRevision(args, in: doc)
