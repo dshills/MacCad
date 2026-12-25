@@ -84,6 +84,13 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
             self.partNumber = partNumber; self.properties = properties
         }
 
+        func inheriting(only cells: Set<CADID>) -> Self {
+            var copy = self
+            let kept = inherited?.filter(cells.contains) ?? []
+            copy.inherited = kept.isEmpty ? nil : kept
+            return copy
+        }
+
         func validate(_ overrides: [Override]) throws {
             let cells = inherited ?? []
             guard cells.isEmpty || parentID != nil, Set(cells).count == cells.count,
@@ -234,7 +241,9 @@ public struct ConfigurationRule: Codable, Equatable, Sendable {
             }
             valid = x == 0 || (relation == .requires ? y == 1 : y == 0)
         } else {
-            valid = relation == .lessThan ? x < y : x <= y
+            // Equal sizes can differ by rounding in their formulas or units.
+            let tolerance = max(abs(x), abs(y)) * 1e-12
+            valid = relation == .lessThan ? x < y - tolerance : x <= y + tolerance
         }
         guard valid else {
             let unit = first.kind == .length ? " mm" : first.kind == .angle ? " rad" : ""

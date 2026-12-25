@@ -26,7 +26,7 @@ public struct NativePartInsertion: Sendable {
 
     private let source, destination: PartEvaluation; private let features: [Feature]
     private let joints: [AssemblyJoint]; private let drives: [ScrewDrive]; private let threadedBodies: Set<CADID>
-    private let featureIDs, bodyIDs, relationshipIDs: [CADID: CADID]
+    private let featureIDs, bodyIDs, relationshipIDs, familyIDs: [CADID: CADID]
     private let destinationComponents: [PartComponent]; private let destinationOwner: CADID?
     private let copiedComponentIDs: [CADID?: CADID]
     private let libraryPlacement: (bodies: [CADID], origin: SIMD3<Double>)?
@@ -109,6 +109,7 @@ public struct NativePartInsertion: Sendable {
         featureIDs = try Self.freshIDs(Set(features.map(\.id)).union(referencedFeatures), occupied: &occupied)
         bodyIDs = try Self.freshIDs(outputs.union(referencedBodies), occupied: &occupied)
         relationshipIDs = try Self.freshIDs(Set(joints.map(\.id) + drives.map(\.id)), occupied: &occupied)
+        familyIDs = try Self.freshIDs(Set(features.compactMap(\.instanceFamily)), occupied: &occupied)
     }
 
     func copiedBodyID(_ sourceID: CADID) -> CADID? { bodyIDs[sourceID] }
@@ -153,8 +154,16 @@ public struct NativePartInsertion: Sendable {
         let existing = destination.package.manifest.assemblyConfiguration
         try package.manifest.setAssemblyConfiguration(.init(joints: existing.joints + copiedJoints, drives: existing.drives + copiedDrives))
         try package.manifest.validateResolved()
-        let candidate = try await evaluator.evaluate(package, reusing: previous)
+        var candidate = try await evaluator.evaluate(package, reusing: previous)
         try await verifyFinal(candidate, copiedJoints: copiedJoints, copiedDrives: copiedDrives, using: evaluator.geometry)
+        for record in source.package.manifest.bodies where !record.faceFinishes.isEmpty {
+            guard let version = source.active[record.id], let old = source.versions[version],
+                  let bodyID = bodyIDs[record.id], let featureID = featureIDs[version.featureId],
+                  let new = candidate.versions[BodyVersion(bodyID, featureID)] else { continue }
+            let finishes = try await IndependentReference.matchingFinishes(record.faceFinishes, from: old.scene, to: new.scene,
+                                                                           using: evaluator.geometry)
+            _ = candidate.setFaceFinishes(finishes, on: bodyID)
+        }
         if let libraryPlacement {
             return try await place(libraryPlacement.bodies, at: libraryPlacement.origin, in: candidate, using: evaluator)
         }
@@ -438,6 +447,7 @@ public struct NativePartInsertion: Sendable {
         }
         for feature in manifest.features {
             identities.insert(feature.id)
+            if let family = feature.instanceFamily { identities.insert(family) }
             identities.formUnion(feature.inputs.compactMap(\.producer))
             identities.formUnion(feature.inputs.compactMap { $0.bodyVersion?.bodyId })
             if case .sketch(let sketch) = feature.parameters {
@@ -463,13 +473,16 @@ public struct NativePartInsertion: Sendable {
         let root = source.components.first ?? PartComponent(id: source.documentId, name: PartComponent.rootName)
         let destinationPlacement = manifest.componentPlacement(destination)
         let owners = Set(features.map { source.normalizedComponentOwner($0.componentID) })
+        // A shared instance takes its pose from its own component, even one that coincides with the destination.
+        let shared = Set(features.filter { $0.instanceFamily != nil }.map { source.normalizedComponentOwner($0.componentID) })
         var originals: [PartComponent]
         if case .component(let id) = scope {
             let branch = source.componentHierarchy.branch(id)
             originals = id == root.id ? [root] : source.components.filter { branch.contains($0.id) }
         } else {
             originals = source.components.dropFirst().filter {
-                scope == .all || (owners.contains($0.id) && source.componentPlacement($0.id) != destinationPlacement)
+                scope == .all || shared.contains($0.id)
+                    || (owners.contains($0.id) && source.componentPlacement($0.id) != destinationPlacement)
             }
             if owners.contains(nil), source.componentPlacement(nil) != destinationPlacement { originals.insert(root, at: 0) }
         }
@@ -537,6 +550,11 @@ public struct NativePartInsertion: Sendable {
         var parameters = try sketches.parameters(for: original)
         if case .importSTEP(let name, let parts) = parameters {
             parameters = .importSTEP(name, try parts.map { try resources.importedPart($0, newBodyID: bodyIDs[$0.bodyId]!) })
+        } else if case .spatial(let spatial) = parameters {
+            parameters = .spatial(try spatial.remappingSources {
+                guard let source = featureIDs[$0] else { throw cannotReplay(original, "The source operation is missing.") }
+                return source
+            })
         }
         let expressions = try original.expressions.map { expression in
             FeatureExpression(field: try sketches.field(expression.field, of: original.id),
@@ -556,6 +574,7 @@ public struct NativePartInsertion: Sendable {
         var result = Feature(parameters, inputs: inputs, name: original.name, id: id,
                              enabled: original.enabled, outputs: outputs, expressions: expressions, componentID: componentID)
         result.copyTangentEdgeBehavior(from: original)
+        result.instanceFamily = original.instanceFamily.flatMap { familyIDs[$0] }
         return result
     }
 
@@ -897,6 +916,19 @@ public struct NativePartInsertion: Sendable {
                                   using geometry: GeometryService) async throws -> Bool {
         let a = first.scene.properties, b = second.scene.properties
         let tolerance = max(1e-10, a.volume * 1e-9)
+        if a.solidCount == 0, b.solidCount == 0 {
+            // A surface sheet has no volume to compare. Check every face in its place.
+            let faces = Set(first.scene.mesh.faceKeys)
+            guard first.rgba == second.rgba, !faces.isEmpty, faces == Set(second.scene.mesh.faceKeys),
+                  IndependentReference.near(a.minimum, b.minimum), IndependentReference.near(a.maximum, b.maximum) else { return false }
+            for ordinal in faces.sorted() {
+                try Task.checkCancellation()
+                let old = try await geometry.measure(first.scene.solid, key: "", kind: .area, meshOrdinal: ordinal)
+                let new = try await geometry.measure(second.scene.solid, key: "", kind: .area, meshOrdinal: ordinal)
+                guard IndependentReference.sameFace(old, new) else { return false }
+            }
+            return true
+        }
         guard a.solidCount == 1, b.solidCount == 1, first.rgba == second.rgba,
               abs(a.volume - b.volume) <= tolerance,
               IndependentReference.near(a.minimum, b.minimum), IndependentReference.near(a.maximum, b.maximum) else { return false }

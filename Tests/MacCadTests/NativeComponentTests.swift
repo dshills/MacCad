@@ -1069,6 +1069,25 @@ final class NativeComponentPartBTests: XCTestCase {
         check(try XCTUnwrap(history.current.assembledBody(copy.version)), volume: 800, minimum: minimum, maximum: maximum)
     }
 
+    @MainActor func testComponentArrayOccurrenceKeepsItsWorldPoseWhenMadeIndependent() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 4)
+        let (create, component) = try await history.prepareCreateComponent(name: "Plate 2")
+        try history.commit(create)
+        var occurrence = Feature(.bodyInstance(.init()), inputs: [.target(stock.version)], componentID: component)
+        occurrence.instanceFamily = CADID()
+        try await append(occurrence, to: history)
+        try history.commit(await history.prepareComponentPlacement(component, placement: .init(translation: SIMD3(83, 0, 0))))
+        let copy = try bodyFor(occurrence.id, in: history)
+        let minimum = SIMD3<Double>(83, 0, 0), maximum = SIMD3<Double>(103, 10, 4)
+        check(try XCTUnwrap(history.current.assembledBody(copy.version)), volume: 800, minimum: minimum, maximum: maximum)
+
+        try history.commit(await history.prepareIndependentInstance(occurrence.id))
+        check(try XCTUnwrap(history.current.assembledBody(copy.version)), volume: 800, minimum: minimum, maximum: maximum)
+        let placed = try XCTUnwrap(history.current.package.manifest.features.first { $0.id == occurrence.id })
+        guard case .transform = placed.parameters else { return XCTFail("The occurrence should keep an editable placement.") }
+        XCTAssertNil(placed.instanceFamily)
+    }
+
     @MainActor func testComponentPlacementRejectsInvalidDescendantBoundsAndStaleCandidates() async throws {
         let fixture = try await componentPlacementFixture(), history = fixture.history
         let committed = history.current.package.manifest

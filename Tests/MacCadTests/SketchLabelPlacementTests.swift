@@ -104,6 +104,30 @@ final class SketchLabelPlacementTests: XCTestCase {
         XCTAssertFalse(layout.marks.contains { $0.labelFrame.intersects(overlay) })
     }
 
+    func testCanvasSkipsAnnotationsOutsideTheViewportWithoutCountingThemAsHidden() throws {
+        let paper = Paper(size: CGSize(width: 530, height: 400), center: .zero, zoom: 1)
+        var near = SketchDraft()
+        _ = try near.rectangle(Point2(-16, -10), Point2(16, 10), dimensioned: true)
+        var crowded = near
+        for index in 0..<300 {
+            let y = 5_000 + Double(index) * 4, line = SketchEntity(.line(Point2(5_000, y), Point2(5_030, y)))
+            crowded.entities.append(line)
+            crowded.constraints.append(.init(.length, [line.wholeReference], .scalar(30)))
+            crowded.constraints.append(.init(.horizontal, [line.wholeReference]))
+        }
+        let expected = SketchDimensionMark.canvasLayout(for: near, in: paper, unit: .mm, active: nil)
+        let layout = SketchDimensionMark.canvasLayout(for: crowded, in: paper, unit: .mm, active: nil)
+        XCTAssertFalse(expected.marks.isEmpty)
+        XCTAssertEqual(layout.hiddenCount, 0); XCTAssertEqual(layout.hasCrowding, expected.hasCrowding)
+        XCTAssertEqual(layout.marks.map(\.id), expected.marks.map(\.id))
+        XCTAssertEqual(layout.marks.map(\.label), expected.marks.map(\.label))
+        XCTAssertEqual(layout.marks.map(\.labelPosition), expected.marks.map(\.labelPosition))
+        let far = try XCTUnwrap(crowded.constraints.last { $0.kind == .length }?.id)
+        let moved = SketchDimensionMark.canvasLayout(for: crowded, in: paper, unit: .mm, active: nil,
+                                                      manualPositions: [.constraint(far): Point2(0, 40)])
+        XCTAssertTrue(moved.marks.contains { $0.id == far })
+    }
+
     @MainActor func testNativeAnnotationDragEscapeClickAndWorkspaceSwitchLeaveTheSolidUntouched() async throws {
         let history = makeHistory()
         var draft = try SketchDraft.rectangle(.zero, Point2(84, 44), dimensioned: true)

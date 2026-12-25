@@ -79,12 +79,18 @@ extension SceneDocument {
         handCrank = nil
         if motorFraction == 1 { positionMotor(motion, at: 0) }
         let duration = motion.duration / playbackRate
-        let start = ProcessInfo.processInfo.systemUptime - motorFraction * duration
+        let origin = ProcessInfo.processInfo.systemUptime - motorFraction * duration
         motorPlaying = true
         motorTask = Task { @MainActor [weak self] in
+            var start = origin
             while !Task.isCancelled, let self, self.motorEditorID != nil {
-                let fraction = (ProcessInfo.processInfo.systemUptime - start) / duration
-                self.positionMotor(motion, at: self.playbackLoops ? fraction.truncatingRemainder(dividingBy: 1) : fraction)
+                var fraction = (ProcessInfo.processInfo.systemUptime - start) / duration
+                if self.playbackLoops, fraction >= 1 {
+                    // Drop finished cycles so turning Loop off completes the current one.
+                    let cycles = fraction.rounded(.down)
+                    start += cycles * duration; fraction -= cycles
+                }
+                self.positionMotor(motion, at: fraction)
                 if fraction >= 1 && !self.playbackLoops { self.pauseMotor(); break }
                 do { try await Task.sleep(for: .milliseconds(16)) } catch { break }
             }
@@ -283,7 +289,7 @@ struct MotorEditor: View {
                 } else {
                     note("Link a driven wheel or choose a rotation or slide track to time motion independently.")
                 }
-                if draft.stages.indices.contains(selected) { stageEditor($draft.stages[selected]).id(selected) }
+                if let stage = $draft.stages.safeItem(selected) { stageEditor(stage).id(selected) }
                 if case .failure(let error) = resolved { Text(error.localizedDescription).foregroundStyle(.red) }
                 if let motion {
                     Divider()
@@ -500,7 +506,7 @@ struct MotorEditor: View {
 
     private func check(_ motion: MotorDrive.Resolved) {
         document.pauseMotor()
-        let count = samples, part = document.part
+        let count = samples, part = document.part, editor = document.motorEditorID
         sweep = nil
         message = nil
         scan = Task { @MainActor in
@@ -510,6 +516,7 @@ struct MotorEditor: View {
                     message = "Checking continuous travel…"
                     let result = try await motion.sweep(in: part, watching: watchedBody, minimum: minimum, budget: budget, using: document.geometry)
                     try Task.checkCancellation()
+                    guard document.motorEditorID == editor else { return }
                     guard document.part.evaluationID == part.evaluationID,
                           document.part.package.manifest.revision == part.package.manifest.revision else {
                         message = "The model changed. Check the drive again."
@@ -525,6 +532,7 @@ struct MotorEditor: View {
                 var sampler = motion.sampler(in: part)
                 for index in 0..<count {
                     try Task.checkCancellation()
+                    guard document.motorEditorID == editor else { return }
                     let f = Double(index) / Double(count - 1)
                     document.positionMotor(motion, at: f)
                     message = "Checking position \(index + 1) of \(count)…"

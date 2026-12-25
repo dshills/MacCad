@@ -94,8 +94,10 @@ struct ShopHoleInspection {
                 }
                 return v
             }
+            // Spreadsheets can round nominals to about ten significant digits.
+            func matches(_ value: Double, _ nominal: Double) -> Bool { abs(value - nominal) <= max(1e-6, abs(nominal) * 1e-9) }
             guard Array(f.suffix(5)) == context, let x = try value(1), let y = try value(2), let diameter = try value(3),
-                  abs(x - item.xMM) <= 1e-8, abs(y - item.yMM) <= 1e-8, abs(diameter - item.entryMM) <= 1e-8 else {
+                  matches(x, item.xMM), matches(y, item.yMM), matches(diameter, item.entryMM) else {
                 throw Issue.message("\(tag) does not match this document, revision, datum or nominal geometry. Export a fresh template.")
             }
             let mx = try value(4), my = try value(5), measured = try value(6)

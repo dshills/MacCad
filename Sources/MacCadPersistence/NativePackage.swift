@@ -53,6 +53,43 @@ func makeStagingDirectory(beside url: URL) throws -> URL {
     return staging
 }
 
+/// Moves a staged item to an absent destination and returns zero or an errno value. Volumes without
+/// RENAME_EXCL claim the name with an exclusive create, then rename over that empty placeholder.
+func installExclusively(_ source: UnsafePointer<CChar>, at target: UnsafePointer<CChar>,
+                        flaggedRename: (UnsafePointer<CChar>, UnsafePointer<CChar>, UInt32) -> Int32 = {
+                            renameatx_np(AT_FDCWD, $0, AT_FDCWD, $1, $2)
+                        }) -> Int32 {
+    guard flaggedRename(source, target, UInt32(RENAME_EXCL)) != 0 else { return 0 }
+    let failure = errno
+    guard failure == ENOTSUP else { return failure }
+    var staged = stat()
+    guard lstat(source, &staged) == 0 else { return errno }
+    if staged.st_mode & S_IFMT == S_IFDIR {
+        guard mkdir(target, 0o700) == 0 else { return errno }
+        // Both calls refuse a directory with contents, so another writer's package survives.
+        guard rename(source, target) == 0 else {
+            let code = errno
+            rmdir(target)
+            return code
+        }
+        return 0
+    }
+    let placeholder = Darwin.open(target, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard placeholder >= 0 else { return errno }
+    close(placeholder)
+    func isPlaceholder() -> Bool {
+        var claimed = stat()
+        return lstat(target, &claimed) == 0 && claimed.st_mode & S_IFMT == S_IFREG && claimed.st_size == 0
+    }
+    guard isPlaceholder() else { return EEXIST }
+    guard rename(source, target) == 0 else {
+        let code = errno
+        if isPlaceholder() { unlink(target) }
+        return code
+    }
+    return 0
+}
+
 enum BoundedReadError: Error {
     case statFailed(Int32), notRegularOrEmpty, exceedsLimit, sizeMismatch, changedDuringRead
 }
@@ -390,9 +427,16 @@ public enum NativePackage {
             guard let bytes = snapshot.geometry[payload.path], bytes.count == payload.lengthBytes else {
                 throw SketchError.invalid("The document is missing an imported geometry payload.")
             }
-            try bytes.write(to: stage.appendingPathComponent(payload.path))
+            let file = stage.appendingPathComponent(payload.path)
+            try bytes.write(to: file)
+            try synchronize(file)
         }
-        try data.write(to: stage.appendingPathComponent("manifest.json"))
+        let manifestFile = stage.appendingPathComponent("manifest.json")
+        try data.write(to: manifestFile)
+        try synchronize(manifestFile)
+        if case .absent = expecting {} else { preserveMetadata(of: url, on: stage) }
+        if !required.isEmpty { try? synchronize(stage.appendingPathComponent("geometry")) }
+        try? synchronize(stage)
         let (stagedVersion, stagedGeneration) = try validateReplacement(stage, captureGeneration: true)
         guard let stagedGeneration, stagedGeneration.manifestDigest == hexDigest(SHA256.hash(data: data)) else {
             throw StagedPackageChanged()
@@ -400,9 +444,46 @@ public enum NativePackage {
         try checkpoint?(.staged)
         try coordinate(url, writing: true) { destination in
             try replace(destination, with: stage, stagedVersion: stagedVersion, expecting: expecting, checkpoint: checkpoint)
+            // Record the rename before cleanup deletes the previous package.
+            try? synchronize(destination.deletingLastPathComponent())
         }
         try? checkpoint?(.afterReplacement)
         return stagedGeneration
+    }
+
+    /// Flushes staged bytes so a power loss cannot keep the replacement but lose its contents.
+    private static func synchronize(_ url: URL) throws {
+        let descriptor = try fileDescriptor(url, flags: O_RDONLY)
+        defer { close(descriptor) }
+        guard fcntl(descriptor, F_BARRIERFSYNC) == -1 else { return }
+        while fsync(descriptor) != 0 {
+            let failure = errno
+            if failure == EINTR { continue }
+            // Some volumes do not support flushing a descriptor.
+            guard failure == EINVAL || failure == ENOTSUP else { throw posixError(failure) }
+            return
+        }
+    }
+
+    /// A save installs a new directory. Carry over the tags, access list, permissions and creation
+    /// date of the package it replaces. A volume that cannot store them must not block the save.
+    private static func preserveMetadata(of previous: URL, on stage: URL) {
+        let files = FileManager.default
+        guard let attributes = try? files.attributesOfItem(atPath: previous.path),
+              attributes[.type] as? FileAttributeType == .typeDirectory else { return }
+        previous.withUnsafeFileSystemRepresentation { from in
+            stage.withUnsafeFileSystemRepresentation { to in
+                guard let from, let to else { return }
+                _ = copyfile(from, to, nil, copyfile_flags_t(COPYFILE_ACL | COPYFILE_XATTR | COPYFILE_NOFOLLOW))
+            }
+        }
+        var kept: [FileAttributeKey: Any] = [:]
+        if let permissions = attributes[.posixPermissions] as? NSNumber {
+            // The owner needs access to finish this save and the next one.
+            kept[.posixPermissions] = (permissions.intValue & 0o777) | 0o700
+        }
+        if let created = attributes[.creationDate] as? Date { kept[.creationDate] = created }
+        try? files.setAttributes(kept, ofItemAtPath: stage.path)
     }
 
     private static func replace(_ destination: URL, with stage: URL, stagedVersion: ReplacementVersion, expecting: Expectation,
@@ -418,7 +499,6 @@ public enum NativePackage {
                           (try? generation(destination)) == expected else { throw Conflict() }
                 }
                 if case .absent = expecting, exists { throw Conflict() }
-                let flags: UInt32
                 let version: ReplacementVersion?
                 if exists {
                     guard info.st_mode & S_IFMT == S_IFDIR else {
@@ -434,9 +514,7 @@ public enum NativePackage {
                     guard lstat(to, &current) == 0, current.st_dev == info.st_dev, current.st_ino == info.st_ino else {
                         throw SketchError.invalid("The save destination changed before replacement.")
                     }
-                    flags = UInt32(RENAME_SWAP)
                 } else {
-                    flags = UInt32(RENAME_EXCL)
                     version = nil
                 }
                 try checkpoint?(.beforeReplacement)
@@ -449,7 +527,12 @@ public enum NativePackage {
                 if let version, !matchesReplacementVersion(version, at: destination) { throw Conflict() }
                 guard matchesReplacementVersion(stagedVersion, at: stage) else { throw StagedPackageChanged() }
                 try Task.checkCancellation()
-                guard renameatx_np(AT_FDCWD, from, AT_FDCWD, to, flags) == 0 else { throw posixError() }
+                if exists {
+                    guard renameatx_np(AT_FDCWD, from, AT_FDCWD, to, UInt32(RENAME_SWAP)) == 0 else { throw posixError() }
+                } else {
+                    let code = installExclusively(from, at: to)
+                    guard code == 0 else { throw posixError(code) }
+                }
             }
         }
     }

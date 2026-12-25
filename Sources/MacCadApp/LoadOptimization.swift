@@ -306,13 +306,15 @@ private struct LoadDesignView: View {
     private var driverSettings: some View {
         Section("Length parameters · mm") {
             ForEach(settings.drivers.indices, id: \.self) { i in
-                Picker("Driver \(i + 1)", selection: .map($settings.drivers, get: { $0[i].name }, set: { drivers, name in
-                    if let match = available.first(where: { $0.name == name }) { drivers[i] = match }
-                })) {
-                    ForEach(available, id: \.name) { Text($0.name).tag($0.name) }
+                if let driver = $settings.drivers.safeItem(i) {
+                    Picker("Driver \(i + 1)", selection: .map(driver, get: { $0.name }, set: { value, name in
+                        if let match = available.first(where: { $0.name == name }) { value = match }
+                    })) {
+                        ForEach(available, id: \.name) { Text($0.name).tag($0.name) }
+                    }
+                    HStack { DecimalTextField(title: "Min", value: driver.low); DecimalTextField(title: "Max", value: driver.high) }
+                    Stepper("\(driver.wrappedValue.steps) sizes", value: driver.steps, in: 2...9)
                 }
-                HStack { DecimalTextField(title: "Min", value: $settings.drivers[i].low); DecimalTextField(title: "Max", value: $settings.drivers[i].high) }
-                Stepper("\(settings.drivers[i].steps) sizes", value: $settings.drivers[i].steps, in: 2...9)
             }
             if settings.drivers.count == 2 {
                 Button("Remove second driver") { settings.drivers.removeLast() }
@@ -334,10 +336,12 @@ private struct LoadDesignView: View {
             driverSettings
             Section("End forces · N") {
                 ForEach(settings.loads.indices, id: \.self) { i in
-                    HStack {
-                        DecimalTextField(title: "X", value: $settings.loads[i].x)
-                        DecimalTextField(title: "Y", value: $settings.loads[i].y)
-                        DecimalTextField(title: "Z", value: $settings.loads[i].z)
+                    if let load = $settings.loads.safeItem(i) {
+                        HStack {
+                            DecimalTextField(title: "X", value: load.x)
+                            DecimalTextField(title: "Y", value: load.y)
+                            DecimalTextField(title: "Z", value: load.z)
+                        }
                     }
                 }
                 HStack {

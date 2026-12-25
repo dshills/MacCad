@@ -23,6 +23,8 @@ struct FastenerPlacementSheet: View {
     @State private var error: String?
     @State private var search = ""
 
+    private var choices: [String] { [size?.rawValue ?? "", grip, length, String(washer), String(nut)] }
+
     private struct Inspection: Hashable {
         let selected: FastenerPlacement.Rim?
         let matching: Bool
@@ -90,6 +92,10 @@ struct FastenerPlacementSheet: View {
             let picked = document.picks.first { $0.kind == .edge }?.version.bodyId
             let id = picked ?? document.selectedBody
             choose(bodies.first(where: { $0.id == id })?.id ?? bodies.first?.id)
+        }
+        .onChange(of: choices) {
+            // An empty stack means the error came from the survey, not the preview.
+            if !stacks.isEmpty { error = nil }
         }
         .task(id: Inspection(selected: selected, matching: matching, revision: revision)) {
             guard let selected else { return }

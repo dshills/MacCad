@@ -79,6 +79,38 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertThrowsError(try DesignBranch.merge(base: base, live: live, branch: other))
     }
 
+    @MainActor func testBranchMergeKeepsIndependentImportsFromBothSides() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 3)
+        let base = history.current.package
+        _ = try await addImportedBody(stock.scene.solid, name: "Live", to: history)
+        let live = history.current.package
+        let other = makeHistory()
+        other.open(try await other.prepareOpen(base))
+        _ = try await addImportedBody(stock.scene.solid, name: "Branch", to: other)
+        let branch = other.current.package
+        let merged = try DesignBranch.merge(base: base, live: live, branch: branch)
+        XCTAssertEqual(Set(merged.manifest.payloads.map(\.path)), Set((live.manifest.payloads + branch.manifest.payloads).map(\.path)))
+        XCTAssertEqual(merged.manifest.payloads.count, 2)
+        XCTAssertEqual(merged.geometry, live.geometry.merging(branch.geometry) { a, _ in a })
+        let reopened = try await history.prepareOpen(merged)
+        XCTAssertEqual(reopened.active.count, 3)
+    }
+
+    @MainActor func testLiveCheckTargetFollowsSavedRequirements() async throws {
+        let (doc, _) = try await openExampleDocument("230 Janus Captive Slide.maccad")
+        defer { doc.cancelOperations() }
+        let before = LiveDesignChecks.Target(doc.part), id = doc.part.evaluationID
+        let rules = try JSONSerialization.data(withJSONObject: [["name": "No interference", "assembly": MacCadMCP.Object()] as MacCadMCP.Object])
+        try doc.saveDesignChecks(SavedDesignChecks(json: rules, in: doc.part.package.manifest))
+        XCTAssertEqual(doc.part.evaluationID, id)
+        XCTAssertNotEqual(LiveDesignChecks.Target(doc.part), before)
+        let review = try await LiveDesignChecks.evaluate(doc, expected: id)
+        XCTAssertEqual(review.target, LiveDesignChecks.Target(doc.part))
+        doc.undo()
+        XCTAssertEqual(doc.part.evaluationID, id)
+        XCTAssertEqual(LiveDesignChecks.Target(doc.part), before)
+    }
+
     @MainActor func testSnapshotsSurviveReopeningAndRestoreIndependentEditableCopies() async throws {
         let root = try temporaryFolder(), store = DesignHistoryStore(root: root)
         let (history, stock, _) = try await makeStockHistory(thickness: 3)

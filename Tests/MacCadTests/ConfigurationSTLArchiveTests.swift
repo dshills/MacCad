@@ -195,6 +195,12 @@ final class ConfigurationSTLArchiveTests: XCTestCase {
         try archive.append(path: path, data: data)
         try archive.finish()
         XCTAssertEqual(try Data(contentsOf: output).count, exactSize)
+        let plain = folder.appendingPathComponent("Plain.stl")
+        try data.write(to: plain)
+        let modes = try [output, plain].map {
+            try XCTUnwrap(FileManager.default.attributesOfItem(atPath: $0.path)[.posixPermissions] as? NSNumber)
+        }
+        XCTAssertEqual(modes[0], modes[1])
         XCTAssertEqual(try unzip(["-p", output.path, path]), data)
         XCTAssertThrowsError(try StoredZIPWriter(url: output, maximumBytes: exactSize))
         let short = try StoredZIPWriter(url: folder.appendingPathComponent("Short.zip"), maximumBytes: exactSize - 1)

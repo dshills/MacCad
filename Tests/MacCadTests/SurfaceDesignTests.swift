@@ -437,6 +437,26 @@ extension SurfaceDesignTests {
         }
     }
 
+    func testMutualTrimFollowsLaterEditsToTheFirstFace() throws {
+        func plane(_ points:[SIMD3<Double>]) -> SurfaceDesign {
+            SurfaceDesign(cage:.init(degreeU:1,degreeV:1,columns:2,poles:points),depth:2)
+        }
+        let first = plane([[0,0,0],[0,80,0],[100,0,0],[100,80,0]])
+        let second = plane([[30,-10,-20],[30,-10,20],[60,90,-20],[60,90,20]])
+        let otherID = CADID()
+        var edit = SurfaceEdit(design:try first.trimmed(by:second,keepUV:[0.2,0.5]),editing:true)
+        edit.mutual = (otherID,try second.trimmed(by:first,keepUV:[0.5,0.2]))
+        XCTAssertEqual(try edit.resolvedMutual()?.design,edit.mutual?.design)
+        try edit.design.movePole(patch:0,column:0,row:0,by:[0,0,4])
+        edit.design.trimU = [0.05,1]
+        let paired = try XCTUnwrap(edit.resolvedMutual())
+        XCTAssertEqual(paired.id,otherID)
+        XCTAssertEqual(paired.design.region?.cutter,edit.design.cage)
+        XCTAssertEqual(paired.design.region?.trimU,edit.design.trimU)
+        XCTAssertEqual(paired.design.region?.keepUV,SIMD2(0.5,0.2))
+        XCTAssertEqual(paired.design.cage,second.cage)
+    }
+
     func testCrossAxisCurvatureBlendRefinesUnequalRimsAndMatchesBothEnds() async throws {
         var a = [SIMD3<Double>](), b = [SIMD3<Double>]()
         for i in 0..<4 {

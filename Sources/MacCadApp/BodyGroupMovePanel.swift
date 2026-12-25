@@ -18,9 +18,10 @@ struct BodyGroupMovePanel: View {
         let unit: LengthUnit
 
         @MainActor init(document: SceneDocument) {
+            let issues = document.bodyGroupMoveIssues(for: document.part.bodies.map(\.id))
             choices = document.part.bodies.map { body in
                 Choice(version: body.version, name: document.bodyDisplayNames.label(for: body.id, includingVisibility: true),
-                       issue: document.bodyGroupMoveIssue(for: body.id))
+                       issue: issues[body.id])
             }
             suggested = Set(document.suggestedBodyGroupMoveBodies)
             revision = document.part.package.manifest.revision

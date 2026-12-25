@@ -255,7 +255,7 @@ extension ProjectArchive {
                             titleBlock: layout.titleBlock, overallTolerances: layout.overallTolerances, detailView: layout.detailView,
                             pocketDimensions: layout.pocketDimensions, captureVectors: format != .pdf)
                     }
-                    try emit(format.encode(drawing), "\(layout.bodyID).\(format.rawValue)")
+                    try emit(await encoded(drawing, as: format), "\(layout.bodyID).\(format.rawValue)")
                 }
             }
         }
@@ -267,6 +267,11 @@ extension ProjectArchive {
         try Task.checkCancellation()
         try fm.moveItem(at: staging, to: url)
         return issue
+    }
+
+    /// Flattening and masking a detailed sheet can take a while. Keep it off the main actor.
+    @concurrent nonisolated private static func encoded(_ drawing: ShopDrawingPDF, as format: ShopDrawingExportFormat) async throws -> Data {
+        try format.encode(drawing)
     }
 }
 

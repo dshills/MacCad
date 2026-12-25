@@ -29,6 +29,37 @@ final class RobotPlaybackTests: XCTestCase {
         XCTAssertTrue(doc.viewportMotion.isEmpty)
     }
 
+    @MainActor func testLeavingAPlannedPathRestoresTheCycleTrail() async throws {
+        let example = try XCTUnwrap(LearningGallery.shared.example(343))
+        let copy = try LearningGallery.shared.makeCopy(example, in: temporaryFolder())
+        let doc = try await openDocument(at:copy)
+        defer { doc.closeRobot(); doc.cancelOperations() }
+        doc.openRobot()
+        let start = try XCTUnwrap(doc.robotPlayback)
+        var state = start
+        state.trail = []
+        state.path = try JSONDecoder().decode(RobotKinematics.Path.self,
+                                              from:Data(#"{"waypoints":[],"poses":[],"detour":false}"#.utf8))
+        try state.seek(start.frame.seconds)
+        XCTAssertNil(state.path)
+        XCTAssertEqual(state.trail.map(\.tip),start.trail.map(\.tip))
+        XCTAssertEqual(state.services.map(\.lengthMM),start.services.map(\.lengthMM))
+    }
+
+    @MainActor func testRemovedRowBindingNeitherTrapsNorWrites() throws {
+        final class Rows: @unchecked Sendable { var values = [1.0, 2.0] }
+        let rows = Rows()
+        let list = Binding<[Double]>(get: { rows.values }, set: { rows.values = $0 })
+        let last = try XCTUnwrap(list.safeItem(1))
+        last.wrappedValue = 3
+        XCTAssertEqual(rows.values, [1, 3])
+        rows.values.removeFirst()
+        XCTAssertEqual(last.wrappedValue, 2)
+        last.wrappedValue = 9
+        XCTAssertEqual(rows.values, [3])
+        XCTAssertNil(list.safeItem(1))
+    }
+
     /// MOD-97/98/100…102. Read the bundled program, scrub it both ways and
     /// ensure the visible solid receives the same transform as the reported load.
     @MainActor func testVoltaPreviewRestoresTheModelAndSupportsReverseSeeking() async throws {

@@ -11,6 +11,11 @@ struct SuspensionControls: Equatable {
     func solve(_ study: SuspensionStudy) throws -> SuspensionStudy.Pose {
         try study.pose(positive:positive,negative:negative,rack:rack,speed:speed)
     }
+    /// Resume an interrupted cycle in place. After a manual move, start from the +X wheel.
+    static func cyclePhase(from phase:Double,travel:Double,extent:Double) -> Double {
+        abs(extent*sin(phase)-travel) < 1e-6 ? phase : asin(min(1,max(-1,travel/extent)))
+    }
+    static func cyclePhase(_ phase:Double,after seconds:Double) -> Double { phase+min(0.15,seconds)*0.043/0.033 }
 }
 
 extension SceneDocument {
@@ -20,6 +25,7 @@ extension SceneDocument {
         suspensionMarkers = nil
         suspensionOpen = false
         suspensionControls = .init()
+        suspensionDraft = nil
     }
     func openSuspension() {
         guard canStartFeature else { return }
@@ -40,6 +46,28 @@ extension SceneDocument {
         _ = try await evaluateMCPModel(at:revision,preview:preview) { try await $0.prepare(package) }
     }
 
+    /// Evaluation needs the inspector closed. Reopen it with the unsaved draft if the save fails.
+    func commitSuspension(_ study: SuspensionStudy?, draft: SuspensionStudy, revision: UInt64) async throws {
+        guard suspensionOpen else { return }
+        guard !saving else { throw MCPFailure("Finish saving the file before saving the study.") }
+        var controls = suspensionControls
+        let pose = suspensionPose, markers = suspensionMarkers, sweep = suspensionSweep
+        closeSuspension()
+        do { try await saveSuspension(study,revision:revision) }
+        catch {
+            if canStartFeature {
+                openSuspension()
+                suspensionDraft = draft
+                controls.playing = false
+                suspensionControls = controls
+                suspensionPose = pose
+                suspensionMarkers = markers
+                suspensionSweep = sweep
+            }
+            throw error
+        }
+    }
+
     private func suspensionBodies(_ pair:[CADID]) throws -> (EvaluatedBody, EvaluatedBody) {
         guard pair.count == 2, pair[0] != pair[1],
               let a = part.active[pair[0]].flatMap(part.assembledBody),
@@ -52,6 +80,16 @@ extension SceneDocument {
     func suspensionClearance(_ pair:[CADID], pose:SuspensionStudy.Pose) async throws -> BodyClearance {
         let (a,b) = try suspensionBodies(pair)
         return try await geometry.clearance(between:a,and:b,in:pose.motion)
+    }
+
+    /// The viewport stays live while measuring. Reject a gap once its pose is no longer shown.
+    func measureSuspension(_ pair:[CADID], pose:SuspensionStudy.Pose, at controls:SuspensionControls) async throws -> BodyClearance {
+        let evaluation = part.evaluationID
+        let reading = try await suspensionClearance(pair,pose:pose)
+        guard controls == suspensionControls, evaluation == part.evaluationID else {
+            throw MCPFailure("The suspension moved during the measurement. Measure again.")
+        }
+        return reading
     }
 
     func sweepPair(_ pair:[CADID], study:SuspensionStudy, travel:Double, rack:Double,
@@ -360,7 +398,7 @@ struct SuspensionInspector: View {
         self.document = document
         let manifest = document.part.package.manifest
         revision = manifest.revision
-        _study = State(initialValue:manifest.suspension ?? .init())
+        _study = State(initialValue:document.suspensionDraft ?? manifest.suspension ?? .init())
     }
     private var controls:SuspensionControls { document.suspensionControls }
     private var changed:Bool { study != document.part.package.manifest.suspension }
@@ -404,7 +442,7 @@ struct SuspensionInspector: View {
             }
         }
         .onDisappear { sweepTask?.cancel() }
-        .onAppear { refresh() }
+        .onAppear { document.suspensionDraft=nil; refresh() }
         .onChange(of:study) { old,new in
             if old.points != new.points, old.bindings.isEmpty == false, new.authored == nil,
                new != document.part.package.manifest.suspension {
@@ -429,9 +467,13 @@ struct SuspensionInspector: View {
         }
         .task(id:playing) {
             guard playing else { return }
+            phase = SuspensionControls.cyclePhase(from:phase,travel:controls.positive,extent:extent)
+            var last = ProcessInfo.processInfo.systemUptime
             while playing && document.suspensionOpen && !Task.isCancelled {
                 do { try await Task.sleep(for:.milliseconds(33)) } catch { return }
-                phase += 0.043
+                let now = ProcessInfo.processInfo.systemUptime
+                phase = SuspensionControls.cyclePhase(phase,after:now-last)
+                last = now
                 var c=controls
                 c.positive=extent*sin(phase)
                 c.negative = -c.positive
@@ -478,9 +520,10 @@ struct SuspensionInspector: View {
             if let draft { try draft.validate(); try document.checkBindings(draft) }
         } catch { self.error=error.localizedDescription;return }
         busy=true
-        document.closeSuspension()
+        let edited=study
         Task { @MainActor in
-            do { try await document.saveSuspension(draft,revision:revision) }
+            defer { busy=false }
+            do { try await document.commitSuspension(draft,draft:edited,revision:revision) }
             catch { document.report(error) }
         }
     }
@@ -553,10 +596,11 @@ struct SuspensionInspector: View {
                 hit = nil
                 guard let first,let second,let current else { return }
                 busy=true
+                let start=controls
                 Task { @MainActor in
                     defer { busy=false }
                     do {
-                        let reading=try await document.suspensionClearance([first,second],pose:current)
+                        let reading=try await document.measureSuspension([first,second],pose:current,at:start)
                         measured=String(format:"Gap %.3f mm · Overlap %.3f mm³",reading.distance,reading.overlapVolume)
                     } catch { self.error=error.localizedDescription }
                 }

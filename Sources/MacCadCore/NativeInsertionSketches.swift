@@ -59,7 +59,7 @@ struct NativeInsertionSketches {
         case .pointPattern(let p):
             guard case .profile(let layout)? = sourceFeature.inputs.last else { throw missingSketch(for: sourceFeature) }
             let centers = try p.centers.map { try entity($0, in: layout) }
-            return .pointPattern(try .init(centers: centers, result: p.result))
+            return .pointPattern(try .init(centers: centers, result: p.result, samePurchase: p.samePurchase))
         case .pathPattern(let p):
             guard case .profile(let path)? = sourceFeature.inputs.dropFirst().first else { throw missingSketch(for: sourceFeature) }
             return .pathPattern(try BodyPathPatternParameters(entity: entity(p.entity, in: path), count: p.count,

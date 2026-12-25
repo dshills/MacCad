@@ -236,7 +236,7 @@ import SwiftUI
                     Button("Add Choices") {
                         do {
                             let formulas = try expressions.components(separatedBy: "|").map {
-                                try ParameterFormula($0.trimmingCharacters(in: .whitespaces), unit: .mm)
+                                try Self.formula($0, for: parameter, in: parameters)
                             }
                             let next = axes + [.init(designID: shared ? nil : selected, parameter: parameter, formulas: formulas)]
                             let count = try MacCadMCP.expandGrid(next).count
@@ -444,6 +444,12 @@ import SwiftUI
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    /// Read a bare number in the unit the parameter was authored with.
+    static func formula(_ text: String, for name: String, in parameters: [DocumentParameter]) throws -> ParameterFormula {
+        try ParameterFormula(text.trimmingCharacters(in: .whitespaces),
+                             unit: parameters.first { $0.name == name }?.formula.lengthUnit ?? .mm)
+    }
+
     private func restore() {
         if let url = Self.choose() { review("restore", path: url) }
     }
@@ -486,7 +492,7 @@ import SwiftUI
                 let options = expressions.components(separatedBy: "|")
                 guard options.count <= 12 else { throw MCPFailure("Compare up to twelve alternatives at once.") }
                 let variants = try options.map { text -> MacCadMCP.ProjectVariant in
-                    let formula = try ParameterFormula(text.trimmingCharacters(in: .whitespaces), unit: .mm)
+                    let formula = try Self.formula(text, for: parameter, in: parameters)
                     return .init(name: text, changes: [.init(designID: shared ? nil : selected, parameter: parameter, formula: formula)])
                 }
                 if action == "regress" {

@@ -22,6 +22,16 @@ struct WrapEdit: Identifiable, Equatable {
         set { layout.pattern = newValue == .init() ? nil : newValue }
     }
 
+    /// Keep the same row and column omitted as the row length changes.
+    mutating func setCopies(_ copies: Int) {
+        let old = layout.copies
+        layout.copies = copies
+        pattern.omitted = pattern.omitted.compactMap { cell in
+            let column = (cell - 1) % old
+            return column < copies ? (cell - 1) / old * copies + column + 1 : nil
+        }
+    }
+
     static func existing(_ id: CADID, in part: PartEvaluation) -> Self? {
         guard let f = part.package.manifest.features.first(where: { $0.id == id && $0.enabled }),
               case .localFace(let p) = f.parameters, let r = p.relief,
@@ -283,7 +293,8 @@ struct WrapEditor: View {
     private var patternControls: some View {
         VStack(alignment: .leading, spacing: 6) {
             Form {
-                Stepper("Copies per row  \(item.layout.copies)", value: $item.layout.copies, in: 1...(120 / item.pattern.rows))
+                Stepper("Copies per row  \(item.layout.copies)", value: .map($item, get: { $0.layout.copies }, set: { $0.setCopies($1) }),
+                        in: 1...(120 / item.pattern.rows))
                 Stepper("Rows  \(item.pattern.rows)", value: $item.pattern.rows, in: 1...(120 / item.layout.copies))
                 Toggle("Full turn", isOn: .map($item, get: { $0.pattern.pitchDegrees == nil },
                                                set: { $0.pattern.pitchDegrees = $1 ? nil : $0.layout.pitchDegrees }))

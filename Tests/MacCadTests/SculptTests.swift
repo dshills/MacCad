@@ -44,6 +44,28 @@ final class SculptTests:XCTestCase {
         do { _ = try await service.sculpt(cover,id:CADID()); XCTFail("Pocket broke through the roof") }
         catch { XCTAssertTrue(error.localizedDescription.contains("protected pocket")) }
     }
+    @MainActor func testUndoCageEditKeepsLaterSettingsAndSourceChangesTheDraft() throws {
+        let start = try SculptDraft(featureID:nil,in:makeHistory().current)
+        var moved = start
+        moved.use(try start.design.editableControls().moving([0],by:[0,0,-5]))
+        let edit = SculptDraft.CageEdit(before:start,after:moved)
+        XCTAssertEqual(edit.undo(in:moved),start)
+        var later = moved
+        later.design.operations = [.init(kind:.twist,amount:30)]
+        later.design.sharpness = 0.4
+        later.design.divisions = 3
+        let undone = edit.undo(in:later)
+        XCTAssertEqual(undone.design.seed,start.design.seed)
+        XCTAssertEqual(undone.design.cage,start.design.cage)
+        XCTAssertEqual(undone.design.operations,later.design.operations)
+        XCTAssertEqual(undone.design.sharpness,0.4)
+        XCTAssertEqual(undone.design.divisions,3)
+        var other = start
+        other.source = BodyVersion(CADID(),CADID())
+        XCTAssertEqual(other.design,start.design)
+        XCTAssertNotEqual(other,start)
+    }
+
     func testClosedQuadSeedsAndEditedLoop() async throws {
         let service=geometry
         for seed in [SculptDesign.Seed.cube,.plane,.sphere,.cylinder] {

@@ -60,7 +60,7 @@ private struct SculptWorkbench: View {
     @State private var proportional=0.0
     @State private var amount=5.0
     @State private var modifierKind=SculptDesign.Operation.Kind.twist
-    @State private var snapshots=[SculptDraft]()
+    @State private var snapshots=[SculptDraft.CageEdit]()
     @State private var rotation=32.0
     @State private var tilt=25.0
 
@@ -95,8 +95,8 @@ private struct SculptWorkbench: View {
                 Text(draft.editing ? "Edit feature" : "New solid").foregroundStyle(.secondary)
                 Spacer()
                 Button("Undo cage edit") {
-                    if let previous=snapshots.popLast() { draft=previous; selection=0 }
-                }.disabled(snapshots.isEmpty)
+                    if let previous=snapshots.popLast() { draft=previous.undo(in:draft); selection=0 }
+                }.disabled(busy || snapshots.isEmpty)
             }.padding(15)
             Divider()
             HStack(spacing:0) {
@@ -131,7 +131,7 @@ private struct SculptWorkbench: View {
                 .padding(14)
         }
         .frame(minWidth:800,idealWidth:975,maxWidth:1220,minHeight:480,idealHeight:635,maxHeight:900)
-        .onChange(of:draft.design){_,_ in validatedMesh=nil;message=""}
+        .onChange(of:draft){_,_ in validatedMesh=nil;message=""}
         .onDisappear {previewTask?.cancel()}
     }
 
@@ -139,9 +139,11 @@ private struct SculptWorkbench: View {
         busy=true;message="Building solid…"
         previewTask=Task { @MainActor in
             defer {busy=false}
+            let submitted=draft
             do {
-                let body=try await draft.run(in:document,revision:revision,preview:preview)
+                let body=try await submitted.run(in:document,revision:revision,preview:preview)
                 if preview {
+                    guard draft == submitted else {return}
                     let mesh=body.scene.mesh
                     if mesh.indices.count<300_000 {
                         validatedMesh = .init(vertices:mesh.vertices.map{$0.position+mesh.origin},
@@ -174,9 +176,9 @@ private struct SculptWorkbench: View {
                     }
                     Button("Fit to \(targets.count) bodies") {
                         do {
-                            let old = draft
-                            try draft.fit(Array(targets), in:document.part, gap:gap, stock:stock)
-                            snapshots.append(old); selection=0
+                            var next = draft
+                            try next.fit(Array(targets), in:document.part, gap:gap, stock:stock)
+                            snapshots.append(.init(before:draft, after:next)); draft=next; selection=0
                         } catch { message=error.localizedDescription }
                     }.disabled(targets.isEmpty)
                 }
@@ -186,7 +188,10 @@ private struct SculptWorkbench: View {
             let extent = pocket.high - pocket.low
             Text("Fixed pocket · " + [extent.x,extent.y,extent.z].map { $0.formatted(.number.precision(.fractionLength(2))) }.joined(separator:" × ") + " mm")
                 .font(.caption).foregroundStyle(.secondary)
-            Button("Remove pocket") { snapshots.append(draft); draft.design.pocket = nil }
+            Button("Remove pocket") {
+                var next = draft; next.design.pocket = nil
+                snapshots.append(.init(before:draft, after:next)); draft = next
+            }
         }
         Picker("Cage",selection:Binding(get:{draft.design.seed},set:{kind in
             draft.design=SculptDesign(seed:kind)
@@ -236,9 +241,13 @@ private struct SculptWorkbench: View {
         }
     }
 
-    private func mutate(_ operation: (SculptDesign.Cage) throws -> SculptDesign.Cage) {
-        do { let result = try operation(draft.design.editableControls()); snapshots.append(draft); draft.use(result) }
-        catch { message = error.localizedDescription }
+    private func mutate(subdividing: Bool = false, _ operation: (SculptDesign.Cage) throws -> SculptDesign.Cage) {
+        do {
+            var next = draft
+            next.use(try operation(draft.design.editableControls()))
+            if subdividing { next.design.divisions = max(0, (next.design.divisions ?? 2) - 1) }
+            snapshots.append(.init(before: draft, after: next)); draft = next
+        } catch { message = error.localizedDescription }
     }
 
     private func move(_ distance: Double, from base: SculptDraft) throws {
@@ -262,7 +271,7 @@ private struct SculptWorkbench: View {
             TextField("mm", value: $amount, format: .number)
             Button("Move") {
                 let base = draft
-                do { try move(amount, from: base); snapshots.append(base) } catch { message = error.localizedDescription }
+                do { try move(amount, from: base); snapshots.append(.init(before: base, after: draft)) } catch { message = error.localizedDescription }
             }
         }
         HStack {
@@ -284,8 +293,8 @@ private struct SculptWorkbench: View {
             }
         }
         Button("Subdivide cage") {
-            mutate { try $0.refined(sharpness: draft.design.sharpness ?? 0) }
-            draft.design.divisions = max(0, (draft.design.divisions ?? 2) - 1); selection = 0
+            mutate(subdividing: true) { try $0.refined(sharpness: draft.design.sharpness ?? 0) }
+            selection = 0
         }
     }
 
@@ -375,7 +384,7 @@ private struct SculptWorkbench: View {
                             catch {message=error.localizedDescription}
                         }
                     }.onEnded {_ in
-                        if let dragStart, draft.design != dragStart.design {snapshots.append(dragStart)}
+                        if let dragStart, draft.design != dragStart.design {snapshots.append(.init(before:dragStart,after:draft))}
                         dragStart=nil
                     })
                 VStack(alignment:.leading) {

@@ -1830,7 +1830,11 @@ struct MacCadMCP {
             } else if let finish: BodyFinish = try args.optional("customFinish") { appearance = .custom(finish) }
             else { appearance = try args.optional("appearance") ?? record.appearance }
             if !ids.isEmpty { for i in package.manifest.bodies.indices where ids.contains(package.manifest.bodies[i].id) { package.manifest.bodies[i].appearance = appearance } }
-            record.name = try args.optional("name") ?? record.name
+            if let name: String = try args.optional("name") {
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard (1...128).contains(trimmed.unicodeScalars.count) else { throw MCPFailure("Enter a body name of 1 to 128 characters.") }
+                record.name = trimmed
+            }
             record.visible = try args.optional("visible") ?? record.visible
             if let reference: String = try args.optional("faceReference") {
                 let clear: Bool = try args.optional("clearFaceFinish") ?? false
@@ -2710,7 +2714,8 @@ struct MacCadMCP {
                 throw MCPFailure("The visible model changed. Refresh the section.")
             }
         }
-        if (split != nil || section != nil) && !doc.canInspectViewport { throw MCPFailure("Return to the solid workspace before using Blueprint or Section.") }
+        let usesSection = section != nil && (args.has("section") || lookAtSection || mark == true || axes == true || body != nil)
+        if (split != nil || usesSection) && !doc.canInspectViewport { throw MCPFailure("Return to the solid workspace before using Blueprint or Section.") }
         if let detail { doc.adaptiveDetail = detail }
         if let lighting { doc.modelLighting = lighting }
         if let edges { doc.modelEdges = edges }
@@ -2952,6 +2957,7 @@ struct MacCadMCP {
 
     private func drawing(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
         let doc = window.sceneDocument, part = doc.part, bodyID: CADID = try args.required("body")
+        if args.has("revision") { try requireRevision(args, in: doc) }
         guard let body = ShopDrawingSheet.drawingBody(bodyID, in: part) else { throw MCPFailure("There is no active body with ID \(bodyID). Read the current model.") }
         let action: String = try args.required("action"), specified: ShopDrawingSettings? = try args.optional("settings")
         let base = try specified ?? part.package.manifest.shopDrawings.first { $0.bodyID == bodyID } ?? ShopDrawingSettings(bodyID: bodyID)

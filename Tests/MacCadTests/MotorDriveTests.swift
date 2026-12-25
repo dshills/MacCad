@@ -271,6 +271,30 @@ final class MotorDriveTests: XCTestCase {
         try await captureMotionIfRequested()
     }
 
+    @MainActor func testTurningLoopOffFinishesTheCurrentCycle() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        await document.openTemplate(.changeGearTrain).value
+        let body = try XCTUnwrap(document.part.assembledBodies.first?.id)
+        try document.saveMotor(.init(rpm: 4, turns: 1, stages: [.init(body: body, kind: .motor, axis: .z)]))
+        document.playSavedDrive()
+        let drive = try XCTUnwrap(document.playbackDrive)
+        document.pauseMotor()
+        document.positionMotor(drive, at: 0.98)
+        document.playbackLoops = true
+        document.playMotor(drive)
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        while document.motorFraction > 0.5, ProcessInfo.processInfo.systemUptime < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertLessThan(document.motorFraction, 0.5)
+        document.playbackLoops = false
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(document.motorPlaying)
+        XCTAssertLessThan(document.motorFraction, 1)
+        document.closeMotor()
+    }
+
     @MainActor func testPlayExplodedViewRequiresSavedLayoutAndReturnsToAssembledPose() async throws {
         let document = try makeDocument()
         defer { document.cancelOperations() }
@@ -837,6 +861,47 @@ extension MotorDrivePartBTests {
         XCTAssertNil(doc.part.package.manifest.suspension?.authored)
         _ = try await call("clear")
         XCTAssertNil(doc.part.package.manifest.suspension)
+    }
+}
+
+extension MotorDrivePartBTests {
+    @MainActor func testSuspensionKeepsTheDraftAfterAFailedSaveAndRejectsAStaleGap() async throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.changeGearTrain).value
+        let ids = Array(doc.part.assembledBodies.prefix(2).map(\.id))
+        var draft = SuspensionStudy()
+        draft.setup.springNPerMM += 1
+        doc.openSuspension()
+        let shown = SuspensionControls(positive:8,negative:-2,staged:true)
+        doc.suspensionControls = shown
+        do {
+            try await doc.commitSuspension(draft,draft:draft,revision:doc.part.package.manifest.revision &+ 1)
+            XCTFail("Expected a stale revision error.")
+        } catch {}
+        XCTAssertTrue(doc.suspensionOpen)
+        XCTAssertEqual(doc.suspensionDraft,draft)
+        XCTAssertEqual(doc.suspensionControls,shown)
+        XCTAssertNil(doc.part.package.manifest.suspension)
+
+        let pose = try shown.solve(draft)
+        _ = try await doc.measureSuspension(ids,pose:pose,at:shown)
+        doc.suspensionControls.positive = 12
+        do {
+            _ = try await doc.measureSuspension(ids,pose:pose,at:shown)
+            XCTFail("Expected the moved pose to be rejected.")
+        } catch {}
+        doc.closeSuspension()
+        XCTAssertNil(doc.suspensionDraft)
+    }
+
+    func testSuspensionCycleFollowsElapsedTimeFromTheCurrentTravel() {
+        let phase = SuspensionControls.cyclePhase(from:0,travel:15,extent:25)
+        XCTAssertEqual(25*sin(phase),15,accuracy:1e-9)
+        XCTAssertEqual(SuspensionControls.cyclePhase(from:2,travel:25*sin(2),extent:25),2)
+        XCTAssertEqual(25*sin(SuspensionControls.cyclePhase(from:0,travel:40,extent:25)),25,accuracy:1e-9)
+        let half = SuspensionControls.cyclePhase(phase,after:0.033)
+        XCTAssertEqual(SuspensionControls.cyclePhase(half,after:0.033),SuspensionControls.cyclePhase(phase,after:0.066),accuracy:1e-12)
     }
 }
 

@@ -248,6 +248,9 @@ public struct PartEvaluation: Sendable {
         try body.validateFaceFinishes()
         return updateActiveBodies([id], field: \.faceFinishes, value: body.faceFinishes)
     }
+    mutating func setFaceFinishes(_ finishes: [String: BodyAppearancePreset], on id: CADID) -> Bool {
+        updateActiveBodies([id], field: \.faceFinishes, value: finishes)
+    }
     mutating func setBodyAppearance(_ appearance: BodyAppearancePreset, for ids: Set<CADID>) -> Bool { updateActiveBodies(ids, field: \.appearance, value: appearance) }
     mutating func setProcurement(_ value: PartProcurement?, for ids: Set<CADID>) throws -> Bool {
         try value?.validate()
@@ -1721,11 +1724,12 @@ public struct PartEvaluator: Sendable {
             // Reopening and later edits start from the most recently accepted branch and anchor coordinates.
             if !feature.expressions.isEmpty || !projections.isEmpty || !sketch.outlineOffsets.isEmpty
                 || sketch.hasLinkedCopies {
-                let accepted = SketchParameters(frame: sketch.frame, draft: solution.sketch,
+                var accepted = SketchParameters(frame: sketch.frame, draft: solution.sketch,
                                                 planeOffset: sketch.planeOffset, planeAngle: sketch.planeAngle,
                                                 pathAngle: sketch.pathAngle, pathDistance: sketch.pathDistance,
                                                 worldProjectedEdgeIDs: sketch.worldProjectedEdgeIDs,
                                                 usesPlacedFaceSupport: sketch.usesPlacedFaceSupport)
+                accepted.engraving = sketch.engraving; accepted.ornament = sketch.ornament
                 result.package.manifest.features[index].parameters = .sketch(accepted)
             }
         case .extrude(let parameters):

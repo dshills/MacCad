@@ -54,12 +54,12 @@ public enum STEPDestination {
                     }
                     // An absent destination must stay absent through installation,
                     // even for callers that do not participate in file coordination.
-                    let code = expected == nil
-                        ? renameatx_np(AT_FDCWD, source, AT_FDCWD, target, UInt32(RENAME_EXCL))
-                        : rename(source, target)
-                    guard code == 0 else {
-                        if expected == nil, errno == EEXIST { throw DestinationChanged() }
-                        throw posixError()
+                    if expected == nil {
+                        let code = installExclusively(source, at: target)
+                        if code == EEXIST { throw DestinationChanged() }
+                        guard code == 0 else { throw posixError(code) }
+                    } else {
+                        guard rename(source, target) == 0 else { throw posixError() }
                     }
                 }
             }

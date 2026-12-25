@@ -220,6 +220,8 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         public let drive: MotorDrive; public let steps: [Step]; fileprivate let evaluationID: UUID
         public var duration: Double { drive.clock.duration }
         public internal(set) var envelopeMM: Double = 0
+        fileprivate var stepIndices = [CADID: Int]()
+        private func owner(of id: CADID) -> Step? { stepIndices[id].map { steps[$0] } }
         /// Signed angle swept by the input shaft over the entire study.
         public var inputAngle: Double { (drive.rpm < 0 ? -1 : 1) * drive.turns * steps[0].ratio * 2 * .pi }
         /// Monotone interpolation keeps each leg inside its two keys. A track
@@ -285,8 +287,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         /// by this spin, the distance (including its upper limit) is constant.
         public func invariantPair(between a: EvaluatedBody, and b: EvaluatedBody, using geometry: GeometryService)
             async throws -> (body: CADID, axis: Axis)? {
-            let lhs = steps.first { $0.stage.members.contains(a.id) }
-            let rhs = steps.first { $0.stage.members.contains(b.id) }
+            let lhs = owner(of: a.id), rhs = owner(of: b.id)
             guard lhs?.stage.body != rhs?.stage.body, let reference = lhs ?? rhs else { return nil }
             let axis = reference.stage.axis
             for step in [lhs, rhs].compactMap({ $0 }) {
@@ -317,8 +318,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
 
         public func eccentricRotation(between a: EvaluatedBody, and b: EvaluatedBody, using geometry: GeometryService)
             async throws -> EccentricRotation? {
-            let lhs = steps.first { $0.stage.members.contains(a.id) }
-            let rhs = steps.first { $0.stage.members.contains(b.id) }
+            let lhs = owner(of: a.id), rhs = owner(of: b.id)
             guard (lhs == nil) != (rhs == nil), let step = lhs ?? rhs else { return nil }
             return try await eccentricRotation(of: lhs == nil ? b : a, step: step, using: geometry)
         }
@@ -340,7 +340,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         /// A linear track preserves both transverse coordinates. Rotation and the
         /// optional carrier orbit preserve the coordinate parallel to their axis.
         public func fixedSeparation(between a: EvaluatedBody, and b: EvaluatedBody) -> (axis: Axis, distance: Double)? {
-            let stages = steps.filter { $0.stage.members.contains(a.id) || $0.stage.members.contains(b.id) }
+            let stages = [owner(of: a.id), owner(of: b.id)].compactMap { $0 }
             let x = a.scene.properties, y = b.scene.properties
             let separation = simd_max(x.minimum - y.maximum, y.minimum - x.maximum)
             var best: (axis: Axis, distance: Double)?
@@ -359,8 +359,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         /// maximum point travel. Use unwrapped arc lengths, including a moving pivot.
         public func gapTravelBound(between a: EvaluatedBody, and b: EvaluatedBody,
                                    in range: ClosedRange<Double>) -> Double {
-            let lhs = steps.first { $0.stage.members.contains(a.id) }
-            let rhs = steps.first { $0.stage.members.contains(b.id) }
+            let lhs = owner(of: a.id), rhs = owner(of: b.id)
             if lhs?.stage.body == rhs?.stage.body { return 0 }
             let clock = drive.clock
             let range = clock.position(range.lowerBound)...clock.position(range.upperBound)
@@ -709,6 +708,9 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             steps.append(.init(stage: resolvedStage, pivot: center, ratio: ratio, pitch: pitch, carrier: carrier, indexer: indexer, response: response, cam: cam))
         }
         var result = Resolved(drive: self, steps: steps, evaluationID: part.evaluationID)
+        for (index, step) in steps.enumerated() {
+            for id in step.stage.members { result.stepIndices[id] = index }
+        }
         if let first = bodies.values.first?.scene.properties {
             var lo = first.minimum, hi = first.maximum
             for body in bodies.values {
@@ -902,6 +904,15 @@ extension MotorDrive.Resolved {
         var probes = 0
         var hit: Sweep.Witness?
         var certified = 0.0
+        // Pairs share both endpoints and each midpoint.
+        var poses = [Double: [CADID: MotorDrive.Motion]]()
+        func motion(at fraction: Double) -> [CADID: MotorDrive.Motion] {
+            if let known = poses[fraction] { return known }
+            if poses.count == 3 { poses.removeAll(keepingCapacity: true) }
+            let placed = pose(at: fraction)
+            poses[fraction] = placed
+            return placed
+        }
         func stopped(_ reason: String? = nil) -> Sweep {
             Sweep(probes: probes, interval: certified...(hit?.fraction ?? 1), witness: hit, diagnostic: reason)
         }
@@ -909,7 +920,7 @@ extension MotorDrive.Resolved {
             try Task.checkCancellation()
             guard probes < budget else { throw SketchError.invalid("Pair probe limit reached. Increase the budget.") }
             probes += 1
-            let gap = try await geometry.clearance(between: bodies[i], and: bodies[j], in: pose(at: fraction))
+            let gap = try await geometry.clearance(between: bodies[i], and: bodies[j], in: motion(at: fraction))
             guard gap.distance >= 0, gap.distance.isFinite, gap.overlapVolume >= 0, gap.overlapVolume.isFinite else {
                 throw SketchError.invalid("Could not measure a running gap.")
             }

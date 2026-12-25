@@ -300,6 +300,7 @@ struct ShapeStudyPanel:View {
             reset()
         }
         .onChange(of:id){ reset() }
+        .onChange(of:document.part.package.manifest.revision){ reset() }
         .onChange(of:options){ old,new in
             var before=old; before.fixedPoles=new.fixedPoles
             if before != new {reset()}

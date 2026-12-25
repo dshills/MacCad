@@ -38,6 +38,14 @@ final class MechanicalScoreTests: XCTestCase {
             limit.bpm=bpm
             XCTAssertEqual(try BarrelMIDI.read(BarrelMIDI.write(limit),voice:.marble).bpm,bpm)
         }
+        var physical=p
+        physical.gravity=9000; physical.restitution=0.5; physical.dropMM=70
+        physical.steps=8; physical.bpm=100; physical.notes=[p.notes[0]]; physical.pitches.append(74)
+        let merged=try BarrelMIDI.merge(file,into:physical,keepingPitches:true)
+        XCTAssertEqual([merged.gravity,merged.restitution,merged.dropMM],[9000,0.5,70])
+        XCTAssertEqual(merged.pitches,physical.pitches)
+        XCTAssertEqual(merged.notes,p.notes); XCTAssertEqual(merged.steps,p.steps); XCTAssertEqual(merged.bpm,p.bpm)
+        XCTAssertEqual(try BarrelMIDI.merge(file,into:physical,keepingPitches:false).pitches,back.pitches)
         XCTAssertThrowsError(try BarrelMIDI.read(file.dropLast(),voice:.comb))
         let bytes:[UInt8]=[77,84,104,100,0,0,0,6,0,0,0,1,0,96,77,84,114,107,0,0,0,11,0,144,60,100,48,64,100,0,255,47,0]
         XCTAssertEqual(try BarrelMIDI.read(Data(bytes),voice:.comb).notes.map(\.pitch),[60,64])

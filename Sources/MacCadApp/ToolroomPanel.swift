@@ -234,8 +234,9 @@ private struct ToolroomCheckPanel: View {
                 let part = document.part
                 let value = try await ToolroomCut.check(session.profile(rig),in:part,samples:samples,clearanceMM:gap,
                                                         from:session.manual,using:document.geometry)
-                guard token == request, document.part.evaluationID == part.evaluationID else { return }
-                report = value
+                guard token == request else { return }
+                if document.part.evaluationID == part.evaluationID { report = value }
+                else { error = "The model changed. Check travel again." }
             } catch { if request == token { self.error = error.localizedDescription } }
             if request == token { request = nil }
         }
@@ -330,11 +331,12 @@ struct ToolroomSetup: View {
     @ViewBuilder private func passes(_ job: Binding<ToolroomTurning>) -> some View {
         Text("Measure length from the free end. Each pass must be shorter and smaller in diameter.").foregroundStyle(.secondary)
         ForEach(job.wrappedValue.steps.indices, id:\.self) { i in
+            let step = job.steps.safeItem(i) ?? job.steps[i]
             HStack {
                 Text("Pass \(i + 1)"); Spacer()
-                Text("Length"); field("Length", job.steps[i].end)
-                Text("Ø"); field("Diameter", Binding(get:{ job.steps[i].wrappedValue.radius * 2 },
-                                                   set:{ job.steps[i].wrappedValue.radius = $0 / 2 }))
+                Text("Length"); field("Length", step.end)
+                Text("Ø"); field("Diameter", Binding(get:{ step.wrappedValue.radius * 2 },
+                                                   set:{ step.wrappedValue.radius = $0 / 2 }))
                 Text("mm")
             }
         }

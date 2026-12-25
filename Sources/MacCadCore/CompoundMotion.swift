@@ -239,8 +239,9 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             if let pick = joint.pickup, let parent = joint.parent, let step = joints[parent].stepDegrees,
                frames.indices.contains(pick.transfer) {
                 let angle = simd_dot(joints[parent].ratios, input)
-                let delta = ((angle / step).rounded() + Double(pick.station)) * step
-                if abs(delta.remainder(dividingBy: 360)) < 1e-7 {
+                // Compare whole steps. A rounded step size must not drift over many turns.
+                let stop = (angle / step).rounded() + Double(pick.station)
+                if stop.remainder(dividingBy: (360 / step).rounded()) == 0 {
                     let transfer = frames[pick.transfer]
                     t = transfer.translation + transfer.rotation.act(t)
                     q = simd_normalize(transfer.rotation * q)

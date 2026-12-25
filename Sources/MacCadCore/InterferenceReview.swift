@@ -77,7 +77,10 @@ public struct InterferenceDecision: Codable, Equatable, Sendable {
               let b = part.active[pair.second].flatMap(part.assembledBody) else {
             throw SketchError.invalid("Choose two distinct active bodies after a clean rebuild.")
         }
-        let readings = try await geometry.overlapVolumes([(a.scene.solid, b.scene.solid)])
+        // Measure in the survey's body order. The kernel can round a swapped pair differently.
+        let swapped = part.assembledBodies.first { $0.id == a.id || $0.id == b.id }?.id == b.id
+        let solids = swapped ? (b.scene.solid, a.scene.solid) : (a.scene.solid, b.scene.solid)
+        let readings = try await geometry.overlapVolumes([solids])
         guard let volume = try readings.first?.get(), volume > 0 else {
             throw SketchError.invalid("Only measured positive overlaps can be approved.")
         }
@@ -138,7 +141,7 @@ public struct InterferenceReview: Sendable {
             let kind: Kind = share >= 0.999999 ? .enclosed : share >= 0.25 ? .substantial : share < 0.001 ? .small : .local
             let decision = decisions[pair]
             var approved = false
-            if let decision, motorFraction == nil, decision.volume == hit.volume {
+            if let decision, motorFraction == nil, abs(decision.volume - hit.volume) <= 1e-9 * hit.volume {
                 approved = try decision.geometry == InterferenceDecision.stamp(pair, in: part)
             }
             rows.append(Finding(id: pair, volume: hit.volume, fraction: share, kind: kind, decision: decision, approved: approved))

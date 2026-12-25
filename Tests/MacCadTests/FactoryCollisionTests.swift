@@ -208,6 +208,22 @@ extension FactoryCollisionTests {
         XCTAssertEqual(try XCTUnwrap(result.hits.first?.distanceMM),gap,accuracy:1e-6)
     }
 
+    // MOD-112. A pass may divide the billet or a single turned band.
+    func testStockContactsKeepBothSidesOfADividingSlot() async throws {
+        let blank = try await cube(.zero), held = try await cube([3,-0.5,1]), inside = try await cube([-0.5,-0.5,1])
+        let bodies = [blank,held,inside]
+        for stock in [FactoryStock(width:10,depth:10,length:5),FactoryStock(diameter:10,length:5)] {
+            var op = FactoryProgram.Operation(name:"Slot",station:"S",seconds:1)
+            op.cut = .init(kind:.mill,start:[0,-10,0],end:[0,10,0],radius:1.2)
+            let job = FactoryProgram(body:blank.id,blank:stock,origin:.zero,operations:[op])
+            let schedule = try job.schedule(cell:nil,members:Set(bodies.map(\.id)))
+            let result = try await job.stockContacts(schedule,bodies:bodies,selected:[],
+                                                    from:1,to:1,samples:1,clearance:0,using:g)
+            XCTAssertEqual(result.hits.map(\.body),[held.id])
+            XCTAssertEqual(try XCTUnwrap(result.hits.first?.overlapMM3),1,accuracy:1e-5)
+        }
+    }
+
     // MOD-112. An intentionally exempt rigid pair must still be checked
     // against the changing material. Rewind restores the interference.
     func testRemainingStockTracksTheActualCut() async throws {

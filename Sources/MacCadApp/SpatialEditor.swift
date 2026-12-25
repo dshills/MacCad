@@ -37,6 +37,11 @@ struct SpatialEdit: Identifiable {
         return edit
     }
 
+    /// Only a new feature defaults to the latest sketch. An edit whose sketch is unavailable needs a deliberate choice.
+    func initialSource(in paths: [Feature]) -> CADID? {
+        paths.first { $0.id == sources.first }?.id ?? (editing ? nil : paths.last?.id)
+    }
+
     /// Master station numbers are external references, unlike constraints local to a route.
     static func checkNumbering(_ id: CADID, firstChanged: Int, expressions: [FeatureExpression], in manifest: PartManifest) throws {
         let driven = expressions.contains { if case .stationCoordinate(let n, _) = $0.field { return n >= firstChanged }; return false }
@@ -507,6 +512,7 @@ struct SpatialEditor: View {
     @State private var revision: UInt64
     @State private var error = ""
     @State private var working = false
+    @State private var task: Task<Void, Never>?
     @State private var solveCache = SpatialSolveCache()
     @Environment(\.dismiss) var dismiss
 
@@ -579,7 +585,7 @@ struct SpatialEditor: View {
                         } else { inspector(solved).padding(.trailing,6) }
                     }
                 }.frame(width:275)
-            }
+            }.disabled(working)
             if !error.isEmpty { Text(error).foregroundStyle(.red).lineLimit(3).help(error) }
             HStack {
                 Toggle("Smooth", isOn:Binding(get:{draft.smooth},set:{ new in
@@ -588,19 +594,20 @@ struct SpatialEditor: View {
                         if new { draft.stations[i].bendRadius = nil }
                         else { draft.stations[i].tangent = nil }
                     }
-                }))
+                })).disabled(working)
                 Toggle("Close loop",isOn:$draft.closed)
                     .onChange(of:draft.closed) { _, closed in
                         if !closed {
                             draft.stations[0].bendRadius = nil
                             draft.stations[draft.stations.count-1].bendRadius = nil
                         }
-                    }
+                    }.disabled(working)
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Apply",action:apply).keyboardShortcut(.defaultAction).disabled(solution == nil)
+                Button("Cancel") { task?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply",action:apply).keyboardShortcut(.defaultAction).disabled(working || solution == nil)
             }
-        }.padding(20).frame(width:800,height:560).disabled(working)
+        }.padding(20).frame(width:800,height:560)
+        .onDisappear { task?.cancel() }
         .onChange(of:draft) { _,_ in error = "" }
         .onChange(of:constraints) { _, open in
             if open, highlighted == nil, draft.constraints?.isEmpty == false { highlighted = 0 }
@@ -817,7 +824,7 @@ struct SpatialEditor: View {
             candidate.expressions = try SkeletonCoordinate.resolve(coordinates, on: &path, existing: edit.expressions, in: document.part.package.manifest)
             candidate.value = .path(path)
         } catch { self.error = error.localizedDescription; working = false; return }
-        Task { @MainActor in
+        task = Task { @MainActor in
             defer { working = false }
             do { _ = try await candidate.apply(document, revision: revision, preview: false); dismiss() }
             catch { self.error = error.localizedDescription }
@@ -1077,6 +1084,7 @@ struct SpatialLoftEditor: View {
     @State private var revision: UInt64
     @State private var report = ""
     @State private var busy = false
+    @State private var task: Task<Void, Never>?
     @State private var preview: DisplayMesh?
     @Environment(\.dismiss) private var dismiss
 
@@ -1149,9 +1157,10 @@ struct SpatialLoftEditor: View {
                     if let preview { ReferencePlot(lines: InspectionLine.outline(preview)) }
                     else { ContentUnavailableView("Preview", systemImage: "cube.transparent", description: Text("Check the sections before applying.")) }
                 }.frame(width: 350, height: 340)
-            }
-            EditorStatusFooter(busy: busy, status: report, onCancel: { dismiss() }, onPreview: { run(true) }, onConfirm: { run(false) })
-        }.padding(20).frame(width: 730, height: 505).disabled(busy)
+            }.disabled(busy)
+            EditorStatusFooter(busy: busy, status: report, onCancel: { task?.cancel(); dismiss() }, onPreview: { run(true) }, onConfirm: { run(false) })
+        }.padding(20).frame(width: 730, height: 505)
+        .onDisappear { task?.cancel() }
         .onChange(of: p) { preview = nil; report = "" }.onChange(of: ids) { preview = nil; report = "" }
     }
 
@@ -1290,7 +1299,7 @@ struct SpatialLoftEditor: View {
     }
     private func run(_ checking: Bool) {
         busy = true; report = "Building…"; var item = edit; item.value = .loft(p); item.sources = ids
-        Task { @MainActor in
+        task = Task { @MainActor in
             defer { busy = false }
             do {
                 let result = try await item.apply(document, revision: revision, preview: checking)

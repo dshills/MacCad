@@ -366,6 +366,28 @@ final class SketchPointSolverTests: XCTestCase {
         XCTAssertThrowsError(try rectangle.resized(draft, to: Point2(60, 40), parameterBound: [], unavailable: [dims.edgeIDs[0]]))
     }
 
+    func testRectangleResizeKeepsSidesAlignedThroughPerpendicularAndParallelRelations() throws {
+        var source = SketchDraft()
+        let ids = try source.rectangle(Point2(5, 7), Point2(29, 23)), sides = ids.map { SketchRef($0, .entity) }
+        let joints = source.constraints.filter { $0.kind == .coincident }
+        let bottom = SketchConstraint(.horizontal, [sides[0]])
+        let chains: [[SketchConstraint]] = [
+            [bottom] + (0..<3).map { SketchConstraint(.perpendicular, [sides[$0], sides[$0 + 1]]) },
+            [bottom, .init(.parallel, [sides[0], sides[2]]), .init(.parallel, [sides[1], sides[3]])],
+            (0..<3).map { SketchConstraint(.perpendicular, [sides[$0], sides[$0 + 1]]) }
+        ]
+        for (chain, added) in zip(chains, [0, 1, 1]) {
+            source.constraints = joints + chain
+            XCTAssertTrue(try solver.solve(source).status.accepted)
+            let rectangle = try SketchRectangleResize.find(in: source, selection: [])
+            let resized = try rectangle.resized(source, to: Point2(60, 40), parameterBound: [], unavailable: [])
+            XCTAssertEqual(resized.constraints.count, source.constraints.count + 2 + added)
+            let solved = try solver.solve(resized)
+            XCTAssertTrue(solved.status.accepted, solved.status.rawValue)
+            assertPoint(try SketchRectangleResize.find(in: solved.sketch, selection: []).size, Point2(60, 40))
+        }
+    }
+
     func testRectangleResizeRejectsAmbiguityAndNestedOrOtherDrivingGeometry() throws {
         var draft = SketchDraft()
         let first = try draft.rectangle(.zero, Point2(20, 15))

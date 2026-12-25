@@ -211,33 +211,34 @@ struct LinkageEditor: View {
         }
     }
 
-    private func drive(_ i: Int) -> some View {
-        let driver = $study.drivers[i]
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Picker("Hinge", selection: driver.constraint) {
-                    ForEach(graph.constraints.indices, id: \.self) { n in
-                        let rule = graph.constraints[n]
-                        if rule.kind == .hinge {
-                            let name = graph.groups.first { $0.bodies.contains { $0 == rule.b.body } }?.name ?? "Ground"
-                            Text("#\(n + 1) · \(name)").tag(n + 1)
+    @ViewBuilder private func drive(_ i: Int) -> some View {
+        if let driver = $study.drivers.safeItem(i) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Picker("Hinge", selection: driver.constraint) {
+                        ForEach(graph.constraints.indices, id: \.self) { n in
+                            let rule = graph.constraints[n]
+                            if rule.kind == .hinge {
+                                let name = graph.groups.first { $0.bodies.contains { $0 == rule.b.body } }?.name ?? "Ground"
+                                Text("#\(n + 1) · \(name)").tag(n + 1)
+                            }
                         }
                     }
+                    number("Ratio", driver.ratio).frame(width: 116)
+                    Toggle("Cam", isOn: .toggle(driver.cam, default: .init(startDegrees: 180, durationDegrees: 180, liftDegrees: 25)))
+                        .toggleStyle(.checkbox)
+                        .help("Lift and return once per cam turn. The ratio sets cam turns per input turn.")
+                    Button("Remove") { if study.drivers.indices.contains(i) { study.drivers.remove(at: i) } }
                 }
-                number("Ratio", driver.ratio).frame(width: 116)
-                Toggle("Cam", isOn: .toggle(driver.cam, default: .init(startDegrees: 180, durationDegrees: 180, liftDegrees: 25)))
-                    .toggleStyle(.checkbox)
-                    .help("Lift and return once per cam turn. The ratio sets cam turns per input turn.")
-                Button("Remove") { study.drivers.remove(at: i) }
-            }
-            if let cam = Binding(driver.cam) {
-                HStack {
-                    number("Start (°)", cam.startDegrees); number("Duration (°)", cam.durationDegrees); number("Lift (°)", cam.liftDegrees)
-                }
-                HStack {
-                    camProfile(study.drivers[i])
-                    Text("The hinge peaks halfway through the lift and return. The ratio sets cam turns per input turn.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let cam = Binding(driver.cam) {
+                    HStack {
+                        number("Start (°)", cam.startDegrees); number("Duration (°)", cam.durationDegrees); number("Lift (°)", cam.liftDegrees)
+                    }
+                    HStack {
+                        camProfile(driver.wrappedValue)
+                        Text("The hinge peaks halfway through the lift and return. The ratio sets cam turns per input turn.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
@@ -305,15 +306,19 @@ struct LinkageEditor: View {
         }.disabled(busy).padding(22).frame(width: 656, height: 540)
     }
 
-    private func load(_ i: Int) -> some View {
-        let value = $study.loads[i]
-        return VStack {
-            Divider()
-            HStack { group(value.body); number("kg", value.massKG); Button("Remove") { study.loads.remove(at: i) } }
-            triplet("Mass center", value.center); triplet("Inertia", value.inertiaKGMM2); triplet("Force", value.forceN)
-            if let p = Binding(value.point) {
-                triplet("Force position", p); Button("Use mass center") { value.point.wrappedValue = nil }
-            } else { Button("Offset force") { value.point.wrappedValue = value.center.wrappedValue } }
+    @ViewBuilder private func load(_ i: Int) -> some View {
+        if let value = $study.loads.safeItem(i) {
+            VStack {
+                Divider()
+                HStack {
+                    group(value.body); number("kg", value.massKG)
+                    Button("Remove") { if study.loads.indices.contains(i) { study.loads.remove(at: i) } }
+                }
+                triplet("Mass center", value.center); triplet("Inertia", value.inertiaKGMM2); triplet("Force", value.forceN)
+                if let p = Binding(value.point) {
+                    triplet("Force position", p); Button("Use mass center") { value.point.wrappedValue = nil }
+                } else { Button("Offset force") { value.point.wrappedValue = value.center.wrappedValue } }
+            }
         }
     }
 

@@ -110,7 +110,7 @@ extension SpurGearParameters {
                         let radial = Point2(cos(angle), sin(angle))
                         let angular = Point2(-radial.y, radial.x)
                         let dPhase = spiral * r * r / (common * (r * r + apex * apex))
-                        let dAngle = dPhase - sign * roll(h) / pitch
+                        let dAngle = dPhase - sign * roll(h) * equivalent / (pitch * (equivalent + h))
                         let derivative = (r / common) * radial + (r * dAngle) * angular
                         return (r * radial, max(dh / 3, 0.0002) * derivative)
                     }

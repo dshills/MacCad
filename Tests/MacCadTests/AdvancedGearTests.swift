@@ -1,5 +1,6 @@
 import Foundation
 import MacCadSketch
+import simd
 import XCTest
 @testable import MacCad
 @testable import MacCadCore
@@ -52,6 +53,32 @@ final class AdvancedGearTests: XCTestCase {
                 }
             }
             XCTAssertGreaterThan(minimum, 0.44); XCTAssertLessThanOrEqual(minimum, 0.500001)
+        }
+    }
+
+    func testBevelFlankSplinesFollowTheInvolute() throws {
+        for (n, k, spiral) in [(12, 12, 0.0), (12, 60, 0.0), (18, 36, Double.pi / 9)] {
+            let pressure = n == 12 ? SpurGearParameters.pressureAngleRange.upperBound : SpurGearParameters.pressureAngle
+            let gear = try SpurGearParameters(teeth: n, module: 5, faceWidth: 5, pressureAngleRadians: pressure,
+                                              helixAngle: spiral, bevelMateTeeth: k)
+            let section = try XCTUnwrap(gear.bevelSection)
+            let step = 2 * Double.pi / Double(n)
+            var worst = 0.0, count = 0
+            for edge in try section.profile(id: CADID(), gear: gear).entities {
+                guard case .spline(let a, let b, let c, let d) = edge.curve else { continue }
+                count += 1
+                for i in 0...20 {
+                    let t = Double(i) / 20, u = 1 - t
+                    let head = (u * u * u) * a + (3 * u * u * t) * b
+                    let tail = (3 * u * t * t) * c + (t * t * t) * d
+                    let p = head + tail
+                    let r = simd_length(p), h = section.common * log(r / section.pitch)
+                    let angle = (atan2(p.y, p.x) - gear.phase - section.phase(r)).remainder(dividingBy: step)
+                    worst = max(worst, r * abs(abs(angle) - section.halfAngle(h)))
+                }
+            }
+            XCTAssertGreaterThanOrEqual(count, 12 * n)
+            XCTAssertLessThan(worst, 0.001)
         }
     }
 

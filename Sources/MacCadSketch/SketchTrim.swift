@@ -1513,9 +1513,11 @@ private enum TrimSupport {
             let step = sqrt(gap * (radius + offset))
             return [foot - step * direction, foot + step * direction]
         case (.circle(let a, let r), .circle(let b, let s)):
-            let separation = simd_distance(a, b)
-            guard separation > 0, separation <= r + s, separation >= abs(r - s) else { return [] }
+            let separation = simd_distance(a, b), outer = r + s - separation, inner = separation - abs(r - s)
+            let roundoff = 4 * max(abs(a.x), abs(a.y), abs(b.x), abs(b.y), separation, r, s).ulp
+            guard separation > roundoff, outer >= -roundoff, inner >= -roundoff else { return [] }
             let direction = (b - a) / separation
+            guard outer > roundoff, inner > roundoff else { return [a + (outer <= roundoff || r > s ? r : -r) * direction] }
             let offset = ((r - s) * (r + s) + separation * separation) / (2 * separation)
             let foot = a + offset * direction, step = sqrt(max(0, (r - offset) * (r + offset))), normal = SketchGeometry2D.perp(direction)
             return [foot - step * normal, foot + step * normal]

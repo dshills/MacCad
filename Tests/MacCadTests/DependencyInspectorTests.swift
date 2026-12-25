@@ -130,6 +130,22 @@ final class DependencyInspectorTests: XCTestCase {
         document.cancelEditing()
     }
 
+    @MainActor func testCommandSearchHoldsTheInspectorRequestUntilItsSheetCloses() async throws {
+        let (history, _, extrusion) = try await makeStockHistory(thickness: 4)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.selectFeature(extrusion.id)
+        document.commandSearch = true
+        CommandSearch.Command.dependencyInspector.run(in: document)
+        XCTAssertFalse(document.commandSearch)
+        XCTAssertNil(document.dependencyInspectorRequest, "The search sheet still covers the document window.")
+        let request = try XCTUnwrap(document.takeDependencyInspectorRequest())
+        XCTAssertEqual(request.root, .feature(extrusion.id)); XCTAssertEqual(request.direction, .inputs)
+        XCTAssertNil(document.takeDependencyInspectorRequest())
+        document.requestDependencyInspector(request.root, direction: request.direction)
+        XCTAssertEqual(document.dependencyInspectorRequest?.root, request.root)
+    }
+
     @MainActor private func invokeMenuItem(_ item: String, in menu: String) throws {
         let nativeMenu = try XCTUnwrap(NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == menu })
         let command = try XCTUnwrap(nativeMenu.item(withTitle: item))

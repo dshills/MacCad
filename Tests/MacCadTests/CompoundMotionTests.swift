@@ -48,6 +48,22 @@ final class CompoundMotionTests: XCTestCase {
         }
     }
 
+    func testRoundedIndexStepKeepsPickupEngagedAfterManyTurns() throws {
+        let payload = CADID()
+        var rig = CompoundMotion(joints: [
+            .init(name: "Transfer", axis: [0,0,1], pivot: .zero, ratios: [0,1,0], linear: true, bodies: []),
+            .init(name: "Carrier", axis: [0,0,1], pivot: .zero, ratios: [1,0,0], linear: false, bodies: [], stepDegrees: 51.42857143),
+            .init(name: "Payload", parent: 1, axis: [0,0,1], pivot: .zero, ratios: .zero, linear: false, bodies: [payload])
+        ])
+        rig.joints[2].pickup = .init(station: 2, transfer: 0)
+        try rig.validate(members: [payload])
+        for turn in [1.0, 20, 200, -20] {
+            let engaged = rig.pose([360 * turn - 720.0 / 7, 5, 0]), passed = rig.pose([360 * turn, 5, 0])
+            XCTAssertEqual(try XCTUnwrap(engaged[payload]).translation.z, 5, accuracy: 1e-9)
+            XCTAssertEqual(try XCTUnwrap(passed[payload]).translation.z, 0, accuracy: 1e-9)
+        }
+    }
+
     func testRejectMalformedJointTrees() throws {
         let id = CADID()
         var rig = CompoundMotion(joints: [.init(name: "Axis", axis: [1,0,0], pivot: .zero, ratios: [1,0,0], linear: false, bodies: [id])])

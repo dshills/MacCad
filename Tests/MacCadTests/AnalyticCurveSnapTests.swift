@@ -56,6 +56,25 @@ final class AnalyticCurveSnapTests: XCTestCase {
         XCTAssertEqual(circle.finiteSnapIntersections(with: .circle(center: Point2(3, 0), radius: 2)), [Point2(5, 0)])
     }
 
+    func testRoundedCenterDistanceKeepsTheSingleContactOfTangentCircles() throws {
+        let pairs: [(Point2, Double, Point2, Double, Point2)] = [
+            (.zero, 0.7, Point2(0.8, 0), 0.1, Point2(0.7, 0)),
+            (Point2(12.3, 4), 0.7, Point2(13.1, 4), 0.1, Point2(13, 4)),
+            (.zero, 0.8, Point2(0.7, 0), 0.1, Point2(0.8, 0)),
+            (.zero, 0.1, Point2(-0.7, 0), 0.8, Point2(0.1, 0))
+        ]
+        for (center, radius, otherCenter, otherRadius, contact) in pairs {
+            let first = Curve.circle(center: center, radius: radius), second = Curve.circle(center: otherCenter, radius: otherRadius)
+            for points in [first.finiteSnapIntersections(with: second), second.finiteSnapIntersections(with: first)] {
+                XCTAssertEqual(points.count, 1)
+                let point = try XCTUnwrap(points.first)
+                XCTAssertEqual(point.x, contact.x, accuracy: 1e-12); XCTAssertEqual(point.y, contact.y, accuracy: 1e-12)
+            }
+        }
+        XCTAssertTrue(Curve.circle(center: .zero, radius: 0.7)
+            .finiteSnapIntersections(with: .circle(center: Point2(0.8 + 1e-9, 0), radius: 0.1)).isEmpty)
+    }
+
     func testExternalTangentsStayOnTheCircleAndOnTheSignedArc() throws {
         let circle = Curve.circle(center: .zero, radius: 5), anchor = Point2(10, 0)
         let contacts = circle.externalTangentSnapPoints(from: anchor)

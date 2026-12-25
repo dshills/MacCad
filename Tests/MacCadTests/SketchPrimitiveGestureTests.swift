@@ -7,6 +7,18 @@ import XCTest
 @testable import MacCadCore
 
 final class SketchPrimitiveGestureTests: XCTestCase {
+    @MainActor func testRectangleAndCirclePrecisionDefaultsUseTheDocumentUnit() throws {
+        let defaults: [(SketchInspector.Input, Double)] = [
+            (.width, 60), (.height, 40), (.centeredDiameter, 10), (.centerX, 10), (.centerY, 10), (.positionedDiameter, 6)
+        ]
+        for unit in [LengthUnit.mm, .inch] {
+            let inputs = SketchInspector.PrecisionInputs(unit: unit, defaultPlacement: .lowerLeft)
+            for (field, expected) in defaults {
+                XCTAssertEqual(try Dimensions.length(inputs[field], unit: unit), expected, accuracy: 0.0001, "\(field) in \(unit)")
+            }
+        }
+    }
+
     @MainActor func testNativeRectangleAndCircleDragsFormAnExactXZPlateAndRoundTripThroughSTL() async throws {
         let history = makeHistory()
         try await setParameters([.init(name: "bore", kind: .length, formula: try .init("10 mm", unit: .mm))], in: history)

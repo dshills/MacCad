@@ -81,6 +81,11 @@ final class EngineeringProjectTests: XCTestCase {
         XCTAssertThrowsError(try MacCadMCP.expandGrid([first, second, third]))
     }
 
+    @MainActor func testWorkbenchReadsValuesInTheParameterUnit() throws {
+        let inch = DocumentParameter(name: "width", kind: .length, formula: try .init("2", unit: .inch))
+        XCTAssertEqual(try ProjectWorkbench.formula(" 3 ", for: "width", in: [inch]), try ParameterFormula("3", unit: .inch))
+    }
+
     @MainActor func testAllHistoriesValidateBeforeFirstCommit() async throws {
         let a = makeHistory(), b = makeHistory()
         func set(_ history: PartHistory, _ text: String) async throws -> PartHistory.Candidate {

@@ -236,13 +236,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var didDrag = false, orbitOnly = false, scrollMode: ViewportScrollMode?, scrollDivider: Double?
     private var orbit: (camera: Camera, started: TimeInterval?, presentations: ViewportPresentations)?
     private var navigationPreparation: Task<Void, Never>?, navigationCamera: Camera?, navigationSettle: Task<Void, Never>?
+    private var pickPreparation: Task<Void, Never>?
     private(set) var usingNavigationMeshes = false
     var navigationTriangleCount: Int { renderer.navigationTriangleCount }
     private var refinementEpoch: UInt64 = 0
     private(set) var completedSamples = 0
+    private var refinementPaused = false
     private func interruptRefinement() {
         refinementEpoch &+= 1
         completedSamples = 0
+        refinementPaused = false
     }
 
     private var studioOcclusionCamera: Camera?, pendingStudioOcclusion: Task<Void, Never>?
@@ -300,7 +303,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         document.solidViewport = self
     }
 
-    deinit { navigationPreparation?.cancel(); navigationSettle?.cancel(); pendingStudioOcclusion?.cancel() }
+    deinit { navigationPreparation?.cancel(); pickPreparation?.cancel(); navigationSettle?.cancel(); pendingStudioOcclusion?.cancel() }
     required init(coder: NSCoder) { fatalError("Create the viewport with a document.") }
 
     /// Capture the same camera and transforms together, even if a playback tick
@@ -600,6 +603,15 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                            isolationBudget: document.showsBodyIsolation ? ViewportRenderer.isolationBufferBudget : 0)
                     navigationPreparation?.cancel(); navigationPreparation = nil
                     meshSources = sources; meshUploadCount += 1
+                    pickPreparation?.cancel()
+                    pickPreparation = Task.detached(priority: .utility) {
+                        // Skip meshes that a live preview replaces immediately.
+                        try? await Task.sleep(for: .milliseconds(100))
+                        for mesh in meshes {
+                            guard !Task.isCancelled else { return }
+                            _ = mesh.pickIndex
+                        }
+                    }
                 }
                 return meshes
             }
@@ -814,12 +826,17 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { cancelViewportPlacementDrag(); interruptRefinement(); needsDisplay = true }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if let window { NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window) }
+        if let window {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
         if newWindow !== window { cancelViewportPlacementDrag(); clearComponentHandleFocus() }
         super.viewWillMove(toWindow: newWindow)
         if let newWindow {
             NotificationCenter.default.addObserver(self, selector: #selector(placementWindowDidResignKey(_:)),
                                                    name: NSWindow.didResignKeyNotification, object: newWindow)
+            NotificationCenter.default.addObserver(self, selector: #selector(windowDidChangeOcclusionState(_:)),
+                                                   name: NSWindow.didChangeOcclusionStateNotification, object: newWindow)
         }
     }
 
@@ -832,6 +849,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     @objc private func placementWindowDidResignKey(_ notification: Notification) {
         cancelViewportPlacementDrag(); clearComponentHandleFocus()
+    }
+
+    @objc private func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard refinementPaused, window?.occlusionState.contains(.visible) == true else { return }
+        refinementPaused = false; needsDisplay = true
     }
 
     @discardableResult
@@ -978,16 +1000,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         if let output {
             guard renderer.refine(step, on: command, into: output) else { interruptRefinement(); return }
-            completedSamples = step
+            completedSamples = step; refinementPaused = false
             // Never queue a backlog of samples while the user is trying to navigate.
             if step < samples {
                 let epoch = refinementEpoch
                 command.addCompletedHandler { [weak self] buffer in
                     guard buffer.status == .completed else { return }
                     Task { @MainActor [weak self] in
-                        guard let self, self.refinementEpoch == epoch, self.completedSamples == step,
-                              self.window?.occlusionState.contains(.visible) == true else { return }
-                        self.needsDisplay = true
+                        guard let self, self.refinementEpoch == epoch, self.completedSamples == step else { return }
+                        if self.window?.occlusionState.contains(.visible) == true { self.needsDisplay = true }
+                        else { self.refinementPaused = true }
                     }
                 }
             }

@@ -811,6 +811,9 @@ struct WorkspaceView: View {
         else if let request = document.takePartLibraryRequest() { openPartLibrary(request) }
         else if document.takePartsListRequest() { openPartsList() }
         else if document.takeModelingWorkflowsRequest() { openModelingWorkflows() }
+        else if let request = document.takeDependencyInspectorRequest() {
+            document.requestDependencyInspector(request.root, direction: request.direction)
+        }
         else if document.takeSavedCameraViewsRequest() { document.showSavedCameraViews() }
         else if let subject = document.takeImageExportRequest() { chooseImageExport(subject) }
         else if document.takeNativeInsertionPickerRequest() { openReusablePart() }
@@ -3838,7 +3841,8 @@ private struct NavigatorSidebarView: View {
     }
 
     private func componentList(_ result: NavigatorBodyResults, filter: NavigatorFilter,
-                               rows: [SceneDocument.ComponentRow], groups: [CADID?: [EvaluatedBody]]) -> some View {
+                               rows: [SceneDocument.ComponentRow], groups: [CADID?: [EvaluatedBody]],
+                               upstreamFailures: [BodyVersion: [Feature]]) -> some View {
         LazyVStack(alignment: .leading, spacing: 3) {
             ForEach(rows, id: \.id) { row in
                 let active = row.id == document.activeComponentID
@@ -3887,7 +3891,7 @@ private struct NavigatorSidebarView: View {
                 if expanded || filter.isActive {
                     ForEach(children) { child in
                         bodyRow(child, name: result.names.label(for: child.id), hidden: result.records[child.id]?.visible == false,
-                                upstreamFailures: document.authoringPart.upstreamFailures[child.version] ?? [])
+                                upstreamFailures: upstreamFailures[child.version] ?? [])
                             .padding(.leading, indent + 18)
                     }
                 }
@@ -3948,7 +3952,7 @@ private struct NavigatorSidebarView: View {
         let rows = ScrollView {
             LazyVStack(alignment: .leading, spacing: 9) {
                 if page == .assembly {
-                    componentList(result, filter: filter, rows: componentRows, groups: groups)
+                    componentList(result, filter: filter, rows: componentRows, groups: groups, upstreamFailures: upstreamFailures)
                 } else if !hasComponents && !document.hasNavigatorEntries {
                     addComponentButton
                 }

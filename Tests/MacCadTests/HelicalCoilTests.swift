@@ -103,6 +103,30 @@ final class HelicalCoilTests: XCTestCase {
         XCTAssertEqual(stl.volume, volume, accuracy: volume * 0.01)
     }
 
+    func testMirroredWireAndTubeCoilsKeepOutwardEndCaps() async throws {
+        let service = geometry
+        for wall in [nil, 1.0] as [Double?] {
+            let p = try HelicalCoilParameters(meanDiameter: 30, wireDiameter: 4, pitch: 7, turns: 2.25, wallThickness: wall)
+            let coil = try await service.helicalCoil(p, id: CADID())
+            let mirrored = try await service.reflect(coil, origin: SIMD3(25, 0, 0), normal: SIMD3(1, 0, 0))
+            let stl = try await service.verifiedSTL(for: mirrored)
+            let volume = Double.pi * (wall == nil ? 4 : 3) * p.wireLength
+            XCTAssertEqual(stl.volume, volume, accuracy: volume * 0.01)
+        }
+    }
+
+    func testPartialStripTurnNeedsNoClearanceFromAnAdjacentTurn() async throws {
+        func strip(_ turns: Double) throws -> HelicalCoilParameters {
+            try .init(meanDiameter: 40, wireDiameter: 4, pitch: 2, turns: turns, stripThickness: 3)
+        }
+        XCTAssertThrowsError(try strip(1.5)) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.coilPitch, .coilStripThickness])
+        }
+        let service = geometry, solid = try await service.helicalCoil(try strip(0.5), id: CADID())
+        let properties = try await service.properties(of: solid), volume = 12 * hypot(40 * Double.pi, 2) * 0.5
+        assertSolid(properties, volume: volume, volumeAccuracy: volume * 1e-5)
+    }
+
     func testVariablePitchChecksBothEndsAndKeepsASharedEndFormulaAtEqualPitch() throws {
         func coil(_ end: Double, _ count: Double = 4) throws -> HelicalCoilParameters {
             try .init(meanDiameter: 20, wireDiameter: 4, pitch: 6, turns: count, endPitch: end)

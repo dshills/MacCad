@@ -86,6 +86,7 @@ final class FlexibleComponentTests: XCTestCase {
         var cable = Flex(name: "Wire", kind: .cable, anchors: [.init(point: .zero), .init(point: [55,0,0])])
         cable.anchors[1].xFormula = try ParameterFormula("span / 2", unit: .mm)
         manifest.flexibleComponents = [cable]
+        XCTAssertEqual(try manifest.parameterUsage()["span"]?.flexibleComponents, ["Wire"])
         try manifest.resolveParameters()
         XCTAssertEqual(manifest.flexibleComponents?.first?.anchors.last?.point.x, 60)
         try manifest.renameParameter("span", to: "bridge")

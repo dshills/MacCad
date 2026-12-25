@@ -57,6 +57,7 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         document.previewConstructionRepair()
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyConstructionRepair, document.error ?? "")
+        try await document.saveAndAssert(to: temporaryFolder().appendingPathComponent("Midplane Copy.maccad"), asCopy: true)
         document.applyConstructionRepair()
         XCTAssertNil(document.error); XCTAssertFalse(document.hasConstructionRepairPreview)
         XCTAssertEqual(document.part.package.manifest.revision, blocked.revision + 1)

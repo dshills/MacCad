@@ -40,6 +40,10 @@ struct ViewportSection: Equatable {
     var origin: SIMD3<Double> { plane.reference + normal * offset }
     var cutSide: SIMD3<Double> { keepPositive ? -normal : normal }
 
+    func moved(by pose: AssemblyRigidPose) -> Self {
+        Self(plane: .face(origin: pose.point(plane.reference), inward: pose.rotation.act(normal)), offset: offset, keepPositive: keepPositive)
+    }
+
     static func framingRegion(in pane: CGRect, avoiding controls: CGRect) -> CGRect {
         guard !controls.isEmpty else { return pane }
         let obstruction = pane.intersection(controls.insetBy(dx: -8, dy: -8))

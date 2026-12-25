@@ -277,7 +277,7 @@ struct LinkedAssemblyImpact: View {
                     try Task.checkCancellation()
                     placed.append(try await transform.placed(body, using: geometry))
                 }
-            } catch { self?.failure = error.localizedDescription }
+            } catch { if !Task.isCancelled { self?.failure = error.localizedDescription } }
             guard !Task.isCancelled, let self, let source, source.assemblyEditingContext === self else { return }
             neighbors = placed; task = nil
             source.assemblyEditingContext = self

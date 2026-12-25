@@ -2856,6 +2856,15 @@ final class PhaseThreePartBTests: XCTestCase {
         XCTAssertEqual(diameter.formatted(in: .inch, locale: Locale(identifier: "en_US_POSIX")), "0.393701 in")
     }
 
+    func testBlueprintCalloutsSolveAgainWhenPendingAnchorsArrive() {
+        let pinned = CADID(), selected = CADID(), meshes = [UUID()]
+        func signature(_ resolved: Set<CADID>) -> BlueprintCalloutSignature {
+            BlueprintCalloutSignature(requests: [selected, pinned], isResolved: { resolved.contains($0) }, meshes: meshes, unit: .mm)
+        }
+        XCTAssertNotEqual(signature([pinned]), signature([pinned, selected]))
+        XCTAssertEqual(signature([pinned]), signature([pinned]))
+    }
+
     @MainActor
     func testPinnedBlueprintDiameterUsesTheCurrentExactReferenceAndRejectsStaleOrdinals() async throws {
         let history = makeHistory(geometry: geometry)
@@ -6170,6 +6179,65 @@ final class PhaseThreePartDTests: XCTestCase {
         XCTAssertEqual(source.unit, .mm); XCTAssertEqual(copy.unit, .cm)
     }
 
+    @MainActor func testWorkingInAWindowAfterItsFirstOpenFailsRestoresDocumentActions() async throws {
+        let directory = try temporaryFolder(), document = try makeDocument(recoveryRoot: directory)
+        await document.openPart(directory.appendingPathComponent("Missing.maccad")).value
+        XCTAssertNotNil(document.error)
+        XCTAssertFalse(document.canManageComponents); XCTAssertFalse(document.canRequestSaveOrExport)
+        document.setUnits(.cm)
+        await document.waitUntilIdle()
+        XCTAssertNil(document.error); XCTAssertEqual(document.unit, .cm)
+        XCTAssertTrue(document.canManageComponents); XCTAssertTrue(document.canRequestSaveOrExport)
+        XCTAssertTrue(document.canInsertReusablePart); XCTAssertTrue(document.canDuplicate)
+
+        let declined = try makeDocument(recoveryRoot: directory)
+        await declined.openSTEP(fixtures.appendingPathComponent("Exchange/solid-and-surface.step"), asNewDocument: true).value
+        declined.resolveImport(accept: false)
+        XCTAssertFalse(declined.canManageComponents)
+        await declined.saveAndAssert(to: directory.appendingPathComponent("Blank.maccad"))
+        XCTAssertTrue(declined.canManageComponents); XCTAssertTrue(declined.canRequestSaveOrExport)
+    }
+
+    @MainActor func testSaveACopyLetsARunningImportFinish() async throws {
+        let directory = try temporaryFolder(), copy = directory.appendingPathComponent("Copy.maccad")
+        let entered = expectation(description: "The import rebuild reaches OCCT"), release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let service = GeometryService(resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT"),
+                                      didRelease: nil, willRun: {
+            let index = calls.withLock { count -> Int in
+                defer { count += 1 }
+                return count
+            }
+            // The STEP reader runs first. The candidate is then rebuilt from the current identity.
+            if index == 1 { entered.fulfill(); _ = release.wait(timeout: .now() + 10) }
+        })
+        let document = try makeDocument(geometry: service, recoveryRoot: directory)
+        let importing = document.openSTEP(fixtures.appendingPathComponent("Exchange/inch-plate.step"))
+        await fulfillment(of: [entered], timeout: 4)
+        let saving = document.savePart(to: copy, asCopy: true)
+        try await waitUntil(iterations: 400) { FileManager.default.fileExists(atPath: copy.path) }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(document.saving); XCTAssertTrue(document.isWorking)
+        release.signal()
+        await importing.value
+        let saved = await saving.value
+        XCTAssertTrue(saved, document.error ?? ""); XCTAssertNil(document.error)
+        XCTAssertEqual(document.part.bodies.count, 1); XCTAssertEqual(document.url, copy)
+        XCTAssertTrue(document.dirty, "The copy was captured before the import landed.")
+        let onDisk = try await NativePackage.open(copy)
+        XCTAssertTrue(onDisk.manifest.features.isEmpty)
+        XCTAssertEqual(document.part.package.manifest.documentId, onDisk.manifest.documentId)
+    }
+
+    @MainActor func testReviewExportNameKeepsADottedFileStem() async throws {
+        let document = try makeDocument(), controller = makeDocumentWindow(document)
+        defer { controller.close(); document.cancelOperations() }
+        XCTAssertEqual(controller.suggestedFileStem, "Untitled")
+        try await document.saveAndAssert(to: temporaryFolder().appendingPathComponent("Bracket v1.2.maccad"))
+        XCTAssertEqual(controller.suggestedFileStem, "Bracket v1.2")
+    }
+
     @MainActor func testSaveConflictAndReloadRefusalAfterExternalImportedPayloadChange() async throws {
         let directory = try temporaryFolder(), document = try makeDocument(recoveryRoot: directory)
         let destination = directory.appendingPathComponent("Imported.maccad")
@@ -9071,6 +9139,86 @@ final class PhaseThreeTests: XCTestCase {
         session = nil
         let afterNewSnapshot = await RecoveryStore.offers(in: root)
         XCTAssertEqual(afterNewSnapshot.map(\.entry.revision), [2])
+    }
+
+    @MainActor func testRecoveryOffersRemoveInterruptedPayloadsAndEndedSessions() async throws {
+        let root = try temporaryFolder(), id = CADID(), clearedID = CADID(), damagedID = CADID()
+        let files = FileManager.default
+        var package = PartPackage(manifest: PartManifest(occt: geometry.version))
+        package.manifest.revision = 1
+        try await RecoveryStore.Session(root: root, id: id).snapshot(package, source: nil, generation: nil, epoch: 0)
+        let directory = root.appendingPathComponent(id.description, isDirectory: true)
+        let intact = Set(try files.contentsOfDirectory(atPath: directory.path))
+        let payload = try XCTUnwrap(intact.first { $0.hasSuffix(".maccad") })
+        let orphan = directory.appendingPathComponent("\(UUID().uuidString).maccad", isDirectory: true)
+        try files.copyItem(at: directory.appendingPathComponent(payload), to: orphan)
+        try files.createDirectory(at: directory.appendingPathComponent(".maccad-\(UUID().uuidString)/package"),
+                                  withIntermediateDirectories: true)
+        let damaged = root.appendingPathComponent(damagedID.description, isDirectory: true)
+        try files.copyItem(at: directory, to: damaged)
+        try Data("{".utf8).write(to: damaged.appendingPathComponent("entry.json"))
+        let damagedNames = Set(try files.contentsOfDirectory(atPath: damaged.path))
+        var cleared: RecoveryStore.Session? = RecoveryStore.Session(root: root, id: clearedID)
+        try await cleared?.snapshot(package, source: nil, generation: nil, epoch: 0)
+        _ = try await cleared?.clear(through: 1, epoch: 1)
+        let ended = root.appendingPathComponent(clearedID.description, isDirectory: true)
+        let live = await RecoveryStore.offers(in: root)
+        XCTAssertEqual(live.map(\.id), [id])
+        XCTAssertTrue(files.fileExists(atPath: ended.path), "A live session keeps its directory and lock.")
+        XCTAssertEqual(Set(try files.contentsOfDirectory(atPath: directory.path)), intact)
+        XCTAssertEqual(Set(try files.contentsOfDirectory(atPath: damaged.path)), damagedNames)
+        cleared = nil
+        let offers = await RecoveryStore.offers(in: root)
+        XCTAssertEqual(offers.map(\.id), [id])
+        XCTAssertFalse(files.fileExists(atPath: ended.path))
+    }
+
+    func testExclusiveInstallWithoutVolumeSupportStillRefusesAnExistingDestination() throws {
+        let folder = try temporaryFolder(), files = FileManager.default, bytes = Data("staged".utf8)
+        func install(_ source: URL, at target: URL) -> Int32 {
+            installExclusively(source.path, at: target.path, flaggedRename: { _, _, _ in errno = ENOTSUP; return -1 })
+        }
+        let file = folder.appendingPathComponent("Staged.stl"), output = folder.appendingPathComponent("Output.stl")
+        try bytes.write(to: file)
+        XCTAssertEqual(install(file, at: output), 0)
+        XCTAssertEqual(try Data(contentsOf: output), bytes); XCTAssertFalse(files.fileExists(atPath: file.path))
+        try Data("newer".utf8).write(to: file)
+        XCTAssertEqual(install(file, at: output), EEXIST)
+        XCTAssertEqual(try Data(contentsOf: output), bytes); XCTAssertTrue(files.fileExists(atPath: file.path))
+
+        let stage = folder.appendingPathComponent("package"), package = folder.appendingPathComponent("Part.maccad")
+        for destination in [package, folder.appendingPathComponent("Other.maccad")] {
+            try files.createDirectory(at: stage, withIntermediateDirectories: false)
+            try bytes.write(to: stage.appendingPathComponent("manifest.json"))
+            XCTAssertEqual(install(stage, at: destination), 0)
+            XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("manifest.json")), bytes)
+        }
+        try files.createDirectory(at: stage, withIntermediateDirectories: false)
+        XCTAssertEqual(install(stage, at: package), EEXIST)
+        XCTAssertEqual(try Data(contentsOf: package.appendingPathComponent("manifest.json")), bytes)
+        XCTAssertTrue(files.fileExists(atPath: stage.path))
+    }
+
+    @MainActor func testSavingKeepsFinderMetadataOnTheReplacedPackage() async throws {
+        let file = try temporaryFolder().appendingPathComponent("Tagged.maccad"), files = FileManager.default
+        var package = PartPackage(manifest: PartManifest(occt: geometry.version))
+        let first = try await NativePackage.save(package, to: file, expecting: .absent)
+        let name = "com.apple.metadata:_kMDItemUserTags", created = Date(timeIntervalSince1970: 1_500_000_000)
+        let tags = try PropertyListSerialization.data(fromPropertyList: ["Red\n6"], format: .binary, options: 0)
+        let stored = tags.withUnsafeBytes { setxattr(file.path, name, $0.baseAddress, $0.count, 0, 0) }
+        XCTAssertEqual(stored, 0)
+        try files.setAttributes([.posixPermissions: 0o750, .creationDate: created], ofItemAtPath: file.path)
+        package.manifest.revision += 1
+        let second = try await NativePackage.save(package, to: file, expecting: .matching(first))
+        XCTAssertNotEqual(second.inode, first.inode)
+        var kept = Data(count: tags.count + 1)
+        let count = kept.withUnsafeMutableBytes { getxattr(file.path, name, $0.baseAddress, $0.count, 0, 0) }
+        XCTAssertEqual(count, tags.count); XCTAssertEqual(kept.prefix(max(0, count)), tags)
+        let attributes = try files.attributesOfItem(atPath: file.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o750)
+        XCTAssertEqual(attributes[.creationDate] as? Date, created)
+        let reopened = try await NativePackage.load(file)
+        XCTAssertEqual(reopened.generation, second); XCTAssertEqual(reopened.package.manifest, package.manifest)
     }
 
     @MainActor func testMalformedDiscardMarkerPreservesIndependentRecoverySnapshots() async throws {

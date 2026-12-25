@@ -378,10 +378,10 @@ private struct StockSimulationPanel: View {
                             .monospacedDigit()
                         Spacer()
                         if case .lathe = setup {
-                            TextField("Nose radius",value:Binding(get:{ sim.noseRadiusMM },set:{ nose = $0; playing = false }),format:.number)
+                            TextField("Nose radius",value:Binding(get:{ sim.noseRadiusMM },set:{ hold(grip:grip,nose:$0) }),format:.number)
                                 .frame(width:54).textFieldStyle(.roundedBorder)
                             Text("Nose R")
-                            TextField("Grip mm",value:Binding(get:{ sim.grip },set:{ grip = $0; playing = false }),format:.number)
+                            TextField("Grip mm",value:Binding(get:{ sim.grip },set:{ hold(grip:$0,nose:nose) }),format:.number)
                                 .frame(width:70).textFieldStyle(.roundedBorder)
                             Text("Grip mm")
                         }
@@ -461,6 +461,15 @@ private struct StockSimulationPanel: View {
             if let step = revised.steps.first(where:{ $0.id == proposed[to] }), revised.cycleSeconds > 0 {
                 fraction = (step.startSeconds+step.endSeconds)/(2*revised.cycleSeconds)
             }
+        } catch { issue = error.localizedDescription }
+    }
+
+    private func hold(grip newGrip:Double?,nose newNose:Double?) {
+        playing = false
+        do {
+            _ = try StockSimulation(setup,sequence:order,grip:newGrip,noseRadiusMM:newNose)
+            grip = newGrip
+            nose = newNose
         } catch { issue = error.localizedDescription }
     }
 

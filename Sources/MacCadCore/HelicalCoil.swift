@@ -116,7 +116,7 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
             let length = hypot(.pi * meanDiameter, pitch)
             let offset = atan2(stripThickness * pitch / length, meanDiameter - wireDiameter)
             let height = stripThickness * .pi * meanDiameter / length
-            guard pitch * (1 - offset / .pi) >= height + 0.001 else {
+            guard turns <= 0.75 || pitch * (1 - offset / .pi) >= height + 0.001 else {
                 throw ModelInputError("Increase the pitch or reduce the strip thickness to separate adjacent turns.",
                                       fields: .coilPitch, .coilStripThickness)
             }

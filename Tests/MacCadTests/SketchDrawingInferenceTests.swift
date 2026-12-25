@@ -201,6 +201,20 @@ extension SketchDrawingInferenceTests {
         XCTAssertNotEqual(changed.sketch.entities, source.entities)
     }
 
+    func testDefineAcceptsRectanglesWhoseCoordinatesRoundDuringRescaling() throws {
+        let solver = SketchSolver()
+        for index in 0..<60 {
+            let low = Point2(Double((index * 37) % 400 + 3) / 10, Double((index * 91) % 700 + 1) / 10)
+            let high = low + Point2(Double((index * 53) % 600 + 11) / 10, Double((index * 29) % 500 + 17) / 10)
+            var source = try SketchDraft.rectangle(low, high, dimensioned: false)
+            source.constraints = []
+            let plan = try solver.definition(source)
+            XCTAssertEqual(plan.degreesOfFreedom, 16)
+            source.constraints = plan.additions
+            XCTAssertEqual(try solver.solve(source).status, .fullyConstrained, "\(low) to \(high)")
+        }
+    }
+
     func testDefineSplineJoinAndRoundHandles() throws {
         let line = SketchEntity(.line(.init(-6, 0), .zero))
         let spline = SketchEntity(.spline(start: .zero, control1: .init(3, 0), control2: .init(7, 5), end: .init(7, 9)))

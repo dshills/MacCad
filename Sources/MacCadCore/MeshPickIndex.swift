@@ -1,6 +1,6 @@
 import simd
 
-/// A bounds hierarchy for a display mesh, built with tessellation off the UI thread.
+/// A bounds hierarchy for a display mesh, built on first use. The viewport prepares visible meshes off the UI thread.
 public struct MeshPickIndex: Sendable {
     public struct Bounds: Sendable {
         private var minimum = SIMD3<Double>(repeating: .greatestFiniteMagnitude)
@@ -141,6 +141,18 @@ public struct MeshPickIndex: Sendable {
 
     private init(bounds: Bounds, triangles: Primitives, edges: Primitives, vertices: Primitives) {
         self.bounds = bounds; self.triangles = triangles; self.edges = edges; self.vertices = vertices
+    }
+
+    static func bounds(faces: [DisplayMesh.Vertex], indices: [UInt32], edges: [DisplayMesh.Edge], edgePoints: [SIMD3<Double>],
+                       edgeDisplayIndices: [UInt32], corners: [SIMD3<Double>]) -> Bounds {
+        var total = Bounds()
+        for index in indices.prefix(indices.count / 3 * 3) { total.include(faces[Int(index)].position) }
+        for edge in edges {
+            for point in edge.points { total.include(edgePoints[point]) }
+            for vertex in edgeDisplayIndices[edge.displayIndices] { total.include(faces[Int(vertex)].position) }
+        }
+        for corner in corners { total.include(corner) }
+        return total
     }
 
     init(faces: [DisplayMesh.Vertex], indices: [UInt32], edges: [DisplayMesh.Edge], edgePoints: [SIMD3<Double>],

@@ -410,24 +410,25 @@ struct CamDesignerEditor: View {
         updating = old != nil
         canBuild = updating || manifest.features.isEmpty
     }
-    private var fields: some View {
-        let track = $request.tracks[selection]
-        return Form {
-            CasePicker("Profile", selection: track.kind, label: \.title).disabled(updating)
-            TextField("Pitch radius (mm)", value: track.pitchRadiusMM, format: .number)
-            TextField("Roller radius (mm)", value: track.rollerRadiusMM, format: .number)
-            TextField("Lift (mm)", value: track.liftMM, format: .number)
-            Divider()
-            TextField("Delay (°)", value: track.delay, format: .number)
-            TextField("Rise (°)", value: track.rise, format: .number)
-            TextField("High dwell (°)", value: track.dwell, format: .number)
-            TextField("Return (°)", value: track.fall, format: .number)
-            Text("Final dwell \(360-track.wrappedValue.end,specifier:"%.1f")°").foregroundStyle(.secondary)
-            Divider()
-            TextField("Shaft (rpm)", value: $request.rpm, format: .number)
-            TextField("Max pressure angle (°)", value: $request.pressureLimit, format: .number)
-            TextField("Max accel. (mm/s²)", value: $request.accelerationLimit, format: .number)
-        }.textFieldStyle(.roundedBorder).frame(width: 265)
+    @ViewBuilder private var fields: some View {
+        if let track = $request.tracks.safeItem(selection) {
+            Form {
+                CasePicker("Profile", selection: track.kind, label: \.title).disabled(updating)
+                TextField("Pitch radius (mm)", value: track.pitchRadiusMM, format: .number)
+                TextField("Roller radius (mm)", value: track.rollerRadiusMM, format: .number)
+                TextField("Lift (mm)", value: track.liftMM, format: .number)
+                Divider()
+                TextField("Delay (°)", value: track.delay, format: .number)
+                TextField("Rise (°)", value: track.rise, format: .number)
+                TextField("High dwell (°)", value: track.dwell, format: .number)
+                TextField("Return (°)", value: track.fall, format: .number)
+                Text("Final dwell \(360-track.wrappedValue.end,specifier:"%.1f")°").foregroundStyle(.secondary)
+                Divider()
+                TextField("Shaft (rpm)", value: $request.rpm, format: .number)
+                TextField("Max pressure angle (°)", value: $request.pressureLimit, format: .number)
+                TextField("Max accel. (mm/s²)", value: $request.accelerationLimit, format: .number)
+            }.textFieldStyle(.roundedBorder).frame(width: 265)
+        }
     }
     private var header: some View {
         HStack {

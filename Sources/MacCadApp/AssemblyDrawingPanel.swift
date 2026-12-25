@@ -477,15 +477,19 @@ struct AssemblyDrawingPanel: View {
                 }.labelStyle(.iconOnly).disabled(layout.revisions.count >= 100)
             }
             ForEach(Array(layout.revisions.indices.reversed()), id: \.self) { index in
-                VStack(spacing: 5) {
-                    HStack {
-                        TextField("Rev", text: $layout.revisions[index].code).frame(width: 55)
-                        TextField("Date", text: $layout.revisions[index].date)
-                        Button("Remove", systemImage: "minus.circle") { layout.revisions.remove(at: index) }.labelStyle(.iconOnly)
+                if let row = $layout.revisions.safeItem(index) {
+                    VStack(spacing: 5) {
+                        HStack {
+                            TextField("Rev", text: row.code).frame(width: 55)
+                            TextField("Date", text: row.date)
+                            Button("Remove", systemImage: "minus.circle") {
+                                if layout.revisions.indices.contains(index) { layout.revisions.remove(at: index) }
+                            }.labelStyle(.iconOnly)
+                        }
+                        TextField("Author", text: row.author)
+                        TextField("Change description", text: row.change, axis: .vertical)
+                            .lineLimit(1...4)
                     }
-                    TextField("Author", text: $layout.revisions[index].author)
-                    TextField("Change description", text: $layout.revisions[index].change, axis: .vertical)
-                        .lineLimit(1...4)
                 }
             }
         }

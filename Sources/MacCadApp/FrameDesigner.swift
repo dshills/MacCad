@@ -250,6 +250,7 @@ struct FrameDesigner: View {
     @State private var name: String
     @State private var chain = false
     @State private var working = false
+    @State private var task: Task<Void,Never>?
     @State private var error = ""
     @Environment(\.dismiss) private var dismiss
 
@@ -266,7 +267,7 @@ struct FrameDesigner: View {
         _formulas = State(initialValue:links)
         _showFormulas = State(initialValue:!links.isEmpty)
         _member = State(initialValue:member)
-        _source = State(initialValue:paths.first { $0.id == edit.sources.first }?.id ?? paths.last?.id)
+        _source = State(initialValue:edit.initialSource(in:paths))
         _editing = State(initialValue:edit.editing ? edit.id : nil)
         _name = State(initialValue:manifest.features.first { $0.id == edit.id }?.name ?? "")
     }
@@ -312,6 +313,7 @@ struct FrameDesigner: View {
                 HStack(alignment:.top,spacing:20) {
                     VStack(alignment:.leading) {
                         Picker("Skeleton",selection:$source) {
+                            if source == nil { Text("Choose a valid 3D sketch").tag(CADID?.none) }
                             ForEach(paths) { Text("\($0.name) · \($0.id.description.prefix(6))").tag(Optional($0.id)) }
                         }.onChange(of:source) { _,_ in reset() }
                         FrameDiagram(points:points,existing:pieces.map(\.cut),proposed:cuts,
@@ -335,13 +337,13 @@ struct FrameDesigner: View {
                         } else { cutList(pieces) }
                     }
                     ScrollView { controls(Array(1...max(2,points.count))).padding(.trailing,8) }.frame(width:276)
-                }
+                }.disabled(working)
             }
             if !error.isEmpty { Text(error).foregroundStyle(.red).lineLimit(3).help(error) }
             HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { task?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Plan Stock…") { planning = true }
-                    .disabled(pieces.isEmpty || document.part.package.manifest.revision != revision)
+                    .disabled(working || pieces.isEmpty || document.part.package.manifest.revision != revision)
                     .help("Lay out saved members from this skeleton on stock bars.")
                 Spacer()
                 if paths.isEmpty {
@@ -352,10 +354,11 @@ struct FrameDesigner: View {
                 } else {
                     Text("Dimensions in mm").font(.caption).foregroundStyle(.secondary)
                     Button(editing == nil ? "Create Frame" : "Update Member") { apply(ops) }
-                        .keyboardShortcut(.defaultAction).disabled(cuts.isEmpty)
+                        .keyboardShortcut(.defaultAction).disabled(working || cuts.isEmpty)
                 }
             }
-        }.padding(20).frame(width:810,height:580).disabled(working)
+        }.padding(20).frame(width:810,height:580)
+        .onDisappear { task?.cancel() }
         .onChange(of:formulas) {
             let op = FrameOperation(member:member,editing:editing,formulas:formulas)
             if let value = try? op.resolved(in:document.part.package.manifest) { member = value.0 }
@@ -480,7 +483,7 @@ struct FrameDesigner: View {
     private func apply(_ ops:[FrameOperation]) {
         guard let source else { return }
         working = true
-        Task { @MainActor in
+        task = Task { @MainActor in
             defer { working = false }
             do {
                 _ = try await FrameOperation.apply(ops,source:source,in:document,revision:revision,preview:false)

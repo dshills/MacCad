@@ -110,16 +110,15 @@ struct SketchDimensionMark: Identifiable {
             + sketch.constraints.filter { !$0.kind.hasScalar } : []
         let exclusions = overlays.filter { !$0.isEmpty }.map { $0.insetBy(dx: -4, dy: -4) }
         let curves = Dictionary(uniqueKeysWithValues: sketch.entities.map { ($0.id, $0.curve) })
-        var annotations = annotations(for: ordered, in: plane, curves: curves, unit: unit, active: active)
-        if !references.isEmpty { annotations += referenceAnnotations(references, curves: curves, plane: plane, unit: unit) }
         var hiddenCount = 0
-        let viewport = CGRect(origin: .zero, size: plane.size)
+        let viewport = CGRect(origin: .zero, size: plane.size), nearby = viewport.insetBy(dx: -52, dy: -52)
+        // Formatting a label is the expensive step, so skip marks outside the canvas first.
+        func shows(_ id: SketchAnnotationID, at preferred: CGPoint, leader: CGVector) -> Bool {
+            !onCanvas || manualPositions[id] != nil || nearby.contains(preferred) || viewport.contains(point(leader))
+        }
+        var annotations = annotations(for: ordered, in: plane, curves: curves, unit: unit, active: active, shows: shows)
+        if !references.isEmpty { annotations += referenceAnnotations(references, curves: curves, plane: plane, unit: unit, shows: shows) }
         if onCanvas {
-            let nearby = viewport.insetBy(dx: -52, dy: -52)
-            annotations = annotations.filter { annotation in
-                manualPositions[annotation.annotationID] != nil || nearby.contains(annotation.preferred)
-                    || viewport.contains(point(annotation.leader))
-            }
             let shown = limitedAnnotations(annotations, manualPositions: manualPositions, active: active)
             hiddenCount = annotations.count - shown.count
             annotations = shown
@@ -216,7 +215,8 @@ struct SketchDimensionMark: Identifiable {
     }
 
     private static func annotations(for ordered: [SketchConstraint], in plane: Paper,
-                                    curves: [CADID: Curve], unit: LengthUnit, active: CADID?) -> [Annotation] {
+                                    curves: [CADID: Curve], unit: LengthUnit, active: CADID?,
+                                    shows: (SketchAnnotationID, CGPoint, CGVector) -> Bool) -> [Annotation] {
         var annotations: [Annotation] = []
         for constraint in ordered {
             func curve(_ index: Int) -> Curve? {
@@ -237,6 +237,7 @@ struct SketchDimensionMark: Identifiable {
                     let offsets: [CGVector] = constraint.kind == .fixPoint
                         ? [.init(dx: 21, dy: -15), .init(dx: -21, dy: -15), .init(dx: 21, dy: 15), .init(dx: -21, dy: 15)]
                         : [.init(dx: 13, dy: -12), .init(dx: -13, dy: -12), .init(dx: 13, dy: 13)]
+                    guard shows(.constraint(constraint.id), point(base + offsets[0]), base) else { continue }
                     let witness: Path = if constraint.kind == .symmetricPoints, active == constraint.id, constraint.refs.count == 3,
                                            let first = anchor(constraint.refs[0]), let second = anchor(constraint.refs[1]) {
                         stroke([[vector(plane.screen(first)), vector(plane.screen(second))]])
@@ -246,41 +247,42 @@ struct SketchDimensionMark: Identifiable {
                 }
                 continue
             }
-            let projection: DimensionProjection?, label: String
+            let projection: DimensionProjection?, label: () -> String
             switch constraint.kind {
             case .length:
                 guard case .line(let a, let b) = curve(0) else { continue }
-                projection = linear(a, b, in: plane); label = "\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
+                projection = linear(a, b, in: plane); label = { "\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)" }
             case .distance:
                 guard constraint.refs.count == 2, let a = anchor(constraint.refs[0]), let b = anchor(constraint.refs[1]) else { continue }
-                projection = linear(a, b, in: plane); label = "\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
+                projection = linear(a, b, in: plane); label = { "\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)" }
             case .horizontalDistance, .verticalDistance:
                 guard constraint.refs.count == 2, let a = anchor(constraint.refs[0]), let b = anchor(constraint.refs[1]) else { continue }
                 let horizontal = constraint.kind == .horizontalDistance
                 projection = axisDistance(a, b, horizontal: horizontal, in: plane)
-                label = "\(horizontal ? "X" : "Y") \(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
+                label = { "\(horizontal ? "X" : "Y") \(Dimensions.format(amount, unit: unit)) \(unit.rawValue)" }
             case .radius:
                 guard let curve = curve(0) else { continue }
-                projection = radial(curve, in: plane); label = "R\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)"
+                projection = radial(curve, in: plane); label = { "R\(Dimensions.format(amount, unit: unit)) \(unit.rawValue)" }
             case .angle:
                 guard case .line(let a, let b) = curve(0), case .line(let c, let d) = curve(1) else { continue }
                 projection = angle(from: b - a, to: d - c, at: a, sweep: amount, in: plane)
-                label = "\(ModelCommand.angleText(amount))°"
+                label = { "\(ModelCommand.angleText(amount))°" }
             default: continue
             }
-            guard let projection else { continue }
-            annotations.append(Annotation(id: constraint.id, kind: constraint.kind, label: label, positions: [point(projection.label)],
+            guard let projection, shows(.constraint(constraint.id), point(projection.label), projection.leader) else { continue }
+            annotations.append(Annotation(id: constraint.id, kind: constraint.kind, label: label(), positions: [point(projection.label)],
                                           witness: projection.path, leader: projection.leader))
         }
         return annotations
     }
 
     private static func referenceAnnotations(_ references: [SketchReferenceDimension], curves: [CADID: Curve],
-                                             plane: Paper, unit: LengthUnit) -> [Annotation] {
+                                             plane: Paper, unit: LengthUnit,
+                                             shows: (SketchAnnotationID, CGPoint, CGVector) -> Bool) -> [Annotation] {
         references.compactMap { reference in
             guard let curve = curves[reference.entity] else { return nil }
             let projection = if case .line(let start, let end) = curve { linear(start, end, in: plane) } else { radial(curve, in: plane) }
-            guard let projection else { return nil }
+            guard let projection, shows(reference.id, point(projection.label), projection.leader) else { return nil }
             return Annotation(id: reference.entity, kind: reference.kind.constraintKind, label: "(\(reference.label(in: unit)))",
                               positions: [point(projection.label)], witness: projection.path, leader: projection.leader, reference: reference)
         }

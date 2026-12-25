@@ -433,13 +433,14 @@ struct InlineSolidDimensionEditor: View {
     }
 
     private func affectedItems(_ usage: ParameterUsage) -> some View {
-        let count = usage.parameters.count + usage.features.count + usage.drawings.count
+        let count = usage.parameters.count + usage.features.count + usage.drawings.count + usage.flexibleComponents.count
         return DisclosureGroup("Affects \(count) model items", isExpanded: $showsUses) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(usage.parameters, id: \.self) { Label($0, systemImage: "function") }
                     ForEach(usage.features) { Label($0.name, systemImage: $0.isLinked ? "link" : "arrow.turn.down.right") }
                     ForEach(usage.drawings) { Label($0.name, systemImage: "doc") }
+                    ForEach(usage.flexibleComponents, id: \.self) { Label($0, systemImage: "waveform.path") }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(maxHeight: min(110, CGFloat(count) * 18))
         }.font(.caption).foregroundStyle(.secondary)

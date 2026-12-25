@@ -1387,8 +1387,9 @@ MCGStatus meshCoil(const MCGShape::CoilGrid &grid, const ShapeMap &faces, const 
         const auto face = faceAt(end);
         const auto &points = rims[end];
         const auto local = face.Location().Transformation().Inverted();
-        const auto plane = BRepAdaptor_Surface(face).Plane();
-        const auto normal = plane.Axis().Direction();
+        // A mirrored cap has an indirect frame, so take the UV normal.
+        const auto axes = BRepAdaptor_Surface(face).Plane().Position();
+        const auto normal = axes.XDirection().Crossed(axes.YDirection());
         const occ::handle<Poly_Triangulation> cap =
             new Poly_Triangulation(hollow ? 2 * n : n + 1, hollow ? 2 * n : n, false, true);
         for (int i = 0; i < static_cast<int>(points.size()); ++i) { cap->SetNode(i + 1, points[i].Transformed(local)); }
@@ -5225,8 +5226,11 @@ MCGStatus mcg_export_iges_verified(const MCGExportItem *items, size_t count, siz
         if (restored.items.size() != count) { return status(MCG_INVALID_SHAPE, "IGES verification changed the number of solids."); }
         for (size_t i = 0; i < count; ++i) {
             if (progress->UserBreak()) { return progress->result(); }
-            if (restored.items[i].unit.millimeters != 1
-                || proveSTEPOccurrence(items[i], restored.items[i].shape->solid, *progress, proofs[i], false).code != MCG_OK) {
+            const bool millimeters = restored.items[i].unit.millimeters == 1;
+            const auto check = millimeters
+                ? proveSTEPOccurrence(items[i], restored.items[i].shape->solid, *progress, proofs[i], false) : status();
+            if (check.code == MCG_CANCELLED || check.code == MCG_MESH_BUDGET_EXCEEDED) { return check; }
+            if (!millimeters || check.code != MCG_OK) {
                 return status(MCG_INVALID_SHAPE, "IGES readback changed solid properties or placement. Try STEP.");
             }
         }

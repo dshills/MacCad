@@ -262,7 +262,7 @@ struct AssemblyMotionEditor: View {
     private var selectedDraft: JointDraft? { drafts.first { $0.id == selectedID } }
     private var selectedDrive: DriveDraft? { driveDrafts.first { $0.id == selectedID } }
     private var bodyNames: BodyDisplayNames { document.bodyDisplayNames }
-    private var eligibleBodies: [EvaluatedBody] { document.part.bodies.filter { !faceChoices(on: $0.id).isEmpty } }
+    private var eligibleBodies: [EvaluatedBody] { document.part.bodies.filter { hasFaceChoice(on: $0.id) } }
     private var driveBodyIDs: Set<CADID> {
         Set(driveDrafts.flatMap { [$0.shaft?.bodyID, $0.nut?.bodyID].compactMap { $0 } })
     }
@@ -1008,6 +1008,11 @@ struct AssemblyMotionEditor: View {
         }
     }
 
+    private func hasFaceChoice(on body: CADID) -> Bool {
+        guard let version = document.part.active[body], let mesh = document.part.versions[version]?.scene.mesh else { return false }
+        return mesh.planarFaceKeys.contains { mesh.faceReferences[$0]?.isProvenanceKey == true }
+    }
+
     private func note(_ text: String) -> some View {
         Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
@@ -1098,22 +1103,23 @@ struct AssemblyMotionEditor: View {
         invalidatePreview()
     }
 
-    private func update<Item: Identifiable & Equatable>(_ id: CADID, in list: inout [Item], livePreview: Bool = false,
-                                                        change: (inout Item) -> Void) where Item.ID == CADID {
-        guard let index = list.firstIndex(where: { $0.id == id }) else { return }
+    /// State is written back when this returns. Preview only after that, or the previous draft is solved.
+    private func update<Item: Identifiable & Equatable>(_ id: CADID, in list: inout [Item],
+                                                        change: (inout Item) -> Void) -> Bool where Item.ID == CADID {
+        guard let index = list.firstIndex(where: { $0.id == id }) else { return false }
         var item = list[index]
         change(&item)
-        guard item != list[index] else { return }
+        guard item != list[index] else { return false }
         list[index] = item
-        updatePreview(livePreview: livePreview)
+        return true
     }
 
     private func update(_ id: CADID, livePreview: Bool = false, change: (inout JointDraft) -> Void) {
-        update(id, in: &drafts, livePreview: livePreview, change: change)
+        if update(id, in: &drafts, change: change) { updatePreview(livePreview: livePreview) }
     }
 
     private func updateDrive(_ id: CADID, livePreview: Bool = false, change: (inout DriveDraft) -> Void) {
-        update(id, in: &driveDrafts, livePreview: livePreview, change: change)
+        if update(id, in: &driveDrafts, change: change) { updatePreview(livePreview: livePreview) }
     }
 
     private func updatePreview(livePreview: Bool) {

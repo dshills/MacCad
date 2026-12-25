@@ -53,9 +53,7 @@ extension MacCadMCP {
                 guard !args.hasAny(["notes","steps"]), encoded.utf8.count<=1_398_104,let data=Data(base64Encoded:encoded) else {
                     throw MCPFailure("Supply MIDI data or an explicit score separately.")
                 }
-                let file=try BarrelMIDI.read(data,voice:p.voice)
-                p.steps=file.steps; p.bpm=file.bpm; p.notes=file.notes
-                if installed==nil {p.pitches=file.pitches}
+                p=try BarrelMIDI.merge(data,into:p,keepingPitches:installed != nil)
             }
             if let notes:[MechanicalScore.Note]=try args.optional("notes") {
                 p.notes=notes
@@ -120,6 +118,7 @@ struct InstrumentEditor:View {
     @State private var message=""
     @State private var busy=false
     @State private var player:AVAudioPlayer?
+    @State private var synthesis:Task<Void,Never>?
     @State private var strength=94
     private var saved:MechanicalScore? {document.part.package.manifest.compoundMotion?.mechanicalScore}
     @State private var report:InstrumentBuilder.Report?
@@ -171,8 +170,8 @@ struct InstrumentEditor:View {
         panel.allowedContentTypes=[UTType(filenameExtension:"mid") ?? .data]
         guard panel.runModal() == .OK,let url=panel.url else {return}
         do {
-            var score=try BarrelMIDI.read(Data(contentsOf:url,options:.mappedIfSafe),voice:p.voice)
-            if saved != nil {score.pitches=p.pitches;score.dropMM=p.dropMM;try score.validate()}
+            let score=try BarrelMIDI.merge(Data(contentsOf:url,options:.mappedIfSafe),into:p,keepingPitches:saved != nil)
+            if saved != nil {try score.validate()}
             p=score
         } catch {message=error.localizedDescription}
     }
@@ -181,18 +180,33 @@ struct InstrumentEditor:View {
         panel.nameFieldStringValue=wave ? "Instrument.wav":"Instrument.mid"
         panel.allowedContentTypes=[UTType(filenameExtension:wave ? "wav":"mid") ?? .data]
         guard panel.runModal() == .OK, let url=panel.url else {return}
-        do {
-            let data=wave ? try InstrumentBuilder.audio(p,seconds:p.seconds):try BarrelMIDI.write(p)
-            try data.write(to:url,options:.atomic)
+        render(wave) {
+            try $0.write(to:url,options:.atomic)
             message="Saved "+url.lastPathComponent
-        } catch {message=error.localizedDescription}
+        }
     }
     private func audition() {
         if player?.isPlaying == true {player?.stop();player=nil;return}
-        do {
-            player=try AVAudioPlayer(data:InstrumentBuilder.audio(p,seconds:p.seconds))
+        render(true) {
+            player=try AVAudioPlayer(data:$0)
             player?.play()
-        } catch {message=error.localizedDescription}
+        }
+    }
+    private func render(_ wave:Bool,_ finish:@escaping @MainActor (Data) throws -> Void) {
+        let score=p
+        busy=true
+        synthesis=Task {
+            defer {busy=false}
+            do {
+                let data=try await MacCadMCP.runDetached {
+                    try wave ? InstrumentBuilder.audio(score,seconds:score.seconds):BarrelMIDI.write(score)
+                }
+                try Task.checkCancellation()
+                try finish(data)
+            } catch {
+                if !Task.isCancelled {message=error.localizedDescription}
+            }
+        }
     }
     private func apply(_ preview:Bool) {
         busy=true
@@ -271,7 +285,7 @@ struct InstrumentEditor:View {
             if let saved {p=saved.program}
             refresh(p)
         }
-        .onDisappear {player?.stop()}
+        .onDisappear {synthesis?.cancel();player?.stop()}
         .onChange(of:p) { _,new in
             player?.stop()
             refresh(new)

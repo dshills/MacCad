@@ -127,7 +127,7 @@ struct ExplodedViewEditor: View {
             if let index = groups.firstIndex(where: { $0.id == selectedID }) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        groupFields($groups[index])
+                        groupFields($groups.safeItem(index) ?? $groups[index])
                         bodyChecklist(at: index)
                     }.padding(.vertical, 2)
                 }
@@ -243,7 +243,8 @@ struct ExplodedViewEditor: View {
     }
 
     private func membership(_ body: CADID, in index: Int) -> Binding<Bool> {
-        Binding(get: { groups[index].members.contains(body) }, set: { included in
+        Binding(get: { groups.indices.contains(index) && groups[index].members.contains(body) }, set: { included in
+            guard groups.indices.contains(index) else { return }
             let exists = groups[index].members.contains(body)
             if included && !exists { groups[index].members.append(body) }
             else if !included && exists { groups[index].members.removeAll { $0 == body } }

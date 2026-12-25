@@ -294,6 +294,12 @@ final class SurfaceShellTests: XCTestCase {
         doc.editFeature(shell.id)
         doc.changeCommand { $0.removeShellWall(side) }
         XCTAssertTrue(doc.independentShellWallChoices.contains { $0.key == side })
+        let target = try XCTUnwrap(doc.command?.target), current = try XCTUnwrap(doc.part.versions[target]).scene.mesh
+        let eligible = doc.shellOpeningChoices(for: target).map(\.key).filter { key in
+            guard let ordinal = current.faceOrdinal(for: key) else { return false }
+            return current.persistentPlanarFaceOrdinals.contains(ordinal) || current.isRoundWall(ordinal)
+        }
+        XCTAssertEqual(eligible.count, 3); XCTAssertEqual(doc.independentShellWallChoices.map(\.key), eligible)
         do {
             _ = try await geometry.shell(stock.scene.solid, opening: cap, frame: nil, thickness: 2,
                                          method: .offset, walls: [side], wallThicknesses: [20], id: CADID())
@@ -433,6 +439,44 @@ final class SurfaceShellPartBTests: XCTestCase {
 }
 
 extension SurfaceShellPartBTests {
+    @MainActor func testWholeTorusThickensIntoTwoClosedSkins() async throws {
+        let service = geometry
+        let frame = SketchFrame(origin: .zero, xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+        let ring = SketchDraft(entities: [SketchEntity(.circle(center: Point2(20, 0), radius: 5))])
+        let turned = try await service.revolve(ring, frame: frame, axis: (.zero, Point2(0, 12)), angle: 2 * .pi,
+                                               mode: .newBody, outputs: [])
+        let stock = try XCTUnwrap(turned.first?.solid), mesh = try await service.scene(for: stock).mesh
+        let key = try XCTUnwrap(mesh.toroidalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        let cases: [(ShellParameters.Method, Double, Double?, Double, Double)] = [
+            (.thickenOutward, 1, nil, 5, 6), (.thickenInward, 1, nil, 4, 5), (.thickenTwoSided, 1, 2, 4, 7)
+        ]
+        for (method, thickness, outward, inner, outer) in cases {
+            let skin = try await service.shell(stock, opening: key, frame: nil, thickness: thickness,
+                                               method: method, outwardThickness: outward, id: CADID())
+            let scene = try await service.scene(for: skin)
+            assertSolid(scene.properties, volume: 40 * .pi * .pi * (outer * outer - inner * inner), volumeAccuracy: 1e-3)
+            XCTAssertEqual(Set(scene.mesh.toroidalFaceKeys.compactMap { scene.mesh.faceReferences[$0] }).count, 2)
+        }
+    }
+
+    @MainActor func testMoveFaceRejectsACornerThatOnlyTouchesAnotherPost() async throws {
+        let (history, blank, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 5)
+        let near = try Feature.rectSketch(Point2(5, 5), Point2(15, 15))
+        let far = try Feature.rectSketch(Point2(25, 15), Point2(35, 25))
+        try await append([near, .extrude(near.id, distance: 15, mode: .join, extraInputs: [.target(blank.version)])], to: history)
+        let first = try firstBody(in: history)
+        try await append([far, .extrude(far.id, distance: 15, mode: .join, extraInputs: [.target(first.version)])], to: history)
+        let stock = try firstBody(in: history)
+        let side = try await stock.planarFace(normal: SIMD3(1, 0, 0), offset: 15, geometry: geometry)
+        let clear = try await geometry.localFace(stock.scene.solid, key: side, parameters: .init(operation: .move, distance: 9), id: CADID())
+        let moved = try await geometry.properties(of: clear)
+        XCTAssertEqual(moved.volume - stock.scene.properties.volume, 900, accuracy: 1e-5)
+        do {
+            _ = try await geometry.localFace(stock.scene.solid, key: side, parameters: .init(operation: .move, distance: 10), id: CADID())
+            XCTFail("The posts would share a single edge.")
+        } catch let failure as GeometryFailure { XCTAssertEqual(failure.kind, .unsupportedTopology) }
+    }
+
     @MainActor func testSpherePreselectionChoosesThickenWhileUnselectedStockDefaultsToSealed() async throws {
         let history = makeHistory()
         let profile = Feature.sketch(SketchDraft(entities: [

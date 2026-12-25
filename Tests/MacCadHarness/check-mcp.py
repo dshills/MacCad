@@ -5501,6 +5501,12 @@ def check_exploded_view(client, scratch):
             export(style, pdf, s.revision, error=True)
             assert pdf.read_bytes() == contents
         assert not view("model")["shown"]
+        s.call("set_view", section={"axis": "y", "offset": 10, "keepPositive": False})
+        assert view("show")["shown"]
+        s.call("set_view", orientation="front")
+        s.call("set_view", markSectionCentroid=True, error=True)
+        s.call("set_view", section=None)
+        assert not view("model")["shown"]
         assert_body_bounds(body_by_id(s.model()["document"], cover), [0, 0, 4], [30, 20, 8])
         updated = view("apply", previewID=view("preview", revision=s.revision, groups=[dict(shown["groups"][0], distanceMM=25)])["previewID"])
         assert updated["groups"][0]["id"] == saved["groups"][0]["id"]
