@@ -15,7 +15,7 @@ Explore cameras, lighting, electronics and an espresso machine.
 | [222 Errai Control Housing](#222-errai-control-housing) | [239 Pyxis Motion Enclosure](#239-pyxis-motion-enclosure) | [240 Mintaka Travel Case](#240-mintaka-travel-case) |
 | [258 Bellini Espresso Machine](#258-bellini-espresso-machine) | [284 Sonora Monitor Baffle](#284-sonora-monitor-baffle) | [286 Galileo Reflector](#286-galileo-reflector) |
 | [296 Argento Rangefinder](#296-argento-rangefinder) | [359 Galileo Ground Glass](#359-galileo-ground-glass) | [360 Forma Camera Rig](#360-forma-camera-rig) |
-| [361 Forma Fit Study](#361-forma-fit-study) | [362 Bronica ETR](#362-bronica-etr) | |
+| [361 Forma Fit Study](#361-forma-fit-study) | [362 Bronica ETR](#362-bronica-etr) | [370 Carrello](#370-carrello) |
 
 ### 30 Eclipse Aperture Stack
 
@@ -486,3 +486,11 @@ Start in **Portrait** and recall **Darkroom** for warm light on the focusing rin
 [Gate](../screenshots/362-gate.webp) · [Prism](../screenshots/362-prism.webp) · [Darkroom](../screenshots/362-darkroom.webp)
 
 Ten measurements constrain the interfaces. The remaining geometry and motion illustrate the camera's construction. Check the actual hardware before making a mating part.
+
+### 370 Carrello
+
+[![Argento mounted on Carrello’s motorized camera slider](../thumbnails/370.jpg)](../screenshots/370-carrello.png)
+
+**Advanced** · [Model package](../370%20Carrello.maccad) · [DC motor schematic](../exchange/370-motor.elab) · [Experience guide](../../docs/carrello.md)
+
+Recall **Carrello**, choose **Model → Experience…** and press **Run**. Switch to **Lens** as the head turns. The pointer stays in frame through the 12-second shot. Select **Travel**, open **Setup** and try **0.40 mm/turn**. Apply it to the preview. The carriage now falls short of its switch while the pan motor completes its original move.

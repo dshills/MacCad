@@ -55,7 +55,7 @@ final class LearningGalleryTests: XCTestCase {
         XCTAssertEqual(gallery.search("#339").map(\.id), [339])
         XCTAssertEqual(gallery.search("001").map(\.id), [1])
         XCTAssertEqual(gallery.search("metal lathe", collection: "machine-tools").map(\.id), [339])
-        XCTAssertEqual(Set(gallery.search("CÁMERA Argento").map(\.id)), [296,354])
+        XCTAssertEqual(Set(gallery.search("CÁMERA Argento").map(\.id)), [296,354,370])
         for item in gallery.examples {
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: gallery.thumbnailURL(item).path), item.fileName)
             XCTAssertFalse(try gallery.manifestData(item).isEmpty, item.fileName)

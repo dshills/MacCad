@@ -14,7 +14,7 @@ Animate a screw lift, drive a linkage or trace a conveyor.
 | [159 Hadar Index Drive](#159-hadar-index-drive) | [175 Alula Scissor Lift](#175-alula-scissor-lift) | [176 Wasat Balance Beam](#176-wasat-balance-beam) |
 | [224 Mirzam Slotted Crank](#224-mirzam-slotted-crank) | [230 Janus Captive Slide](#230-janus-captive-slide) | [248 Solara Actuators](#248-solara-actuators) |
 | [250 Celeste Indexers](#250-celeste-indexers) | [251 Lyra Indexer](#251-lyra-indexer) | [271 Rivola Four Bar](#271-rivola-four-bar) |
-| [277 Vinci Rocker](#277-vinci-rocker) |
+| [277 Vinci Rocker](#277-vinci-rocker) | [369 Corsa Impact Bench](#369-corsa-impact-bench) | |
 
 ### 18 Meridian Screw Lift
 
@@ -441,3 +441,11 @@ Recall **Rivola** and return to Model. In **Assembly Constraints…**, drag the 
 [Design a linkage from its stroke](../../docs/leonardo.md#design-a-linkage-from-its-stroke)
 
 Recall **Stroke**, then choose **Run Linkage**. The red crank drives a **65°** rocker swing. Pause at **105°** to match this view. Choose **Done → Edit Study…**, change **rpm** from **30** to **15** and choose **Preview**. One turn takes four seconds and the swing stays the same. In an empty part, use **Model → Synthesize Linkage…** to design another stroke.
+
+### 369 Corsa Impact Bench
+
+[![Orange and blue sleds on the Corsa impact bench](../thumbnails/369.jpg)](../screenshots/369-corsa.png)
+
+**Intermediate** · [Model package](../369%20Corsa%20Impact%20Bench.maccad) · [Experience guide](../../docs/carrello.md#try-the-impact-bench)
+
+Choose **Model → Experience… → Run**. After 0.712 seconds, the orange sled stops and the blue sled travels at 90 mm/s. In **Setup**, change the contact’s **bounce** from 1 to 0 in the advanced program. Preview and run again. Both sleds now move together at 45 mm/s.

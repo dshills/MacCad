@@ -1,12 +1,12 @@
 {
   "version": 1,
   "featured": [
+    370,
     368,
     366,
     362,
     339,
-    338,
-    273
+    338
   ],
   "collections": [
     {
@@ -10064,6 +10064,67 @@
       ],
       "anchor": "368-officina",
       "guide": "collections/machine-tools.md#368-officina"
+    },
+    {
+      "id": 369,
+      "title": "Corsa Impact Bench",
+      "difficulty": "Intermediate",
+      "fileName": "369 Corsa Impact Bench.maccad",
+      "tags": [
+        "Experience",
+        "Contact"
+      ],
+      "keywords": [
+        "slider",
+        "collision",
+        "restitution",
+        "momentum"
+      ],
+      "exercise": "Choose Model → Experience and run the two slides. At 0.712 s the orange sled stops and the blue one takes its speed.",
+      "bodyCount": 77,
+      "featureCount": 154,
+      "linkedIDs": [],
+      "collection": "mechanisms",
+      "image": "screenshots/369-corsa.png",
+      "thumbnail": "thumbnails/369.jpg",
+      "media": [],
+      "anchor": "369-corsa-impact-bench",
+      "guide": "collections/mechanisms.md#369-corsa-impact-bench"
+    },
+    {
+      "id": 370,
+      "title": "Carrello",
+      "difficulty": "Advanced",
+      "fileName": "370 Carrello.maccad",
+      "tags": [
+        "Experience",
+        "Camera",
+        "ELab"
+      ],
+      "keywords": [
+        "motor",
+        "calibration",
+        "slide",
+        "Argento",
+        "pan",
+        "tilt",
+        "focus",
+        "tracking shot"
+      ],
+      "exercise": "Recall Carrello, choose Model → Experience, then Run. Switch to Lens to follow the rotating pointer while the sled crosses the rail.",
+      "bodyCount": 1733,
+      "featureCount": 3466,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/370-carrello.png",
+      "thumbnail": "thumbnails/370.jpg",
+      "media": [
+        "exchange/370-motor.elab",
+        "screenshots/370-head.png",
+        "screenshots/370-mounted.png"
+      ],
+      "anchor": "370-carrello",
+      "guide": "collections/products.md#370-carrello"
     }
   ]
 }
