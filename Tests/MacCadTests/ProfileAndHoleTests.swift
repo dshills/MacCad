@@ -1100,6 +1100,15 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertTrue(NavigatorFilter("plate 02 hidden").matches("Plate-r06-c02", "Hidden"))
         XCTAssertFalse(NavigatorFilter("plate 02 hidden").matches("Plate-r06-c02", "Visible"))
         XCTAssertTrue(NavigatorFilter("alesage").matches("Alésage"))
+        let filter = NavigatorFilter("alesage 02 steel visible")
+        let row = filter.rowMatcher()
+        for finish in ["Steel","Brass"] {
+            for state in ["Hidden","Visible"] {
+                for name in ["Alésage 02","Alésage 01","Steel Alésage 02","Pin 02"] {
+                    XCTAssertEqual(row(name,[finish,state]),filter.matches(name,finish,state))
+                }
+            }
+        }
     }
 
     @MainActor func testFeatureReferencesFollowExactProducersAndKeepDanglingInputsVisible() async throws {

@@ -951,8 +951,10 @@ final class SceneDocument: ObservableObject {
         let key = NavigatorBodyResults.Query(filter: filter, activeOnly: activeComponentOnly,
                                              owner: activeComponentOnly ? activeComponentID : nil,
                                              byAssembly: byAssembly)
-        if featureInsertion == nil, let cached = manifestCache.navigation, cached.key == key { return cached.value }
-        let result = NavigatorBodyResults(self, filter: filter, activeComponentOnly: activeComponentOnly, byAssembly: byAssembly)
+        let previous = featureInsertion == nil ? manifestCache.navigation : nil
+        if let previous, previous.key == key { return previous.value }
+        let result = NavigatorBodyResults(self, filter: filter, activeComponentOnly: activeComponentOnly,
+                                          byAssembly: byAssembly, previous: previous?.value)
         if featureInsertion == nil { manifestCache.navigation = (key,result) }
         return result
     }
