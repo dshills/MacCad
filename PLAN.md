@@ -12,6 +12,13 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
+## Now · [v0.48.0 Scan Studio and Forma](specs/proposals/v0.48.0-scan-studio.md)
+
+- [ ] MOD-135–136 · Import, clean, align and reconstruct scans.
+- [ ] MOD-137–138 · Drive model dimensions and design fitted parts.
+- [ ] MOD-139–140 · Inspect contact, prototype and correct fit.
+- [ ] Verify Forma in the native app and exercise all six workflows through MCP.
+
 ## Open items
 
 - [ ] Validate production fixtures, indexed tool motion and secondary operations before treating the Falco bench studies as machine cycles.

@@ -263,3 +263,17 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-133.** Build a plate, sleeve, enclosure, pocket or adapter from selected geometry. Check offsets and reject collapsed profiles. Provide the operation in the native workspace and through MCP.
 
 **MOD-134.** Compare a projected body to the reference. Show where material is missing or extra, export a scaled template and exercise the workflow through MCP. Provide the operation in the native workspace and through MCP.
+
+## Design around reality
+
+**MOD-135.** Import STL, OBJ, PLY and XYZ references, scale and clean points, and register overlapping observations by matching landmarks. Preserve the processed reference when saving the document.
+
+**MOD-136.** Report measured geometry, support and residuals. Reconstruct supported geometry as editable features, distinguishing suggestions from verified measurements.
+
+**MOD-137.** Associate dimensions with calibrated readings or scan spans. Preview dependent changes before applying. Keep independent parameters and support undo.
+
+**MOD-138.** Design around measured geometry with explicit clearance, thickness and direction. Explain where fitted geometry may bridge missing observations.
+
+**MOD-139.** Compare scan samples with assembled CAD geometry, report contact and uncertainty and sample a linear insertion path. Distinguish unsigned distances and partial coverage from solid collision checks.
+
+**MOD-140.** Produce a small fit test, record measured corrections and reuse them in the design. Provide native and MCP access through all six stages.
