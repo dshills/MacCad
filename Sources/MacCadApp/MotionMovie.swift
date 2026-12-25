@@ -10,12 +10,14 @@ import UniformTypeIdentifiers
 @MainActor
 struct MotionMovie {
     enum Mode: String, CaseIterable, Codable {
-        case timeline, showreel, compound, motor, turntable, cinematic, storyboard, cutaway, cinematicCutaway, exploded, stagedExplosion, removal
+        case timeline, showreel, compound, experience, mounted, motor, turntable, cinematic, storyboard, cutaway, cinematicCutaway, exploded, stagedExplosion, removal
         var sections: Bool { self == .cutaway || self == .cinematicCutaway }
         var title: String {
             switch self {
             case .timeline: "Cinema Timeline"
             case .showreel: "Showreel · cameras and motion"
+            case .experience: "Experience · bench"
+            case .mounted: "Experience · on board"
             case .compound: "Compound motion"
             case .motor: "Motor drive"
             case .turntable: "Turntable"
@@ -45,6 +47,7 @@ struct MotionMovie {
     let path: [SavedCameraView.Pose]
     let stages: [CADID: Int]
     let stageCount: Int
+    let experienceRun: Experience.Run?
     let compound: CompoundMotion?
     let driveTurns: Double
     let soundProgram: MechanicalScore.Program?
@@ -96,7 +99,8 @@ struct MotionMovie {
         geometry = document.geometry
         self.mode = mode
         let manifest = document.part.package.manifest
-        let program = mode == .compound || mode == .showreel || mode == .timeline ? manifest.compoundMotion : nil
+        let operating = mode == .experience || mode == .mounted
+        let program = operating || mode == .compound || mode == .showreel || mode == .timeline ? manifest.compoundMotion : nil
         guard mode != .compound || program != nil else { throw SketchError.invalid("Save a compound motion rig first.") }
         if let program {
             try program.validate(members: Set(document.part.assembledBodies.map(\.id)))
@@ -105,6 +109,11 @@ struct MotionMovie {
               mode == .showreel || (viewFractions == nil && holdPercent == nil) else {
             throw SketchError.invalid("Choose Showreel for camera timing and a compound rig for drive turns (−20 to 20).")
         }
+        if operating {
+            guard let program, let p = program.experience, driveTurns == nil,
+                  mode != .mounted || p.cameraJoint != nil else { throw SketchError.invalid("Save an Experience and choose a camera mount for an on-board shot. Omit drive turns.") }
+            experienceRun = try p.simulate(in:program,samples:max(121,Int(p.seconds * 60)+1))
+        } else { experienceRun = nil }
         compound = program
         self.driveTurns = driveTurns ?? 1
         let playable = mode == .compound || mode == .showreel
@@ -133,7 +142,7 @@ struct MotionMovie {
         let motor = (mode == .motor || mode.sections || ((mode == .showreel || mode == .timeline) && program == nil)) ? try manifest.motorDrive?.resolve(in: document.part) : nil
         if mode == .motor, motor == nil { throw SketchError.invalid("Save a motor drive first.") }
         drive = motor
-        let automatic: Double? = mode == .timeline ? 12 : mode == .showreel ? max(6, Double(path.count - 1) * 3) : nil
+        let automatic: Double? = operating ? program?.experience?.seconds : mode == .timeline ? 12 : mode == .showreel ? max(6, Double(path.count - 1) * 3) : nil
         let removalSeconds = removal.map { Double($0.segmentCount) * 2 } ?? 6.0
         let defaultSeconds = score.map { min(60,max(0.25,$0.seconds * abs(driveTurns ?? 1))) } ?? automatic ?? motor?.duration ?? removalSeconds
         let duration = seconds ?? defaultSeconds
@@ -175,11 +184,17 @@ struct MotionMovie {
         }
         stages = schedule; stageCount = count
         var settings = document.effectiveStudioSettings
-        if !ghosts.isEmpty || removal != nil || mode == .cinematic || mode == .compound || mode.sections, settings == nil { settings = StudioSettings.Preset.gallery.settings }
+        if operating || !ghosts.isEmpty || removal != nil || mode == .cinematic || mode == .compound || mode.sections, settings == nil { settings = StudioSettings.Preset.gallery.settings }
+        if mode == .mounted { settings?.focalLengthMM = 37 }
         settings?.transparentPNG = false
         studio = settings
         let lens = document.camera.studioLens(settings)
-        if let removal {
+        if operating {
+            offsets = [:]
+            if mode == .mounted, let anchor = manifest.savedCameraViews.first(where: { $0.name == "Lens" }) {
+                camera = Camera(savedPose:anchor.pose).studioLens(settings)
+            } else { camera = lens }
+        } else if let removal {
             offsets = [:]; camera = try removal.fitted(lens, bodies: bodies)
         } else if !path.isEmpty {
             offsets = manifest.explodedView?.offsets ?? [:]; camera = Camera(savedPose: path[0])
@@ -315,6 +330,9 @@ struct MotionMovie {
 
     func motions(at position: Double) -> [CADID: MotorDrive.Motion] {
         let phase = timeline?.sample(at: position).drive ?? position
+        if let experienceRun, let compound, let p = compound.experience {
+            return p.pose(experienceRun.at(position).states,in:compound)
+        }
         if let compound { return compound.pose(SIMD3(360 * driveTurns * phase, 0, 0)) }
         return drive?.pose(at: phase) ?? [:]
     }
@@ -366,6 +384,9 @@ struct MotionMovie {
             if let pose, pose.angle != 0 { rotations[index] = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle) }
         }
         var view = poseOnPath?.0 ?? camera
+        if mode == .mounted, let compound, let p = compound.experience {
+            view = p.mounted(camera,poses:motions,rig:compound)
+        }
         var lighting = poseOnPath?.1 ?? studio
         if mode == .cinematic || mode == .cinematicCutaway { (view, lighting) = cinematicPose(position) }
         // The progressive still budget belongs to PNG exports, not every movie frame.
@@ -501,6 +522,8 @@ extension SceneDocument {
         let modes = MotionMovie.Mode.allCases.filter { mode in
             if !installation.isEmpty { return mode == .removal }
             return switch mode {
+            case .experience: manifest.compoundMotion?.experience != nil
+            case .mounted: manifest.compoundMotion?.experience?.cameraJoint != nil
             case .compound: manifest.compoundMotion != nil
             case .motor: manifest.motorDrive != nil
             case .turntable, .cinematic, .cutaway, .cinematicCutaway: true

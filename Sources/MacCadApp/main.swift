@@ -1689,6 +1689,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Precision Inspection…", #selector(precisionInspection), to: modeling)
         docCmd("Digital Factory…", to: modeling, when: \.canOpenFactory) { $0.openFactory() }
         docCmd("Robot Cell…", to: modeling, when: \.canOpenRobot) { $0.openRobot() }
+        docCmd("Experience…", to: modeling, when: \.canOpenCompound) { $0.openExperience() }
         docCmd("Compound Motion…", to: modeling, when: \.canOpenCompound) { $0.showMachineControls() }
         docCmd("Structural Study…", to: modeling, when: { $0.canStartFeature && !$0.part.active.isEmpty }) { $0.openStructuralStudy() }
         docCmd("Optimize Under Load…", to: modeling, when: \.canOptimizeLoads) { $0.openLoadOptimization() }

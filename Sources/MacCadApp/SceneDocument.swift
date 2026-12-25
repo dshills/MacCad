@@ -525,6 +525,7 @@ final class SceneDocument: ObservableObject {
     @Published var robotSetupOpen = false
     @Published var robotPlayback: RobotPlayback?
     var robotTask: Task<Void, Never>?
+    @Published var experienceSession: ExperienceSession?
     @Published var compoundState: CompoundControls?
     var scorePlayer: AVAudioPlayer?
     var compoundTask: Task<Void, Never>?
@@ -4197,6 +4198,13 @@ final class SceneDocument: ObservableObject {
     var effectiveStudioSettings: StudioSettings? {
         // Comparing a finish must keep the same rig and framing on both sides.
         let comparingRequest = collaboration?.activeRequestID != nil && confirmation != nil
+        if experienceSession != nil {
+            var lighting = showsStudio ? studioSettings : StudioSettings.Preset.gallery.settings
+            if experienceSession?.mounted == true { lighting.focalLengthMM = 37 }
+            lighting.pathSamples = 0
+            lighting.explodedPercent = 0
+            return lighting
+        }
         return showsStudio && (canPresentStudio || comparingRequest) ? studioSettings : nil
     }
 

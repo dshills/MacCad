@@ -1,0 +1,124 @@
+import Foundation
+import MacCadPersistence
+import MacCadCore
+import MacCadSketch
+
+extension MacCadMCP {
+    static let experienceTools: [Tool] = {
+        let index = intRange(0...255)
+        let vector = array(number,min:3,max:3)
+        let motor = uniformObject(["resistance","inductance","ke","inertia","drag","load"])
+        let reading = modelingObject(["label":string,"speed":number,"volts":number,"predicted":number,"drag":number],
+                                     requiring:["label","speed","volts","predicted","drag"])
+        let axis = modelingObject(["joint":index,"lower":number,"upper":number,"inertia":number,
+            "start":number,"speed":number,"load":number,"friction":number,"damping":number,
+            "spring":number,"neutral":number,"bounce":number,"motor":motor,"travel":number,
+            "volts":number,"sensor":number,"readings":array(reading,max:32)], requiring:["joint","lower","upper","inertia"])
+        let cue = modelingObject(["joint":index,"time":number,"volts":number],requiring:["joint","time","volts"])
+        let link = modelingObject(["joint":index,"driver":index,"gain":number],requiring:["joint","driver","gain"])
+        let lead = modelingObject(["joint":index,"anchor":vector,"tip":vector,"lengthMM":number],
+                                  requiring:["joint","anchor","tip","lengthMM"])
+        let contact = modelingObject(["left":index,"right":index,"gapMM":number,"bounce":number],
+                                     requiring:["left","right","gapMM","bounce"])
+        let program = modelingObject(["seconds":range(0.001...60),"gravity":number,"cameraJoint":index,
+            "axes":array(axis,min:1,max:12),"cues":array(cue,max:128),"followers":array(link,max:128),
+            "contacts":array(contact,max:6),"lead":lead],requiring:["seconds","axes"])
+        let trial = modelingObject(["travel":number,"volts":number,"inertia":number,"costUSD":number],requiring:["travel"])
+        return [
+            tool("experience", """
+            Operate a saved ordinary Compound Motion tree. Inspect for zero-based joint indices. Configure replaces the complete program as one edit. Clear removes only this program. Simulate is read-only. Show or play at a fraction, pause or close. Optional program for simulate/show/play. Joint positions and speed in mm or degrees per second. Axis inertia kg for slides, kg m² for rotation. Signed load in N or Nm, spring and damping per SI unit. Gravity signed along Z for slides. Motor fields in SI. Travel is mm or degrees per motor revolution. Sensor latches voltage to zero until restart. Cues set voltage at seconds. Followers use driver displacement times gain. Contact gap is the free distance between parallel slides at zero. Lead checks sampled straight-line reach from fixed anchor to moving tip. Save before exporting animation mode experience or mounted.
+            """,["action":choice(["inspect","configure","clear","simulate","show","play","pause","close"]),
+                 "revision":integer,"program":program,"samples":intRange(2...601),"fraction":range(0...1),"mounted":boolean],
+                 requiring:["revision","action"]),
+            tool("experience_trials","Compare motor travel per revolution, payload inertia, voltage and declared price for a zero-based axis index. Rank passing trials by supplied joules. minimumTravel uses absolute net mm or degrees. maxAmps caps individual winding current. Missing price fails a budget. No edits.",
+                 ["revision":integer,"axis":intRange(0...11),"trials":array(trial,min:1,max:32),
+                  "minimumTravel":number,"maxAmps":number,"budgetUSD":number],
+                 requiring:["revision","axis","trials","minimumTravel","maxAmps"],readOnly:true),
+            tool("experience_bench","Use a zero-based axis index. Read a local .elab v4 direct motor circuit with importMotor. Use exportLoad with templatePath (original .elab) and a new .elab path for an equivalent steady drive including reflected inertia and viscous damping. Excludes dry friction, stops and cues. Calibrate from measured signed steady speed in mm/s or degrees/s under the initial voltage and record a label. Import and calibrate edit the document. Save separately.",
+                 ["revision":integer,"axis":intRange(0...11),"action":choice(["importMotor","exportLoad","calibrate"]),
+                  "path":string,"templatePath":string,"label":string,"speed":number,"travel":number],
+                 requiring:["revision","axis","action"])
+        ]
+    }()
+
+    func experienceRequest(_ name:String, _ args:Arguments, in doc:SceneDocument) async throws -> Object {
+        let revision: UInt64 = try args.required("revision")
+        guard revision == doc.part.package.manifest.revision, !doc.saving,
+              let rig = doc.part.package.manifest.compoundMotion else {
+            throw MCPFailure("Save a compound rig and use its current revision.")
+        }
+        if name == "maccad_experience_trials" {
+            let axis: Int = try args.required("axis"), trials: [ExperienceTrial] = try args.required("trials")
+            let limit: Double = try args.required("maxAmps"), target: Double = try args.required("minimumTravel")
+            let budget: Double? = try args.optional("budgetUSD")
+            guard let setup = rig.experience, (1...32).contains(trials.count) else { throw MCPFailure("Save a program and provide 1–32 trials.") }
+            let rows = try await Self.runDetached {
+                try trials.map { try $0.evaluate(setup,rig,axis:axis,distance:target,current:limit,budget:budget) }
+            }
+            guard revision == doc.part.package.manifest.revision else { throw MCPFailure("The model changed during the trial.") }
+            let ranked = rows.indices.filter { rows[$0].reasons == [] }.sorted { (rows[$0].suppliedJ ?? 0) < (rows[$1].suppliedJ ?? 0) }
+            return ["trials":try json(rows),"passingIndicesByEnergy":ranked,"revision":revision]
+        }
+        let action: String = try args.required("action")
+        if name == "maccad_experience_bench" {
+            let i: Int = try args.required("axis")
+            guard var p = rig.experience, p.axes.indices.contains(i) else { throw MCPFailure("Choose a saved drive axis.") }
+            let linear = rig.joints[p.axes[i].joint].linear
+            switch action {
+            case "importMotor":
+                let circuit = try ExperienceCircuit(args.path(extensions:["elab"]))
+                p.axes[i].motor = circuit.motor
+                p.axes[i].volts = circuit.volts
+                p.axes[i].travel = try args.optional("travel") ?? p.axes[i].travel
+            case "exportLoad":
+                let source = try Arguments(values:["path":args.required("templatePath") as String]).path(extensions:["elab"])
+                let destination = try args.path(extensions:["elab"])
+                let bytes = try ExperienceCircuit(source).exporting(p.axes[i],linear:linear)
+                try await STEPDestination.write(to:destination,replacingExisting:false) { try bytes.write(to:$0) }
+                return ["path":destination.path,"revision":revision,"model":"constant voltage and reflected inertia and damping"]
+            case "calibrate":
+                try p.record(axis:i,rig:rig,label:args.required("label"),speed:args.required("speed"))
+            default: throw MCPFailure("Unknown bench operation.")
+            }
+            try await doc.saveExperience(p,at:revision)
+            return ["revision":doc.part.package.manifest.revision,"axis":try json(p.axes[i])]
+        }
+        var result: Object = [:]
+        switch action {
+        case "inspect":
+            result["joints"] = rig.joints.enumerated().map { i,j in
+                ["joint":i,"name":j.name,"units":j.linear ? "mm" : "degrees"] as Object
+            }
+        case "configure","clear":
+            let edit: Experience? = action == "clear" ? nil : try args.required("program")
+            try await doc.saveExperience(edit,at:revision)
+        case "show","play","simulate":
+            guard let program = try args.optional("program") as Experience? ?? rig.experience else { throw MCPFailure("Supply or save an experience program.") }
+            let count: Int = try args.optional("samples") ?? 241
+            guard (2...601).contains(count) else { throw MCPFailure("Choose 2–601 samples.") }
+            if action == "simulate" {
+                let run = try await Self.runDetached { try program.simulate(in:rig,samples:count) }
+                guard revision == doc.part.package.manifest.revision else { throw MCPFailure("The rig changed. Run again.") }
+                result["run"] = try json(run)
+            } else {
+                try doc.presentExperience(program, fraction:args.optional("fraction") ?? 0,
+                                          play:action == "play", mounted:args.optional("mounted") ?? false)
+            }
+        case "pause":
+            guard doc.experienceSession != nil else { throw MCPFailure("Open Experience first.") }
+            doc.pauseExperience()
+        case "close":
+            if doc.experienceSession != nil { doc.closeCompound() }
+        default: throw MCPFailure("Unknown Experience action.")
+        }
+        result["revision"] = doc.part.package.manifest.revision
+        result["active"] = doc.experienceSession != nil
+        if let p = doc.part.package.manifest.compoundMotion?.experience { result["program"] = try json(p) }
+        if let s = doc.experienceSession {
+            result["playing"] = s.playing
+            result["frame"] = try json(s.run.at(s.fraction))
+            result["mounted"] = s.mounted
+        }
+        return result
+    }
+}

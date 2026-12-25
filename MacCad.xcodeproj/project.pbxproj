@@ -123,8 +123,11 @@
 		D96CFF200A83DFE49CE57E7D /* MCPWorkshop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84729A2D5D62AB6A868A1A31 /* MCPWorkshop.swift */; };
 		B01395F4AF5C480F2BB3B540 /* WorkshopSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FDA2DFBBB390903DA8B4155 /* WorkshopSheet.swift */; };
 		43E882901C6ED8A8871FB9E9 /* PhysicsPlayground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C5B5377EB93138471B9D6D4 /* PhysicsPlayground.swift */; };
+		084A39BCB8B21850380D12E0 /* ExperienceLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */; };
 		491A8AD42C5D819286AF5CAA /* PhysicsInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 283A0D8CD57C662CF24C75D4 /* PhysicsInspector.swift */; };
+		F5A23F54DA915270ACCEB35B /* ExperiencePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94E8B2D0F0DD1A571118EF81 /* ExperiencePanel.swift */; };
 		CC420EEF4356FECAC67119B5 /* MCPPhysics.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFCD5443B2A381496562424E /* MCPPhysics.swift */; };
+		FCA66A9DA29D05017B7B96A4 /* MCPExperience.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E6C469FDD85059A309944E4 /* MCPExperience.swift */; };
 		F7C8132324D74C7A9564A80D /* MCPDesignStudy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */; };
 		14F7D7FB99824A48B1C78524 /* StudySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8E4D0BA3D284B86A1B1A18C /* StudySheet.swift */; };
 		AD427FB5266144B29F0815F7 /* ClearanceInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 463F738C83334C1C8291ECA7 /* ClearanceInspection.swift */; };
@@ -832,8 +835,11 @@
 		84729A2D5D62AB6A868A1A31 /* MCPWorkshop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPWorkshop.swift; sourceTree = "<group>"; };
 		9FDA2DFBBB390903DA8B4155 /* WorkshopSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkshopSheet.swift; sourceTree = "<group>"; };
 		0C5B5377EB93138471B9D6D4 /* PhysicsPlayground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsPlayground.swift; sourceTree = "<group>"; };
+		23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceLab.swift; sourceTree = "<group>"; };
 		283A0D8CD57C662CF24C75D4 /* PhysicsInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsInspector.swift; sourceTree = "<group>"; };
+		94E8B2D0F0DD1A571118EF81 /* ExperiencePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperiencePanel.swift; sourceTree = "<group>"; };
 		AFCD5443B2A381496562424E /* MCPPhysics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPhysics.swift; sourceTree = "<group>"; };
+		8E6C469FDD85059A309944E4 /* MCPExperience.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPExperience.swift; sourceTree = "<group>"; };
 		90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDesignStudy.swift; sourceTree = "<group>"; };
 		D8E4D0BA3D284B86A1B1A18C /* StudySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudySheet.swift; sourceTree = "<group>"; };
 		463F738C83334C1C8291ECA7 /* ClearanceInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClearanceInspection.swift; sourceTree = "<group>"; };
@@ -1965,8 +1971,11 @@
 				84729A2D5D62AB6A868A1A31 /* MCPWorkshop.swift */,
 				9FDA2DFBBB390903DA8B4155 /* WorkshopSheet.swift */,
 				0C5B5377EB93138471B9D6D4 /* PhysicsPlayground.swift */,
+				23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */,
 				283A0D8CD57C662CF24C75D4 /* PhysicsInspector.swift */,
+				94E8B2D0F0DD1A571118EF81 /* ExperiencePanel.swift */,
 				AFCD5443B2A381496562424E /* MCPPhysics.swift */,
+				8E6C469FDD85059A309944E4 /* MCPExperience.swift */,
 				90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */,
 				D8E4D0BA3D284B86A1B1A18C /* StudySheet.swift */,
 				463F738C83334C1C8291ECA7 /* ClearanceInspection.swift */,
@@ -2611,8 +2620,11 @@
 				D96CFF200A83DFE49CE57E7D /* MCPWorkshop.swift in Sources */,
 				B01395F4AF5C480F2BB3B540 /* WorkshopSheet.swift in Sources */,
 				43E882901C6ED8A8871FB9E9 /* PhysicsPlayground.swift in Sources */,
+				084A39BCB8B21850380D12E0 /* ExperienceLab.swift in Sources */,
 				491A8AD42C5D819286AF5CAA /* PhysicsInspector.swift in Sources */,
+				F5A23F54DA915270ACCEB35B /* ExperiencePanel.swift in Sources */,
 				CC420EEF4356FECAC67119B5 /* MCPPhysics.swift in Sources */,
+				FCA66A9DA29D05017B7B96A4 /* MCPExperience.swift in Sources */,
 				F7C8132324D74C7A9564A80D /* MCPDesignStudy.swift in Sources */,
 				14F7D7FB99824A48B1C78524 /* StudySheet.swift in Sources */,
 				AD427FB5266144B29F0815F7 /* ClearanceInspection.swift in Sources */,

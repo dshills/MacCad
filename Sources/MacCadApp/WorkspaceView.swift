@@ -673,7 +673,11 @@ struct WorkspaceView: View {
             }
             FactoryPanel(document: document)
             if document.part.package.manifest.factory == nil || document.robotPlayback != nil { RobotPanel(document: document) }
-            CompoundMotionPanel(document: document)
+            if let session = document.experienceSession, let rig = document.part.package.manifest.compoundMotion {
+                ExperiencePanel(document: document, session: session, rig: rig)
+            } else {
+                CompoundMotionPanel(document: document)
+            }
             LinkagePanel(document: document)
             if let insertion = document.featureInsertion {
                 insertionBar(anchor: insertion.anchor, continuingBody: insertion.continuingBody)

@@ -40,3 +40,38 @@ final class ExperienceTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(calibrated.frames.last?.states.first?.velocity),60,accuracy:0.01)
     }
 }
+
+extension ExperienceTests {
+    func testInstrumentRateDoesNotChangePhysicsOrCueTiming() throws {
+        var a = Experience.Axis(joint:0,lower:-5,upper:50,inertia:3)
+        a.motor = .init(); a.travel = 0.65; a.volts = 12; a.damping = 2
+        var p = Experience(seconds:0.41,axes:[a])
+        p.cues = [.init(time:0.2005,joint:0,volts:-6)]
+        let coarse = try p.simulate(in:rig(),samples:3)
+        let detailed = try p.simulate(in:rig(),samples:977)
+        XCTAssertEqual(coarse.frames.last,detailed.frames.last)
+        XCTAssertEqual(coarse.peakAmps,detailed.peakAmps)
+        XCTAssertEqual(coarse.suppliedJ,detailed.suppliedJ)
+        XCTAssertEqual(coarse.frames[1].states[0].volts,-6)
+        XCTAssertEqual(try XCTUnwrap(detailed.frames.last?.states.first?.velocity),-25.85,accuracy:0.03)
+        p.seconds = 0.2; p.cues = nil
+        let loaded = try p.simulate(in:rig(),samples:2)
+        XCTAssertEqual(try XCTUnwrap(loaded.frames.last?.states.first?.motorRPM),4772.9,accuracy:0.1)
+    }
+
+    func testVoltageAndTravelLimitsRankUsableChoicesWithoutEditingTheSource() throws {
+        var a = Experience.Axis(joint:0,lower:0,upper:200,inertia:2)
+        a.motor = .init(); a.volts = 12; a.travel = 1
+        let p = Experience(seconds:1,axes:[a])
+        let trial = ExperienceTrial(travel:0.5,inertia:3,volts:10,costUSD:nil)
+        let row = try trial.evaluate(p,rig(),axis:0,distance:40,current:0.1,budget:20)
+        XCTAssertEqual(row.reasons,["Insufficient net travel","Motor current","Missing price"])
+        XCTAssertEqual(p.axes[0],a)
+        var invalid = p
+        invalid.cues = [.init(time:0.2,joint:1,volts:1)]
+        XCTAssertThrowsError(try invalid.simulate(in:rig()))
+        invalid.cues = nil
+        invalid.followers = [.init(joint:0,driver:0,gain:1)]
+        XCTAssertThrowsError(try invalid.simulate(in:rig()))
+    }
+}
