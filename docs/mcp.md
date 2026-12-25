@@ -4,7 +4,7 @@
 
 An MCP client can build and edit solids, inspect geometry, change the viewport and export files. Choose whether to work together in the editor, watch a live preview or keep the desktop clear. Each connection launches its own copy of MacCad with its own documents and undo history.
 
-**Preview 0.50.** [Run Officina through MCP](officina.md#run-it-through-mcp) to test motion, check a workshop brief, compare designs and export a manufacturing package.
+**From a design brief to a Build Book.** [Run Officina through MCP](officina.md#run-it-through-mcp) to test motion, check a workshop brief, compare designs and export a manufacturing package.
 
 ## Connect a client
 
@@ -339,6 +339,8 @@ Use the full tool catalog. Call `maccad_examples` with `{"action":"open","exampl
 4. Resolve **Tank crown** by name in `maccad_get_model`. Call `maccad_surface` with its `featureID`, `preview:true` and `"fair":{"hold":"G1","direction":"both","iterations":8,"maxDeviationMM":0.5}`. Compare the before and after RMS values in `fairing`, the maximum pole movement and the sampled deviation. Repeat with `preview:false` to apply.
 5. Get **Front brake hose** by feature ID with `maccad_spatial_loft`. Inspect `linePlan` and `linePlanCSV`. Copy `design.lineStock`, change only `stockMM` to 360 and pass it as `lineStock` with `preview:true`. Expect a 365 mm cut and −5 mm remaining. [Route settings and warnings](sketching.md#plan-a-hose-or-cable-cut) explain the rounding.
 6. List variants with `maccad_list_configurations`. Pass a single `configurationID` to `maccad_preview_configuration`, wait for the ready plan and apply it. **Powertrain** has 1,097 active bodies, **Pit lane** 1,199 and **Track** 1,363. Use `maccad_saved_view` to recall **Service** in Powertrain, then `maccad_export_image` with `subject:"studio"` to capture it.
+
+To film the full bike, restore **Track**. Use [Tempesta’s six camera keys](../Examples/videos/366-cinema.json) with [`maccad_export_animation`](cinema.md#replay-through-mcp). [Compare two exploded frames](cinema.md#film-tempesta) before rendering the whole take.
 
 For plates, sheet exports, the lever bore change and the adjustable phone mount, follow [the workshop MCP exercise](tempesta-workshop.md#run-the-workshop-through-mcp).
 

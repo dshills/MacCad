@@ -1,0 +1,50 @@
+{
+  "seconds": 12,
+  "fps": 24,
+  "timeline": {
+    "keys": [
+      {
+        "fraction": 0.0,
+        "viewID": "7a20cc13-f278-556c-8d96-6b3222e4b486",
+        "driveFraction": 0,
+        "explodedPercent": 0,
+        "curve": "smooth"
+      },
+      {
+        "fraction": 0.16666666666666666,
+        "viewID": "155b2495-3f4a-559c-a376-902f68a45630",
+        "driveFraction": 0,
+        "explodedPercent": 0,
+        "curve": "smooth"
+      },
+      {
+        "fraction": 0.3333333333333333,
+        "viewID": "155b2495-3f4a-559c-a376-902f68a45630",
+        "driveFraction": 0.25,
+        "explodedPercent": 0,
+        "curve": "smooth"
+      },
+      {
+        "fraction": 0.5,
+        "viewID": "048e95ce-1cfa-577f-b531-b97998099f47",
+        "driveFraction": 1,
+        "explodedPercent": 0,
+        "curve": "smooth"
+      },
+      {
+        "fraction": 0.75,
+        "viewID": "b14cbc3f-4dd4-5b66-aab4-9c46c948d181",
+        "driveFraction": 1,
+        "explodedPercent": 80,
+        "curve": "smooth"
+      },
+      {
+        "fraction": 1.0,
+        "viewID": "7a20cc13-f278-556c-8d96-6b3222e4b486",
+        "driveFraction": 1,
+        "explodedPercent": 0,
+        "curve": "smooth"
+      }
+    ]
+  }
+}

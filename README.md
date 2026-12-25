@@ -18,15 +18,29 @@
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">367 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0480">What’s new in 0.48.0</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0500">What’s new in 0.50.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
 
-**New in 0.48 · Scan Studio** · Open the [Bronica ETR from the film](Examples/collections/products.md#362-bronica-etr), built from photographs and ten caliper readings. Extend the lens hood, then restore its measured depth in [Scan Studio](docs/scan-studio.md#measure-a-bronica-etr). Try the same tools on [Forma’s mounting shoe](Examples/collections/products.md#361-forma-fit-study).
+Open the [Bronica ETR from the film](Examples/collections/products.md#362-bronica-etr), built from photographs and ten caliper readings. Extend the lens hood, then restore its measured depth in [Scan Studio](docs/scan-studio.md#measure-a-bronica-etr). Try the same tools on [Forma’s mounting shoe](Examples/collections/products.md#361-forma-fit-study).
 
-**In development · 0.49** · [Take Tempesta apart](docs/tempesta.md), reshape its metallic bodywork and measure the suspension in motion. [Build a desktop suspension, lever sample or phone mount](docs/tempesta-workshop.md).
+## New in 0.50 · A machine shop on your desk
+
+[![Officina, a miniature workshop with a lathe, mill, drill press and bench vise](Examples/screenshots/368-officina.png)](docs/officina.md)
+
+Flick the lathe spindle. Watch the brass idler reverse direction and the chuck coast to a stop. Then build something you can hold. Give the flywheel a **140 g limit**, compare five designs and take the winning dimensions to the bench.
+
+[Explore Officina](docs/officina.md) · [Open the illustrated Build Book](Examples/drawings/368-build-book.pdf) · [Print the flywheel](docs/officina.md#make-the-flywheel)
+
+## Tempesta in motion
+
+[![Watch the Tempesta film. The red and ivory electric superbike under Nightfall lighting.](Examples/screenshots/366-nightfall.webp)](docs/assets/tempesta-film.mp4)
+
+**[Watch the 40-second film with sound](docs/assets/tempesta-film.mp4)** · 1080p
+
+Follow the fork through 48 mm of travel. Watch the fairings lift and the brake discs slide off the wheels. Then [open the same superbike](docs/tempesta.md), [direct your own shot](docs/cinema.md#film-tempesta) or [build a working desktop suspension](docs/tempesta-workshop.md#suspension-demonstrator).
 
 ## From a photograph to a fitted part
 
@@ -77,7 +91,7 @@
   </tr>
 </table>
 
-All six models come with [MacCad 0.48.0](https://github.com/dshills/MacCad/releases/tag/v0.48.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
+All six models come with [MacCad 0.50.0](https://github.com/dshills/MacCad/releases/tag/v0.50.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
 
 ## Give your AI a CAD workbench
 
@@ -98,7 +112,7 @@ MacCad’s **Model Context Protocol (MCP)** server runs locally. [Connect your A
 | Task | Start here |
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>**Model** | [Sketching](docs/sketching.md) · [Trace a photograph](docs/photo-references.md) · [Solids and threads](docs/solid-modeling.md) · [Surfaces](docs/professional-surfaces.md) · [Direct editing](docs/solid-modeling.md#edit-a-face-on-the-model) |
-| **Preview 0.50** | [Officina](docs/officina.md) · [Physics Playground](docs/playground.md) · [My Workshop](docs/workshop.md) · [Build Books](docs/build-books.md) |
+| **Workshop** | [Officina](docs/officina.md) · [Physics Playground](docs/playground.md) · [My Workshop](docs/workshop.md) · [Build Books](docs/build-books.md) |
 | **Build** | [Browse standard parts](docs/engineering-library.md) · [Fit fasteners](docs/solid-modeling.md#place-fasteners-through-plates) · [Price and resize Banco](Examples/collections/hardware.md#356-banco) |
 | <a name="model-inspect-and-exchange"></a>**Engineer** | [Review a battery change](docs/engineering-review.md) · [Mechanical design](docs/mechanical-design.md) · [Gears](docs/advanced-gears.md) · [Joints and motion](docs/assembly-motion.md) · [Structural analysis](docs/inspection-and-exchange.md#solve-a-static-load) |
 | **Make** | [Shop drawings](docs/shop-drawings.md) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) · [3D printing](docs/print-studio.md) · [Inspection and exchange](docs/inspection-and-exchange.md) |

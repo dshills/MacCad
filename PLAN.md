@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.48.0](docs/whats-new.md#maccad-0480) · Scan Studio and Bronica ETR, build 51, December 2026.
+**Current release** · [MacCad 0.50.0](docs/whats-new.md#maccad-0500) · Officina and Tempesta, build 53, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -11,18 +11,6 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
-
-## Now · [v0.49.0 Tempesta](specs/proposals/v0.49.0-tempesta.md)
-
-- [x] Fair a NURBS panel with fixed borders and a measured deviation budget.
-- [x] Route flexible lines, plan stock and measure suspension travel through a motion cycle.
-- [x] Rebuild the electric superbike and three bench projects. [Run hosted and MCP checks](Tests/Acceptance/Tempesta.md).
-
-## Next · [v0.50.0 Officina](specs/proposals/v0.50.0-officina.md)
-
-- Exercise the Physics Playground on a printable flywheel and a miniature machine shop.
-- Check variants against a personal workshop and project requirements. Produce illustrated Build Books and manufacturing packages.
-- Verify the native workflows and their MCP equivalents on disposable copies.
 
 ## Open items
 

@@ -289,6 +289,6 @@ The fold check is sampled. It checks parked rotors every 5° on the original des
 
 [![Red electric superbike with a gold fork, drilled rotors and number 49 on the fairing](../thumbnails/366.jpg)](../screenshots/366-tempesta.png)
 
-**Advanced** · [Model package](../366%20Tempesta.maccad) · [Ride and edit Tempesta](../../docs/tempesta.md) · [Nightfall](../screenshots/366-nightfall.webp) · [Profile](../screenshots/366-profile.webp) · [Three bench projects](../../docs/tempesta-workshop.md)
+**Advanced** · [Model package](../366%20Tempesta.maccad) · [Watch the film](../../docs/assets/tempesta-film.mp4) · [Ride and edit Tempesta](../../docs/tempesta.md) · [Edit the timeline](../../docs/cinema.md#film-tempesta) · [Nightfall](../screenshots/366-nightfall.webp) · [Profile](../screenshots/366-profile.webp) · [Three bench projects](../../docs/tempesta-workshop.md)
 
 Open **Model → Compound Motion…** and pause. Set the drive angle to **90°** to compress the fork **48 mm**. Set **Pitch** to **−22°** and **Steer** to **3°** to bank into a turn. Reset, close motion and recall **Bodywork** to lift the covers.

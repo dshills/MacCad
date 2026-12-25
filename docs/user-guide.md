@@ -1,10 +1,10 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.48.0 · [Printable guide for 0.48.0 (PDF, 255 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.50.0 · [Printable guide for 0.50.0 (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-**Try the 0.49 development build.** [Bank Tempesta into a turn](tempesta.md#bank-into-a-turn), inspect the rear shock or [print a working desktop suspension](tempesta-workshop.md#suspension-demonstrator).
+**Measure a motorcycle in motion.** [Watch Tempesta in motion](assets/tempesta-film.mp4). [Measure the suspension](tempesta.md#bank-into-a-turn), [edit a 12-second camera move](cinema.md#film-tempesta) or [print the desktop demonstrator](tempesta-workshop.md#suspension-demonstrator).
 
-**Preview 0.50.** [Spin the Officina flywheel](officina.md), compare five wheel designs against your workshop limits and print an illustrated [Build Book](build-books.md).
+**Build a desktop mechanism.** [Spin the Officina flywheel](officina.md), compare five wheel designs against your workshop limits and print an illustrated [Build Book](build-books.md).
 
 **Restore a measured part.** [Extend the Bronica ETR lens hood](scan-studio.md#measure-a-bronica-etr) by 5 mm, then use the saved caliper readings to bring it back to 42.34 mm. Print [the Scan Studio workshop on pages 249–255](../output/pdf/MacCad-Users-Guide.pdf#page=249).
 

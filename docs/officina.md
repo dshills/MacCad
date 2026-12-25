@@ -4,7 +4,7 @@
 
 [![A walnut workbench with a lathe, mill, drill press, tool chests, red task light and bench vise](../Examples/screenshots/368-officina.png)](../Examples/368%20Officina.maccad)
 
-In the 0.50 development build, open **Help → Example Gallery** and search for **Officina**. Choose **368** to explore the workshop or **367** for a hand-spun desktop flywheel. Each opens as an editable copy.
+In MacCad 0.50, open **Help → Example Gallery** and search for **Officina**. Choose **368** to explore the workshop or **367** for a hand-spun desktop flywheel. Each opens as an editable copy.
 
 ## Run the workshop
 

@@ -4,6 +4,23 @@ Show the sweep of a watch train, slow down to study the tourbillon and pull back
 
 [MacCad](../README.md) · [Motion](assembly-motion.md) · [Photo Studio](inspection-and-exchange.md) · [MCP](mcp.md)
 
+## Film Tempesta
+
+[Watch the 40-second film](assets/tempesta-film.mp4) · [Download the 12-second practice timeline](../Examples/videos/366-cinema.json) · [Explore Tempesta](tempesta.md)
+
+Try one continuous camera move on the superbike. The shot starts in **Nightfall**, closes in on the fork, pulls back as the panels separate and returns to the opening view. The six keys use the saved cameras and exploded layout in example **366**.
+
+1. Save `366-cinema.json` from the link above. In MacCad 0.50, open **Help → Example Gallery → 366 Tempesta**. Keep the complete **Track** configuration.
+2. Choose **File → Cinema Timeline**, then **Timeline → Open JSON**. Select the downloaded file. Scrub from **2 to 4 seconds**. The camera holds on **Caliper** while **Drive cycle** advances from 0 to 0.25, compressing the fork by 48 mm.
+3. Select **key 5**, the **Bodywork** view at **9 seconds**. Change **Explode** from **80%** to **45%**. The fairing stays closer to the chassis and the tank rises less. The saved view in the model keeps its original spacing.
+4. Choose **Save Frame** to compare the result with the images below. Use **Timeline → Save JSON** to keep the edit, then **Export Movie** for the 12-second MP4.
+
+| Original · 80% | Edited · 45% |
+| --- | --- |
+| ![Tank raised clear of the shock and fairings pulled away](screenshots/tempesta-explode-80.webp) | ![Same camera with the tank and fairings closer to the frame](screenshots/tempesta-explode-45.webp) |
+
+To [replay through MCP](#replay-through-mcp), use `proofFrame: 215` for the frame nearest key 5 at 24 fps. Set `timeline.keys[4].explodedPercent` to `45` and request a second PNG at a new path.
+
 ## Direct the Argento camera
 
 ![Argento in the native Cinema Timeline editor with camera keys, drive, build and section tracks](screenshots/cinema-timeline.png)

@@ -2,6 +2,8 @@
 
 [MacCad README](../README.md) · [Joint setup](solid-modeling.md#connect-bodies-and-check-motion) · [Travel checks](solid-modeling.md#interpret-a-travel-check) · [MCP](mcp.md#check-assembly-travel)
 
+To measure a moving assembly, [check the fork and rear shock on Tempesta](tempesta.md#bank-into-a-turn). **Stroke** plots the distance between two mounts over one drive revolution and lets you jump to a sampled limit violation.
+
 For a geared drive, a synchronized chuck and a live stepped cut, [operate Torricelli](toolroom.md). For parallel shafts and folding arms, try [Rotor Clearance on Falco](#rotor-clearance).
 
 To create motion from a path, start with [Motion Designer](motion-designer.md). For timed lifts, [design a cam](cam-designer.md) or [stage a motion sequence in Fantasia](fantasia.md).

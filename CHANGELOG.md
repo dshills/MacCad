@@ -4,17 +4,27 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
-## Unreleased · 0.49.0
+## [0.50.0](https://github.com/dshills/MacCad/releases/tag/v0.50.0) · 2026-12-25
+
+This release includes the Tempesta work developed for 0.49 and the Officina workshop.
 
 ### Added
 
+- [Physics Playground](docs/playground.md) with interactive release, gravity, springs, damping, linked rotors, travel checks and energy traces.
+- [My Workshop](docs/workshop.md) saves local printer, tool, stock and hardware profiles. Project briefs check edits against available supplies, size, mass and budget limits.
+- [Build Books](docs/build-books.md) turn assembly groups into illustrated steps with templates, shopping and cut lists, and a manufacturing ZIP with STEP geometry.
+- [Design comparisons](docs/officina.md#compare-five-wheels) show the original and up to five alternatives with matched views, cost, print time, mass and optional structural estimates. Combine passing dimensions and finishes in a preview.
+- [MCP workflows](docs/officina.md#run-it-through-mcp) for repeatable motion tests, workshop and project checks, design comparisons and book exports.
+- [Officina and the desktop flywheel](docs/officina.md) with two editable models, print plates, practice STEP parts and illustrated assembly books.
 - [Curvature fairing](docs/professional-surfaces.md#fair-the-crown-of-tempesta) with protected boundaries, directional passes, a displacement limit and a before-and-after report.
 - [Hose and cable cut plans](docs/sketching.md#plan-a-hose-or-cable-cut) with fitting lengths, bend checks, stock, slack, rounding and CSV output.
 - [Stroke measurement](docs/tempesta.md#bank-into-a-turn) with sampled extrema and optional travel limits. All three tools support [MCP](docs/mcp.md#measure-tempesta-through-mcp).
-- [Tempesta](docs/tempesta.md) and [three bench projects](docs/tempesta-workshop.md) with six print plates, a machining sample in STEP and five drawing PDFs.
+- [Tempesta](docs/tempesta.md) with a [40-second film](docs/assets/tempesta-film.mp4) and an [editable Cinema Timeline](docs/cinema.md#film-tempesta).
+- [Three bench projects](docs/tempesta-workshop.md) with six print plates, a machining sample in STEP and five drawing PDFs.
 
 ### Fixed
 
+- When a structural grid misses a thin connection, the comparison keeps the other measurements visible and blocks preview of the unresolved choice. Grid resolution is adjustable in both the app and MCP.
 - Large single-configuration previews have their own mesh budget. Switching Tempesta back to its full bodywork now fits without raising the combined limit for comparing multiple variants.
 
 ## [0.48.0](https://github.com/dshills/MacCad/releases/tag/v0.48.0) · 2026-12-25

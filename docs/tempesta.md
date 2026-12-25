@@ -1,10 +1,25 @@
 # Tempesta · Electric superbike
 
-[Open the model](../Examples/366%20Tempesta.maccad) · [Build a desk project](tempesta-workshop.md) · [Run through MCP](mcp.md#measure-tempesta-through-mcp)
+[Watch the film with sound](assets/tempesta-film.mp4) · [Open the model](../Examples/366%20Tempesta.maccad) · [Build a desk project](tempesta-workshop.md) · [Run through MCP](mcp.md#measure-tempesta-through-mcp)
 
-![Tempesta in Track trim with the gold fork, fairing and drilled front discs](../Examples/screenshots/366-tempesta.png)
+[![Tempesta in Track trim with the gold fork, fairing and drilled front discs](../Examples/screenshots/366-tempesta.png)](assets/tempesta-film.mp4)
 
-In **Help → Example Gallery**, search for **Tempesta** and open **366**. The full motorcycle has a 1,440 mm wheelbase and 1,363 active bodies. Start with **Tempesta** in Saved Views. Switch to **Profile** to follow the sweep of the fairing from the front duct to the carbon keel. The number 49, lettering and tire markings are editable geometry.
+## Follow the film
+
+The [40-second film](assets/tempesta-film.mp4) shows the bike in motion. Use **Help → Example Gallery** in MacCad 0.50 and open **366 Tempesta** to try each shot.
+
+| Time | On screen | Try it in MacCad |
+| --- | --- | --- |
+| 0:06 | The fork compresses 48 mm. | Recall **Caliper**. Set [Drive to 90°](#bank-into-a-turn). |
+| 0:10 | The rear shock shortens by 14.2 mm. | Measure the two shock mounts and choose **Shortest** to see the 145° pose. |
+| 0:16 | The fairings separate, then the camera rises over the chassis. | Close motion and recall **Bodywork**. [Change the spacing in Cinema Timeline](cinema.md#film-tempesta). |
+| 0:30 | A narrow highlight travels along the red bodywork. | Recall **Nightfall** in Saved Views and compare it with **Paddock**. |
+
+The film uses a separate layout with wider spacing and independent brake discs. The editable example keeps its compact **Bodywork** layout. The film’s travel readouts, titles and soundtrack were added in editing.
+
+## Explore the model
+
+Open **366** in **Track** trim. The full motorcycle has a 1,440 mm wheelbase and 1,363 active bodies. Start with **Tempesta** in Saved Views. Switch to **Profile** to follow the sweep of the fairing from the front duct to the carbon keel. The number 49, lettering and tire markings are editable geometry.
 
 [![Side profile of the red and ivory Tempesta with bronze split-spoke wheels](../Examples/screenshots/366-profile.webp)](../Examples/screenshots/366-profile.webp)
 

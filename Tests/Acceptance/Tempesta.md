@@ -1,6 +1,6 @@
-# Tempesta · 0.49.0 acceptance
+# Tempesta · 0.50.0 acceptance
 
-[Proposal](../../specs/proposals/v0.49.0-tempesta.md) · [Motorcycle](../../docs/tempesta.md) · [Workshop](../../docs/tempesta-workshop.md) · [MCP](../../docs/mcp.md#measure-tempesta-through-mcp)
+[Proposal](../../specs/history/v0.49.0-tempesta.md) · [Motorcycle](../../docs/tempesta.md) · [Workshop](../../docs/tempesta-workshop.md) · [MCP](../../docs/mcp.md#measure-tempesta-through-mcp)
 
 Run the hosted suite with `Scripts/test-maccad.sh`. Use the resulting Debug app in the shared DerivedData folder for these headless probes. The scripts edit disposable documents.
 

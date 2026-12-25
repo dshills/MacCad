@@ -1,6 +1,6 @@
 # Officina · 0.50.0 acceptance
 
-[Proposal](../../specs/proposals/v0.50.0-officina.md) · [Workshop walkthrough](../../docs/officina.md) · [Build Books](../../docs/build-books.md)
+[Proposal](../../specs/history/v0.50.0-officina.md) · [Workshop walkthrough](../../docs/officina.md) · [Build Books](../../docs/build-books.md)
 
 Run `Scripts/test-maccad.sh` with the shared Debug build, then run these checks from the repository root. The MCP checks use disposable copies.
 
