@@ -426,10 +426,23 @@ public final class PartHistory {
             guard !restricted.contains(target.bodyId) else {
                 throw SketchError.invalid("A selected body is driven by or supports an assembly placement. Edit its placement relationship.")
             }
-            let component = before.package.manifest.componentPlacement(forBody: target.bodyId).rigidPose
+            let component = before.componentPlacement(for: target)
             let local = Self.componentLocalPose(pose, component: component)
-            let move = Feature(.transform(component.isIdentity ? transform : local.editableTransform),
-                               inputs: [.target(target)], name: "Move Body with Group")
+            var editable = transform
+            if !component.isIdentity {
+                editable = local.editableTransform
+                // Preserve the shared pivot for later angle edits. Very distant
+                // pivots may only be representable as a combined local offset.
+                let point = component.inverse.point(pivot)
+                let delta = component.inverse.rotation.act(transform.translation)
+                if (transform.pivot != nil || rotation.imag != .zero),
+                   (0..<3).allSatisfy({ RigidTransform.pivotRange.contains(point[$0]) && RigidTransform.pivotRange.contains(delta[$0]) }) {
+                    editable.pivot = .custom(point)
+                    editable.translation = delta
+                }
+            }
+            let move = Feature(.transform(editable), inputs: [.target(target)], name: "Move Body with Group",
+                               componentID: before.feature(id: target.featureId)?.componentID)
             let result = BodyVersion(target.bodyId, move.id)
             package.manifest.features.append(move)
             expected[target.bodyId] = result

@@ -3604,33 +3604,34 @@ final class SceneDocument: ObservableObject {
     func requestNativeInsertionPicker() { if canInsertReusablePart { pendingNativeInsertionPicker = true } }
     func takeNativeInsertionPickerRequest() -> Bool { takePending(&pendingNativeInsertionPicker, when: canInsertReusablePart) }
 
-    private var bodyGroupMoveVisibleIDs: Set<CADID> {
-        let visible = visibleBodyIDs.subtracting(temporarilyHiddenBodyIDs)
-        guard showsBodyIsolation || !hiddenComponentIDs.isEmpty else { return visible }
-        return visible.filter { isBodyComponentVisible($0) && isWithinBodyIsolation($0) }
-    }
     var canBeginBodyGroupMove: Bool {
         guard canInsertReusablePart, workspace == .solid, !showsStudio, workflowRecording == nil else { return false }
-        let available = bodyGroupMoveVisibleIDs.subtracting(part.bodyGroupMoveRestrictedIDs)
-        return part.active.keys.lazy.filter { available.contains($0) }.prefix(2).count == 2
+        let restricted = part.bodyGroupMoveRestrictedIDs
+        var found = false
+        for id in part.active.keys where bodyGroupMoveIssue(for: id, restricted: restricted) == nil {
+            if found { return true }
+            found = true
+        }
+        return false
     }
-    var suggestedBodyGroupMoveBodies: [CADID] {
-        let available = Set(focusedBodies.map(\.id) + picks.map(\.version.bodyId))
-            .intersection(bodyGroupMoveVisibleIDs).subtracting(part.bodyGroupMoveRestrictedIDs)
-        return manifest.bodies.map(\.id).filter { available.contains($0) && part.active[$0] != nil }
-    }
-    func bodyGroupMoveIssue(for body: CADID) -> String? {
+
+    // Visibility can change without a model revision. Test only the requested
+    // body, and share one set of placement endpoints per picker or submission.
+    func bodyGroupMoveIssue(for body: CADID, restricted: Set<CADID>) -> String? {
         guard part.active[body] != nil else { return "This body is unavailable." }
-        guard bodyGroupMoveVisibleIDs.contains(body) else { return "Show this body in Solid view to include it." }
-        return part.bodyGroupMoveRestrictedIDs.contains(body) ? "This body participates in an assembly placement." : nil
+        guard visibleBodyIDs.contains(body), isCanvasBodyVisible(body), isWithinBodyIsolation(body) else {
+            return "Show this body in Solid view to include it."
+        }
+        return restricted.contains(body) ? "This body participates in an assembly placement." : nil
     }
     func requestBodyGroupMove() { if canBeginBodyGroupMove { pendingBodyGroupMove = true } }
     func takeBodyGroupMoveRequest() -> Bool { takePending(&pendingBodyGroupMove, when: canBeginBodyGroupMove) }
 
     @discardableResult
     func previewBodyGroupMove(_ targets: [BodyVersion], transform: RigidTransform, revision: UInt64) -> Task<Void, Never>? {
+        let restricted = part.bodyGroupMoveRestrictedIDs
         guard canBeginBodyGroupMove, !commandSearch, revision == manifest.revision,
-              targets.allSatisfy({ bodyGroupMoveIssue(for: $0.bodyId) == nil }) else {
+              targets.allSatisfy({ part.active[$0.bodyId] == $0 && bodyGroupMoveIssue(for: $0.bodyId, restricted: restricted) == nil }) else {
             report(SketchError.invalid("The document or available bodies changed. Choose the bodies again.")); return nil
         }
         finishMeasurement()

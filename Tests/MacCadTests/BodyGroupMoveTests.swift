@@ -23,7 +23,16 @@ final class BodyGroupMoveTests: XCTestCase {
 
         XCTAssertTrue(document.canBeginBodyGroupMove)
         document.selectBody(second.id)
-        XCTAssertEqual(document.suggestedBodyGroupMoveBodies, [second.id])
+        XCTAssertEqual(BodyGroupMovePanel.Request(document: document).suggested, [second.id])
+        // MOD-64. Isolation changes selection eligibility without advancing the revision.
+        document.isolateBodies([first.id, second.id])
+        let request = BodyGroupMovePanel.Request(document: document)
+        XCTAssertEqual(request.choices.filter { $0.issue == nil }.map(\.version), targets)
+        XCTAssertNil(document.previewBodyGroupMove([first.version, third.version], transform: move, revision: base.revision))
+        XCTAssertNil(document.previewBodyGroupMove([first.version, BodyVersion(second.id, CADID())],
+                                                   transform: move, revision: base.revision))
+        XCTAssertFalse(document.isPreparingBodyGroupMove)
+        document.exitBodyIsolation()
         document.commandSearch = true
         XCTAssertEqual(CommandSearch.Command.search("Move Bodies", in: document).defaultCommand, .moveBodies)
         CommandSearch.Command.moveBodies.run(in: document)

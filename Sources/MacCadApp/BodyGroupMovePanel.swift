@@ -18,11 +18,13 @@ struct BodyGroupMovePanel: View {
         let unit: LengthUnit
 
         @MainActor init(document: SceneDocument) {
+            let restricted = document.part.bodyGroupMoveRestrictedIDs, names = document.bodyDisplayNames
             choices = document.part.bodies.map { body in
-                Choice(version: body.version, name: document.bodyDisplayNames.label(for: body.id, includingVisibility: true),
-                       issue: document.bodyGroupMoveIssue(for: body.id))
+                Choice(version: body.version, name: names.label(for: body.id, includingVisibility: true),
+                       issue: document.bodyGroupMoveIssue(for: body.id, restricted: restricted))
             }
-            suggested = Set(document.suggestedBodyGroupMoveBodies)
+            let selected = Set(document.focusedBodies.map(\.id) + document.picks.map(\.version.bodyId))
+            suggested = selected.intersection(choices.lazy.filter { $0.issue == nil }.map(\.id))
             revision = document.part.package.manifest.revision
             unit = document.unit
         }
@@ -51,7 +53,7 @@ struct BodyGroupMovePanel: View {
     init(request: Request, finish: @escaping (Submission?) -> Void) {
         self.request = request
         self.finish = finish
-        _selected = State(initialValue: request.suggested.intersection(request.choices.filter { $0.issue == nil }.map(\.id)))
+        _selected = State(initialValue: request.suggested)
     }
 
     var body: some View {

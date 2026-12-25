@@ -8,6 +8,39 @@ import XCTest
 @testable import MacCad
 
 final class NativeComponentTests: XCTestCase {
+    // MOD-64. A shared world pivot must survive an owner's rotated coordinate system.
+    @MainActor func testGroupMoveAcrossRootAndRotatedComponent() async throws {
+        let fixture = try await componentPlacementFixture(), history = fixture.history
+        let placement = ComponentPlacement(translation: .init(40, 10, 3), rotation: .init(0, 0, .pi / 2))
+        try history.commit(await history.prepareComponentPlacement(fixture.component, placement: placement))
+        let before = history.current
+        let targets = [fixture.bracket.version, fixture.neighbor.version]
+        let move = RigidTransform(rotation: .init(0, 0, .pi / 2), translation: .init(7, -3, 2),
+                                  pivot: .custom(.init(10, 20, 0)))
+        let candidate = try await history.prepareBodyGroupMove(targets, transform: move)
+        XCTAssertEqual(history.current.active, before.active)
+        func verify(_ part: PartEvaluation) throws {
+            XCTAssertEqual(part.package.manifest.features.suffix(2).map(\.componentID), [fixture.component, nil])
+            guard case .transform(let local)? = part.package.manifest.features.suffix(2).first?.parameters,
+                  case .custom(let pivot)? = local.pivot else { return XCTFail("The editable pivot was lost") }
+            XCTAssertLessThan(simd_distance(pivot, .init(10, 30, -3)), 1e-9)
+            XCTAssertLessThan(simd_distance(local.translation, .init(-3, -7, 2)), 1e-9)
+            func moved(_ body: EvaluatedBody) throws -> EvaluatedBody {
+                let version = try XCTUnwrap(part.active[body.id])
+                return try XCTUnwrap(part.assembledBody(version))
+            }
+            check(try moved(fixture.bracket), volume: 800, minimum: .init(4, 35, 5), maximum: .init(24, 45, 9))
+            check(try moved(fixture.neighbor), volume: 576, minimum: .init(13, 50, 2), maximum: .init(21, 62, 8))
+        }
+        try verify(candidate.result)
+        try history.commit(candidate)
+        history.undo()
+        XCTAssertEqual(history.current.active, before.active)
+        history.redo()
+        try verify(history.current)
+        try verify(await roundTrip(history))
+    }
+
     @MainActor func testNestedPlanKeepsBranchLocalAndBrowserMatchesUndo() async throws {
         let fixture = try await componentPlacementFixture()
         let doc = try await openDocument(copyOf: fixture.history.current.package)
