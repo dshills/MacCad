@@ -75,7 +75,7 @@ enum ScanModeling {
 
     // Small linear least-squares problems on centred, scaled data. Refuse an
     // underdetermined model instead of regularising an unsupported dimension.
-    private struct Fit {
+    struct Fit {
         var gram: [[Double]]
         let size: Int
         init(_ n: Int) { size = n; gram = .init(repeating:.init(repeating:0,count:n+1), count:n) }
@@ -124,7 +124,7 @@ enum ScanModeling {
 
     /// Plane normal is the least-variance direction. For a cylinder or cone,
     /// the smallest eigenvector of the centred *normals* is its axis.
-    private static func leastAxis(_ vectors: [Point]) -> Point {
+    static func leastAxis(_ vectors: [Point]) -> Point {
         let mean = vectors.reduce(.zero,+) / Double(vectors.count)
         var a = simd_double3x3(diagonal:.zero)
         for v in vectors {
@@ -201,11 +201,11 @@ enum ScanModeling {
             triangles = mesh.triangles
             vertices = mesh.points
         }
-        let fits = try primitives(mesh, triangles:triangles, vertices:vertices)
+        let fits = try primitives(mesh.points, triangles:triangles, vertices:vertices)
         return Recognition(fits:fits, facets:triangles.count, vertices:vertices.count)
     }
 
-    private static func primitives(_ mesh: MeshReference, triangles: [SIMD3<Int>], vertices: [Point]) throws -> [Primitive] {
+    static func primitives(_ points: [Point], triangles: [SIMD3<Int>], vertices: [Point]) throws -> [Primitive] {
         let low = vertices.reduce(vertices[0],simd_min)
         let high = vertices.reduce(vertices[0],simd_max)
         let span = simd_length(high-low)
@@ -227,10 +227,11 @@ enum ScanModeling {
                                          deviation:Deviation(pts.map { (simd_distance($0,center)-r)*span })))
             }
         }
+        guard !triangles.isEmpty else { return results }
         var normals: [Point] = []
         for i in stride(from:0,to:triangles.count,by:max(1,(triangles.count+4095)/4096)) {
-            let t = triangles[i], a = mesh.points[t.x]
-            normals.append(simd_normalize(simd_cross(mesh.points[t.y]-a,mesh.points[t.z]-a)))
+            let t = triangles[i], a = points[t.x]
+            normals.append(simd_normalize(simd_cross(points[t.y]-a,points[t.z]-a)))
         }
         var axes = Axis.allCases.map(\.normal)
         axes.append(leastAxis(normals))
@@ -252,8 +253,8 @@ enum ScanModeling {
             let v = simd_cross(axis,u)
             var sides = Set<Int>()
             for t in triangles {
-                let a = mesh.points[t.x]
-                let normal = simd_normalize(simd_cross(mesh.points[t.y]-a,mesh.points[t.z]-a))
+                let a = points[t.x]
+                let normal = simd_normalize(simd_cross(points[t.y]-a,points[t.z]-a))
                 if abs(simd_dot(normal,axis)) < 0.99999 {
                     sides.insert(t.x); sides.insert(t.y); sides.insert(t.z)
                 }
@@ -261,7 +262,7 @@ enum ScanModeling {
             guard sides.count >= 8 else { continue }
             let ids = sides.sorted()
             let section: [Point] = stride(from:0,to:ids.count,by:max(1,(ids.count+8191)/8192)).map {
-                let p = (mesh.points[ids[$0]]-mean)/span
+                let p = (points[ids[$0]]-mean)/span
                 return Point(simd_dot(p,u),simd_dot(p,v),simd_dot(p,axis))
             }
             guard let lo = section.map(\.z).min(), let hi = section.map(\.z).max(), hi-lo > 1e-5 else { continue }
