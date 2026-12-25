@@ -6,6 +6,8 @@
 
 Brezza starts as a single open skin. MacCad fits a curved panel to the scan and follows four sections with swept metal trim. The result has five editable solids. Open example **281** on a copy and edit the **Surface** in History. Increase **Depth** from **3 to 5 mm**. The upper surface stays put, so the extra 2 mm appears on the back. The trim follows independent 3D sketches.
 
+For a saved scan, a multi-view registration or a fitted receiver, see [Scan Studio](scan-studio.md). Use the STL workflow below for section curves and the original single-surface comparison.
+
 ## Rebuild the shell
 
 1. Download the [sample STL](assets/brezza.stl) or use the file under `docs/assets` in a checkout. It is a synthetic scan of a fairing in millimeters.

@@ -9773,6 +9773,41 @@
         "fit case",
         "mating plate"
       ]
+    },
+    {
+      "id": 361,
+      "title": "Forma Fit Study",
+      "difficulty": "Intermediate",
+      "fileName": "361 Forma Fit Study.maccad",
+      "tags": [
+        "Scan Studio",
+        "Reverse engineering",
+        "Fit",
+        "3D printing"
+      ],
+      "exercise": "Open Scan Studio and check Dock shoe in Fit. Switch to Receiver to locate the clearance and the contact with the floor.",
+      "bodyCount": 2,
+      "featureCount": 5,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/361-fit.png",
+      "thumbnail": "thumbnails/361.jpg",
+      "anchor": "361-forma-fit-study",
+      "guide": "collections/products.md#361-forma-fit-study",
+      "media": [
+        "screenshots/361-fit.png",
+        "references/360-shoe.obj",
+        "references/360-grip.xyz",
+        "references/360-grip-second.ply"
+      ],
+      "keywords": [
+        "contact patches",
+        "reconstruction",
+        "fit coupon",
+        "point cloud",
+        "receiver",
+        "scan alignment"
+      ]
     }
   ]
 }

@@ -16,13 +16,19 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">358 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">360 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0470">What’s new in 0.47.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
+
+## From the camera to the workshop
+
+[![Forma camera rig with a walnut grip, articulated monitor and quick-release shoe](Examples/screenshots/360-forma.webp)](Examples/collections/products.md#360-forma-camera-rig)
+
+**In development for 0.48** · Tilt the monitor, raise the handle and pack [Forma](Examples/collections/products.md#360-forma-camera-rig) into its fitted travel case. In [Scan Studio](docs/scan-studio.md), turn a scan of its mounting shoe into an editable part. Check the gap in the [matching receiver](Examples/collections/products.md#361-forma-fit-study) and print a thin test ring before making the whole thing.
 
 ## From a photograph to a fitted part
 

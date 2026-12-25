@@ -70,6 +70,28 @@ def shoe(doc, folder, examples):
     assert "scan" not in doc.call(STUDIO,action="status")
 
 
+def study(client,folder):
+    for number in (360,361):
+        decode_png(client.call_with_content("examples",action="read",example=number,image=True),strict=True)
+    with DocSession.open_copy(client,EXAMPLES/"361 Forma Fit Study.maccad",folder) as doc:
+        status = doc.call(STUDIO,action="status")
+        bodies = {b["name"]:b["id"] for b in status["bodies"]}
+        assert status["links"][0]["parameter"] == "shoe_depth"
+        for name in ("Dock shoe","Receiver"):
+            fit = doc.edit(STUDIO,action="fit",bodyID=bodies[name])["fit"]
+            assert fit["signed"] and fit["intrusionCount"] == 0
+            print(name,fit["contactCount"],"contacts,",fit["uncertainCount"],"uncertain")
+            if name == "Dock shoe":
+                assert fit["contactCount"] == 264
+            else:
+                assert 0 < fit["contactCount"] < 264
+        change(doc,"link",axis="z",parameter="shoe_depth",offsetMM=2)
+        body = next(b for b in doc.model()["document"]["bodies"] if b["id"] == bodies["Dock shoe"])
+        near(body["maximumMM"][2]-body["minimumMM"][2],8)
+        doc.undo()
+        doc.save()
+
+
 def grip(doc):
     change(doc,"load", path=str(REF/"360-grip.xyz"))
     change(doc,"link",parameter="span",axis="x")
@@ -120,7 +142,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with temp_client(args.app,name="Forma",isolate_home=True) as (client,folder):
         assert "maccad_scan_studio" in client.tool_names()
-        decode_png(client.call_with_content("examples",action="read",example=360,image=True),strict=True)
+        study(client,folder)
         with DocSession.new(client) as doc:
             shoe(doc,folder,args.examples.resolve() if args.examples else None)
         with DocSession.new(client) as doc:

@@ -6902,3 +6902,29 @@ Read `maccad_list_configurations`. On Galvani, use `maccad_edit_configuration` w
 A row's `options` replace its local choices. Each contains `target`, `kind` and a string `value`. For a component or feature, `if:` followed by a Number parameter ID reads its 0/1 value. Use `jointPosition` with a joint ID and degrees or mm, `patternCount` with a pattern feature ID and an integer, or `substitute` with an original component ID and a replacement component ID as the value. See the [design table exercise](solid-modeling.md#derive-a-family-of-assemblies).
 
 Check the plan and apply it. Pass up to eight IDs to `maccad_compare_configurations` and review each diagnostic. Use `maccad_export_configuration_drawings` with the ordered `configurationIDs` and an absolute ZIP path. The manifest links each rebuilt variant to its drawings and bill of materials. The active configuration stays put.
+
+### Scan Studio
+
+Use `maccad_scan_studio` in the complete or `spatial` toolset. Start with `action: "status"` and the current document ID. The result lists the embedded scan, visible bodies, reading IDs, saved links and trial history. For every other action send the current `revision`. Edits preview by default. Send `preview: false` to commit and read the returned revision before the next operation.
+
+In a new document, use the [Forma shoe](../Examples/references/360-shoe.obj) to create a test ring. These are tool arguments. Replace the path, document ID and revisions with the actual values. The first call replaces the current scan.
+
+```json
+{"document":"<id>","revision":0,"action":"load","path":"/absolute/360-shoe.obj","scale":1,"preview":false}
+{"document":"<id>","revision":1,"action":"recognize","axis":"z","toleranceMM":0.2}
+{"document":"<id>","revision":1,"action":"coupon","candidate":1,"depthMM":6,"couponFraction":0.25,"clearanceMM":0.25,"wallMM":2,"includeImage":true}
+```
+
+Confirm the first candidate is the 60 × 38 mm plate with four holes. Repeat the coupon call with `preview: false`. Pass its returned body ID to `maccad_export_model` as the only member of `bodies`, with `format: "stl"`, an absolute output path and the current revision. Select only the coupon so the original model is excluded.
+
+| Goal | Actions and arguments |
+| --- | --- |
+| Inspect or clean | `load` from STL, OBJ, PLY or XYZ. `clean` applies `scale`, `noiseRadiusMM` and `minNeighbors` before `voxelMM`. `remove` drops the scan. |
+| Combine observations | Load [the grip](../Examples/references/360-grip.xyz). Use `merge` with the [second file](../Examples/references/360-grip-second.ply), `sourceMM: [[10,5,14],[30,5,13],[10,25,9]]` and `fixedMM: [[0,0,12],[20,0,11],[0,20,7]]`. Inspect `alignmentRMSMM` before applying. |
+| Recover native geometry | `recognize` accepts optional `regionMinMM` and `regionMaxMM`. Select a candidate with `canCreate` and repeat all fit settings with `reconstruct`, the one-based `candidate` and `depthMM`. |
+| Fit new geometry | Use `sleeve` or `pocket` on a plate or cylinder. Add `floorMM` for a pocket. Use `cover` for an axial offset from a bicubic surface. Pass `wallMM` and per-side `clearanceMM`. |
+| Link dimensions | `link` creates or replaces a length `parameter` from a scan `axis` or a photo `measurementID` plus `offsetMM`. Use that name in a feature formula. Preview `refresh` to examine `changesMM`, `featureNames` and rebuilt `bodyIDs`. Include a parameter name to refresh one link. `unlink` by name or `parameterID` retains its current value. |
+| Check fit | `fit` uses a visible `bodyID`, `toleranceMM`, `uncertaintyMM`, `insertionMM` (initial offset) and `steps` (1–128). Request `includeSamples` for coordinates and distances or `includeImage` for the native plot. Limit work with `sampleLimit` (default 10,000, maximum 40,000 and 500,000 sample-station pairs). Inspect `signed`, `patches`, `path` and `worstMM`. |
+| Correct a prototype | `record` takes positive `targetMM` and `measuredMM` for one gap. Set `useCorrection: true` on a new design or coupon to add the last target minus the reading to the clearance. `resetTrials` clears this study’s measurements. |
+
+Read the [measurement limits](scan-studio.md#interpret-the-fit) before treating a sampled result as evidence of fit. Run `python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-scan-studio.py` against a local Debug build to exercise all six stages in disposable documents.

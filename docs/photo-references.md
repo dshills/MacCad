@@ -49,7 +49,7 @@ Click a cyan edge or use its checkbox. Check the size and fitting error. Fit tol
 
 **Check** evaluates the proposed features without saving them. **Create** adds the sketch and any extrusion or cut as one undo step. Depth sets the plate or ring thickness, or the cavity depth above the floor. Offsets are per side. For a simple test, select only Galileo’s aperture, choose **Ring**, set clearance to **0.25 mm**, wall to **2 mm** and depth to **3 mm**. Check, create, then close the panel and isolate the new body. The nominal 56 × 44 mm opening grows to about 56.5 × 44.5 mm. Undo after inspecting it.
 
-A traced sketch is an editable snapshot. Changing photo calibration recalculates photo readings. Existing CAD features retain their dimensions until you edit or retrace them.
+A traced sketch is an editable snapshot. Changing photo calibration recalculates photo readings. Existing CAD features retain their dimensions until you edit or retrace them. To drive sketches or features with a calibrated length, [link the reading to a parameter in Scan Studio](scan-studio.md#keep-measurements-connected) and preview the updates after recalibrating.
 
 ## Register orthogonal views
 

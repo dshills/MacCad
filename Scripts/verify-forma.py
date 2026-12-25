@@ -80,6 +80,12 @@ def verify(args):
     with temp_client(args.app, name='Forma',isolate_home=True,timeout=300) as (client,tmp):
         with DocSession.open_copy(client,args.model,tmp) as doc:
             assert not doc.opened['rebuildIssues'], doc.opened['rebuildIssues'][:3]
+            doc.edit("scan_studio",action="load",path=str(EXAMPLES/"references/360-shoe.obj"),preview=False)
+            fit = doc.edit("scan_studio",action="fit",bodyID=ids["Dock shoe"])["fit"]
+            assert fit["contactCount"] == fit["count"] == 264 and fit["intrusionCount"] == 0, fit
+            print("Measured shoe against the assembly",fit["count"],"contacts, RMS",fit["rmsMM"],"mm")
+            doc.undo()
+            assert "scan" not in doc.call("scan_studio",action="status")
             print(len(kit),'accessories and',len(case),'case parts')
             overlaps(doc,kit,'Ready')
             for name in ('Forma','Dock','Walnut','Service'):

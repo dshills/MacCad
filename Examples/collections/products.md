@@ -15,6 +15,7 @@ Explore cameras, lighting, electronics and an espresso machine.
 | [222 Errai Control Housing](#222-errai-control-housing) | [239 Pyxis Motion Enclosure](#239-pyxis-motion-enclosure) | [240 Mintaka Travel Case](#240-mintaka-travel-case) |
 | [258 Bellini Espresso Machine](#258-bellini-espresso-machine) | [284 Sonora Monitor Baffle](#284-sonora-monitor-baffle) | [286 Galileo Reflector](#286-galileo-reflector) |
 | [296 Argento Rangefinder](#296-argento-rangefinder) | [359 Galileo Ground Glass](#359-galileo-ground-glass) | [360 Forma Camera Rig](#360-forma-camera-rig) |
+| [361 Forma Fit Study](#361-forma-fit-study) | | |
 
 ### 30 Eclipse Aperture Stack
 
@@ -438,3 +439,13 @@ Forma builds a removable cage around [Argento](#296-argento-rangefinder). The or
 [Dock](../screenshots/360-dock.webp) · [Walnut grip](../screenshots/360-walnut.webp) · [Service](../screenshots/360-service.webp) · [In transit](../screenshots/360-in-transit.webp)
 
 The checks cover accessory fit against the camera, the default case fit and two sampled motion positions. They exclude decorative intersections internal to the original camera. The scan and case are design studies. Check real mounting dimensions and latch retention before fabricating.
+
+### 361 Forma Fit Study
+
+[![Brass shoe in its blue receiver](../thumbnails/361.jpg)](../screenshots/361-fit.png)
+
+**Intermediate** · [Model package](../361%20Forma%20Fit%20Study.maccad) · [Scan Studio](../../docs/scan-studio.md)
+
+The brass insert and blue receiver come from the same [synthetic scan](../references/360-shoe.obj) of Forma’s shoe. The reference is embedded. Open **File → Scan Studio… → Fit**. Check **Dock shoe** and then **Receiver**. The insert follows the measured points. The receiver touches the underside and leaves clearance around the walls. Select **Links** to see how the measured Z span drives the insert.
+
+For a separate curved cover exercise use the [first grip scan](../references/360-grip.xyz) and [second scan](../references/360-grip-second.ply) in a new document. [Align the observations](../../docs/scan-studio.md#align-two-scans) and make a small coupon before committing to the full cover.

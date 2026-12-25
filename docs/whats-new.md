@@ -2,6 +2,16 @@
 
 [MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.47.0](#maccad-0470) · [0.46.0](#maccad-0460) · [0.45.0](#maccad-0450) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## MacCad 0.48.0 · In development
+
+**Scan Studio and Forma** · Build 51
+
+[![Forma packed with the camera and display](../Examples/screenshots/360-in-transit.webp)](../Examples/collections/products.md#360-forma-camera-rig)
+
+1. Open **360 Forma Camera Rig** from the Example Gallery. Recall **Dock** and change `shoe_thickness` from 6 to 8 mm. Reset it before checking against the [reference mesh](../Examples/references/360-shoe.obj).
+2. Open **361 Forma Fit Study**. In **File → Scan Studio…**, [compare the insert with the receiver](scan-studio.md#try-the-fit-in-two-minutes). Look for contact under the shoe and clearance along its sides.
+3. [Register two observations](scan-studio.md#align-two-scans), preview a fitted cover and try a small section first. The [MCP workflow](mcp.md#scan-studio) uses the same scans and geometry operations.
+
 ## MacCad 0.47.0
 
 **Photo References and Galileo Ground Glass** · Build 50 · December 2026
