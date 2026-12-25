@@ -53,9 +53,9 @@ func makeStagingDirectory(beside url: URL) throws -> URL {
     return staging
 }
 
-/// Moves a staged item to an absent destination and returns zero or an errno value. Volumes without
-/// RENAME_EXCL claim the name with an exclusive create, then rename over that empty placeholder.
+/// Moves a staged item to an absent destination and returns zero or an errno value.
 func installExclusively(_ source: UnsafePointer<CChar>, at target: UnsafePointer<CChar>,
+                        linkFile: (UnsafePointer<CChar>, UnsafePointer<CChar>) -> Int32 = Darwin.link,
                         flaggedRename: (UnsafePointer<CChar>, UnsafePointer<CChar>, UInt32) -> Int32 = {
                             renameatx_np(AT_FDCWD, $0, AT_FDCWD, $1, $2)
                         }) -> Int32 {
@@ -74,19 +74,13 @@ func installExclusively(_ source: UnsafePointer<CChar>, at target: UnsafePointer
         }
         return 0
     }
-    let placeholder = Darwin.open(target, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-    guard placeholder >= 0 else { return errno }
-    close(placeholder)
-    func isPlaceholder() -> Bool {
-        var claimed = stat()
-        return lstat(target, &claimed) == 0 && claimed.st_mode & S_IFMT == S_IFREG && claimed.st_size == 0
-    }
-    guard isPlaceholder() else { return EEXIST }
-    guard rename(source, target) == 0 else {
-        let code = errno
-        if isPlaceholder() { unlink(target) }
-        return code
-    }
+    // Publish the complete file in one no-replace operation. Checking an empty
+    // placeholder before rename still lets a competing writer lose its file.
+    // If neither primitive is supported, leave the destination untouched.
+    guard staged.st_mode & S_IFMT == S_IFREG else { return ENOTSUP }
+    guard linkFile(source, target) == 0 else { return errno }
+    // Publication succeeded. Staging directory cleanup retries a failed unlink.
+    _ = unlink(source)
     return 0
 }
 

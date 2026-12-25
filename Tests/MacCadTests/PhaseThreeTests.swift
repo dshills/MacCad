@@ -9186,6 +9186,18 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(install(file, at: output), EEXIST)
         XCTAssertEqual(try Data(contentsOf: output), bytes); XCTAssertTrue(files.fileExists(atPath: file.path))
 
+        let raced = folder.appendingPathComponent("Concurrent.stl")
+        let competitor = Data("other writer".utf8)
+        let status = installExclusively(file.path, at: raced.path, linkFile: { source, target in
+            // The competing writer wins at the last possible moment.
+            do { try competitor.write(to: raced, options: .withoutOverwriting) }
+            catch { XCTFail("Destination was already claimed: \(error)") }
+            return Darwin.link(source, target)
+        }, flaggedRename: { _, _, _ in errno = ENOTSUP; return -1 })
+        XCTAssertEqual(status, EEXIST)
+        XCTAssertEqual(try Data(contentsOf: raced), competitor)
+        XCTAssertEqual(try Data(contentsOf: file), Data("newer".utf8))
+
         let stage = folder.appendingPathComponent("package"), package = folder.appendingPathComponent("Part.maccad")
         for destination in [package, folder.appendingPathComponent("Other.maccad")] {
             try files.createDirectory(at: stage, withIntermediateDirectories: false)
