@@ -7,6 +7,60 @@ import XCTest
 final class SurfaceQuiltTests: XCTestCase {
     typealias P = SIMD3<Double>
 
+    // MOD-141. Measure the actual front skin independently of the solver grid.
+    func testCurvatureFairingBoundsRationalCrownAndPreservesSecondDerivatives() throws {
+        var poles = [P]()
+        for u in 0...6 {
+            for v in 0...6 { poles.append(P(Double(u)*12, Double(v)*9, 0)) }
+        }
+        poles[24].z = 7
+        var weights = Array(repeating: 1.0, count: poles.count)
+        weights[24] = 1.2
+        let crown = SurfaceDesign(cage: .init(degreeU: 3, degreeV: 3, columns: 7, poles: poles,
+            weights: weights, knotsU: [0,0,0,0,0.1,0.54,0.82,1,1,1,1]), depth: 0)
+        let trial = try crown.faired(.init(hold: .G2, maxDeviationMM: 0.8))
+        let report = trial.report
+        XCTAssertEqual(report.lockedPoles, 48)
+        XCTAssertEqual(report.movedPoles, 1)
+        XCTAssertLessThan(report.afterRMSPerMM, report.beforeRMSPerMM)
+        XCTAssertGreaterThan(report.sampledDeviationMM, 0)
+        XCTAssertLessThanOrEqual(report.maxPoleMoveMM, 0.8 + 1e-9)
+        for k in poles.indices where k != 24 { XCTAssertEqual(trial.design.cage?.poles[k],poles[k]) }
+        for i in 0...8 {
+            for j in 0...8 {
+                let u = Double(i)/8, v = Double(j)/8
+                let a = try crown.probe(atU:u,atV:v), b = try trial.design.probe(atU:u,atV:v)
+                XCTAssertLessThanOrEqual(simd_distance(a.positionMM,b.positionMM),0.8 + 1e-9)
+                if i == 0 || j == 0 || i == 8 || j == 8 {
+                    XCTAssertLessThan(simd_distance(a.normal,b.normal),1e-9)
+                    XCTAssertEqual(a.minimumCurvaturePerMM,b.minimumCurvaturePerMM,accuracy:1e-9)
+                    XCTAssertEqual(a.maximumCurvaturePerMM,b.maximumCurvaturePerMM,accuracy:1e-9)
+                }
+            }
+        }
+    }
+
+    func testFairingRespectsDrivenBandsAndDirectionalCurvature() throws {
+        // Extruded S curve. Straight V sections should not drive a change.
+        var poles = [P]()
+        for (i,z) in [0.0,3,-4,2,0].enumerated() {
+            for j in 0..<5 { poles.append(P(Double(i)*15,Double(j)*10,z)) }
+        }
+        var face = SurfaceDesign(cage:.init(degreeU:3, degreeV:3, columns:5, poles:poles),depth:0)
+        face.matches = [.init(featureID: CADID(),edge: .uStart,sourceEdge: .uEnd,continuity: .G2)]
+        XCTAssertEqual(try face.faired(.init(direction:.V)).design,face)
+        let trial = try face.faired(.init(direction:.U,iterations:1))
+        XCTAssertEqual(trial.report.acceptedSteps,1)
+        XCTAssertEqual(trial.report.lockedPoles,22)
+        XCTAssertEqual(Array(try XCTUnwrap(trial.design.cage).poles.prefix(15)), Array(poles.prefix(15)))
+        XCTAssertEqual(trial.design.matches,face.matches)
+        XCTAssertThrowsError(try face.faired(.init(hold:.G2)))
+        XCTAssertThrowsError(try face.faired(.init(iterations:33)))
+        XCTAssertThrowsError(try face.faired(.init(maxDeviationMM: .nan)))
+        face.trimU.x = 0.1
+        XCTAssertThrowsError(try face.faired(.init()))
+    }
+
     func testIndependentSheetsAndSewRequiresAClosedShell() async throws {
         let service=geometry
         var sheets=[Solid]()

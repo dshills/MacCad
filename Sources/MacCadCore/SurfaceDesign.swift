@@ -1319,3 +1319,228 @@ extension SurfaceDesign {
         return result
     }
 }
+
+// MARK: - Bounded normal-curvature fairing (MOD-141)
+
+extension SurfaceDesign {
+    public enum FairDirection: String, CaseIterable, Codable, Sendable { case both, U, V }
+
+    public struct Fairing: Codable, Equatable, Sendable {
+        public var hold: Continuity
+        public var direction: FairDirection
+        public var iterations: Int
+        public var maxDeviationMM: Double
+
+        public init(hold: Continuity = .G0, direction: FairDirection = .both,
+                    iterations: Int = 8, maxDeviationMM: Double = 0.5) {
+            self.hold = hold
+            self.direction = direction
+            self.iterations = iterations
+            self.maxDeviationMM = maxDeviationMM
+        }
+    }
+
+    public struct FairingReport: Encodable, Sendable {
+        public let beforeRMSPerMM, afterRMSPerMM: Double
+        public let sampledDeviationMM, maxPoleMoveMM: Double
+        public let movedPoles, lockedPoles, acceptedSteps, samples: Int
+    }
+
+    public struct FairingResult: Sendable {
+        public let design: SurfaceDesign
+        public let report: FairingReport
+    }
+
+    /// B-spline basis jet (B, B', B'') inside each span. Avoid evaluating
+    /// exactly on a knot where the two curvature limits can differ.
+    private struct FairStation {
+        let t: Double
+        let first: Int
+        let basis: [Point]
+
+        static func stations(_ knots: [Double], degree: Int) -> [Self] {
+            var stations = [Self]()
+            for span in degree..<(knots.count - degree - 1) where knots[span+1] > knots[span] {
+                for fraction in [1.0/6, 0.5, 5.0/6] {
+                    let t = knots[span] + (knots[span+1]-knots[span])*fraction
+                    var values = [Point(1,0,0)]
+                    for order in 1...degree {
+                        var next = Array(repeating: Point.zero, count: order+1)
+                        for (j, value) in values.enumerated() {
+                            let k = span - order + 1 + j
+                            let inv = 1 / (knots[k+order] - knots[k])
+                            let rising = (t-knots[k])*inv
+                            let jet = value*rising + Point(0,value.x,2*value.y)*inv
+                            next[j] += value - jet
+                            next[j+1] += jet
+                        }
+                        values = next
+                    }
+                    stations.append(.init(t: t, first: span-degree, basis: values))
+                }
+            }
+            return stations
+        }
+    }
+
+    private struct Influence {
+        let pole: Int
+        let du, dv, duu, dvv: Double
+
+        // Weights and knots stay fixed, so the rational basis derivatives
+        // can be cached across all optimization passes.
+        static func active(_ u: FairStation, _ v: FairStation, _ cage: Cage, _ locked: [Bool]) -> [Self] {
+            var terms = [(Int, Double, SIMD4<Double>)]()
+            var w = 0.0, dw = SIMD4<Double>.zero
+            for (i,a) in u.basis.enumerated() {
+                for (j,b) in v.basis.enumerated() {
+                    let index = (i + u.first)*cage.rows + j + v.first
+                    let weight = cage.weights?[index] ?? 1
+                    let value = a.x*b.x*weight
+                    let d = SIMD4(a.y*b.x,a.x*b.y,a.z*b.x,a.x*b.z)*weight
+                    w += value
+                    dw += d
+                    if !locked[index] { terms.append((index,value,d)) }
+                }
+            }
+            return terms.map { index, value, d in
+                let q = (d - dw*(value/w))/w
+                return Self(pole: index, du: q.x, dv: q.y,
+                            duu: q.z - 2*q.x*dw.x/w, dvv: q.w - 2*q.y*dw.y/w)
+            }
+        }
+    }
+
+    // Sum of squared changes of normal curvature on adjacent isoparametric
+    // stations. Derivatives with respect to the sampled curvatures omit a
+    // constant factor of two, which cancels when the descent is normalized.
+    private struct Bending {
+        var differences: [SIMD2<Double>]
+        let rms: Double
+
+        init(_ samples: [Sample], stride: Int, direction: FairDirection) {
+            let curvature = samples.map { p in
+                SIMD2(simd_dot(p.normal,p.uu)/simd_length_squared(p.u),
+                      simd_dot(p.normal,p.vv)/simd_length_squared(p.v))
+            }
+            var energy = 0.0, count = 0
+            var d = Array(repeating: SIMD2<Double>.zero, count: samples.count)
+            for i in samples.indices {
+                func add(_ j: Int, _ axis: Int) {
+                    let delta = curvature[i][axis] - curvature[j][axis]
+                    energy += delta*delta
+                    d[i][axis] += delta
+                    d[j][axis] -= delta
+                    count += 1
+                }
+                if direction != .V && i % stride != 0 { add(i-1,0) }
+                if direction != .U && i >= stride { add(i-stride,1) }
+            }
+            differences = d
+            rms = sqrt(energy/Double(count))
+        }
+
+        func gradient(_ samples: [Sample], _ basis: [[Influence]], count: Int) -> [Point] {
+            var g = Array(repeating: Point.zero, count: count)
+            for (i,p) in samples.enumerated() where !basis[i].isEmpty {
+                // Differentiate k = n·Suu / |Su|² (and similarly kV).
+                // The dual tangent frame accounts for the changing normal.
+                let cross = simd_cross(p.u,p.v)
+                let n = p.normal, scale = simd_length(cross)
+                let eu = simd_length_squared(p.u), ev = simd_length_squared(p.v)
+                let a = differences[i].x/eu, b = differences[i].y/ev
+                let h = p.uu*a + p.vv*b
+                let uNormal = simd_dot(h,simd_cross(p.v,n))/scale
+                let vNormal = simd_dot(h,simd_cross(n,p.u))/scale
+                let gu = n*uNormal + p.u*(2*a*simd_dot(n,p.uu)/eu)
+                let gv = n*vNormal + p.v*(2*b*simd_dot(n,p.vv)/ev)
+                for s in basis[i] {
+                    g[s.pole] += n*(s.duu*a+s.dvv*b) - gu*s.du - gv*s.dv
+                }
+            }
+            return g
+        }
+    }
+
+    /// Only the original support poles move. With positive unchanged weights,
+    /// every displacement at fixed UV is a convex combination of pole moves.
+    /// This bounds the entire front surface, not its normal-offset underside.
+    public func faired(_ settings: Fairing) throws -> FairingResult {
+        let net = try requireCage()
+        guard sew == nil, region == nil, trimU == [0,1], trimV == [0,1] else {
+            throw SketchError.invalid("Fair an untrimmed NURBS surface before trimming or sewing its rims.")
+        }
+        guard (1...32).contains(settings.iterations), (0.001...1000).contains(settings.maxDeviationMM) else {
+            throw SketchError.invalid("Use 1–32 fairing passes and a deviation limit of 0.001–1000 mm.")
+        }
+        func bands(_ edge: Edge) -> Int {
+            func count(_ c: Continuity) -> Int {
+                switch c { case .G0: 1; case .G1: 2; case .G2: 3 }
+            }
+            let linked = matches.first { $0.edge == edge }?.continuity ?? .G0
+            return max(count(settings.hold),count(linked))
+        }
+        let u0 = bands(.uStart), u1 = net.columns - bands(.uEnd)
+        let v0 = bands(.vStart), v1 = net.rows - bands(.vEnd)
+        guard u0 < u1, v0 < v1 else {
+            throw SketchError.invalid("No free poles. Insert a knot or reduce the rim hold. Linked edges keep their requested continuity.")
+        }
+        let locked = net.poles.indices.map { !((u0..<u1).contains($0/net.rows) && (v0..<v1).contains($0%net.rows)) }
+        let us = FairStation.stations(net.knots(alongU:true), degree:net.degreeU)
+        let vs = FairStation.stations(net.knots(alongU:false), degree:net.degreeV)
+        let uv = vs.flatMap { v in us.map { u in SIMD2(u.t,v.t) } }
+        let baseline = try differentials(uv)
+        let basis = try vs.flatMap { v in
+            try Task.checkCancellation()
+            return us.map { u in Influence.active(u,v,net,locked) }
+        }
+        var samples = baseline
+        var bend = Bending(samples,stride:us.count,direction:settings.direction)
+        let initial = bend.rms, limit = settings.maxDeviationMM
+        var best = self, poles = net.poles, step = limit, passes = 0
+        for _ in 0..<settings.iterations where bend.rms > 1e-12 {
+            try Task.checkCancellation()
+            let g = bend.gradient(samples,basis,count:poles.count)
+            let longest = g.reduce(0.0) { max($0,simd_length($1)) }
+            guard longest > 0 && longest.isFinite else { break }
+            var accepted = false
+            while step > 1e-8 {
+                var trial = net
+                for i in poles.indices where !locked[i] {
+                    let move = (poles[i]-net.poles[i]) - g[i]*(step/longest)
+                    trial.poles[i] += move / max(1,simd_length(move)/limit)
+                }
+                var candidate = self
+                candidate.cage = trial
+                if let proposed = try? candidate.differentials(uv),
+                   zip(baseline,proposed).allSatisfy({ simd_dot($0.normal,$1.normal) > 0 }) {
+                    let score = Bending(proposed,stride:us.count,direction:settings.direction)
+                    if score.rms < bend.rms {
+                        best = candidate
+                        poles = trial.poles
+                        samples = proposed
+                        bend = score
+                        passes += 1
+                        step = min(limit,step * 1.5)
+                        accepted = true
+                        break
+                    }
+                }
+                step *= 0.5
+            }
+            if !accepted { break }
+        }
+        let moves = zip(poles,net.poles).map { simd_distance($0,$1) }
+        let deviation = zip(samples,baseline).map { simd_distance($0.position,$1.position) }.max() ?? 0
+        let report = FairingReport(beforeRMSPerMM:initial, afterRMSPerMM:bend.rms,
+            sampledDeviationMM:deviation, maxPoleMoveMM:moves.max() ?? 0,
+            movedPoles:moves.filter { $0 > 0 }.count, lockedPoles:locked.filter { $0 }.count,
+            acceptedSteps:passes, samples:samples.count)
+        return FairingResult(design:best, report:report)
+    }
+
+    public func fairingPreview(_ settings: Fairing) async throws -> FairingResult {
+        let worker = Task.detached(priority:.userInitiated) { try faired(settings) }
+        return try await withTaskCancellationHandler(operation:{ try await worker.value },onCancel:{ worker.cancel() })
+    }
+}
