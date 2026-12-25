@@ -20,6 +20,20 @@ In **Build & fair** choose a construction, click **Sample**, change one height a
 - **Boundary fill** makes a Coons surface from four Bézier curves. Enter U start, U end, V start and V end in that order. Use 2–8 controls on each rim. Use matching counts and directions on opposite rims. Corners must meet. The inner controls follow the four boundaries.
 - **Smooth** moves interior controls toward their four neighbors. Use a low strength for a subtle change. The outer rim stays fixed. Recheck interior dimensions after smoothing.
 
+## Fair the crown of Tempesta
+
+Look along the motorcycle tank in **Zebra**. A sudden change in stripe spacing can show a ripple even when the edges meet perfectly. Try this on a copy of **Tempesta**.
+
+1. Edit **Tank crown** in History. In **Freeform → Build & fair → Curvature fairing**, choose **Tangent · G1**. The first two bands of poles stay fixed at every edge, preserving the position and tangent of the adjoining panels.
+2. Choose **Both**, **8 passes** and a **0.5 mm** limit. Click **Fair cage**. Inspect the curvature comb along U and V. Compare **RMS Δκ** before and after, then choose **Revert fairing** to restore the draft and try just one direction. A directional pass can also affect the other direction.
+3. Check the reflection and clearances, then **Preview** and **Apply**. A pass edits the existing poles. The model retains the new cage, weights, knots and linked edges. Use Undo after applying.
+
+**Choose a hold.** G0 fixes the outer rim. G1 fixes one additional band and G2 fixes two additional bands, preserving second derivatives at the edge. An existing stronger rim link takes priority. For a free interior pole with G0, G1 or G2 on every side, allow at least 3 × 3, 5 × 5 or 7 × 7 poles respectively. Insert a knot to add local controls without moving the surface. Fair the complete, untrimmed cage before trimming or sewing.
+
+**Read the result.** MacCad samples normal curvature at three stations per nonempty knot span in each direction. RMS Δκ is the root mean square of changes between adjacent samples along the chosen directions, in inverse millimeters. Each accepted pass reduces this value on that grid. A smooth constant-radius bend can already have zero variation. The sample count depends on the knots, so compare readings on the same cage.
+
+The limit caps each pole's **total** travel from the start of one fairing operation. With knots and positive weights unchanged, the same bound holds at every fixed UV position on the front skin. The displayed sampled deviation can be smaller. Check the offset wall separately because its normal can rotate. Every new **Fair cage** operation starts from the current draft.
+
 ## Link a rim or trim two faces
 
 Choose **Other face**. **From** selects the current rim and **To** selects the rim of the earlier feature. Reverse the second rim if the endpoints pair backward. Choose **G0** for position, **G1** for tangent or **G2** for curvature, then **Match & link**. Preview and apply. The next rebuild resolves the current rim from the source. Repeat for up to four distinct driven edges. Linking the same edge again replaces its source. Use **Detach** beside one edge to free only that rim.
@@ -77,6 +91,12 @@ Use `matches` to replace the complete link list. The returned `seamReports` foll
 ```
 
 - Set `depthMM` to **0** for a sheet or a positive normal depth of at least **0.05** for a wall. Apply `smooth` between **0** and **1** to relax the net.
+- For [curvature fairing](#fair-the-crown-of-tempesta), use the four `fair` options below in place of `smooth`. Choose `G0`, `G1` or `G2`, direction `U`, `V` or `both`, 1–32 iterations and a 0.001–1000 mm travel limit. Compare `fairing.beforeRMSPerMM` and `afterRMSPerMM`, inspect `sampledDeviationMM` and `maxPoleMoveMM`, and check `movedPoles`, `lockedPoles` and `acceptedSteps`. If no pass improves the score, an otherwise unchanged feature keeps its revision.
+
+  ```json
+  {"featureID":"<Tank crown>","fair":{"hold":"G1","direction":"both","iterations":8,"maxDeviationMM":0.5},"preview":true}
+  ```
+
 - Send `trimBy` with a cutter feature ID and `keepUV` such as `[0.25,0.5]`. Add `linkTrim:true` for a live upstream cutter or `otherKeepUV` for the second region in a two-face snapshot trim. Use `clearRegion:true` on each face to restore it.
 - Send `sew` as an array of **2–128** distinct sheet feature IDs in one component. Read the returned `volumeMM3` and the new feature and body IDs.
 

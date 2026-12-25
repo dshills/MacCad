@@ -6,6 +6,7 @@ struct SurfaceQuiltControls: View {
     @Binding var item:SurfaceEdit
     @Binding var message:String
     @Binding var pole:Int
+    @Binding var task: Task<Void, Never>?
     let sources:[Feature]
     @State private var strength=0.35
     @State private var selected=Set<CADID>()
@@ -60,6 +61,7 @@ struct SurfaceQuiltControls: View {
                     Text(strength,format:.percent.precision(.fractionLength(0))).monospacedDigit()
                 }
                 Text("Smooth relaxes interior poles and holds the rim.").font(.caption)
+                SurfaceFairControls(design: $item.design, message: $message, task: $task)
                 Divider()
                 Picker("Rebuild",selection:$boundary) {
                     Text("Through points").tag(false)
@@ -111,6 +113,83 @@ struct SurfaceQuiltControls: View {
             item.mutual=nil
             pole=0
         } catch {message=error.localizedDescription}
+    }
+}
+
+private struct SurfaceFairControls: View {
+    @Binding var design: SurfaceDesign
+    @Binding var message: String
+    @Binding var task: Task<Void, Never>?
+    @State private var options = SurfaceDesign.Fairing()
+    @State private var comparison: (before: SurfaceDesign, result: SurfaceDesign.FairingResult)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label("Curvature fairing", systemImage: "waveform.path").font(.headline)
+            Picker("Hold rim", selection: $options.hold) {
+                Text("Position · G0").tag(SurfaceDesign.Continuity.G0)
+                Text("Tangent · G1").tag(SurfaceDesign.Continuity.G1)
+                Text("Curvature · G2").tag(SurfaceDesign.Continuity.G2)
+            }
+            Picker("Fair along", selection: $options.direction) {
+                Text("Both").tag(SurfaceDesign.FairDirection.both)
+                Text("U").tag(SurfaceDesign.FairDirection.U)
+                Text("V").tag(SurfaceDesign.FairDirection.V)
+            }.pickerStyle(.segmented)
+            HStack {
+                Stepper("Passes \(options.iterations)", value: $options.iterations, in: 1...32)
+                Spacer()
+                Text("Limit")
+                TextField("Pole travel limit", value: $options.maxDeviationMM, format: .number)
+                    .frame(width: 58)
+                Text("mm")
+            }.monospacedDigit()
+            HStack {
+                Button("Fair cage", action: fair)
+                if let comparison, comparison.result.design == design {
+                    Button("Revert fairing") {
+                        design = comparison.before
+                        self.comparison = nil
+                    }
+                }
+            }
+            if let comparison, comparison.result.design == design {
+                let r = comparison.result.report
+                Group {
+                    Text(String(format:"RMS Δκ  %.4g → %.4g /mm", r.beforeRMSPerMM, r.afterRMSPerMM))
+                    Text(String(format:"Peak travel  %.4g mm poles · %.4g mm sampled",
+                                r.maxPoleMoveMM, r.sampledDeviationMM))
+                    Text("\(r.acceptedSteps) passes · \(r.movedPoles) moved · \(r.lockedPoles) locked")
+                }.font(.caption.monospacedDigit())
+            } else {
+                Text("Reduce changes in normal curvature. Linked rims keep their stronger hold. Preview to check the wall.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(9)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+        .onChange(of: design) { _, new in
+            if comparison?.result.design != new { comparison = nil }
+        }
+    }
+
+    private func fair() {
+        let before = design, settings = options
+        task = Task {
+            defer { task = nil }
+            do {
+                let result = try await before.fairingPreview(settings)
+                guard !Task.isCancelled, design == before else { return }
+                guard result.report.movedPoles > 0 else {
+                    message = "No lower curvature variation found within this hold and travel limit."
+                    return
+                }
+                comparison = (before, result)
+                design = result.design
+            } catch where !Task.isCancelled {
+                message = error.localizedDescription
+            } catch {}
+        }
     }
 }
 

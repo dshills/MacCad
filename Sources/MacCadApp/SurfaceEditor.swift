@@ -136,6 +136,10 @@ extension MacCadMCP {
                                   "continuity":choice(["G0","G1","G2"])],requiring:["featureID","edge","sourceEdge","continuity"])
         let curves:Object = ["type":"array","items":points,"minItems":2,"maxItems":16]
         let sheets:Object = ["type":"array","items":string,"minItems":2,"maxItems":128]
+        let fair = modelingObject(["hold":choice(SurfaceDesign.Continuity.self),
+                                   "direction":choice(SurfaceDesign.FairDirection.self),
+                                   "iterations":intRange(1...32), "maxDeviationMM":range(0.001...1000)],
+                                  requiring:["hold","direction","iterations","maxDeviationMM"])
         let join=modelingObject(["featureID":string,"kind":choice(SurfaceDesign.Join.allCases.map(\.rawValue)),
                                  "reach":number,"endReach":number,"fromEdge":rim,"toEdge":rim,
                                  "reverse":boolean],requiring:["featureID","kind"])
@@ -157,7 +161,12 @@ extension MacCadMCP {
             Use matches instead of match to set 1–4 linked rims together. All links replace previous
             rules. Use each target edge once. Overlapping pole constraints must agree. Auto-refines
             knots and elevates single-span degrees. Read seamReports for all links. clearMatch
-            detaches all links. smooth (0–1) relaxes interior poles. With trimBy and keepUV, add
+            detaches all links. smooth (0–1) relaxes interior poles. Alternatively fair an untrimmed
+            NURBS cage to reduce sampled normal curvature changes along U, V or both. Set fair.hold
+            to G0/G1/G2 for 1/2/3 fixed bands at every rim, iterations 1–32 and maxDeviationMM
+            0.001–1000 to bound motion of each pole and the front skin. Existing stronger links hold.
+            The fairing report includes beforeRMSPerMM, afterRMSPerMM, sampledDeviationMM,
+            maxPoleMoveMM and movedPoles. Preview before applying. With trimBy and keepUV, add
             linkTrim:true for an upstream live cutter or otherKeepUV for a simultaneous snapshot
             trim on both existing faces. Use clearRegion to undo a region trim on one feature.
             Create a NURBS wall using design.cage instead of patches. Supply degreeU, degreeV (1–7),
@@ -200,7 +209,7 @@ extension MacCadMCP {
             """, ["revision":integer, "design":design, "featureID":string, "preview":boolean,
                   "wing":wing,"clearWing":boolean,"pole":pole,"sculpt":sculpt,"map":choice(SurfaceDesign.Field.allCases.map(\.rawValue)),"intervals":integer,
                   "zebra":choice(["3D","Plan"]),"insertKnot":knot,"extend":extend,"join":join,"projectMM":points,"intersect":string,
-                  "boundary":curves,"network":curves,"depthMM":number,"sew":sheets,"smooth":number,
+                  "boundary":curves,"network":curves,"depthMM":number,"sew":sheets,"smooth":number,"fair":fair,
                   "match":match,"matches":array(match,min:1,max:4),"inspectRim":match,"clearMatch":boolean,"linkTrim":boolean,"otherKeepUV":vector(2),
                   "trimBy":string,"keepUV":vector(2),"clearRegion":boolean,
                   "atV":number,"atU":number,"steps":integer,"subdivide":choice(["U","V"])], requiring:["revision"])
@@ -335,6 +344,8 @@ extension MacCadMCP {
             }
         }
         let smooth: Double? = try args.optional("smooth"), depth: Double? = try args.optional("depthMM")
+        let fair: SurfaceDesign.Fairing? = try args.optional("fair")
+        if fair != nil && smooth != nil { throw MCPFailure("Choose fair or smooth for one surface edit.") }
         let rule: SurfaceDesign.RimMatch? = try args.optional("match"), inspect: SurfaceDesign.RimMatch? = try args.optional("inspectRim")
         let detach = try args.optional("clearMatch") ?? false
         let rules: [SurfaceDesign.RimMatch]? = try args.optional("matches")
@@ -356,6 +367,13 @@ extension MacCadMCP {
                                                    border: brush.border ?? .position, mirrorU: brush.mirrorU ?? false, mirrorV: brush.mirrorV ?? false)
         }
         if brush != nil && !edit.design.matches.isEmpty { edit.design = try edit.design.resolvingSurfaces(other) }
+        var fairing: SurfaceDesign.FairingReport?
+        if let fair {
+            let result = try await edit.design.fairingPreview(fair)
+            try requireRevision(args, in:doc)
+            edit.design = result.design
+            fairing = result.report
+        }
         func report(_ rim: SurfaceDesign.RimMatch) throws -> SurfaceDesign.SeamReport {
             try edit.design.seamReport(to: other(rim.featureID), by: rim)
         }
@@ -375,7 +393,7 @@ extension MacCadMCP {
             guard ["3D", "Plan"].contains(view) else { throw MCPFailure("Choose 3D or Plan.") }
             return try edit.design.zebraGrid(intervals: 72, plan: view == "Plan").bands
         }
-        let mutated = quiltEdit || changingRegion || join != nil || extend != nil || knot != nil || design != nil || subdivide != nil || brush != nil || wing != nil || clear || pole != nil
+        let mutated = quiltEdit || changingRegion || join != nil || extend != nil || knot != nil || design != nil || subdivide != nil || brush != nil || wing != nil || clear || pole != nil || (fairing?.movedPoles ?? 0) > 0
         let body: EvaluatedBody
         if !mutated {
             guard let existing = doc.part.versions.first(where: { $0.key.featureId == edit.id })?.value else { throw MCPFailure("The Surface is unavailable.") }
@@ -391,6 +409,7 @@ extension MacCadMCP {
             "crossSection": try json(crossSection), "probe": try json(probe), "sheet": edit.design.depth == 0
         ]
         if let check { response["seamReport"] = try json(check) }
+        if let fairing { response["fairing"] = try json(fairing) }
         if !reports.isEmpty {
             response["matches"] = try json(edit.design.matches)
             response["seamReports"] = try json(reports)
@@ -527,7 +546,7 @@ struct SurfaceEditor: View {
                         }
                     }
                     Divider()
-                    SurfaceQuiltControls(item: $item, message: $message, pole: $ui.pole, sources: nurbsSources)
+                    SurfaceQuiltControls(item: $item, message: $message, pole: $ui.pole, task: $task, sources: nurbsSources)
                     HStack { Text("Trim U"); field("U start", $item.design.trimU.x); field("U end", $item.design.trimU.y) }
                     HStack { Text("Trim V"); field("V start", $item.design.trimV.x); field("V end", $item.design.trimV.y) }
                     HStack {
