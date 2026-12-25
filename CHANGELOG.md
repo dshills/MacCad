@@ -14,10 +14,13 @@ Dates follow the local release tags. The backfill starts with 0.38.0 and covers 
 
 ### Improved
 
+- The navigator reuses component, finish and visibility matches while searching large assemblies. Repeated viewport updates skip unchanged sketches and body filters. Export preparation reuses the current model while honoring new selections.
 - Photo tracing uses Accelerate for contrast and edge detection. Repeated comparisons reuse the last matching trace and projection. Long straight edges produce smaller 1:1 templates.
 
 ### Fixed
 
+- **Preserve assembly tree** keeps intermediate components when exporting nested parts to STEP.
+- Component isolation includes nested 3D sketch paths. Hiding the last visible descendant or an isolated component’s parent restores the previous view.
 - Photo proofs respect temporary hiding and isolation. Changing the visible selection invalidates the old proof.
 - Perspective picks outside the modeling workspace now explain why they cannot be measured. Tightening the landmark tolerance rechecks the whole 3D path.
 

@@ -40,3 +40,31 @@ python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-galvani.py \
 ```
 
 To regenerate the model, run `python3 Scripts/with-maccad-scratch.py python3 -B Scripts/galvani.py .build/galvani-new` with a fresh destination. Pass the resulting package to the verifier with `--source`.
+
+## Nested STEP and viewport isolation · local 0.47.0
+
+[HIST-15](../../specs/requirements/feature-history.md) · [XCHG-04](../../specs/requirements/exchange-and-drawings.md)
+
+Run against a local app bundle. Both commands use temporary copies and an isolated home.
+
+```sh
+app="$PWD/.build/DerivedData/Build/Products/Debug/MacCad.app"
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-step-tree.py "$app" --galvani
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/benchmark-navigator.py "$app"
+```
+
+- Select only **Transfer quill** and preserve the assembly tree. The MCP receipt must list **Root → Arm drive → Exchange arm**. Import, save and reopen the STEP result. The path ends in **Transfer quill** under those three ancestors. The original exporter skipped **Arm drive**.
+- Check the component eye controls on a parent with a single populated child. Hiding the last child while isolated restores the previous view. Isolating that child reveals its ancestors. Hiding a parent exits isolation of its child. An isolated branch with only a 3D route displays the path.
+- Run the navigator benchmark on both builds using the same unmodified examples. Compare the result fingerprints, which cover the entire responses for 23 queries, including saved visibility and isolatable IDs. The script then isolates the visible steel matches and verifies the restored view's body list.
+
+The changing-query time is the median across 23 different queries, each measured over three rounds. The repeated time is the median of 11 calls for `steel visible` after a warm-up. Both include local MCP transport. Timing is diagnostic and has no pass threshold.
+
+On this Mac, the headless Debug benchmark compared changing queries at `f33eaca5` and `a901d4f8` to separate matching work from the earlier snapshot cache. The repeated search measurements compare the start of the audit (`9e9ed949`) and the final implementation (`a901d4f8`) in a second run with the same query and 11 repeats. All times are milliseconds. The original and final builds agreed on the ordered matches, isolation eligibility and restored visible bodies for the repeated search.
+
+| Model | Changing before → after | Repeated before → after | Steel matches | Changing-query fingerprint |
+| --- | ---: | ---: | ---: | --- |
+| Galvani | 16.52 → 9.36 | 19.38 → 3.90 | 585 | `32ce433601fcf7d0` |
+| Torricelli | 20.58 → 11.74 | 21.14 → 3.38 | 394 | `5e76bebfd7c27276` |
+| Falco Pro II | 7.12 → 4.79 | 7.66 → 1.64 | 182 | `0fe35686bbabc749` |
+
+An offscreen native probe on Torricelli also timed 11 warm reads of the same document. Median time to collect the visible planar sketches fell from 11.24 to 0.10 ms. Reusing the list of 1,911 exportable bodies took 0.005 ms compared with 52.72 ms to rebuild the list. This measures window preparation only. STEP translation, file verification and disk writes run separately.
