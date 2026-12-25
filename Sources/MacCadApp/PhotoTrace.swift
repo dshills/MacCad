@@ -7,7 +7,7 @@ import simd
 /// MOD-130. Work from the calibrated source image, independently of viewport resolution
 /// or display opacity. The original image remains available for refitting and comparison.
 enum PhotoTrace {
-    struct Options: Sendable {
+    struct Options: Equatable, Sendable {
         var threshold: Double? = nil
         var dark = true
         var minimumAreaMM2 = 1.0
@@ -101,7 +101,11 @@ enum PhotoTrace {
             candidates.append((abs(area), signedArea(path) < 0, points))
         }
         // Stable ordering also makes repeated preview/commit requests address the same contour.
-        let sorted = candidates.sorted { $0.area > $1.area }
+        let sorted = candidates.sorted {
+            // Keep scan order for equally sized holes even if the world origin
+            // shifts and floating point roundoff changes the last few bits.
+            ($0.area * 1e8).rounded() > ($1.area * 1e8).rounded()
+        }
         var loops: [Loop] = []
         for item in sorted.prefix(64) {
             try Task.checkCancellation()
@@ -196,8 +200,13 @@ enum PhotoTrace {
     }
 
     private static func signedArea(_ points: [Point2]) -> Double {
-        var sum = 0.0, last = points[points.count - 1]
-        for p in points { sum += last.x * p.y - last.y * p.x; last = p }
+        let origin = points[0]
+        var sum = 0.0, last = Point2.zero
+        for point in points {
+            let p = point - origin
+            sum += last.x * p.y - last.y * p.x
+            last = p
+        }
         return sum / 2
     }
 
@@ -332,7 +341,12 @@ enum PhotoTrace {
         // bisector is (sqrt(2)-1)*r. This bounds radius estimates from area
         // when a few pixels' width error dominates the small corner cutout.
         let deficit = max(0, 4 * half.x * half.y - area)
-        let support = p.reduce(0.0) { max($0,simd_reduce_add(simd_abs($1-mid))) }
+        var cornerSupport = SIMD4<Double>.zero
+        for pt in p {
+            let d = pt-mid, k = (d.x < 0 ? 0 : 1) + (d.y < 0 ? 0 : 2)
+            cornerSupport[k] = max(cornerSupport[k], abs(d.x) + abs(d.y))
+        }
+        let support = (cornerSupport.sum() - cornerSupport.min() - cornerSupport.max()) * 0.5
         let diagonal = max(0,half.x + half.y - support) / (2 - sqrt(2))
         let estimate = sqrt(deficit / (4 - .pi))
         let inferred = abs(estimate-diagonal) < limit ? estimate : diagonal

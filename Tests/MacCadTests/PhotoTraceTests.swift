@@ -52,6 +52,31 @@ final class PhotoTraceTests: XCTestCase {
         XCTAssertTrue(try PhotoTrace.detect(image, options: .init(minimumAreaMM2: 300), map: { $0 / 10 }).isEmpty)
     }
 
+    /// MOD-130. Rotated scans must recover the part dimensions, not an axis-aligned box.
+    func testRotatedPlateWithSensorNoise() throws {
+        let raster = try XCTUnwrap(CGContext(data: nil, width: 640, height: 640, bitsPerComponent: 8, bytesPerRow: 640,
+                                           space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        raster.setFillColor(gray: 0.95, alpha: 1)
+        raster.fill(CGRect(x: 0, y: 0, width: 640, height: 640))
+        raster.translateBy(x: 320, y: 320)
+        raster.rotate(by: 23 * .pi / 180)
+        raster.addPath(CGPath(roundedRect: CGRect(x: -200, y: -120, width: 400, height: 240),
+                              cornerWidth: 60, cornerHeight: 60, transform: nil))
+        raster.setFillColor(gray: 0.2, alpha: 1)
+        raster.fillPath()
+        raster.flush()
+        let bytes = try XCTUnwrap(raster.data).assumingMemoryBound(to: UInt8.self)
+        for i in stride(from: 70, to: 640 * 640, by: 101) { bytes[i] = 255 - bytes[i] }
+        let image = try XCTUnwrap(raster.makeImage())
+        let loops = try PhotoTrace.detect(image, options: .init(toleranceMM: 0.25)) { Point2($0.x/10, 64-$0.y/10) }
+        XCTAssertEqual(loops.count, 1)
+        let loop = try XCTUnwrap(loops.first)
+        XCTAssertEqual(loop.kind, "roundedRectangle")
+        XCTAssertLessThan(simd_distance(loop.sizeMM, [40,24]), 0.1)
+        XCTAssertEqual(loop.angleDegrees, 23, accuracy: 0.1)
+        XCTAssertEqual(try XCTUnwrap(loop.radiusMM), 6, accuracy: 0.1)
+    }
+
     /// MOD-133. The two offsets stay editable. Evaluate the actual cut, then undo the whole
     /// transaction together and verify a failed selection did not add a partial sketch.
     @MainActor func testFittedShellPreviewVolumePersistenceAndUndo() async throws {

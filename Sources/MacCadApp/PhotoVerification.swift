@@ -49,27 +49,65 @@ struct PhotoVerification: Sendable {
             c.translateBy(x: -low.x, y: -low.y)
             try paint(c)
             c.flush()
-            defer { withExtendedLifetime(c) {} }
-            return Array(UnsafeBufferPointer(start: bytes.assumingMemoryBound(to: UInt8.self), count: w*h))
+            return withExtendedLifetime(c) {
+                Array(UnsafeBufferPointer(start: bytes.assumingMemoryBound(to: UInt8.self), count: w*h))
+            }
         }
 
         func edge(_ m: [UInt8], _ i: Int) -> Bool {
             m[i] != 0 && (m[i-1] == 0 || m[i+1] == 0 || m[i-w] == 0 || m[i+w] == 0)
         }
 
-        // Two-pass chamfer distance, including the inner edges of openings.
+        // Exact Euclidean distances on the sampled grid. First find the nearest
+        // edge within each row. In each column take the lower envelope of
+        // parabolas f(y) = (y - row)² + horizontalDistance[row]². A row boundary
+        // must never connect opposite sides of the image.
         func distances(_ m: [UInt8]) throws -> [Float] {
             var d = [Float](repeating: .infinity, count: m.count)
-            let diag = Float(2).squareRoot()
             var found = false
-            for i in (w+1)..<(m.count-w-1) {
-                if edge(m,i) { d[i] = 0; found = true }
-                else { d[i] = min(min(d[i-1],d[i-w]) + 1, min(d[i-w-1],d[i-w+1]) + diag) }
+            for y in 1..<(h-1) {
+                let row = y*w
+                var left = -1
+                for x in 1..<(w-1) {
+                    let i = row+x
+                    if edge(m,i) { left = x; found = true }
+                    if left >= 0 { d[i] = Float(x-left) }
+                }
+                var right = w
+                for x in (1..<(w-1)).reversed() {
+                    let i = row+x
+                    if d[i] == 0 { right = x }
+                    if right < w { d[i] = min(d[i],Float(right-x)) }
+                }
             }
             guard found else { throw SketchError.invalid("A profile is too small at this scale. Increase resolution or check alignment.") }
-            try Task.checkCancellation()
-            for i in ((w+1)..<(m.count-w-1)).reversed() {
-                d[i] = min(d[i],min(d[i+1],d[i+w])+1,min(d[i+w-1],d[i+w+1])+diag)
+            var rows = [Int](repeating: 0, count: h)
+            var starts = [Double](repeating: 0, count: h)
+            var squared = [Double](repeating: 0, count: h)
+            for x in 1..<(w-1) {
+                if x % 64 == 0 { try Task.checkCancellation() }
+                var n = 0
+                for y in 1..<(h-1) {
+                    let dx = Double(d[y*w+x])
+                    guard dx.isFinite else { continue }
+                    squared[y] = dx*dx
+                    var start = -Double.infinity
+                    while n > 0 {
+                        let r = rows[n-1]
+                        start = (squared[y] - squared[r] + Double(y*y-r*r)) / Double(2*(y-r))
+                        if start > starts[n-1] { break }
+                        n -= 1
+                    }
+                    rows[n] = y
+                    starts[n] = start
+                    n += 1
+                }
+                var index = 0
+                for y in 1..<(h-1) {
+                    while index+1 < n && starts[index+1] <= Double(y) { index += 1 }
+                    let r = rows[index], dy = y-r
+                    d[y*w+x] = Float(sqrt(squared[r] + Double(dy*dy)))
+                }
             }
             return d
         }
@@ -197,7 +235,8 @@ struct PhotoVerification: Sendable {
     func template() throws -> Data {
         let unit = 72.0/25.4
         let span = high-low
-        let cols = max(1,Int(ceil((span.x-8)/170))), rows = max(1,Int(ceil((span.y-8)/230)))
+        // 180 × 240 mm of usable area per tile, including 10 mm of overlap.
+        let cols = max(1,Int(ceil((span.x-10)/170))), rows = max(1,Int(ceil((span.y-10)/230)))
         let data = NSMutableData()
         var page = CGRect(x:0,y:0,width:210*unit,height:297*unit)
         guard cols*rows <= 48, let sink = CGDataConsumer(data:data),

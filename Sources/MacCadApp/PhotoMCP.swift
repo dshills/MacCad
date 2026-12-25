@@ -105,6 +105,7 @@ extension MacCadMCP {
         case "landmark":
             result["landmark"] = try json(point(a.required("samples")))
         case "wire":
+            guard focus == nil else { throw MCPFailure("Supply referenceID on each station sample, not on the wire.") }
             let stations: [[PhotoPick]] = try a.required("stations")
             let fits = try stations.map(point)
             let maximum: Double = try a.optional("maximumErrorMM") ?? 0.5
@@ -120,6 +121,13 @@ extension MacCadMCP {
             let ref = refs[try index(focus)]
             result["referenceID"] = focus.description
             if include { pngs.append(try await image(ref.image)) }
+        }
+        if action != "wire" {
+            let current = doc.part.package.manifest
+            guard current.documentId == manifest.documentId, current.revision == manifest.revision,
+                  current.photoReferences == manifest.photoReferences, current.photoMeasurements == manifest.photoMeasurements else {
+                throw MCPFailure("The document changed. Read the photo status and try again.")
+            }
         }
         if !read && action != "wire" {
             try requireRevision(a,in:doc)
@@ -154,7 +162,10 @@ extension MacCadMCP {
         let loops = try await Task.detached(priority:.userInitiated) { try PhotoTrace.detect(reference,options:options) }.value
         try Task.checkCancellation()
         try requireRevision(a,in:doc)
-        guard owner == doc.activeComponentID else { throw MCPFailure("Active component changed.") }
+        guard owner == doc.activeComponentID, doc.part.package.manifest.documentId == manifest.documentId,
+              doc.part.package.manifest.photoReferences.contains(reference) else {
+            throw MCPFailure("The document, active component or reference changed.")
+        }
         let selected: [Int]? = try a.optional("indices")
         let ids = Set(selected ?? loops.map(\.index))
         let contours = loops.filter { ids.contains($0.index) }
@@ -200,11 +211,12 @@ extension MacCadMCP {
         }.value
         try requireRevision(a,in:doc)
         try Task.checkCancellation()
+        guard doc.part.package.manifest.documentId == manifest.documentId else { throw MCPFailure("Document changed.") }
         result["comparison"] = try json(comparison.summary)
         if action != "compare" {
             let url = try a.path(extensions:[action == "template" ? "pdf" : "png"])
             try await writeExport(to:url,overwrite:a.overwrite(),in:window,beforeWrite:{
-                guard doc.part.package.manifest.revision == manifest.revision else { throw MCPFailure("Model changed.") }
+                guard doc.part.package.manifest.documentId == manifest.documentId, doc.part.package.manifest.revision == manifest.revision else { throw MCPFailure("Model changed.") }
             }) {
                 if action == "overlay", let png { return png }
                 return try await Task.detached { try comparison.template() }.value
