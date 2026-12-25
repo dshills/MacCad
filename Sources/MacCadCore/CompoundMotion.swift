@@ -101,6 +101,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             return 0
         }
     }
+    public var experience: Experience?
     public var joints: [Joint]
     public var writingBank: WritingBank?
     public var roseEngine: RoseEngine?
@@ -181,6 +182,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         } else if turning != nil || readout != nil {
             throw ModelInputError("Attach the transmission before saving a turning program.")
         }
+        try experience?.validate(self)
         try writingBank?.validate(self)
         if flexibleMotion != nil || mechanicalScore != nil {
             guard roseEngine == nil, writingBank == nil, machine == nil, !hasAlmanac,
@@ -198,6 +200,12 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
     /// Compose each child with its parent's full rigid transform. Input in degrees,
     /// joint gains in degrees/degree or millimeters/degree for a slide.
     public func pose(_ input: SIMD3<Double>, axes: FiveAxisMachine.Position? = nil) -> [CADID: MotorDrive.Motion] {
+        pose(input, axes: axes, positions: [:])
+    }
+
+    /// Explicit displacements use the same rest frames and parent chain as Compound Motion.
+    public func pose(_ input: SIMD3<Double>, axes: FiveAxisMachine.Position? = nil,
+                     positions: [Int:Double]) -> [CADID: MotorDrive.Motion] {
         var frames: [(rotation: simd_quatd, translation: SIMD3<Double>)] = []
         var result: [CADID: MotorDrive.Motion] = [:]
         result.reserveCapacity(joints.reduce(0) { $0 + $1.bodies.count })
@@ -214,7 +222,8 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         for (index,joint) in joints.enumerated() {
             let phase = simd_dot(joint.ratios, input)
             let value: Double
-            if index == 1, let roseEngine { value = roseEngine.travel(input.x) }
+            if let direct = positions[index] { value = direct }
+            else if index == 1, let roseEngine { value = roseEngine.travel(input.x) }
             else if index == 4, let roseEngine, joint.pivot == [0,0,34], joint.ratios == .zero {
                 value = atan2(roseEngine.travel(input.x),66) * 180 / .pi
             }

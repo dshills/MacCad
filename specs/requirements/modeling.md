@@ -293,3 +293,11 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-145.** Store personal workshop profiles locally. Embed the selected capabilities, inventory and design limits in the project. Evaluate the assembled model and candidate revisions against the brief. Distinguish failed, incomplete and satisfied requirements. Report available evidence for cost, material, mass and fabrication estimates.
 
 **MOD-146.** Compare up to five design alternatives against the original with matched lighting and framing. Expose individual estimates, design checks and workshop limits. Preserve the source and prevent staging a failed or stale choice. Recheck a combined choice before applying. Provide the same workflows through MCP.
+
+## Operating prototypes
+
+**MOD-147.** Simulate simultaneous motorized and free axes on a saved compound rig. Integrate armature current, back EMF, reflected inertia, mechanical resistance and travel limits. Report units, saturation and declared contact events.
+
+**MOD-148.** Exchange a motor with ELab, preserve circuit identity, check service lead reach and expose sensor-driven control through the native Experience view and MCP. Restore the authored pose on close.
+
+**MOD-149.** Compare bounded motor trials with explicit constraints, report rejection reasons, and preserve calibrated observations through save and undo. Record the simulated path from an external or mounted camera.
