@@ -59,6 +59,20 @@ extension SceneDocument {
         experienceSession = s
     }
 
+    func commandExperience(axis: Int, volts: Double) throws {
+        guard let session = experienceSession, session.program.axes.indices.contains(axis),
+              session.program.axes[axis].motor != nil else { throw MCPFailure("Select an active motor axis.") }
+        var p = session.program
+        let frame = session.run.at(session.fraction)
+        let state = frame.states[axis]
+        guard !state.tripped || session.fraction >= 1 else { throw MCPFailure("Rewind to reset the cutoff.") }
+        let t = session.fraction >= 1 ? 0 : frame.time
+        var keys = (p.cues ?? []).filter { $0.joint != state.joint || $0.time < t }
+        keys.append(.init(time:t,joint:state.joint,volts:volts))
+        p.cues = keys.sorted { $0.time < $1.time }
+        try presentExperience(p, fraction:t/p.seconds, play:true, mounted:session.mounted)
+    }
+
     func pauseExperience() {
         compoundTask?.cancel(); compoundTask = nil
         experienceSession?.playing = false
@@ -110,12 +124,10 @@ struct ExperiencePanel: View {
         } catch { errorMessage = error.localizedDescription }
     }
     private func command(_ volts: Double) {
-        var p = session.program
-        let t = session.fraction >= 1 ? 0 : frame.time
-        var keys = (p.cues ?? []).filter { $0.joint != state.joint || $0.time < t }
-        keys.append(.init(time:t,joint:state.joint,volts:volts))
-        p.cues = keys.sorted { $0.time < $1.time }
-        update(p,at:t/p.seconds,play:true)
+        do {
+            try document.commandExperience(axis:axis,volts:volts)
+            trials = []; errorMessage = ""
+        } catch { errorMessage = error.localizedDescription }
     }
     private func edit() {
         document.pauseExperience()

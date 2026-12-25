@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import MacCadSketch
 @testable import MacCad
@@ -73,5 +74,44 @@ extension ExperienceTests {
         invalid.cues = nil
         invalid.followers = [.init(joint:0,driver:0,gain:1)]
         XCTAssertThrowsError(try invalid.simulate(in:rig()))
+    }
+}
+
+extension ExperienceTests {
+    @MainActor func testExperienceRestoresCameraAndDoesNotEditTheDocument() async throws {
+        let path = ProcessInfo.processInfo.environment["MACCAD_EXPERIENCE_SHOT"]
+        let name = path == nil ? "369 Corsa Impact Bench.maccad" : "370 Carrello.maccad"
+        let url = try temporaryFolder().appendingPathComponent(name)
+        try FileManager.default.copyItem(at:repoRoot.appendingPathComponent("Examples/" + name),to:url)
+        let doc = try await openDocument(at:url)
+        defer { doc.cancelOperations() }
+        let first = try XCTUnwrap(doc.part.package.manifest.savedCameraViews.first)
+        doc.recallCameraView(first.id)
+        let center = doc.camera.center
+        let revision = doc.part.package.manifest.revision
+        doc.openExperience()
+        let p = try XCTUnwrap(doc.experienceSession?.program)
+        doc.scrubExperience(0.42)
+        XCTAssertFalse(doc.compoundPose.isEmpty)
+        if let path {
+            let controller = makeDocumentWindow(doc,attachWorkspace:true)
+            let window = try XCTUnwrap(controller.window)
+            window.ignoresMouseEvents = true
+            window.alphaValue = 0
+            window.appearance = NSAppearance(named:.darkAqua)
+            window.setContentSize(NSSize(width:1540,height:960))
+            window.orderBack(nil)
+            defer { window.orderOut(nil); controller.close() }
+            let host = try XCTUnwrap(window.contentView)
+            try await Task.sleep(for:.milliseconds(650))
+            try await captureLiveViewportHost(host,document:doc).write(to:URL(fileURLWithPath:path))
+            try doc.presentExperience(p,fraction:0.3,mounted:true)
+            XCTAssertNotEqual(doc.camera.center,center)
+        }
+        doc.closeCompound()
+        XCTAssertNil(doc.experienceSession)
+        XCTAssertTrue(doc.compoundPose.isEmpty)
+        XCTAssertEqual(doc.camera.center,center)
+        XCTAssertEqual(doc.part.package.manifest.revision,revision)
     }
 }

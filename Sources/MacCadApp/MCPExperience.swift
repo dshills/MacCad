@@ -26,9 +26,9 @@ extension MacCadMCP {
         let trial = modelingObject(["travel":number,"volts":number,"inertia":number,"costUSD":number],requiring:["travel"])
         return [
             tool("experience", """
-            Operate a saved ordinary Compound Motion tree. Inspect for zero-based joint indices. Configure replaces the complete program as one edit. Clear removes only this program. Simulate is read-only. Show or play at a fraction, pause or close. Optional program for simulate/show/play. Joint positions and speed in mm or degrees per second. Axis inertia kg for slides, kg m² for rotation. Signed load in N or Nm, spring and damping per SI unit. Gravity signed along Z for slides. Motor fields in SI. Travel is mm or degrees per motor revolution. Sensor latches voltage to zero until restart. Cues set voltage at seconds. Followers use driver displacement times gain. Contact gap is the free distance between parallel slides at zero. Lead checks sampled straight-line reach from fixed anchor to moving tip. Save before exporting animation mode experience or mounted.
-            """,["action":choice(["inspect","configure","clear","simulate","show","play","pause","close"]),
-                 "revision":integer,"program":program,"samples":intRange(2...601),"fraction":range(0...1),"mounted":boolean],
+            Operate a saved ordinary Compound Motion tree. Inspect for zero-based joint indices. Configure replaces the complete program as one edit. Clear removes only this program. Simulate is read-only. Show or play at a fraction, pause or close. With an open preview, play resumes. Command writes a new volts cue for axis (array index), replacing its future commands and resuming. Save commits and closes the preview. Close alone discards it. Optional program for simulate/show/play. Joint positions and speed in mm or degrees per second. Axis inertia kg for slides, kg m² for rotation. Signed load in N or Nm, spring and damping per SI unit. Gravity signed along Z for slides. Motor fields in SI. Travel is mm or degrees per motor revolution. Sensor latches voltage to zero until restart. Cues set voltage at seconds. Followers use driver displacement times gain. Contact gap is the free distance between parallel slides at zero. Lead checks sampled straight-line reach from fixed anchor to moving tip. Save before exporting animation mode experience or mounted.
+            """,["action":choice(["inspect","configure","clear","simulate","show","play","pause","command","save","close"]),
+                 "revision":integer,"program":program,"samples":intRange(2...601),"fraction":range(0...1),"mounted":boolean,"axis":intRange(0...11),"volts":number],
                  requiring:["revision","action"]),
             tool("experience_trials","Compare motor travel per revolution, payload inertia, voltage and declared price for a zero-based axis index. Rank passing trials by supplied joules. minimumTravel uses absolute net mm or degrees. maxAmps caps individual winding current. Missing price fails a budget. No edits.",
                  ["revision":integer,"axis":intRange(0...11),"trials":array(trial,min:1,max:32),
@@ -93,7 +93,9 @@ extension MacCadMCP {
             let edit: Experience? = action == "clear" ? nil : try args.required("program")
             try await doc.saveExperience(edit,at:revision)
         case "show","play","simulate":
-            guard let program = try args.optional("program") as Experience? ?? rig.experience else { throw MCPFailure("Supply or save an experience program.") }
+            let supplied: Experience? = try args.optional("program")
+            let session = action == "simulate" || supplied != nil ? nil : doc.experienceSession
+            guard let program = supplied ?? session?.program ?? rig.experience else { throw MCPFailure("Supply or save an experience program.") }
             let count: Int = try args.optional("samples") ?? 241
             guard (2...601).contains(count) else { throw MCPFailure("Choose 2–601 samples.") }
             if action == "simulate" {
@@ -101,9 +103,16 @@ extension MacCadMCP {
                 guard revision == doc.part.package.manifest.revision else { throw MCPFailure("The rig changed. Run again.") }
                 result["run"] = try json(run)
             } else {
-                try doc.presentExperience(program, fraction:args.optional("fraction") ?? 0,
-                                          play:action == "play", mounted:args.optional("mounted") ?? false)
+                let fraction: Double = try args.optional("fraction") ?? session?.fraction ?? 0
+                let mounted: Bool = try args.optional("mounted") ?? session?.mounted ?? false
+                try doc.presentExperience(program,fraction:fraction,play:action == "play",mounted:mounted)
             }
+        case "command":
+            try doc.commandExperience(axis:args.required("axis"),volts:args.required("volts"))
+        case "save":
+            guard let active = doc.experienceSession else { throw MCPFailure("Open Experience first.") }
+            doc.closeCompound()
+            try await doc.saveExperience(active.program,at:revision)
         case "pause":
             guard doc.experienceSession != nil else { throw MCPFailure("Open Experience first.") }
             doc.pauseExperience()
@@ -115,6 +124,7 @@ extension MacCadMCP {
         result["active"] = doc.experienceSession != nil
         if let p = doc.part.package.manifest.compoundMotion?.experience { result["program"] = try json(p) }
         if let s = doc.experienceSession {
+            result["activeProgram"] = try json(s.program)
             result["playing"] = s.playing
             result["frame"] = try json(s.run.at(s.fraction))
             result["mounted"] = s.mounted

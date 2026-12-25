@@ -327,6 +327,16 @@ struct CompoundMotionPanel: View {
                 Spacer()
             }.font(.callout).padding(.horizontal, 14).padding(.vertical, 6).background(style.ledger).tint(style.controlTint)
             Divider()
+        } else if document.canOpenCompound, let program = document.part.package.manifest.compoundMotion?.experience {
+            HStack(spacing:12) {
+                Button("Experience…",systemImage:"waveform.path.ecg") { document.openExperience() }
+                    .buttonStyle(.borderedProminent)
+                Text(String(format:"%d axes  ·  %.2g s",program.axes.count,program.seconds)).monospacedDigit()
+                Text(program.cameraJoint == nil ? "Run the motion and inspect contact." : "Ride along with Lens or watch from the bench.")
+                    .foregroundStyle(style.secondary).lineLimit(1)
+                Spacer()
+            }.font(.callout).padding(.horizontal,14).padding(.vertical,6).background(style.ledger).tint(style.controlTint)
+            Divider()
         } else if document.canOpenCompound {
             HStack {
                 Button { document.showCompound(.init(playing: true)) } label: {
