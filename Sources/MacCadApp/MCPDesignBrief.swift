@@ -23,8 +23,8 @@ struct DesignMetrics {
 }
 
 extension MacCadMCP {
-    static let briefTool = tool("design_brief", "Inspect the committed design without loading the manifest. Search body names, IDs, component names, generating feature names and appearance by substring. Results include hidden bodies by default. Page with offset and revision. Scope totals cover all matches, including hidden bodies unless visibleOnly. Volume sums occurrences. Mass requires saved densities. With diagnostics and revision screen the whole design for wall, journal and drawing review. Optional planId compares a ready preview to current geometry. Defaults to 1 mm walls and 0.05 mm nominal diameter tolerance.",
-        ["query": string, "visibleOnly": boolean, "order": choice(["model", "largest"]),
+    static let briefTool = tool("design_brief", "Inspect the committed design without loading the manifest. Set workshop:true for the embedded brief and buildability of all active bodies. Search body names, IDs, component names, generating feature names and appearance by substring. Results include hidden bodies by default. Page with offset and revision. Scope totals cover all matches, including hidden bodies unless visibleOnly. Volume sums occurrences. Mass requires saved densities. With diagnostics and revision screen the whole design for wall, journal and drawing review. Optional planId compares a ready preview to current geometry. Defaults to 1 mm walls and 0.05 mm nominal diameter tolerance.",
+        ["workshop": boolean, "query": string, "visibleOnly": boolean, "order": choice(["model", "largest"]),
          "offset": integer, "limit": intRange(1...50),
          "revision": integer, "diagnostics": boolean, "planId": string, "minimumWallMM": number, "nominalToleranceMM": number], readOnly: true)
 
@@ -102,6 +102,10 @@ extension MacCadMCP {
                               "hasMotor": m.motorDrive != nil, "hasAssemblyDrawing": m.assemblyDrawing != nil,
                               "rebuildIssues": part.rebuildIssues, "matches": matches.count, "items": rows,
                               "savedRequirementCount": m.designRequirements?.count ?? 0]
+        if try args.optional("workshop") == true {
+            if let brief = m.workshop { result["workshop"] = try jsonObject(brief) }
+            result["buildability"] = try jsonObject(WorkshopReport(part: part))
+        }
         if offset < matches.count, offset + rows.count < matches.count { result["nextOffset"] = offset + rows.count }
         if let t = DesignMetrics(matches, records: records) {
             func vec(_ p: SIMD3<Double>) -> [Double] { [p.x, p.y, p.z] }

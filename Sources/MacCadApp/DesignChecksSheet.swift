@@ -457,6 +457,7 @@ struct LiveDesignChecks: View {
                 Toggle("Automatic design checks", isOn: $enabled)
                     .toggleStyle(.switch).controlSize(.mini).labelsHidden().help("Check dimensions and saved requirements after edits in all windows")
             }
+            if enabled && document.canReviewDesign { LiveWorkshopCheck(document: document) }
             if saved {
                 if let review, !review.findings.isEmpty || !review.drawingReview.isEmpty {
                     advisoryButton(review)
