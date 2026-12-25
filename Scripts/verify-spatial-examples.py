@@ -180,6 +180,8 @@ def replay(client, number, directory):
         if number == 259:
             assert s.edit("spatial_loft", featureID=pipe)["linePlan"] == tube["linePlan"]
             assert "linePlan" not in s.edit("spatial_loft", featureID=pipe, clearLineStock=True)
+            s.reopen(compact=True)
+            assert "linePlan" not in s.edit("spatial_loft", featureID=pipe)
         if number == 269:
             near(math.dist(s.edit("sketch_3d", featureID=stay)["stationsMM"][1], b), 0)
             near(math.dist(s.edit("sketch_3d", featureID=rail)["stationsMM"][0], pinned), 0)
