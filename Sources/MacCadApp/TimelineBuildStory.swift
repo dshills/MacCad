@@ -4,9 +4,9 @@ import MacCadSketch
 
 enum TimelineBuildStory {
     struct Key: Hashable, Sendable {
-        let documentID: CADID; let revision: UInt64; let evaluationID: UUID; let featureID: CADID
+        let documentID: CADID; let evaluationID: UUID; let featureID: CADID
         init(part: PartEvaluation, featureID: CADID) {
-            documentID = part.package.manifest.documentId; revision = part.package.manifest.revision
+            documentID = part.package.manifest.documentId
             evaluationID = part.evaluationID; self.featureID = featureID
         }
     }

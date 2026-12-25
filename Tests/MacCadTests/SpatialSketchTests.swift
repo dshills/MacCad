@@ -34,6 +34,17 @@ final class SpatialSketchTests: XCTestCase {
         XCTAssertNil(history.current.states[f.id])
     }
 
+    @MainActor func testCancellingAnApplyLeavesTheDocumentUnchanged() async throws {
+        let path = SpatialSketch([.init(.zero), .init([20, 0, 5])], smooth: false)
+        let edit = SpatialEdit(.path(path)), document = try makeDocument()
+        defer { document.cancelOperations() }
+        let before = document.part.package.manifest
+        let task = Task { @MainActor in try await edit.apply(document, revision: before.revision, preview: false) }
+        task.cancel()
+        do { _ = try await task.value; XCTFail("A cancelled apply must not commit.") } catch {}
+        XCTAssertEqual(document.part.package.manifest, before)
+    }
+
     @MainActor func testRouteFitAndViewportSelectionUseSolvedStations() async throws {
         let path = SpatialSketch([.init([210, 30, 4]), .init([250, 60, 15], relation: .x, length: 30),
                                   .init([258, 34, 20])], smooth: false)
@@ -328,6 +339,16 @@ extension SpatialSketchTests {
 }
 
 extension SpatialSketchTests {
+    func testDeletingTheFirstStationKeepsTheSolvedPath() throws {
+        var path = SpatialSketch([.init(.zero), .init([2,0,0],length:30), .init([30,25,0])],smooth:false)
+        let solved = try path.solved()
+        XCTAssertEqual(simd_distance(solved[1],[30,0,0]),0,accuracy:1e-8)
+        try path.changeStation(at:0,inserting:nil)
+        let remaining = try path.solved()
+        XCTAssertEqual(remaining.count,2)
+        for (before,after) in zip(solved.dropFirst(),remaining) { XCTAssertEqual(simd_distance(before,after),0,accuracy:1e-8) }
+    }
+
     func testLinkedStationsFollowAnchorEditsAndSurviveInsertion() throws {
         var path = SpatialSketch([
             .init([10,0,0]), .init([8,0,0],link:.init(.offset,source:1)),

@@ -127,6 +127,10 @@ final class BodyGroupMoveTests: XCTestCase {
                                       child: .init(bodyID: second.id, faceKey: secondFace.key))
         try history.commit(await history.prepareAssemblyJoints([joint]))
         XCTAssertEqual(history.current.bodyGroupMoveRestrictedIDs, [first.id, second.id])
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let issue = "This body participates in an assembly placement."
+        XCTAssertEqual(BodyGroupMovePanel.Request(document: document).choices.map(\.issue), [issue, issue])
         do {
             _ = try await history.prepareBodyGroupMove([first.version, second.version], transform: transform)
             XCTFail("Moving a placement endpoint directly must fail.")

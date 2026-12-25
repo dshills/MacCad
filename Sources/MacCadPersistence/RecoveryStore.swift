@@ -6,6 +6,7 @@ import MacCadSketch
 public enum RecoveryStore {
     private static let discardMarkerPrefix = "discarded-"
     private static let discardMarkerLimit = 1024 * 1024
+    private static let lockName = "session.lock"
 
     fileprivate struct DiscardKey: Codable, Hashable, Sendable { let session: CADID; let item: UUID }
     public struct QuitDiscard: Sendable { fileprivate let entry: Entry; fileprivate let directory: URL; fileprivate let lease: Lease }
@@ -159,8 +160,15 @@ public enum RecoveryStore {
         var offers: [Offer] = []
         for directory in children {
             guard UUID(uuidString: directory.lastPathComponent) != nil,
-                  let lease = try? Lease(directory, create: false),
-                  let entry = try? readEntry(directory), entry.id.description == directory.lastPathComponent else { continue }
+                  let lease = try? Lease(directory, create: false) else { continue }
+            let entry: Entry
+            do { entry = try readEntry(directory) }
+            catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                withExtendedLifetime(lease) { removeUnreferenced(in: directory, keeping: nil) }
+                continue
+            } catch { continue }
+            guard entry.id.description == directory.lastPathComponent else { continue }
+            withExtendedLifetime(lease) { removeUnreferenced(in: directory, keeping: entry.item) }
             if discarded == nil {
                 guard let loaded = try? discardedKeys(in: root) else { continue }
                 discarded = loaded
@@ -179,7 +187,12 @@ public enum RecoveryStore {
 
     public static func claim(_ offer: Offer, in root: URL = defaultRoot) throws -> Claim {
         let directory = root.appendingPathComponent(offer.id.description, isDirectory: true)
-        let lease = try Lease(directory, create: false)
+        let lease: Lease
+        do { lease = try Lease(directory, create: false) }
+        catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
+            // Cleanup removes the folder of a discarded session.
+            throw CocoaError(.fileReadNoSuchFile)
+        }
         let entry = try readEntry(directory)
         guard entry.id == offer.id, entry.item == offer.entry.item else { throw CocoaError(.fileReadCorruptFile) }
         guard try !discardedKeys(in: root).contains(entry.discardKey) else { throw CocoaError(.fileReadNoSuchFile) }
@@ -258,6 +271,23 @@ public enum RecoveryStore {
         try removeIfPresent(payload(key.item, in: directory))
     }
 
+    /// Removes payloads and staging folders left by an interrupted snapshot. The caller holds the session lease.
+    private static func removeUnreferenced(in directory: URL, keeping item: UUID?) {
+        let files = FileManager.default
+        guard let names = try? files.contentsOfDirectory(atPath: directory.path) else { return }
+        let stagingPrefix = ".maccad-", payloadSuffix = ".maccad"
+        for name in names {
+            let isStaging = name.hasPrefix(stagingPrefix) && UUID(uuidString: String(name.dropFirst(stagingPrefix.count))) != nil
+            let payloadItem = name.hasSuffix(payloadSuffix) ? UUID(uuidString: String(name.dropLast(payloadSuffix.count))) : nil
+            if isStaging || (payloadItem != nil && payloadItem != item) {
+                try? files.removeItem(at: directory.appendingPathComponent(name))
+            }
+        }
+        if item == nil, (try? files.contentsOfDirectory(atPath: directory.path)) == [lockName] {
+            try? files.removeItem(at: directory)
+        }
+    }
+
     private static func removeIfPresent(_ url: URL) throws {
         do { try FileManager.default.removeItem(at: url) }
         catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {}
@@ -272,12 +302,20 @@ public enum RecoveryStore {
         private let descriptor: Int32
         init(_ directory: URL, create: Bool = true) throws {
             let flags = O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
-            let descriptor = open(directory.appendingPathComponent("session.lock").path, flags | (create ? O_CREAT : 0), 0o600)
+            let path = directory.appendingPathComponent(RecoveryStore.lockName).path
+            let descriptor = open(path, flags | (create ? O_CREAT : 0), 0o600)
             guard descriptor >= 0 else { throw posixError() }
             guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
                 let code = errno
                 close(descriptor)
                 throw posixError(code)
+            }
+            // Cleanup can remove an ended session between opening its lock and acquiring it.
+            var held = stat(), current = stat()
+            guard fstat(descriptor, &held) == 0, lstat(path, &current) == 0,
+                  held.st_dev == current.st_dev, held.st_ino == current.st_ino else {
+                close(descriptor)
+                throw posixError(ENOENT)
             }
             self.descriptor = descriptor
         }

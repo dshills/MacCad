@@ -122,6 +122,11 @@ final class PhaseTwoTests: XCTestCase {
         let reopenedCamera = reopened.camera
         reopened.toggleSavedExplodedView()
         XCTAssertFalse(reopened.hasCloseableDraft)
+        XCTAssertTrue(reopened.editing); XCTAssertTrue(reopened.canFinalizeClose)
+        XCTAssertTrue(reopened.beginCloseFinalization(), "A shown exploded view has no draft to protect from closing.")
+        XCTAssertFalse(reopened.beginCloseFinalization())
+        reopened.abortCloseFinalization()
+        XCTAssertTrue(reopened.isShowingExplodedView)
         XCTAssertEqual(reopened.part.package.manifest.explodedView, layout)
         XCTAssertEqual(reopened.explodedPreviewOffsets, layout.offsets)
         let savedRevision = reopened.part.package.manifest.revision, travelCamera = reopened.camera
@@ -3815,6 +3820,24 @@ final class PhaseTwoPartBTests: XCTestCase {
         XCTAssertEqual(expired.sketch, draft, "The solve deadline is shared by the entire sketch.")
     }
 
+    func testRankOfALongConnectedChainCountsFreedomAndFindsOneRedundantRelation() throws {
+        var draft = SketchDraft(), position = Point2.zero
+        for index in 0..<60 {
+            let horizontal = index.isMultiple(of: 2), end = position + (horizontal ? Point2(4, 0) : Point2(0, 3))
+            let line = SketchEntity(.line(position, end))
+            if let previous = draft.entities.last {
+                draft.constraints.append(.init(.coincident, [.init(previous.id, .end), .init(line.id, .start)]))
+            }
+            draft.entities.append(line)
+            draft.constraints.append(.init(horizontal ? .horizontal : .vertical, [line.wholeReference]))
+            position = end
+        }
+        let solver = SketchSolver(now: { 0 }), solved = try solver.solve(draft)
+        XCTAssertEqual(solved.status, .underconstrained); XCTAssertEqual(solved.degreesOfFreedom, 62)
+        draft.constraints.append(.init(.parallel, [draft.entities[0].wholeReference, draft.entities[58].wholeReference]))
+        XCTAssertEqual(try solver.solve(draft).status, .redundant)
+    }
+
     func testDimensionEditPropagatesThroughAConnectedProfileWithinTheSolveDeadline() throws {
         var draft = SketchDraft(), position = Point2.zero
         for index in 0..<140 {
@@ -7467,6 +7490,40 @@ final class PhaseTwoPartETests: XCTestCase {
         }
         let beveled = try firstBody(in: reopened)
         XCTAssertLessThan(beveled.scene.properties.volume, replayed.scene.properties.volume)
+    }
+
+    func testPickingADenseDistantPartKeepsDepthOrder() async throws {
+        let service = geometry, a = Point2(0, -5), b = Point2(0, 5)
+        let axis = SketchEntity(.line(a, b), construction: true)
+        let arc = SketchEntity(.arc(center: .zero, radius: 5, startAngle: -.pi / 2, sweep: .pi))
+        let profile = SketchDraft(entities: [axis, arc, SketchEntity(.line(b, a))])
+        let revolved = try await service.revolve(profile, frame: SketchFrame(.xy), axis: axis.id, angle: 2 * .pi)
+        let solid = try XCTUnwrap(revolved.first?.solid), scene = try await service.scene(for: solid)
+        let refined = try await service.refinedDisplayMesh(for: solid, linear: 0.00625, angular: 0.075, maximumTriangleCount: 50_000)
+        let mesh = try XCTUnwrap(refined)
+        XCTAssertGreaterThan(mesh.indices.count / 3, 1_000)
+        let ball = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene.replacingDisplayMesh(with: mesh))
+        let square = try SketchDraft.rectangle(Point2(-1, -1), Point2(1, 1))
+        func post(at z: Double) async throws -> EvaluatedBody {
+            let frame = SketchFrame(origin: SIMD3(0, 0, z), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+            let models = try await service.extrude(square, frame: frame, distance: 1)
+            return EvaluatedBody(version: BodyVersion(CADID(), CADID()),
+                                 scene: try await service.scene(for: XCTUnwrap(models.first?.solid)))
+        }
+        let below = try await post(at: -12), above = try await post(at: 10)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: SIMD3(-60, -60, -20), maximum: SIMD3(60, 60, 20))
+        let size = CGSize(width: 240, height: 240)
+        func pick(_ bodies: [EvaluatedBody], _ kind: SceneDocument.Pick.Kind, x: Float = 120) -> SceneDocument.Pick? {
+            ViewportPick.find(point: SIMD2(x, 120), size: size, camera: camera, bodies: bodies, kind: kind, target: nil)
+        }
+        let hit = try XCTUnwrap(pick([below, ball], .face))
+        XCTAssertEqual(hit.version, ball.version)
+        XCTAssertEqual(try XCTUnwrap(hit.location).z, 5, accuracy: 0.05)
+        XCTAssertEqual(pick([below, ball], .face, x: 127)?.version, ball.version)
+        XCTAssertEqual(pick([ball, above], .face)?.version, above.version)
+        XCTAssertEqual(pick([ball, above], .edge)?.version, above.version)
     }
 
     func testAVisibleForegroundFaceOccludesAnotherTargetBody() async throws {

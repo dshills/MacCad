@@ -1,6 +1,7 @@
 import Foundation
 import MacCadCore
 import MacCadSketch
+import simd
 
 /// A conservative rectangular layout in millimeters. Does not move the model.
 public struct PrintPlate: Sendable {
@@ -25,7 +26,10 @@ public struct PrintPlate: Sendable {
         func transform(for mesh: VerifiedSTL) throws -> String {
             let lo = mesh.minimum, hi = mesh.maximum, size = hi - lo
             let w = quarterTurn ? size.y : size.x, d = quarterTurn ? size.x : size.y
-            guard w <= width + 0.00001, d <= depth + 0.00001, size.z <= height + 0.00001 else {
+            // Mesh vertices are Float32, so their rounding grows with distance from the origin.
+            let extent = max(simd_reduce_max(simd_abs(lo)), simd_reduce_max(simd_abs(hi)))
+            let allowance = max(0.00001, 2 * Double(Float(extent).ulp))
+            guard w <= width + allowance, d <= depth + allowance, size.z <= height + allowance else {
                 throw SketchError.invalid("The verified mesh exceeds its plate envelope. Move the model closer to the origin and retry.")
             }
             let dx = x + (width - w) / 2, dy = y + (depth - d) / 2

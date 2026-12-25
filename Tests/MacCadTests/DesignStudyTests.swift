@@ -53,6 +53,10 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertEqual(cleared.volume, 57773.8889, accuracy: 1e-4); XCTAssertFalse(try design(outside: 93).feasible)
         XCTAssertFalse(try design(bore: 64).feasible); XCTAssertTrue(try design(recess: true).windows.isEmpty)
         XCTAssertThrowsError(try design(bore: 101))
+        let inner = PlateRecipe.Ring(count: 12, diameter: 70, phase: 15, cutRadius: 7, pitchName: "p", phaseName: "a", holeDiameter: 5.5)
+        let wide = try PlateAdapter(front: .init(source: first, seat: cb), back: .init(source: inner, seat: .init(diameterMM: 14, depthMM: 5)),
+                                    outside: 100, bore: 40, thickness: 12, web: 2, rotate: false)
+        XCTAssertEqual(try XCTUnwrap(wide.report["maximumBoreDiameterMM"] as? Double), 52, accuracy: 1e-9)
     }
 
     func testBoltCircleToleranceCatchesAnInteriorMinimumAndClosesTheLastWindow() throws {

@@ -52,7 +52,9 @@ struct PhotoVerification: Sendable {
             }
             c.setShouldAntialias(false)
             c.setFillColor(gray: 1, alpha: 1)
-            c.scaleBy(x: 1 / step, y: 1 / step)
+            // Bitmap memory starts at the top. Row zero must hold the lowest Y.
+            c.translateBy(x: 0, y: CGFloat(h))
+            c.scaleBy(x: 1 / step, y: -1 / step)
             c.translateBy(x: -low.x, y: -low.y)
             try paint(c)
             c.flush()

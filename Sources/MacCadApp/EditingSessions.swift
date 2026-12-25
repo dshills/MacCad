@@ -670,7 +670,7 @@ struct ConstructionReferenceRepair {
     }
 
     struct Preview {
-        let candidate: PartHistory.Candidate
+        var candidate: PartHistory.Candidate
         let replacement: [Guide]
         let pickingCamera: Camera
     }
@@ -904,7 +904,7 @@ struct FaceReferenceRepair {
         let command: ModelCommand
         let camera: Camera
         let patternPick: HolePatternPick?
-        let preview: PartHistory.Candidate?
+        var preview: PartHistory.Candidate?
         let previewMatchesInputs: Bool
         let automaticPreview: Bool, resumePreview: Bool
         let error: String?
@@ -914,7 +914,7 @@ struct FaceReferenceRepair {
     struct FaceDetails { let plane: SketchFrame; let properties: (area: Double, centroid: SIMD3<Double>)? }
 
     let id = UUID()
-    let source: Source
+    var source: Source
     let bodies: [EvaluatedBody]
     let evaluationID: UUID
     var support: Support?, faceKey: String?, frame: SketchFrame?, holeLayoutFrame: SketchFrame? = nil, faceDetails: FaceDetails?

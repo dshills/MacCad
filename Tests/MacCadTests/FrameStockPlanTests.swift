@@ -5,8 +5,8 @@ import PDFKit
 @testable import MacCad
 
 final class FrameStockPlanTests: XCTestCase {
-    private func piece(_ length: Double, _ width: Double = 8) throws -> FramePiece {
-        let member = FrameMember(width:width)
+    private func piece(_ length: Double, _ width: Double = 8, wall: Double? = nil) throws -> FramePiece {
+        let member = FrameMember(width:width,wall:wall)
         return FramePiece(featureID:CADID(),bodyID:CADID(),source:CADID(),name:" =DANGER,\"!",
                           member:member,cut:try member.cut(on:[[0,0,0],[length,0,0]]))
     }
@@ -49,6 +49,16 @@ final class FrameStockPlanTests: XCTestCase {
         let pdf = try XCTUnwrap(PDFDocument(data:plan.pdf()))
         XCTAssertEqual(pdf.pageCount,8)
         XCTAssertTrue(pdf.page(at:7)?.string?.contains("#20") == true)
+    }
+
+    func testZeroWallSharesStockWithOmittedWall() throws {
+        let pieces = try [piece(100,20),piece(100,20,wall:0)]
+        let s = FrameStockPlan.Settings(stockMM:500,kerfMM:2,trimMM:5,reuseMM:0,copies:1)
+        let plan = try FrameStockPlan(pieces,bodies:[],revision:1,settings:s)
+        XCTAssertEqual(plan.sections.count,1)
+        XCTAssertEqual(plan.bars.count,1)
+        let tube = try FrameStockPlan(pieces + [piece(100,20,wall:2)],bodies:[],revision:1,settings:s)
+        XCTAssertEqual(tube.sections.count,2)
     }
 
     func testRejectInvalidAllowancesAndUncuttableStock() throws {

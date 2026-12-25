@@ -23,7 +23,7 @@ struct FrameStockPlan: Encodable {
             profile = member.profile
             width = member.width
             height = member.height ?? width
-            wall = member.wall
+            wall = profile.openSection || (member.wall ?? 0) > 0 ? member.wall : nil
             flange = profile.openSection ? member.flangeThickness ?? wall : nil
             appearance = body?.appearance ?? .default
             densityKgM3 = body?.densityKgM3

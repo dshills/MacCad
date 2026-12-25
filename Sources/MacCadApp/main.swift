@@ -425,6 +425,10 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         }
     }
 
+    var suggestedFileStem: String {
+        sceneDocument.url?.deletingPathExtension().lastPathComponent ?? sceneDocument.recoveryTitle ?? templateName ?? "Untitled"
+    }
+
     var needsCloseCheck: Bool { sceneDocument.dirty || sceneDocument.hasCloseableDraft || sceneDocument.saving }
 
     static func canRequestClose(_ document: SceneDocument, hasAttachedSheet: Bool) -> Bool {
@@ -683,7 +687,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard pending == windows, windows.allSatisfy({ window in
                 let doc = window.sceneDocument, manifest = doc.part.package.manifest
                 guard let (id, revision) = accepted[ObjectIdentifier(window)] else { return false }
-                return !doc.editing && !doc.saving && manifest.documentId == id && manifest.revision == revision
+                return doc.canFinalizeClose && manifest.documentId == id && manifest.revision == revision
             }) else { deny(); return }
             for window in pending {
                 guard window.sceneDocument.beginCloseFinalization() else { deny(); return }
@@ -1340,7 +1344,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func exportReview(_ format: String) {
         guard let target = current, let window = target.window, window.attachedSheet == nil else { return }
         let revision = target.sceneDocument.part.package.manifest.revision
-        MacCadSavePanel.beginSheet(for: window, name: "\((window.title as NSString).deletingPathExtension).\(format)",
+        MacCadSavePanel.beginSheet(for: window, name: "\(target.suggestedFileStem).\(format)",
                                    types: [UTType(filenameExtension: format) ?? .data],
                                    message: format == "html"
                                        ? "Share a standalone 3D view of the visible solids and saved exploded layout. Opens offline in a WebGL 2 browser."

@@ -1295,10 +1295,11 @@ vertex BlueprintStroke blueprintStrokeVertex(const device Vertex *vertices [[buf
                                              constant uint &originStart [[buffer(3)]],
                                              constant float &lineDepthOffset [[buffer(4)]],
                                              constant float4 &viewportAndRadius [[buffer(5)]],
+                                             constant float4 &rotation [[buffer(6)]],
                                              uint corner [[vertex_id]], uint segment [[instance_id]]) {
     const uint4 a = vertices[2 * segment].positionAndOrigin, b = vertices[2 * segment + 1].positionAndOrigin;
-    const float3 start = as_type<float3>(a.xyz) + origins[originStart + a.w].xyz;
-    const float3 end = as_type<float3>(b.xyz) + origins[originStart + b.w].xyz;
+    const float3 start = rotatePreview(as_type<float3>(a.xyz), rotation) + origins[originStart + a.w].xyz;
+    const float3 end = rotatePreview(as_type<float3>(b.xyz), rotation) + origins[originStart + b.w].xyz;
     const float4 firstClip = camera * float4(start, 1), lastClip = camera * float4(end, 1);
     const float2 pixelsPerClip = viewportAndRadius.xy * 0.5;
     const float2 delta = (lastClip.xy - firstClip.xy) * pixelsPerClip;

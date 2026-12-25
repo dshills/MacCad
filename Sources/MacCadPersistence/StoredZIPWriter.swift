@@ -41,7 +41,7 @@ final class StoredZIPWriter {
         self.maximumBytes = min(budget, Self.zip32Limit)
         let descriptor = try url.withUnsafeFileSystemRepresentation { path in
             guard let path else { throw CocoaError(.fileWriteInvalidFileName) }
-            let descriptor = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+            let descriptor = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o666)
             guard descriptor >= 0 else { throw posixError() }
             return descriptor
         }

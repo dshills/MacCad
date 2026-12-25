@@ -66,6 +66,20 @@ final class TimelineBuildStoryWorkspaceTests: XCTestCase {
         XCTAssertEqual(controller.presentation?.request.key.featureID, last.id)
     }
 
+    @MainActor func testPinnedComparisonFinishesAfterABodyIsHidden() async throws {
+        let document = try await counterboreExample()
+        defer { document.cancelOperations() }
+        let feature = try XCTUnwrap(document.part.package.manifest.features.last { !$0.outputs.isEmpty })
+        let body = try XCTUnwrap(document.part.bodies.first), before = document.part
+
+        document.timelineBuildStory.pin(feature, in: document)
+        document.setBodyVisibility(false, for: [body.id])
+        XCTAssertNotEqual(document.part.package.manifest.revision, before.package.manifest.revision)
+        XCTAssertEqual(document.part.evaluationID, before.evaluationID)
+        let result = try await readyStory(document.timelineBuildStory)
+        XCTAssertEqual(result.request.key.featureID, feature.id)
+    }
+
     @MainActor private func counterboreExample() async throws -> SceneDocument {
         let examples = examplesDirectory
         let source = examples.appendingPathComponent("02 Counterbored Mounting Plate.maccad")

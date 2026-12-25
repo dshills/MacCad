@@ -36,6 +36,25 @@ final class MechanicalIntelligenceTests: XCTestCase {
         XCTAssertThrowsError(try Engraving.outline(mark.label, center: .zero))
     }
 
+    @MainActor func testExpressionDrivenSketchKeepsItsEngravingAndOrnamentRecipes() async throws {
+        let label = EngravingLabel(text: "R-08"), recipe = OrnamentRecipe(kind: .lace)
+        for engraved in [true, false] {
+            let history = makeHistory()
+            var sketch = try Feature.rectSketch(Point2(0, 0), Point2(10, 6))
+            guard case .sketch(var parameters) = sketch.parameters else { return XCTFail("Expected a sketch.") }
+            if engraved { parameters.engraving = label } else { parameters.ornament = recipe }
+            sketch.parameters = .sketch(parameters)
+            sketch.expressions = [.init(field: .planeOffset, formula: try .init("2 mm + 1 mm", unit: .mm))]
+            try await append(sketch, to: history)
+            guard case .sketch(let accepted)? = history.current.package.manifest.features.first?.parameters else {
+                return XCTFail("Expected an evaluated sketch.")
+            }
+            XCTAssertEqual(accepted.planeOffset, 3, accuracy: 1e-9)
+            XCTAssertEqual(accepted.engraving, engraved ? label : nil)
+            XCTAssertEqual(accepted.ornament, engraved ? nil : recipe)
+        }
+    }
+
     func testFailedStudioBatchLeavesExistingDestinationIntact() async throws {
         let target = try temporaryFolder().appendingPathComponent("proofs.zip"), original = Data("prior export".utf8)
         try original.write(to: target)

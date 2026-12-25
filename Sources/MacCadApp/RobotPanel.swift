@@ -242,7 +242,7 @@ struct RobotPanel: View {
                 jogRow(joint.name,s.frame.pose.values[i],joint.lower...joint.upper,joint.kind == .revolute ? "°" : " mm") { value in
                     document.changeRobot { state in
                         var values = state.frame.pose.values; values[i] = value
-                        if state.path != nil { state.path = nil; try state.trace() }; try state.jog(values)
+                        state.leavePath(); try state.jog(values)
                     }
                 }
             }

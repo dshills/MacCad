@@ -565,21 +565,29 @@ public struct DisplayMesh: Sendable {
     private final class PickIndexStorage: @unchecked Sendable {
         private enum State: Sendable { case built(MeshPickIndex), pending(@Sendable () -> MeshPickIndex) }
         private let state: OSAllocatedUnfairLock<State>
-        init(_ existing: MeshPickIndex) { state = OSAllocatedUnfairLock(initialState: .built(existing)) }
-        init(_ build: @escaping @Sendable () -> MeshPickIndex) { state = OSAllocatedUnfairLock(initialState: .pending(build)) }
+        let bounds: MeshPickIndex.Bounds
+        init(_ existing: MeshPickIndex) {
+            bounds = existing.bounds
+            state = OSAllocatedUnfairLock(initialState: .built(existing))
+        }
+        init(bounds: MeshPickIndex.Bounds, _ build: @escaping @Sendable () -> MeshPickIndex) {
+            self.bounds = bounds
+            state = OSAllocatedUnfairLock(initialState: .pending(build))
+        }
 
+        /// Build under the lock so concurrent first readers share one index.
         var value: MeshPickIndex {
-            switch state.withLock({ $0 }) {
-            case .built(let index): return index
-            case .pending(let build):
-                let built = build()
-                return state.withLock { current in
-                    if case .built(let existing) = current { return existing }
+            state.withLock { current in
+                switch current {
+                case .built(let index): return index
+                case .pending(let build):
+                    let built = build()
                     current = .built(built)
                     return built
                 }
             }
         }
+        var isBuilt: Bool { state.withLock { if case .built = $0 { true } else { false } } }
         var cachedBytes: Int {
             state.withLock { if case .built(let index) = $0 { index.storageBytes } else { 0 } }
         }
@@ -588,6 +596,9 @@ public struct DisplayMesh: Sendable {
     private let pickIndexStorage: PickIndexStorage
     /// Spatial index in the same local coordinates as the mesh geometry.
     public var pickIndex: MeshPickIndex { pickIndexStorage.value }
+    /// The same bounds as `pickIndex.bounds`, available without building the index.
+    public var pickBounds: MeshPickIndex.Bounds { pickIndexStorage.bounds }
+    var hasPickIndex: Bool { pickIndexStorage.isBuilt }
 
     /// Render buffers and picking hierarchy in local coordinates.
     var bufferStorageBytes: Int {
@@ -736,7 +747,8 @@ public struct DisplayMesh: Sendable {
 
     private static func makePickIndexStorage(vertices: [Vertex], indices: [UInt32], edges: [Edge], edgePoints: [SIMD3<Double>],
                                              edgeDisplayIndices: [UInt32], corners: [SIMD3<Double>]) -> PickIndexStorage {
-        PickIndexStorage {
+        PickIndexStorage(bounds: MeshPickIndex.bounds(faces: vertices, indices: indices, edges: edges, edgePoints: edgePoints,
+                                                      edgeDisplayIndices: edgeDisplayIndices, corners: corners)) {
             MeshPickIndex(faces: vertices, indices: indices, edges: edges,
                           edgePoints: edgePoints, edgeDisplayIndices: edgeDisplayIndices, corners: corners)
         }
@@ -1882,6 +1894,22 @@ public final class GeometryService: Sendable {
 
     public func cut(_ target: Solid, with tools: [Solid], joining: Bool = false) async throws -> Solid {
         try await run { try self.boolean(target, tools: tools, joining: joining) }
+    }
+
+    /// Every solid left by a cut that may divide the target.
+    func cutLumps(_ target: Solid, with tool: Solid) async throws -> [Solid] {
+        try await run {
+            var group: OpaquePointer?
+            try Self.check(mcg_cut_lumps(target.pointer, tool.pointer, &group))
+            guard let lumps = group else { throw GeometryFailure(.kernel, "OCCT returned no cut result.") }
+            defer { mcg_release_solids(lumps) }
+            return try (0..<mcg_solid_count(lumps)).map { index -> Solid in
+                var owned: OpaquePointer?
+                try Self.check(mcg_take_solid(lumps, index, MCGSweepCapKeys(), &owned))
+                guard let pointer = owned else { throw GeometryFailure(.kernel, "OCCT returned an empty cut result.") }
+                return Solid(pointer, didRelease: self.didRelease)
+            }
+        }
     }
 
     private func boolean(_ target: Solid, tools: [Solid], joining: Bool = false) throws -> Solid {

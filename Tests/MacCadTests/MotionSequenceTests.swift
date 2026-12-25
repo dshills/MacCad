@@ -42,6 +42,26 @@ final class MotionSequenceTests: XCTestCase {
         XCTAssertEqual(doc.part.package.manifest.compoundMotion, draft)
     }
 
+    @MainActor func testFailedSaveReopensTheStagedTiming() async throws {
+        let (doc, _) = try await openExampleDocument("317 Doppio Camshaft")
+        defer { doc.cancelOperations() }
+        let before = doc.part.package.manifest
+        doc.openMotionSequence()
+        let rig = try XCTUnwrap(doc.sequenceDraft)
+        // A generated cam cannot push its follower inward.
+        let cue = MotionSequence.Cue(joint:2,travel:-12)
+        let staged = try MotionSequence.applying([cue],to:rig,members:Set(doc.part.assembledBodies.map(\.id)))
+        doc.sequenceDraft = staged
+        do {
+            try await doc.saveMotionSequence(staged,at:before.revision)
+            XCTFail("Expected the cam to reject a negative lift.")
+        } catch {}
+        XCTAssertEqual(doc.sequenceDraft,staged)
+        XCTAssertNotNil(doc.compoundState)
+        XCTAssertEqual(doc.part.package.manifest,before)
+        doc.closeCompound()
+    }
+
     func testRejectsOverrunDuplicateEditsAndIndexedParents() throws {
         let id = CADID()
         var r = CompoundMotion(joints:[.init(name:"Wheel",axis:[0,1,0],pivot:.zero,ratios:[1,0,0],linear:false,bodies:[id])])

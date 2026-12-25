@@ -117,6 +117,7 @@ final class MCPServer {
     private enum Phase { case new, initializing, ready }
     private var phase = Phase.new
     private var structuredOutput = true
+    private var acceptsBatches = false
     private let toolsByName: [String: Tool]
     private let schemas: [Object]
     private var instructions: String {
@@ -167,6 +168,8 @@ final class MCPServer {
     var requestSnapshot: (() -> [Object])?
     private var notifying = false
     private var changed = false
+    private var calls: [AnyHashable: Task<Void, Never>] = [:]
+    private var disconnected = false
 
     func requestsChanged() {
         guard subscribed, let writer else { return }
@@ -190,14 +193,55 @@ final class MCPServer {
         signal(SIGPIPE, SIG_IGN)
         let sink = Writer(output)
         writer = sink
-        Task.detached(priority: .userInitiated) {
-            await Self.readLines { line in
-                guard let response = await self.respond(to: line) else { return true }
-                do { try await sink.write(response); return true }
-                catch { return false }
+        let (lines, input) = AsyncStream.makeStream(of: Data?.self)
+        // Reads block for the whole session, including during tool calls.
+        Thread.detachNewThread { @Sendable in
+            Self.readLines { line in
+                if case .terminated = input.yield(line) { return false }
+                return true
             }
-            await self.finish(onEOF)
+            input.finish()
         }
+        Task(priority: .userInitiated) {
+            await serve(lines) { message in
+                do { try await sink.write(message); return true }
+                catch { input.finish(); return false }
+            }
+            finish(onEOF)
+        }
+    }
+
+    /// Requests run one at a time in arrival order. Only ping and cancellation
+    /// are handled while a tool call is still running.
+    func serve(_ lines: AsyncStream<Data?>, write: @escaping @MainActor @Sendable (Data) async -> Bool) async {
+        var last: Task<Void, Never>?
+        for await line in lines {
+            guard !disconnected else { break }
+            let (message, refusal) = decode(line)
+            let request = message as? Object, method = request?["method"] as? String, id = request?["id"]
+            if let message, id != nil, method == "ping" {
+                if let response = await answer(message), !(await write(response)) { disconnected = true }
+                continue
+            }
+            if id == nil, method == "notifications/cancelled" {
+                if let target = (request?["params"] as? Object)?["requestId"] as? AnyHashable { calls[target]?.cancel() }
+                continue
+            }
+            let key = method == "tools/call" ? (id as? AnyHashable) : nil
+            let previous = last
+            let task = Task {
+                _ = await previous?.value
+                defer { if let key { calls[key] = nil } }
+                guard !disconnected, !Task.isCancelled else { return }
+                var response = refusal
+                if let message { response = await reply(to: message) }
+                guard !Task.isCancelled, let response else { return }
+                if !(await write(response)) { disconnected = true }
+            }
+            if let key { calls[key] = task }
+            last = task
+        }
+        _ = await last?.value
     }
 
     private func finish(_ onEOF: @MainActor () -> Void) {
@@ -206,7 +250,7 @@ final class MCPServer {
         onEOF()
     }
 
-    nonisolated private static func readLines(consume: (Data?) async -> Bool) async {
+    nonisolated private static func readLines(consume: (Data?) -> Bool) {
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
         var line = Data()
         var oversized = false
@@ -218,8 +262,8 @@ final class MCPServer {
             for end in 0..<count where buffer[end] == 10 {
                 if !oversized && line.count + end - start <= messageLimit {
                     line.append(contentsOf: buffer[start..<end])
-                    if !line.isEmpty, !(await consume(line)) { return }
-                } else if !(await consume(nil)) {
+                    if !line.isEmpty, !consume(line) { return }
+                } else if !consume(nil) {
                     return
                 }
                 line.removeAll(keepingCapacity: true)
@@ -235,10 +279,32 @@ final class MCPServer {
     }
 
     func respond(to line: Data?) async -> Data? {
-        guard let line else { return failure(-32700, "MCP request exceeds 8 MiB.", id: NSNull()) }
-        let raw: Any
-        do { raw = try JSONSerialization.jsonObject(with: line, options: .fragmentsAllowed) }
-        catch { return failure(-32700, "Invalid JSON.", id: NSNull()) }
+        let (message, refusal) = decode(line)
+        guard let message else { return refusal }
+        return await reply(to: message)
+    }
+
+    private func decode(_ line: Data?) -> (message: Any?, refusal: Data?) {
+        guard let line else { return (nil, failure(-32700, "MCP request exceeds 8 MiB.", id: NSNull())) }
+        do { return (try JSONSerialization.jsonObject(with: line, options: .fragmentsAllowed), nil) }
+        catch { return (nil, failure(-32700, "Invalid JSON.", id: NSNull())) }
+    }
+
+    // MCP 2025-03-26 requires servers to accept batches. Other versions do not have them.
+    private func reply(to message: Any) async -> Data? {
+        guard acceptsBatches, let batch = message as? [Any], !batch.isEmpty else { return await answer(message) }
+        var frame = Data()
+        for item in batch {
+            guard let response = await answer(item) else { continue }
+            frame.append(frame.isEmpty ? 0x5B : 0x2C)
+            frame.append(response)
+        }
+        guard !frame.isEmpty else { return nil }
+        frame.append(0x5D)
+        return frame
+    }
+
+    private func answer(_ raw: Any) async -> Data? {
         guard let request = raw as? Object, request["jsonrpc"] as? String == "2.0",
               let method = request["method"] as? String else {
             return failure(-32600, "Expected a JSON-RPC 2.0 request.", id: NSNull())
@@ -259,6 +325,7 @@ final class MCPServer {
             phase = .initializing
             let version = Self.versions.contains(proposed) ? proposed : Self.versions[0]
             structuredOutput = version >= "2025-06-18"
+            acceptsBatches = version == "2025-03-26"
             var capabilities: Object = ["tools": ["listChanged": false]]
             if requestSnapshot != nil { capabilities["resources"] = ["subscribe": true, "listChanged": false] }
             return result(["protocolVersion": version, "capabilities": capabilities,

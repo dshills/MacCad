@@ -361,6 +361,33 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(renderer.meshBuildCount, 1)
     }
 
+    @MainActor func testBlueprintStrokesFollowRotatedBodies() async throws {
+        let scene = try await box(), service = geometry
+        let turned = try await service.scene(for: service.box(width: 14, depth: 24, height: 9))
+        let low = SIMD3(-scene.properties.maximum.y, scene.properties.minimum.x, scene.properties.minimum.z)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.isometric.angles
+        camera.fit(minimum: low, maximum: low + SIMD3(14, 24, 9))
+        func strokes(_ mesh: DisplayMesh, offset: SIMD3<Double>, rotations: [Int: ViewportRenderer.BodyRotation]) async throws -> Raster {
+            let renderer = try ViewportRenderer()
+            try renderer.setMeshes([mesh])
+            renderer.setBodyTransforms(offsets: [offset], rotations: rotations)
+            return try await Raster(renderer.captureViewport(width: 320, height: 216, camera: camera,
+                framing: nil, blueprintSplit: 0.05, section: nil, clearColor: ViewportRenderer.background, contourWidth: 1))
+        }
+        func differences(_ a: Raster, _ b: Raster) -> Int {
+            stride(from: 0, to: a.bytes.count, by: 4).filter { i in
+                (0..<3).contains { abs(Int(a.bytes[i + $0]) - Int(b.bytes[i + $0])) > 40 }
+            }.count
+        }
+        let expected = try await strokes(turned.mesh, offset: low - turned.properties.minimum, rotations: [:])
+        let rotated = try await strokes(scene.mesh, offset: .zero,
+                                        rotations: [0: .init(pivot: .zero, axis: SIMD3(0, 0, 1), angle: .pi / 2)])
+        let original = try await strokes(scene.mesh, offset: .zero, rotations: [:])
+        XCTAssertGreaterThan(differences(expected, original), 400)
+        XCTAssertLessThan(differences(expected, rotated), 60)
+    }
+
     @MainActor func testPanoramaPreservesHDRLightAndLensSettingsWithoutOriginalFile() async throws {
         let source = try temporaryFolder().appendingPathComponent("Red lamp.hdr")
         var hdr = Data("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 64 +X 128\n".utf8)

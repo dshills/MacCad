@@ -36,6 +36,15 @@ final class RolledSheetPanelTests: XCTestCase {
         }
     }
 
+    func testEditingARollWithAnUnavailableAxisDoesNotChooseAnother() {
+        let ends: [SIMD3<Double>] = [[0,0,40],[0,30,0]]
+        let paths = ends.map { Feature(.spatial(.path(SpatialSketch([.init(.zero),.init($0)],smooth:false))),inputs:[]) }
+        let missing = CADID()
+        XCTAssertNil(SpatialEdit(.rolled(.init()),sources:[missing],editing:CADID()).initialSource(in:paths))
+        XCTAssertEqual(SpatialEdit(.rolled(.init()),sources:[paths[0].id],editing:CADID()).initialSource(in:paths),paths[0].id)
+        XCTAssertEqual(SpatialEdit(.rolled(.init()),sources:[missing]).initialSource(in:paths),paths[1].id)
+    }
+
     @MainActor func testDrivenDiametersAndAxisRebuildWithStableOutput() async throws {
         let h = makeHistory(geometry:geometry)
         func diameter(_ n: Int) throws -> DocumentParameter { try .init(name:"mouth",kind:.length,formula:.init("\(n) mm",unit:.mm)) }

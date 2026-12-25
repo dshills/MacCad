@@ -551,7 +551,7 @@ struct RobotSetupEditor: View {
     }
 }
 
-private extension Binding {
+extension Binding {
     /// AppKit may read the old field once more when a selected item is removed.
     func safeItem<Element: Sendable>(_ index: Int) -> Binding<Element>? where Value == [Element] {
         let current = wrappedValue

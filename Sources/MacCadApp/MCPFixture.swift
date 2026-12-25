@@ -22,7 +22,7 @@ extension MacCadMCP {
         let name = (try args.optional("name") ?? "Hole group \(number)").trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...100).contains(name.count) else { throw MCPFailure("Give the fixture a name of 1–100 characters.") }
         let recovered = try await verifiedPlate(args, in: doc), plate = recovered.plate
-        guard (1...plate.holeGroups.count).contains(number) else { throw MCPFailure("Choose a hole group from recognize_plate.") }
+        guard number >= 1, number <= plate.holeGroups.count else { throw MCPFailure("Choose a hole group from recognize_plate.") }
         let group = plate.holeGroups[number - 1], drill = group.drill
         let z = drill.top ? plate.size.z : 0, depth = drill.blind ?? plate.size.z, end = z + (drill.top ? -depth : depth)
         var fixture = args.values.filter { ["body", "pinDiameterMM", "landInsideDiameterMM", "landWidthMM"].contains($0.key) }

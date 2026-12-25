@@ -26,7 +26,7 @@ extension MacCadMCP {
                                      message: "Choose the mating plate in another open document.")
         func pattern(_ recovered: VerifiedPlate, _ args: Arguments, _ seat: AdapterRing.Seat?) throws -> AdapterRing {
             let rings = recovered.plate.rings, selected: Int? = try args.optional("circle")
-            guard let n = selected ?? (rings.count == 1 ? 1 : nil), (1...rings.count).contains(n) else {
+            guard let n = selected ?? (rings.count == 1 ? 1 : nil), n >= 1, n <= rings.count else {
                 throw MCPFailure("Select one centered circle from recognize_plate on each part.")
             }
             return AdapterRing(source: rings[n - 1], seat: seat)
@@ -150,7 +150,7 @@ struct PlateAdapter {
          "backPitchMM": back.source.diameter, "frontPhaseDegrees": front.source.phase, "backPhaseDegrees": phase,
          "backPhaseWindowsDegrees": windows.map { [$0.lowerBound * 180 / .pi, $0.upperBound * 180 / .pi] },
          "minimumOutsideDiameterMM": 2 * (max(front.radius + front.cut, back.radius + back.cut) + web),
-         "maximumBoreDiameterMM": max(0, 2 * (min(front.radius - front.cut, back.radius - front.cut) - web))]
+         "maximumBoreDiameterMM": max(0, 2 * (min(front.radius - front.cut, back.radius - back.cut) - web))]
     }
 
     struct GuardBand: Decodable {

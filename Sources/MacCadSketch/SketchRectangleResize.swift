@@ -96,7 +96,7 @@ public struct SketchRectangleResize: Sendable {
             throw SketchError.invalid("Make the rectangle's linked positioning guide independent before resizing it.")
         }
         let anchor = fixedAnchor(in: sketch, corners: cornerAliases, guide: centerGuide)
-        var draft = sketch, dimensioned = Set<Int>(), aligned = Set<CADID>()
+        var draft = sketch, dimensioned = Set<Int>()
         for index in draft.constraints.indices {
             let constraint = draft.constraints[index]
             guard constraint.refs.contains(where: {
@@ -110,9 +110,6 @@ public struct SketchRectangleResize: Sendable {
                     throw SketchError.invalid("The rectangle has a driving \(constraint.kind.title) dimension. Edit that dimension directly to preserve it.")
                 }
                 draft.constraints[index].value = .scalar(size[side.axis]); dimensioned.insert(side.axis)
-            } else if let id = constraint.refs.first?.entityId, let side = sidesByID[id],
-                      constraint.kind == (side.axis == 0 ? .horizontal : .vertical) {
-                aligned.insert(id)
             }
         }
 
@@ -128,9 +125,21 @@ public struct SketchRectangleResize: Sendable {
                 draft.entities[index].curve = .line(corners[centerGuide.start], corners[centerGuide.end])
             }
         }
+        // A parallel or perpendicular chain already aligns every line it joins to an axis-constrained one.
+        var directions: [SketchRef: [SketchRef]] = [:], aligned = Set<SketchRef>()
+        for constraint in draft.constraints {
+            switch constraint.kind {
+            case .horizontal, .vertical: aligned.formUnion(constraint.refs)
+            case .parallel, .perpendicular:
+                if constraint.refs.count == 2 { addUndirectedEdge(constraint.refs[0], constraint.refs[1], to: &directions) }
+            default: break
+            }
+        }
         for side in sides {
             let ref = side.id.ref(.entity)
-            if !aligned.contains(side.id) { draft.constraints.append(.init(side.axis == 0 ? .horizontal : .vertical, [ref])) }
+            if aligned.isDisjoint(with: reachable(from: ref, through: directions)) {
+                draft.constraints.append(.init(side.axis == 0 ? .horizontal : .vertical, [ref])); aligned.insert(ref)
+            }
             if dimensioned.insert(side.axis).inserted { draft.constraints.append(.init(.length, [ref], .scalar(size[side.axis]))) }
         }
         for (refs, existing) in zip(refsByCorner, connected) where !existing.contains(refs[1]) {

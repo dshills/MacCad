@@ -27,12 +27,12 @@ struct DesignChecksSheet: View {
     @State private var image: NSImage?
     @State private var comparison: NSImage?
     @State private var imageIssue: String?
-    @State private var evaluation: UUID?
+    @State private var evaluation: LiveDesignChecks.Target?
 
     private var saved: Bool { document.part.package.manifest.designRequirements != nil }
     private var failed: Int { rows.filter { $0["passed"] as? Bool != true }.count }
-    private var current: Bool { evaluation == document.part.evaluationID }
-    private var selection: String { "\(evaluation?.uuidString ?? "")/\(selected)/\(sample)/\(page)" }
+    private var current: Bool { evaluation == LiveDesignChecks.Target(document.part) }
+    private var selection: String { "\(evaluation?.evaluation.uuidString ?? "")/\(selected)/\(sample)/\(page)" }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -309,7 +309,7 @@ struct DesignChecksSheet: View {
             rules = inputs; rows = results.rows; page = 1
             selected = rows.firstIndex { $0["passed"] as? Bool != true } ?? 0
             sample = Self.initialSample(rows[selected])
-            evaluation = source.part.evaluationID
+            evaluation = LiveDesignChecks.Target(source.part)
         } catch is CancellationError { return }
         catch { self.error = error.localizedDescription }
         busy = false
@@ -320,7 +320,7 @@ struct DesignChecksSheet: View {
             guard !saved, current else { return }
             try document.saveDesignChecks(SavedDesignChecks(json: try JSONSerialization.data(withJSONObject: rules),
                                                             in: document.part.package.manifest))
-            refresh += 1
+            busy = true; refresh += 1
         } catch { self.error = error.localizedDescription }
     }
 
@@ -400,12 +400,20 @@ struct LiveDesignChecks: View {
     @State private var result: Result?; @State private var report: DesignDiagnostics?
     @State private var reportID: UUID?; @State private var reportError: String?; @State private var showReview = false
 
-    struct Result { let evaluation: UUID; let title, explanation: String; let passed: Bool }
+    /// Saving, replacing or undoing checks keeps the evaluation identity.
+    struct Target: Equatable {
+        let evaluation: UUID; let requirements: SavedDesignChecks?
+        init(_ part: PartEvaluation) {
+            evaluation = part.evaluationID; requirements = part.package.manifest.designRequirements
+        }
+    }
+    struct Result { let target: Target; let title, explanation: String; let passed: Bool }
 
     static func evaluate(_ document: SceneDocument, expected: UUID) async throws -> Result {
+        let target = Target(document.part)
         let source = MacCadMCP.InspectionSource(part: document.part, details: [:]) {
             try Task.checkCancellation()
-            guard document.canReviewChecks, document.part.evaluationID == expected else {
+            guard document.canReviewChecks, target.evaluation == expected, Target(document.part) == target else {
                 throw CancellationError()
             }
         }
@@ -416,17 +424,17 @@ struct LiveDesignChecks: View {
                                                      requirePass: false, detail: .summary)
         try source.validate()
         let passed = report.failed.isEmpty
-        return Result(evaluation: expected,
+        return Result(target: target,
                       title: passed ? "Checks passed · \(report.rows.count)" : "Review checks · \(report.failed.count)",
                       explanation: passed ? "Saved design checks passed. Show details." : report.failed.joined(separator: "\n"),
                       passed: passed)
     }
 
     var body: some View {
-        let target = enabled && document.canReviewDesign ? document.part.evaluationID : nil
-        let current = result?.evaluation == target ? result : nil
+        let target = enabled && document.canReviewDesign ? Target(document.part) : nil
+        let current = result?.target == target ? result : nil
         let saved = document.part.package.manifest.designRequirements != nil
-        let review = reportID == target ? report : nil
+        let review = reportID == target?.evaluation ? report : nil
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 if saved {
@@ -466,15 +474,15 @@ struct LiveDesignChecks: View {
                 do {
                     let screen = try await DesignDiagnostics.evaluate(document.part, previous: document.previousEvaluation)
                     try Task.checkCancellation()
-                    guard document.part.evaluationID == target else { return }
-                    report = screen; reportID = target
+                    guard Target(document.part) == target else { return }
+                    report = screen; reportID = target.evaluation
                 } catch is CancellationError { return }
                 catch { reportError = "Advisories unavailable" }
-                if saved { result = try await Self.evaluate(document, expected: target) }
+                if saved { result = try await Self.evaluate(document, expected: target.evaluation) }
             } catch is CancellationError { return }
             catch {
-                guard !Task.isCancelled, document.part.evaluationID == target else { return }
-                result = Result(evaluation: target, title: "Checks unavailable",
+                guard !Task.isCancelled, Target(document.part) == target else { return }
+                result = Result(target: target, title: "Checks unavailable",
                                 explanation: error.localizedDescription, passed: false)
             }
         }

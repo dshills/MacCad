@@ -17,6 +17,7 @@ struct RobotPlayback {
     var gaps: [RobotKinematics.Clearance] = []
     var gap: RobotKinematics.Clearance? { gaps.min { $0.distance < $1.distance } }
     private var cutLengths = [Int: Double]()
+    private var cycle: [RobotCell.Sample] = []
     var services: [RobotRouting.Report] = []
     var message: String?
     var study: RobotCell.Study?
@@ -59,6 +60,13 @@ struct RobotPlayback {
             }
             return try sample(frame.pose)
         }
+        cycle = trail
+    }
+    /// Cut lengths and the cycle trail depend only on the cell and its signals.
+    mutating func leavePath() {
+        guard path != nil else { return }
+        path = nil
+        trail = cycle
     }
     private func sample(_ pose: RobotKinematics.Pose) throws -> RobotCell.Sample {
         let gap = try cell.arm.clearance(pose.values, obstacles:cell.obstacles)
@@ -77,7 +85,7 @@ struct RobotPlayback {
         viewID = UUID()
     }
     mutating func seek(_ time: Double) throws {
-        if path != nil { path = nil; try trace() }
+        leavePath()
         playingPath = false; manual = false
         frame = try cell.frame(at:time,signals:signals)
         if frame.waiting != nil || frame.seconds >= cell.duration { playing = false }

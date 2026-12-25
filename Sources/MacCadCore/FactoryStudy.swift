@@ -50,10 +50,18 @@ extension FactoryProgram {
     }
     public func readings(_ schedule: Schedule, until seconds: Double, resolution: Int) throws -> [Reading] {
         var results = [Reading]()
+        let cuts = operations.indices.filter { operations[$0].cut != nil }
+        var last: (progress: [Double], shape: FactoryStock.Result)?
         for slot in schedule.slots where slot.end <= seconds + 1e-9 {
             guard let probe = operations[slot.index].probe else { continue }
             try Task.checkCancellation()
-            let shape = try material(schedule,at:slot.end,resolution:resolution)
+            let timing = try fractions(schedule,at:slot.end), progress = cuts.map { timing[$0] }
+            let shape: FactoryStock.Result
+            if let last, last.progress == progress { shape = last.shape }
+            else {
+                shape = try material(schedule,at:slot.end,resolution:resolution)
+                last = (progress,shape)
+            }
             let hit = shape.rayHits(origin:probe.start,direction:probe.direction).first
             let error = hit.map { $0 - probe.nominal }
             results.append(.init(index:slot.index,name:slot.name,nominalMM:probe.nominal,toleranceMM:probe.tolerance,
@@ -108,7 +116,7 @@ extension FactoryProgram {
             let z = min(c.start.z,c.end.z)
             let milling = c.kind == .mill || c.kind == .drill
             let workRadius = (blank.diameter ?? 0)/2
-            let feed = radial && c.kind != .bore ? max(0,workRadius - min(c.start.x,c.end.x)) : max(0,blank.length-z)
+            let feed = radial && c.kind != .bore ? max(0,workRadius - min(c.start.x,c.end.x) + (c.depth ?? 0)) : max(0,blank.length-z)
             if radial && (min(c.start.x,c.end.x) > workRadius || z > blank.length || max(c.start.z,c.end.z) < 0) {
                 flag(i,"miss","The cut misses the blank.","Move the cutting edge into the available stock.")
             }
@@ -117,7 +125,9 @@ extension FactoryProgram {
             }
             if clamped, let f = fixture, let g = schedule.grip, z < g.contactMM {
                 let j = f.kind == .viseY ? 1 : 0
-                let spansJaw = milling ? max(abs(c.start[j]),abs(c.end[j])) + c.radius >= g.openingMM/2 :
+                // Three jaws surround round stock, so any direction can reach them.
+                let reach = f.kind == .chuck ? max(hypot(c.start.x,c.start.y),hypot(c.end.x,c.end.y)) : max(abs(c.start[j]),abs(c.end[j]))
+                let spansJaw = milling ? reach + c.radius >= g.openingMM/2 :
                     c.kind != .bore || max(c.start.x,c.end.x) >= g.openingMM/2
                 if spansJaw {
                     flag(i,"jaw","Cut enters the clamping zone.","Reverse the part or shorten the grip for this pass.",z,g.contactMM)
@@ -127,8 +137,10 @@ extension FactoryProgram {
             if c.kind == .bore {
                 let required = op.tool?.diameter ?? 0
                 let prior = schedule.slots.filter { $0.end <= slot.start }.compactMap { operations[$0.index].cut }
+                // Approach and overrun outside the stock need no opening.
+                let low = max(0,z) + 1e-7, high = min(blank.length,max(c.start.z,c.end.z)) - 1e-7
                 let openings = prior.compactMap { cut -> Double? in
-                    guard min(cut.start.z,cut.end.z) <= z, max(cut.start.z,cut.end.z) >= max(c.start.z,c.end.z) else { return nil }
+                    guard min(cut.start.z,cut.end.z) <= low, max(cut.start.z,cut.end.z) >= high else { return nil }
                     if cut.kind == .bore { return 2 * min(cut.start.x,cut.end.x) }
                     if cut.kind == .drill, cut.start.x == 0, cut.start.y == 0 { return 2 * cut.radius }
                     return nil

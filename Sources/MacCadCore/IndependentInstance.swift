@@ -127,7 +127,9 @@ struct IndependentInstance {
             throw cannotReplay(link, "The independent branch has no terminal body.")
         }
         var target = BodyVersion(occurrence.bodyId, id)
-        let relative = base.relativeComponentPlacement(from: source, to: link.componentID)
+        // A shared occurrence repeats definition-space geometry. Its component alone owns the world pose.
+        let relative: AssemblyRigidPose = link.instanceFamily == nil
+            ? base.relativeComponentPlacement(from: source, to: link.componentID) : .identity
         if !relative.isIdentity {
             let transfer = Feature(.transform(relative.editableTransform), inputs: [.target(target)],
                                    name: "Place Independent Source",
@@ -142,6 +144,7 @@ struct IndependentInstance {
         var placement = link
         placement.inputs = [.target(target)]
         placement.parameters = .transform(transform)
+        placement.instanceFamily = nil
         placement.expressions = try remap(link.expressions)
         placement.outputs = [FeatureOutput(occurrence.bodyId, .update, "target/\(occurrence.bodyId)")]
         package.manifest.features.append(placement)
@@ -185,10 +188,17 @@ struct IndependentInstance {
             package = trial.package
         }
         try updateDrawings(in: &package.manifest, affectedBodies: affectedBodies)
-        let result = try await evaluator.evaluate(package, reusing: previous)
+        var result = try await evaluator.evaluate(package, reusing: previous)
         try result.package.manifest.validateResolved()
         guard result.package.manifest.bodies == base.package.manifest.bodies, result.active == base.active else {
             throw cannotReplay(link, "Body identities or the active results changed.")
+        }
+        for record in base.package.manifest.bodies where affectedBodies.contains(record.id) && !record.faceFinishes.isEmpty {
+            guard let version = base.active[record.id], let old = base.versions[version],
+                  let new = result.versions[version] else { continue }
+            let finishes = try await IndependentReference.matchingFinishes(record.faceFinishes, from: old.scene, to: new.scene,
+                                                                           using: geometry)
+            _ = result.setFaceFinishes(finishes, on: record.id)
         }
         return result
     }
@@ -199,6 +209,11 @@ struct IndependentInstance {
         var parameters = try sketches.parameters(for: original)
         if case .importSTEP(let label, let parts) = parameters {
             parameters = .importSTEP(label, parts.map { $0.assigningBodyID(occurrence.bodyId) })
+        } else if case .spatial(let spatial) = parameters {
+            parameters = .spatial(try spatial.remappingSources {
+                guard let replacement = featureIDs[$0] else { throw cannotReplay(original, "A source operation is missing.") }
+                return replacement
+            })
         }
         var inputs: [FeatureInput] = []
         for input in original.inputs {
@@ -383,6 +398,41 @@ enum IndependentReference {
         }
         guard let match = candidates.only else { throw unresolved(kind) }
         return match
+    }
+
+    static func sameFace(_ first: (Double, SIMD3<Double>), _ second: (Double, SIMD3<Double>)) -> Bool {
+        abs(first.0 - second.0) <= max(1e-6, first.0 * 1e-6) && simd_distance(first.1, second.1) <= 1e-5
+    }
+
+    /// Moves face finishes to the keys of a replayed body. Curved faces need the area and centroid proof.
+    static func matchingFinishes(_ finishes: [String: BodyAppearancePreset], from old: SolidScene, to new: SolidScene,
+                                 using geometry: GeometryService) async throws -> [String: BodyAppearancePreset] {
+        var matched: [String: BodyAppearancePreset] = [:]
+        for key in finishes.keys.sorted() {
+            try Task.checkCancellation()
+            let current = old.mesh.preferredFaceReference(key)
+            guard let ordinal = old.mesh.faceReferences.first(where: { $0.value == current })?.key else {
+                // The finish is already dormant. Keep it in case an edit restores its face.
+                matched[key] = matched[key] ?? finishes[key]
+                continue
+            }
+            let reference = try await geometry.measure(old.solid, key: "", kind: .area, meshOrdinal: ordinal)
+            var match: String?
+            // A replay normally keeps the face order, which also separates faces with equal measurements.
+            if let candidate = new.mesh.faceReferences[ordinal],
+               sameFace(reference, try await geometry.measure(new.solid, key: "", kind: .area, meshOrdinal: ordinal)) {
+                match = candidate
+            } else {
+                match = try await unique(Array(new.mesh.faceReferences.values)) { candidate in
+                    sameFace(reference, try await geometry.measure(new.solid, key: candidate, kind: .area))
+                }.only
+            }
+            guard let match else {
+                throw SketchError.invalid("A face finish could not be matched to the copied solid. Remove that face finish and try again.")
+            }
+            matched[match] = matched[match] ?? finishes[key]
+        }
+        return matched
     }
 
     static func matchingThreadWall(_ wall: String, rim: String, from old: SolidScene, to new: SolidScene,

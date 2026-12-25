@@ -40,6 +40,94 @@ final class CollaborationTransportTests: XCTestCase {
 }
 
 extension CollaborationTransportTests {
+    @MainActor private final class Log { var events = [String]() }
+
+    @MainActor func testPingAndCancellationReachARunningCallWhileLaterCallsWait() async throws {
+        let (lines, input) = AsyncStream.makeStream(of: Data?.self)
+        let calls = Log(), replies = Log()
+        let server = MCPServer(tools: [.init("slow", "Wait"), .init("quick", "Return")]) { name, _ in
+            calls.events.append(name)
+            if name == "slow" {
+                input.yield(Data(#"{"jsonrpc":"2.0","id":"ping","method":"ping"}"#.utf8))
+                do { try await Task.sleep(for: .seconds(10)) }
+                catch { calls.events.append("cancelled"); throw error }
+            }
+            calls.events.append(name + " finished")
+            return MCPServer.ToolResult(value: [:], pngs: [])
+        }
+        for line in [#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#,
+                     #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+                     #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"slow"}}"#,
+                     #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"quick"}}"#] {
+            input.yield(Data(line.utf8))
+        }
+        await server.serve(lines) { message in
+            let object = (try? JSONSerialization.jsonObject(with: message)) as? [String: Any]
+            let id = object?["id"].map { "\($0)" } ?? "none"
+            replies.events.append(id)
+            if id == "ping" {
+                input.yield(Data(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}"#.utf8))
+                input.finish()
+            }
+            return true
+        }
+        XCTAssertEqual(calls.events, ["slow", "cancelled", "quick", "quick finished"])
+        XCTAssertEqual(replies.events, ["0", "ping", "2"])
+    }
+
+    @MainActor func testBatchesAreAnsweredOnlyForTheVersionThatDefinesThem() async throws {
+        for version in ["2025-03-26", "2025-11-25"] {
+            let server = MCPServer(tools: []) { _, _ in throw MCPFailure("Unexpected tool call") }
+            let hello = #"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":""# + version + #""}}"#
+            _ = await server.respond(to: Data(hello.utf8))
+            _ = await server.respond(to: Data(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.utf8))
+            let batch = #"[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/progress"},{"jsonrpc":"2.0","id":2,"method":"tools/list"}]"#
+            let reply = await server.respond(to: Data(batch.utf8))
+            let json = try JSONSerialization.jsonObject(with: XCTUnwrap(reply))
+            if version == "2025-03-26" {
+                let rows = try XCTUnwrap(json as? [[String: Any]])
+                XCTAssertEqual(rows.map { $0["id"] as? Int }, [1, 2])
+                XCTAssertTrue(rows.allSatisfy { $0["result"] != nil })
+            } else {
+                XCTAssertNotNil((json as? [String: Any])?["error"])
+            }
+        }
+    }
+
+    @MainActor func testUndrilledPlatesAndStaleDrawingRevisionsReturnErrors() async throws {
+        let folder = try temporaryFolder()
+        let app = Application(documentRecoveryRoot: folder)
+        let server = MacCadMCP(application: app)
+        let windows = try [app.mcpNewWindow(), app.mcpNewWindow()]
+        defer { for window in windows { window.window?.close() } }
+        var plates = [MCPServer.Object]()
+        for window in windows {
+            await window.sceneDocument.openTemplate(.parametricBox).value
+            let part = window.sceneDocument.part
+            let body = try XCTUnwrap(part.visibleAssembledBodies.first)
+            plates.append(["document": window.automationID, "revision": Int(part.package.manifest.revision), "body": body.id.description])
+        }
+        func issue(_ name: String, _ arguments: MCPServer.Object) async -> String {
+            do { _ = try await server.call("maccad_" + name, arguments); return "" }
+            catch { return error.localizedDescription }
+        }
+        let pin: MCPServer.Object = ["group": 1, "pinDiameterMM": 5, "landInsideDiameterMM": 6, "landWidthMM": 1.5]
+        let capture = await issue("capture_fixture", plates[0].merging(pin) { _, new in new })
+        XCTAssertTrue(capture.contains("Choose a hole group"), capture)
+        var other = plates[1]
+        other["circle"] = 1
+        let size: MCPServer.Object = ["circle": 1, "other": other, "clocking": "fixed", "outsideDiameterMM": 100,
+                                      "boreDiameterMM": 52, "thicknessMM": 12, "minimumWebMM": 2]
+        let adapter = await issue("design_adapter", plates[0].merging(size) { _, new in new })
+        XCTAssertTrue(adapter.contains("Select one centered circle"), adapter)
+
+        let output = folder.appendingPathComponent("Stale.pdf")
+        let export: MCPServer.Object = ["action": "export", "path": output.path, "revision": Int(windows[0].sceneDocument.part.package.manifest.revision) + 1]
+        let drawing = await issue("shop_drawing", plates[0].merging(export) { _, new in new })
+        XCTAssertTrue(drawing.contains("Read the current revision"), drawing)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+    }
+
     @MainActor func testInteractiveSelectionRemainsPinnedAndDispatchRejectsBypasses() async throws {
         let app = Application(documentRecoveryRoot: try temporaryFolder())
         let server = MacCadMCP(application: app)

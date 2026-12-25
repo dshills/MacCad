@@ -5,6 +5,22 @@ import MacCadSketch
 @testable import MacCadCore
 
 final class InterferenceReviewTests: XCTestCase {
+    // MOD-123. The kernel can round the same overlap differently after a reopen.
+    @MainActor func testApprovalSurvivesVolumeRounding() async throws {
+        let kernel = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 8, geometry: kernel)
+        let copy = try await add(.bodyInstance(.init(translation: [59, 0, 0])), inputs: [.target(stock.version)], to: history)
+        let pair = InterferenceDecision.Pair(stock.id, try bodyFor(copy.id, in: history).id)
+        let saved = try await InterferenceDecision.updating(pair, intent: .bonded, reason: "Glued", in: history.current, using: kernel)
+        let decision = try XCTUnwrap(saved.first)
+        for (volume, approved) in [(decision.volume.nextUp, true), (decision.volume * 1.001, false)] {
+            let changed = InterferenceDecision(pair: pair, intent: .bonded, reason: "Glued", volume: volume, geometry: decision.geometry)
+            XCTAssertTrue(try history.saveInterferenceDecisions([changed]))
+            let review = try await InterferenceReview.inspect(history.current, using: kernel)
+            XCTAssertEqual(review.findings.map(\.approved), [approved])
+        }
+    }
+
     // MOD-123. Approval is scoped to geometry, survives persistence, and never masks a physical hit.
     @MainActor func testReviewDecisionsAndAffectedPairs() async throws {
         let kernel = geometry

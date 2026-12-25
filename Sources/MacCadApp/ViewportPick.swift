@@ -343,12 +343,42 @@ enum ViewportPick {
     }
 
     // All stored triangles already overlap the pick square, so a flat list avoids tile hashing.
+    // Only a dense part seen from far away puts enough of them there to need tiles.
     private struct OcclusionIndex {
+        private static let tilesPerSide = 8
         private(set) var triangles: [Triangle] = []
+        private var tiles: [[Int32]] = [], corner = SIMD2<Double>.zero, tileSize = 1.0
         mutating func add(_ triangle: Triangle) { triangles.append(triangle) }
+
+        mutating func buildTiles(around cursor: SIMD2<Double>, radius: Double) {
+            guard triangles.count >= 1_000, radius > 0 else { return }
+            corner = cursor - SIMD2(repeating: radius); tileSize = 2 * radius / Double(Self.tilesPerSide)
+            var filled = [[Int32]](repeating: [], count: Self.tilesPerSide * Self.tilesPerSide)
+            for (index, t) in triangles.enumerated() {
+                let left = tile(min(t.a.x, t.b.x, t.c.x) - corner.x), right = tile(max(t.a.x, t.b.x, t.c.x) - corner.x)
+                let bottom = tile(min(t.a.y, t.b.y, t.c.y) - corner.y), top = tile(max(t.a.y, t.b.y, t.c.y) - corner.y)
+                for row in stride(from: bottom, through: top, by: 1) {
+                    for column in stride(from: left, through: right, by: 1) {
+                        filled[row * Self.tilesPerSide + column].append(Int32(index))
+                    }
+                }
+            }
+            tiles = filled
+        }
+
+        // Points outside the square use its border tiles, as do the triangles that reach past it.
+        private func tile(_ offset: Double) -> Int {
+            Int(max(0, min(Double(Self.tilesPerSide - 1), (offset / tileSize).rounded(.down))))
+        }
 
         func depth(at point: SIMD2<Double>) -> Double {
             var nearest = 1.0
+            if !tiles.isEmpty {
+                for index in tiles[tile(point.y - corner.y) * Self.tilesPerSide + tile(point.x - corner.x)] {
+                    if let z = triangles[Int(index)].depth(at: point), z < nearest { nearest = z }
+                }
+                return nearest
+            }
             for triangle in triangles { if let z = triangle.depth(at: point), z < nearest { nearest = z } }
             return nearest
         }
@@ -583,7 +613,7 @@ enum ViewportPick {
             for slice in sectionSurfaces {
                 guard let bodyIndex = bodyIndices[slice.body] else { continue }
                 let transform = clipTransform(relativeTo: slice.mesh.origin), boundsPlanes = localBoundsPlanes(transform)
-                guard slice.mesh.pickIndex.bounds.intersects(boundsPlanes) else { continue }
+                guard slice.mesh.pickBounds.intersects(boundsPlanes) else { continue }
                 let selectable = kind == .body && isSelectable(slice.body) ? (bodyIndex, slice.body) : nil
                 projectFaces(slice.mesh, transform: transform, boundsPlanes: boundsPlanes, planes: viewPlanes, selectable: selectable)
             }
@@ -603,7 +633,7 @@ enum ViewportPick {
                 transform = clipTransform(relativeTo: mesh.origin)
             }
             let boundsPlanes = localBoundsPlanes(transform)
-            guard mesh.pickIndex.bounds.intersects(boundsPlanes) else { continue }
+            guard mesh.pickBounds.intersects(boundsPlanes) else { continue }
             projectFaces(mesh, transform: transform, boundsPlanes: boundsPlanes, planes: modelPlanes,
                          selectable: eligible ? (bodyIndex, body.version) : nil)
             if acceptsEdges || acceptsVertices, eligible {
@@ -620,6 +650,7 @@ enum ViewportPick {
             pick.location = unproject(point, depth: chosen.depth)
             return .solid(pick)
         }
+        occlusion.buildTiles(around: point, radius: radius)
 
         func record(_ candidate: Hit, visibilityChecked: Bool = false) {
             if !visibilityChecked {

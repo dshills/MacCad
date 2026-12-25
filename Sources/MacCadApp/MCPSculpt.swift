@@ -5,7 +5,7 @@ import simd
 
 struct SculptEditorItem: Identifiable { let id = UUID(); var featureID: CADID? }
 
-struct SculptDraft {
+struct SculptDraft: Equatable {
     var id = CADID(), editing = false, design = SculptDesign(), source: BodyVersion?
 
     @MainActor
@@ -18,6 +18,22 @@ struct SculptDraft {
     }
 
     mutating func use(_ cage: SculptDesign.Cage) { design.seed = .custom; design.center = nil; design.size = nil; design.cage = cage }
+
+    struct CageEdit {
+        let before, after: SculptDraft
+
+        /// Restore only what this edit changed, keeping later modifiers and settings.
+        func undo(in current: SculptDraft) -> SculptDraft {
+            var draft = current
+            func restore<Value: Equatable>(_ key: WritableKeyPath<SculptDraft, Value>) {
+                if before[keyPath: key] != after[keyPath: key] { draft[keyPath: key] = before[keyPath: key] }
+            }
+            restore(\.source); restore(\.design.seed); restore(\.design.size); restore(\.design.center)
+            restore(\.design.divisions); restore(\.design.sharpness); restore(\.design.cage)
+            restore(\.design.operations); restore(\.design.pocket)
+            return draft
+        }
+    }
 
     mutating func fit(_ ids: [CADID], in part: PartEvaluation, gap: Double, stock: Double) throws {
         let selected = Set(ids)

@@ -26,6 +26,66 @@ final class FactoryProgramTests: XCTestCase {
         XCTAssertFalse(job.issues(schedule).contains { $0.code == "thinWall" })
     }
 
+    // MOD-111. A land turned below the bore has no wall left to measure.
+    func testDestroyedLandFailsTheWallBudget() throws {
+        var stock = FactoryStock(diameter:20,length:20)
+        stock.minimumWallMM = 1
+        let bore = FactoryStock.Cut(kind:.bore,start:[6,0,20],end:[6,0,0])
+        let turn = FactoryStock.Cut(kind:.turn,start:[5,0,20],end:[5,0,10])
+        let job = Job(body:blank,blank:stock,origin:.zero,operations:[
+            .init(name:"Turn",station:"Lathe",seconds:1,cut:turn),
+            .init(name:"Bore",station:"Lathe",seconds:1,cut:bore)])
+        let failure = try XCTUnwrap(job.issues(job.schedule(cell:nil,members:ids)).first { $0.code == "thinWall" })
+        XCTAssertEqual(failure.availableMM,0)
+        let face = FactoryStock.Cut(kind:.face,start:[10,0,10],end:[0,0,10])
+        XCTAssertEqual(try XCTUnwrap(stock.thinnestWall([bore,face])),4,accuracy:1e-9)
+        XCTAssertEqual(try XCTUnwrap(stock.thinnestWall([turn,bore,face])),4,accuracy:1e-9)
+        let parting = FactoryStock.Cut(kind:.groove,start:[5,0,3],end:[5,0,1])
+        XCTAssertEqual(try XCTUnwrap(stock.thinnestWall([bore,parting])),4,accuracy:1e-9)
+    }
+
+    // MOD-107. The tool must reach the thread root, not just its crest.
+    func testThreadDepthCountsTowardToolReach() throws {
+        let job = Job(body:blank,blank:.init(diameter:60,length:50),origin:.zero,operations:[
+            .init(name:"Thread",station:"Lathe",seconds:1,
+                  cut:.init(kind:.thread,start:[30,0,40],end:[30,0,20],pitch:3,depth:2),
+                  tool:.init(name:"Insert",reach:1,diameter:1))])
+        let issue = try XCTUnwrap(job.issues(job.schedule(cell:nil,members:ids)).first { $0.code == "reach" })
+        XCTAssertEqual(try XCTUnwrap(issue.neededMM),2,accuracy:1e-9)
+    }
+
+    // MOD-107. Chuck jaws surround the blank.
+    func testChuckZoneCoversEveryDirection() throws {
+        let jaws = [CADID(),CADID(),CADID()]
+        var cell = machine
+        cell.slides = jaws.indices.map { i -> RobotCell.Slide in
+            let a = Double(i)*2 * .pi/3
+            return .init(name:"Jaw \(i)",bodies:[jaws[i]],parent:nil,axis:[-cos(a),-sin(a),0],lower:0,upper:20)
+        }
+        cell.steps[0].slides = [0,0,0]
+        for p in [Job.Point(18,0,30),Job.Point(0,18,30)] {
+            let job = Job(body:blank,blank:.init(diameter:40,length:30),origin:.zero,
+                fixture:.init(kind:.chuck,slides:[0,1,2],opening:60,engagement:10,minimumGrip:6),operations:[
+                    .init(name:"Hold",station:"Chuck",seconds:1,clamp:true),
+                    .init(name:"Drill",station:"Mill",seconds:1,cut:.init(kind:.drill,start:p,end:[p.x,p.y,2],radius:4),
+                          tool:.init(name:"Drill",reach:40,diameter:8))])
+            let schedule = try job.schedule(cell:cell,members:ids.union(jaws))
+            XCTAssertEqual(job.issues(schedule).map(\.code),["jaw"])
+        }
+    }
+
+    // MOD-106. Consecutive gauges can share stock, but never across a cut.
+    func testRepeatedReadingsFollowTheCurrentStock() throws {
+        let gauge = Job.Operation(name:"Gauge",station:"Gauge",seconds:1,
+                                  probe:.init(start:[1,2,30],direction:[0,0,-1],nominal:5,tolerance:0.01))
+        let mill = Job.Operation(name:"Pocket",station:"Mill",seconds:1,
+                                 cut:.init(kind:.mill,start:[0,0,25],end:[0,0,15],radius:4))
+        let job = Job(body:blank,blank:.init(width:60,depth:40,length:25),origin:.zero,operations:[gauge,gauge,mill,gauge,gauge])
+        let values = try job.readings(job.schedule(cell:nil,members:ids),until:5,resolution:32).compactMap(\.measuredMM)
+        XCTAssertEqual(values.count,4)
+        for (value,expected) in zip(values,[5.0,5,15,15]) { XCTAssertEqual(value,expected,accuracy:1e-7) }
+    }
+
     // MOD-107/109. Corners of the bounding box and the pilot are air.
     func testCutterSweepMustIntersectTheActualBlank() throws {
         func misses(_ stock: FactoryStock, _ a: Job.Point, _ b: Job.Point) throws -> Bool {

@@ -540,7 +540,7 @@ public struct NativePartInsertion: Sendable {
     }
 
     /// Fresh IDs can change face names. Only transfer an exact kernel match
-    /// or a uniquely verified planar boundary, never a mesh ordinal.
+    /// or a verified planar boundary. Curved faces need the same area and centroid.
     private func copyFinishes(into manifest: inout PartManifest, evaluated: PartEvaluation,
                               using geometry: GeometryService) async throws {
         struct Face: Hashable {
@@ -571,7 +571,9 @@ public struct NativePartInsertion: Sendable {
                                                                                from: old.scene, to: new.scene, using: geometry)
                         try Task.checkCancellation()
                     } else {
-                        replacement = nil
+                        let moved = try? await IndependentReference.matchingFinishes([key: finish], from: old.scene, to: new.scene, using: geometry)
+                        try Task.checkCancellation()
+                        replacement = moved?.keys.first
                     }
                     matches.updateValue(replacement, forKey: face)
                 }
@@ -610,6 +612,11 @@ public struct NativePartInsertion: Sendable {
         var parameters = try sketches.parameters(for: original)
         if case .importSTEP(let name, let parts) = parameters {
             parameters = .importSTEP(name, try parts.map { try resources.importedPart($0, newBodyID: bodyIDs[$0.bodyId]!) })
+        } else if case .spatial(let spatial) = parameters {
+            parameters = .spatial(try spatial.remappingSources {
+                guard let source = featureIDs[$0] else { throw cannotReplay(original, "The source operation is missing.") }
+                return source
+            })
         }
         let expressions = try original.expressions.map { expression in
             FeatureExpression(field: try sketches.field(expression.field, of: original.id),
@@ -982,6 +989,19 @@ public struct NativePartInsertion: Sendable {
                                   using geometry: GeometryService) async throws -> Bool {
         let a = first.scene.properties, b = second.scene.properties
         let tolerance = max(1e-10, a.volume * 1e-9)
+        if a.solidCount == 0, b.solidCount == 0 {
+            // A surface sheet has no volume to compare. Check every face in its place.
+            let faces = Set(first.scene.mesh.faceKeys)
+            guard first.rgba == second.rgba, !faces.isEmpty, faces == Set(second.scene.mesh.faceKeys),
+                  IndependentReference.near(a.minimum, b.minimum), IndependentReference.near(a.maximum, b.maximum) else { return false }
+            for ordinal in faces.sorted() {
+                try Task.checkCancellation()
+                let old = try await geometry.measure(first.scene.solid, key: "", kind: .area, meshOrdinal: ordinal)
+                let new = try await geometry.measure(second.scene.solid, key: "", kind: .area, meshOrdinal: ordinal)
+                guard IndependentReference.sameFace(old, new) else { return false }
+            }
+            return true
+        }
         guard a.solidCount == 1, b.solidCount == 1, first.rgba == second.rgba,
               abs(a.volume - b.volume) <= tolerance,
               IndependentReference.near(a.minimum, b.minimum), IndependentReference.near(a.maximum, b.maximum) else { return false }

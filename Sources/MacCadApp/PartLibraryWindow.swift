@@ -592,7 +592,7 @@ private struct PartLibraryEditor: View {
         return HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 6).fill(style.paper)
-                if let data = entry.thumbnail, let thumbnail = NSImage(data: data) {
+                if let thumbnail = PartLibraryImages.image(for: entry.id, data: entry.thumbnail) {
                     Image(nsImage: thumbnail).resizable().scaledToFit()
                 } else {
                     Image(systemName: fallbackSymbol).imageScale(.large).foregroundStyle(style.secondary)
@@ -698,13 +698,27 @@ private struct PartLibraryEditor: View {
     }
 }
 
+/// A saved copy keeps its ID and thumbnail for life, so list updates can share one decoded image.
+@MainActor private enum PartLibraryImages {
+    private static let cache = NSCache<NSUUID, NSImage>()
+
+    static func image(for id: UUID, data: Data?) -> NSImage? {
+        guard let data else { return nil }
+        let key = id as NSUUID
+        if let cached = cache.object(forKey: key) { return cached }
+        guard let image = NSImage(data: data) else { return nil }
+        cache.setObject(image, forKey: key)
+        return image
+    }
+}
+
 private struct PartLibraryDragSource: NSViewRepresentable {
     let id: UUID; let thumbnail: Data?; let fallbackSymbol: String; let select: () -> Void
     func makeNSView(context: Context) -> DragView { DragView() }
 
     func updateNSView(_ view: DragView, context: Context) {
         view.id = id; view.select = select
-        view.thumbnail = thumbnail.flatMap { NSImage(data: $0) }
+        view.thumbnail = PartLibraryImages.image(for: id, data: thumbnail)
             ?? NSImage(systemSymbolName: fallbackSymbol, accessibilityDescription: nil)
     }
 

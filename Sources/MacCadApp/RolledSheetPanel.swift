@@ -195,6 +195,8 @@ struct RolledSheetPanel: View {
     @State private var showLinks: Bool
     @State private var error: String?
     @State private var working = false
+    @State private var task: Task<Void,Never>?
+    @State private var proposals = ProposalCache()
     @Environment(\.dismiss) private var dismiss
 
     init(document: SceneDocument, edit: SpatialEdit, sheet: RolledSheet) {
@@ -205,7 +207,7 @@ struct RolledSheetPanel: View {
             if case .spatial(.path) = f.parameters { return document.part.states[f.id] == .valid }
             return false
         }
-        _source = State(initialValue:paths.first { $0.id == edit.sources.first }?.id ?? paths.last?.id)
+        _source = State(initialValue:edit.initialSource(in:paths))
         _form = State(initialValue:RollForm(sheet,expressions:edit.expressions))
         _name = State(initialValue:manifest.features.first { $0.id == edit.id }?.name ?? "Rolled Sheet")
         _showLinks = State(initialValue:!edit.expressions.isEmpty)
@@ -216,6 +218,21 @@ struct RolledSheetPanel: View {
         let bytes: Data
         let operation: SpatialEdit
         let layout: RolledSheet.Development
+    }
+
+    private final class ProposalCache {
+        private var key: (sheet: RolledSheet, formulas: [String:String], source: CADID?, name: String, evaluationID: UUID, revision: UInt64)?
+        private var cached: Result<Proposal,Error>?
+
+        func evaluate(_ form: RollForm, source: CADID?, name: String, evaluationID: UUID, revision: UInt64,
+                      build: () throws -> Proposal) -> Result<Proposal,Error> {
+            if let key, let cached, key.sheet == form.value, key.formulas == form.formulas, key.source == source,
+               key.name == name, key.evaluationID == evaluationID, key.revision == revision { return cached }
+            let built = Result { try build() }
+            key = (form.value,form.formulas,source,name,evaluationID,revision)
+            cached = built
+            return built
+        }
     }
 
     private func preview() throws -> Proposal {
@@ -234,7 +251,8 @@ struct RolledSheetPanel: View {
     }
 
     var body: some View {
-        let result = Result { try preview() }
+        let result = proposals.evaluate(form,source:source,name:name,evaluationID:document.part.evaluationID,
+                                        revision:document.part.package.manifest.revision) { try preview() }
         let proposed = try? result.get()
         return VStack(alignment:.leading,spacing:12) {
             Label("Rolled Sheet",systemImage:"cone").font(.title2.bold())
@@ -252,6 +270,7 @@ struct RolledSheetPanel: View {
                         VStack(alignment:.leading,spacing:10) {
                             TextField("Name",text:$name)
                             Picker("Axis",selection:$source) {
+                                if source == nil { Text("Choose a valid axis").tag(CADID?.none) }
                                 ForEach(paths) { Text($0.name).tag(Optional($0.id)) }
                             }
                             if case .spatial(.path(let p))? = paths.first(where:{ $0.id == source })?.parameters {
@@ -279,19 +298,20 @@ struct RolledSheetPanel: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }.padding(.trailing,6)
                     }.frame(width:252)
-                }
+                }.disabled(working)
             }
             if let error { Text(error).foregroundStyle(.orange).lineLimit(2).help(error) }
             HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Preview PDF…") { if let proposed { save(proposed,pdf:true) } }.disabled(proposed == nil)
-                Button("Flat DXF…") { if let proposed { save(proposed,pdf:false) } }.disabled(proposed == nil)
+                Button("Cancel") { task?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Preview PDF…") { if let proposed { save(proposed,pdf:true) } }.disabled(working || proposed == nil)
+                Button("Flat DXF…") { if let proposed { save(proposed,pdf:false) } }.disabled(working || proposed == nil)
                 Spacer()
                 Text("Dimensions in mm").foregroundStyle(.secondary)
                 Button(edit.editing ? "Update Roll" : "Create Roll") { if let proposed { apply(proposed.operation) } }
-                    .keyboardShortcut(.defaultAction).disabled(proposed == nil)
+                    .keyboardShortcut(.defaultAction).disabled(working || proposed == nil)
             }
-        }.padding(18).frame(width:875,height:552).disabled(working)
+        }.padding(18).frame(width:875,height:552)
+        .onDisappear { task?.cancel() }
         .onChange(of:form.formulas) {
             if let resolved = try? form.resolve(document.part.package.manifest) { form.value = resolved.0 }
         }
@@ -303,7 +323,7 @@ struct RolledSheetPanel: View {
 
     private func apply(_ operation: SpatialEdit) {
         working = true
-        Task { @MainActor in
+        task = Task { @MainActor in
             defer { working = false }
             do {
                 _ = try await operation.apply(document,revision:revision,preview:false)

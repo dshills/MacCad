@@ -293,6 +293,7 @@ struct DocumentParametersView: View {
     private func parameterRow(_ item: Binding<Draft>, value: ParameterValue?, usage: ParameterUsage?) -> some View {
         let draft = item.wrappedValue
         let count = (usage?.parameters.count ?? 0) + (usage?.features.count ?? 0) + (usage?.drawings.count ?? 0)
+            + (usage?.flexibleComponents.count ?? 0)
         let locked = staged.isParameterLocked(draft.name)
         let live = document.part.package.manifest
         let liveName = staged.parameterIdentity(named: draft.name).flatMap(live.parameterName(for:)) ?? draft.name
@@ -456,7 +457,7 @@ struct DocumentParametersView: View {
                 Button { inspectedUses = nil } label: { Image(systemName: "xmark.circle") }
                     .buttonStyle(.borderless).accessibilityLabel("Hide parameter uses")
             }
-            if usage.parameters.isEmpty && usage.features.isEmpty && usage.drawings.isEmpty {
+            if usage.parameters.isEmpty && usage.features.isEmpty && usage.drawings.isEmpty && usage.flexibleComponents.isEmpty {
                 Text("No linked parameters, features, or drawings.").foregroundStyle(.secondary)
             } else {
                 if !canOpenFeature && !usage.features.isEmpty {
@@ -482,6 +483,13 @@ struct DocumentParametersView: View {
                             Label(drawing.name, systemImage: "doc.text")
                             Spacer()
                             Text("Drawing section").foregroundStyle(.secondary)
+                        }
+                    }
+                    ForEach(usage.flexibleComponents, id: \.self) { name in
+                        HStack {
+                            Label(name, systemImage: "waveform.path")
+                            Spacer()
+                            Text("Flexible component").foregroundStyle(.secondary)
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)

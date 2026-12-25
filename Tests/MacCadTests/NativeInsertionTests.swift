@@ -410,6 +410,132 @@ final class NativeInsertionTests: XCTestCase {
         try compare(restored, result)
     }
 
+    @MainActor func testInsertedComponentArrayKeepsItsSpacingAndOneSharedFamily() async throws {
+        let service = geometry
+        let (source, stock, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 4, geometry: service)
+        let family = CADID()
+        for index in 1...2 {
+            let (create, component) = try await source.prepareCreateComponent(name: "Plate \(index + 1)")
+            try source.commit(create)
+            var occurrence = Feature(.bodyInstance(.init()), inputs: [.target(stock.version)], componentID: component)
+            occurrence.instanceFamily = family
+            try await append(occurrence, to: source)
+            let placement = ComponentPlacement(translation: SIMD3(Double(index) * 83, 0, 0))
+            try source.commit(await source.prepareComponentPlacement(component, placement: placement))
+        }
+        let origins: [SIMD3<Double>?] = [nil, SIMD3(5, 60, 0)]
+        for origin in origins {
+            let candidate = try await makeHistory(geometry: service).prepareNativeInsertion(source.current, selection: .all,
+                                                                                           libraryOrigin: origin)
+            let families = candidate.result.package.manifest.features.compactMap(\.instanceFamily)
+            XCTAssertEqual(families.count, 2); XCTAssertEqual(Set(families).count, 1); XCTAssertFalse(families.contains(family))
+            let positions = candidate.result.assembledBodies.map { $0.scene.properties.minimum.x }.sorted()
+            XCTAssertEqual(positions.count, 3)
+            for (index, position) in positions.enumerated() {
+                XCTAssertEqual(position, (origin?.x ?? 0) + Double(index) * 83, accuracy: 1e-6)
+            }
+        }
+    }
+
+    @MainActor func testInsertionKeepsFaceFinishesOnFlatAndCurvedFaces() async throws {
+        let service = geometry
+        let (source, body) = try await machinedPlate(geometry: service)
+        let mesh = body.scene.mesh, top = try await body.topFace(at: 8, geometry: service).key
+        let wall = try XCTUnwrap(mesh.cylindricalFaceKeys.sorted().first), bore = try XCTUnwrap(mesh.faceReferences[wall])
+        XCTAssertTrue(try source.setFaceFinish(.steel, on: body.id, reference: top))
+        XCTAssertTrue(try source.setFaceFinish(.brass, on: body.id, reference: bore))
+        let origins: [SIMD3<Double>?] = [nil, SIMD3(90, 0, 0)]
+        for origin in origins {
+            let candidate = try await makeHistory(geometry: service).prepareNativeInsertion(source.current, selection: .all,
+                                                                                           libraryOrigin: origin)
+            let copy = try firstBody(in: candidate.result), copied = copy.scene.mesh
+            let record = try XCTUnwrap(candidate.result.package.manifest.bodies.first { $0.id == copy.id })
+            XCTAssertEqual(record.faceFinishes.count, 2)
+            for (key, finish) in record.faceFinishes {
+                let ordinal = try XCTUnwrap(copied.faceOrdinal(for: copied.preferredFaceReference(key)))
+                let actual = try await service.measure(copy.scene.solid, key: "", kind: .area, meshOrdinal: ordinal)
+                let expected = try await service.measure(body.scene.solid, key: finish == .steel ? top : bore, kind: .area)
+                XCTAssertEqual(actual.0, expected.0, accuracy: 1e-6)
+                assertDistance(actual.1, expected.1 + (origin ?? .zero), accuracy: 1e-5)
+            }
+        }
+    }
+
+    @MainActor func testInsertionKeepsSamePurchaseOnAPointPattern() async throws {
+        let (source, stock, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3)
+        let points = [Point2.zero, Point2(12, 2)].map { SketchEntity(.point($0)) }
+        let layout = try await add(Feature.sketch(SketchDraft(entities: points)), to: source)
+        try await add(.pointPattern(.init(centers: points.map(\.id), samePurchase: true)),
+                      inputs: [.target(stock.version), .profile(layout.id)], to: source)
+        let candidate = try await makeHistory().prepareNativeInsertion(source.current, selection: .all)
+        guard case .pointPattern(let copied)? = candidate.result.package.manifest.features.last?.parameters else {
+            return XCTFail("Missing inserted point pattern.")
+        }
+        XCTAssertTrue(copied.samePurchase)
+    }
+
+    @MainActor func testInsertionRemapsSurfaceMatchesAndPinnedPaths() async throws {
+        let service = geometry, source = makeHistory(geometry: service)
+        let panel = try SurfaceDesign.network([[[-30, 0, 0], [-30, 30, 0]], [[0, 0, 0], [0, 30, 0]]])
+        let master = try await add(.spatial(.surface(panel)), inputs: [], to: source)
+        var driven = try SurfaceDesign.network([[[0, 0, 0], [0, 30, 0]], [[30, 0, 0], [30, 30, 0]]])
+        driven.matches = [.init(featureID: master.id, edge: .uStart, sourceEdge: .uEnd, continuity: .G1)]
+        try await add(.spatial(.surface(driven)), inputs: [.featureSource(master.id)], to: source)
+        let path = SpatialSketch([.init([-15, 15, 0]), .init([-15, 15, 40])], smooth: false, constraints: [
+            .init(.fixed, stations: [1], point: [-15, 15, 0], pin: .init(source: master.id, u: 0.5, v: 0.5)),
+            .init(.fixed, stations: [2], point: [-15, 15, 40])
+        ])
+        let route = try await add(.spatial(.path(path)), inputs: [.featureSource(master.id)], to: source)
+        try await add(.spatial(.loft(.init(width: 4))), inputs: [.featureSource(route.id)], to: source)
+
+        let destination = makeHistory(geometry: service)
+        try destination.commit(await destination.prepareNativeInsertion(source.current, selection: .all))
+        let copies = destination.current.package.manifest.features
+        XCTAssertEqual(copies.count, 4)
+        guard copies.count == 4, case .spatial(.surface(let matched)) = copies[1].parameters,
+              case .spatial(.path(let pinned)) = copies[2].parameters else { return XCTFail("Missing copied surface or path.") }
+        XCTAssertNotEqual(copies[0].id, master.id)
+        XCTAssertEqual(matched.surfaceSources, [copies[0].id]); XCTAssertEqual(pinned.pinSources, [copies[0].id])
+
+        try await editFeature(copies[0].id, in: destination, checkDownstream: true) { feature in
+            guard case .spatial(.surface(var design)) = feature.parameters, var cage = design.cage else {
+                return XCTFail("Missing copied panel.")
+            }
+            for index in cage.poles.indices { cage.poles[index].z += 2 }
+            design.cage = cage
+            feature.parameters = .spatial(.surface(design))
+        }
+        let sweep = try bodyFor(copies[3].id, in: destination)
+        XCTAssertEqual(sweep.scene.properties.volume, 4 * .pi * 38, accuracy: 0.001)
+    }
+
+    @MainActor func testInsertionRemapsTheSheetsOfASewnSolid() async throws {
+        let service = geometry, source = makeHistory(geometry: service)
+        var sheets: [SurfaceDesign] = [], ids: [CADID] = []
+        for axis in 0..<3 {
+            for offset in [0.0, 10.0] {
+                func corner(_ i: Double, _ j: Double) -> SIMD3<Double> {
+                    var point = SIMD3<Double>.zero
+                    point[axis] = offset; point[(axis + 1) % 3] = i; point[(axis + 2) % 3] = j
+                    return point
+                }
+                let a = corner(0, 0), b = corner(10, 0), c = corner(0, 10), d = corner(10, 10)
+                let sheet = try SurfaceDesign.boundary([[a, c], [b, d], [a, b], [c, d]])
+                ids.append(try await add(.spatial(.surface(sheet)), inputs: [], to: source).id)
+                sheets.append(sheet)
+            }
+        }
+        let sewn = try XCTUnwrap(sheets.first).sewing(ids)
+        try await add(.spatial(.surface(sewn)), inputs: ids.map(FeatureInput.featureSource), to: source)
+        let result = try await makeHistory(geometry: service).prepareNativeInsertion(source.current, selection: .all).result
+        let copies = result.package.manifest.features
+        guard let last = copies.last, case .spatial(.surface(let copied)) = last.parameters else {
+            return XCTFail("Missing copied sewn solid.")
+        }
+        XCTAssertEqual(copied.sew, copies.dropLast().map(\.id))
+        XCTAssertEqual(try bodyFor(last.id, in: result).scene.properties.volume, 1000, accuracy: 1e-6)
+    }
+
     private func parameter(_ name: String, _ value: String) throws -> DocumentParameter {
         DocumentParameter(name: name, kind: .length, formula: try .init(value, unit: .mm))
     }

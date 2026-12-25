@@ -75,7 +75,8 @@ enum DesignBranch {
         var next = current
         let keyed = ["features": "id", "bodies": "id", "parameters": "name", "components": "id",
                      "shopDrawings": "bodyID", "savedCameraViews": "id", "assemblyJoints": "id",
-                     "screwDrives": "id", "configurations": "id"]
+                     "screwDrives": "id", "configurations": "id", "payloads": "path",
+                     "photoReferences": "id", "photoMeasurements": "id"]
         for field in Set(ancestor.keys).union(current.keys).union(incoming.keys).sorted() {
             try Task.checkCancellation()
             // Checks are taken from the receiving design. An incoming branch
@@ -87,7 +88,7 @@ enum DesignBranch {
             if let key = keyed[field] {
                 let values = try records(a as? [Object] ?? [], b as? [Object] ?? [], c as? [Object] ?? [],
                                          key: key, path: field)
-                if values.isEmpty && !["features", "bodies"].contains(field) { next[field] = nil }
+                if values.isEmpty && !["features", "bodies", "payloads"].contains(field) { next[field] = nil }
                 else { next[field] = values }
             } else if field == "parameterIdentities" || field == "sketchVisibility" {
                 let start = a as? Object ?? [:], local = b as? Object ?? [:], remote = c as? Object ?? [:]

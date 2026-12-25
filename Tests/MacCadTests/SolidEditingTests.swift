@@ -2277,6 +2277,25 @@ final class SolidEditingPartBTests: XCTestCase {
         XCTAssertThrowsError(try ShellParameters(thickness: 1, floorThickness: 2, method: .offset))
     }
 
+    @MainActor func testGeneralOffsetShellRejectsWallsThatPassEachOther() async throws {
+        for depth in [14.0, 20.0] {
+            let (_, stock, _) = try await makeStockHistory(size: Point2(14, depth), thickness: 20)
+            let solid = stock.scene.solid
+            let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+            let side = try await stock.planarFace(normal: SIMD3(1, 0, 0), geometry: geometry)
+            let thin = try await geometry.shell(solid, opening: top, frame: nil, thickness: 6.5, method: .offset, id: CADID())
+            let properties = try await geometry.properties(of: thin)
+            assertSolid(properties, volume: 14 * depth * 20 - (depth - 13) * 13.5)
+            for walls in [[], [side]] {
+                do {
+                    _ = try await geometry.shell(solid, opening: top, frame: nil, thickness: 7.5, method: .offset, walls: walls,
+                                                 wallThicknesses: walls.map { _ in 7.6 }, id: CADID())
+                    XCTFail("Opposite 7.5 mm walls cannot fit in 14 mm.")
+                } catch is GeometryFailure {}
+            }
+        }
+    }
+
     func testLegacyShellParametersKeepTheFloorLinkedToTheWall() throws {
         let legacy = Data(#"{"thickness":2}"#.utf8)
         let parameters = try JSONDecoder().decode(ShellParameters.self, from: legacy)
@@ -2455,6 +2474,33 @@ final class SolidEditingPartBTests: XCTestCase {
             if abs(plane.origin.z - 6) < 1e-8, plane.normal.z < -0.99 { floorCount += 1 }
         }
         XCTAssertEqual(floorCount, 1, "The start cap opens toward negative Z and leaves a floor at Z = 6.")
+    }
+
+    @MainActor func testEnclosureShellAcceptsARoundedRectangleDrawnAtAnAngle() async throws {
+        let history = makeHistory(), turn = Double.pi / 6
+        func point(_ x: Double, _ y: Double) -> Point2 { Point2(x * cos(turn) - y * sin(turn), x * sin(turn) + y * cos(turn)) }
+        func corner(_ x: Double, _ y: Double, _ start: Double) -> SketchEntity {
+            SketchEntity(.arc(center: point(x, y), radius: 4, startAngle: start + turn, sweep: .pi / 2))
+        }
+        let sketch = Feature.sketch(SketchDraft(entities: [
+            SketchEntity(.line(point(4, 0), point(26, 0))), corner(26, 4, 3 * .pi / 2),
+            SketchEntity(.line(point(30, 4), point(30, 16))), corner(26, 16, 0),
+            SketchEntity(.line(point(26, 20), point(4, 20))), corner(4, 16, .pi / 2),
+            SketchEntity(.line(point(0, 16), point(0, 4))), corner(4, 4, .pi)
+        ]))
+        try await append([sketch, .extrude(sketch.id, distance: 10)], to: history)
+        let stock = try firstBody(in: history), caps = history.current.shellOpenings(for: stock.version)
+        let start = try XCTUnwrap(caps.start), end = try XCTUnwrap(caps.end), corners = 4 - Double.pi
+        let volume = 10 * (600 - corners * 16) - 8 * (26 * 16 - corners * 4)
+        let (hollow, shell) = try await addBody(.shell(try ShellParameters(thickness: 2)),
+                                                inputs: [.target(stock.version), .face(stock.version, end)], to: history)
+        assertSolid(hollow.scene.properties, volume: volume)
+        let floor = try await hollow.planarFace(normal: SIMD3(0, 0, 1), offset: 2, geometry: geometry)
+        let reopened = try await roundTrip(history), replayed = try firstBody(in: reopened)
+        let plane = try await geometry.plane(ofFace: floor, on: replayed.scene.solid)
+        XCTAssertEqual(plane.origin.z, 2, accuracy: 1e-6)
+        try await editFeature(shell.id, in: history) { $0.inputs = [.target(stock.version), .face(stock.version, start)] }
+        assertSolid(try firstBody(in: history).scene.properties, volume: volume)
     }
 
     @MainActor func testCircularShellKeepsItsBoreAndFloorHoleAfterStockEditsAndReopen() async throws {
@@ -3879,6 +3925,51 @@ final class SolidEditingPartCTests: XCTestCase {
         let compact = try XCTUnwrap(doc.selectedRecord)
         XCTAssertEqual(Set(compact.expressions.map(\.field)), [.filletMiddleRadius, .filletMiddlePercent])
         XCTAssertEqual(InlineSolidDimension.fields(of: compact.parameters).count, 4)
+    }
+
+    @MainActor func testChangingFilletMethodRetiresARunningPreview() async throws {
+        let rimHistory = makeHistory(), disk = Feature.sketch(.circleDraft(.zero, radius: 10))
+        try await append([disk, .extrude(disk.id, distance: 16)], to: rimHistory)
+        let cylinder = try firstBody(in: rimHistory), rimMesh = cylinder.scene.mesh
+        let rim = try XCTUnwrap(rimMesh.edges.first(where: \.isCircular))
+        let rimKey = try XCTUnwrap(rimMesh.edgeReferences[rim.key])
+        let closed = try await openDocument(copyOf: rimHistory.current.package)
+        defer { closed.cancelOperations() }
+        let committed = closed.part.package.manifest
+        closed.selectBody(cylinder.id)
+        closed.beginCommand(.fillet)
+        closed.selectCommandEdge(rimKey, toggling: false)
+        closed.previewCommand()
+        XCTAssertTrue(closed.isPreviewing)
+        closed.setVariableFillet(true)
+        try await waitUntil(iterations: 400) { !closed.isCheckingVariableFilletEndpoints }
+        await closed.waitUntilIdle()
+        XCTAssertNotNil(closed.variableFilletEndpointIssue)
+        XCTAssertFalse(closed.canApplyPreview, "The constant fillet no longer matches the chosen method.")
+        closed.applyPreview()
+        XCTAssertEqual(closed.part.package.manifest, committed)
+
+        let (history, stock, _) = try await makeStockHistory(thickness: 16)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.selectBody(stock.id)
+        document.beginCommand(.fillet)
+        document.selectCommandEdge(try frontFilletEdge(on: stock), toggling: false)
+        document.setVariableFillet(true)
+        try await waitUntil(iterations: 400) { document.orientedVariableFilletEndpoints != nil }
+        await document.applyCommand { $0.amount = "2"; $0.filletEndRadius = "4" }
+        let saved = try XCTUnwrap(document.selectedRecord)
+        document.editFeature(saved.id)
+        try await waitUntil(iterations: 400) { !document.isCheckingVariableFilletEndpoints }
+        await document.previewAndAssert()
+        document.setVariableFillet(false)
+        XCTAssertTrue(document.isPreviewing)
+        document.setVariableFillet(true)
+        try await waitUntil(iterations: 400) { !document.isCheckingVariableFilletEndpoints }
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let settled = document.preview?.result.package.manifest.features.first { $0.id == saved.id }
+        XCTAssertEqual(settled?.parameters, saved.parameters)
     }
 
     @MainActor func testFilletMiddleRadiusFollowsStationAndReversedEndpoints() async throws {

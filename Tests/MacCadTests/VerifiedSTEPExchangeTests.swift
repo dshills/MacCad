@@ -194,6 +194,24 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
         }
     }
 
+    func testCanceledIGESVerificationNeverReportsChangedGeometry() async throws {
+        let service = geometry, stock = try await service.box(width: 3, depth: 4, height: 5)
+        var bodies: [GeometryService.ExchangeBody] = []
+        for index in 0..<64 {
+            let moved = try await service.transform(stock, by: .init(translation: SIMD3(Double(index) * 8, 0, 0)))
+            bodies.append(.init(solid: moved, name: "Pad \(index)"))
+        }
+        let items = bodies, clock = ContinuousClock(), start = clock.now
+        _ = try await service.verifiedIGES(items)
+        let total = start.duration(to: clock.now)
+        for step in 6..<20 {
+            let attempt = Task { try await service.verifiedIGES(items) }
+            try await Task.sleep(for: total * (Double(step) / 20))
+            attempt.cancel()
+            do { _ = try await attempt.value } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+        }
+    }
+
     func testSingleSTEPPreservesOccurrencesBeyondSetChunkAndRejectsOverflow() async throws {
         let service = geometry
         let stock = try await service.box(width: 1, depth: 1, height: 2)

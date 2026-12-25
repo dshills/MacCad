@@ -1508,11 +1508,18 @@ public struct PartManifest: Codable, Equatable, Sendable {
         var staged = self
         staged.ensureParameterIdentities(for: Set(definitions.map(\.name)))
         var occupied = staged.configurationIdentityReservations()
+        let overrides = try editable.map { try ModelConfiguration.Override(parameter: $0, formula: $0.formula, in: staged) }
+        let cells = Set(overrides.map(\.id))
         let captured = try ModelConfiguration(id: id ?? Self.allocateConfigurationIdentity(reserving: &occupied), name: name,
-                                              overrides: editable.map { try .init(parameter: $0, formula: $0.formula, in: staged) },
+                                              overrides: overrides,
                                               options: index.map { configurations[$0].choices } ?? [],
-                                              family: index.flatMap { configurations[$0].family })
-        var variants = configurations
+                                              family: index.flatMap { configurations[$0].family?.inheriting(only: cells) })
+        // A child keeps its own formula for a cell its parent no longer captures.
+        var variants = try configurations.map { variant in
+            guard let family = variant.family, family.parentID == captured.id, family.inheriting(only: cells) != family else { return variant }
+            return try ModelConfiguration(id: variant.id, name: variant.name, overrides: variant.overrides,
+                                          options: variant.choices, family: family.inheriting(only: cells))
+        }
         if let index { variants[index] = captured }
         else { variants.append(captured) }
         staged.savedConfigurations = variants

@@ -63,6 +63,10 @@ final class ShopHoleInspectionTests: XCTestCase {
         XCTAssertEqual(rows[2].position, .pending)
         XCTAssertEqual(rows[2].outcome, .outside)
         XCTAssertTrue(rows.dropFirst(3).allSatisfy { $0.outcome == .pending })
+        let nominal = "H02,20.000000000,"
+        XCTAssertTrue(csv.contains(nominal))
+        XCTAssertNoThrow(try check.inspect(csv.replacingOccurrences(of: nominal, with: "H02,20.00000003,")))
+        XCTAssertThrowsError(try check.inspect(csv.replacingOccurrences(of: nominal, with: "H02,20.001,")))
         XCTAssertThrowsError(try check.inspect(csv + "\n" + first))
         XCTAssertThrowsError(try check.inspect(lines.dropLast().joined(separator: "\n")))
         XCTAssertThrowsError(try check.inspect(csv.replacingOccurrences(of: "H01,", with: "H99,")))

@@ -83,6 +83,38 @@ final class StudioWorkspaceTests: XCTestCase {
         try await resume()
     }
 
+    @MainActor func testRealismContinuesAfterItsWindowBecomesVisibleAgain() async throws {
+        final class CoveredPanel: NSPanel {
+            var uncovered = false
+            override var occlusionState: NSWindow.OcclusionState { uncovered ? .visible : [] }
+        }
+        try XCTSkipUnless(StudioSettings.rayTracingSupported)
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.parametricBox).value
+        let view = try DrawableViewport(document: doc)
+        let rect = NSRect(x: -23000, y: -23000, width: 160, height: 100)
+        let panel = CoveredPanel(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.contentView = view
+        panel.setFrameOrigin(rect.origin)
+        panel.orderBack(nil)
+        defer { panel.close() }
+        view.drawableSize = rect.size
+        doc.modelLighting = .realism
+        view.update(increasedContrast: false, light: false)
+        try await waitUntil(iterations: 100, interval: .milliseconds(20)) {
+            if view.completedSamples < 2 { view.draw() }
+            return view.completedSamples >= 2
+        }
+        try await waitUntil(iterations: 100, interval: .milliseconds(20)) { view.refinementPaused }
+        XCTAssertTrue(view.refinementPaused)
+        panel.uncovered = true
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: panel)
+        // MTKView does not report a pending draw through needsDisplay. Resuming clears the pause and requests one.
+        XCTAssertFalse(view.refinementPaused)
+    }
+
     @MainActor func testModelLightingKeepsModelEditingAndStudioIndependent() async throws {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }

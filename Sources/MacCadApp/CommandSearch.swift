@@ -443,7 +443,7 @@ struct CommandSearch: View {
             if case .sketchLocalRequest = self {} else {
                 document.recentCommands = [self] + document.recentCommands.filter { $0 != self }.prefix(4)
             }
-            if [.saveOrExport, .addComponent, .startNamedPart, .moveComponent].contains(self) {
+            if [.saveOrExport, .addComponent, .startNamedPart, .moveComponent, .dependencyInspector].contains(self) {
                 spec.run(document); document.commandSearch = false; return
             }
             document.commandSearch = false; spec.run(document)

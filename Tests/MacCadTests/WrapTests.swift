@@ -111,6 +111,17 @@ final class WrapTests: XCTestCase {
         XCTAssertEqual(reopened.pattern, mark.pattern)
     }
 
+    func testChangingCopiesKeepsOmittedRowsAndColumns() {
+        var item = WrapEdit(version: BodyVersion(CADID(), CADID()), key: "wall")
+        item.layout.copies = 10
+        item.pattern.rows = 2
+        item.pattern.omitted = [10, 12]
+        item.setCopies(11)
+        XCTAssertEqual(item.layout.copies, 11); XCTAssertEqual(item.pattern.omitted, [10, 13])
+        item.setCopies(9)
+        XCTAssertEqual(item.pattern.omitted, [11])
+    }
+
     func testPatternLimitsAndLegacyLayout() throws {
         var relief = WrappedRelief(loops: [[[0,0],[1,0],[0,1]]])
         let legacy = #"{"copies":4,"scale":1,"mirrored":false,"reverseAxis":false,"normalDepth":false,"alignment":"origin","zeroReference":"automatic"}"#

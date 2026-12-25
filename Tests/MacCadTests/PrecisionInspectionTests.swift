@@ -124,6 +124,22 @@ final class PrecisionInspectionTests: XCTestCase {
         XCTAssertEqual(face.surfaceMM2,2400,accuracy:1e-5)
     }
 
+    func testBallReachesFacetedConcaveWallOnlyWhenItsRadiusFits() async throws {
+        let stock = try await geometry.extrude(.rectangle(.zero, Point2(60, 40)), frame: SketchFrame(.xy), distance: 10)
+        let bore = try await geometry.extrude(.circle(center: Point2(30, 0), radius: 8), frame: SketchFrame(.xy), start: -1, distance: 12)
+        let block = try XCTUnwrap(stock.first?.solid), cutter = try XCTUnwrap(bore.first?.solid)
+        let scene = try await geometry.scene(for: geometry.cut(block, with: [cutter])), mesh = scene.mesh
+        let wall = try XCTUnwrap(mesh.cylindricalFaceKeys.first)
+        var tool = CutterAccess()
+        tool.face = try XCTUnwrap(mesh.faceReferences[wall])
+        let fits = try await tool.analyze(scene: scene)
+        XCTAssertEqual(fits.indexedCoverage, 1)
+        XCTAssertEqual(fits.tiltedCoverage, 1)
+        tool.diameterMM = 20
+        let large = try await tool.analyze(scene: scene)
+        XCTAssertEqual(large.tiltedCoverage, 0)
+    }
+
     @MainActor func testMCPMeasuresARealRimAndLargeToolCannotEnterTheCounterbore() async throws {
         let app = Application(documentRecoveryRoot:try temporaryFolder())
         let window = try await app.openLearning(example:try XCTUnwrap(LearningGallery.shared.example(2)))

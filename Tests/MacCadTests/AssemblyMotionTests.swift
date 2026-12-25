@@ -619,7 +619,10 @@ final class AssemblyMotionTests: XCTestCase {
         document.previewAssemblyMotion([moved])
         try await waitUntil(iterations: 800) { !document.isWorking }
         XCTAssertTrue(document.canApplyAssemblyMotion([moved]), document.error ?? "")
+        try await document.saveAndAssert(to: temporaryFolder().appendingPathComponent("Motion Copy.maccad"), asCopy: true)
+        XCTAssertTrue(document.canApplyAssemblyMotion([moved]))
         document.applyAssemblyMotion()
+        XCTAssertNil(document.error, "The preview must follow the document to its copied identity.")
         XCTAssertEqual(document.part.package.manifest.revision, before.package.manifest.revision + 1)
         XCTAssertEqual(document.part.package.manifest.features, before.package.manifest.features)
         document.undo()

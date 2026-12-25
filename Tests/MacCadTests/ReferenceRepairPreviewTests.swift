@@ -59,6 +59,8 @@ final class ReferenceRepairPreviewTests: XCTestCase {
         document.previewFaceRepair()
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyFaceRepair, document.error ?? "")
+        try await document.saveAndAssert(to: temporaryFolder().appendingPathComponent("Repair Copy.maccad"), asCopy: true)
+        XCTAssertTrue(document.canApplyFaceRepair)
         document.applyFaceRepair()
         XCTAssertNil(document.faceRepair); XCTAssertNil(document.error)
         XCTAssertEqual(document.part.package.manifest.revision, blocked.revision + 1)

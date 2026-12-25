@@ -74,6 +74,39 @@ final class ManufacturingChecksTests: XCTestCase {
         XCTAssertEqual(history.current.package.manifest, base.package.manifest)
     }
 
+    @MainActor func testOverhangAngleIsMeasuredFromTheBuildPlane() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 5, geometry: service)
+        // The base now faces down at 40° above the bed and one side at 50°.
+        _ = try await add(.transform(.init(rotation: SIMD3(40 * Double.pi / 180, 0, 0), translation: .zero)),
+                          inputs: [.target(stock.version)], to: history)
+        for (angle, area) in [(30.0, 0.0), (45, 100), (60, 150)] {
+            var settings = ManufacturingChecks.Settings.defaults(for: .fdm)
+            settings.overhangAngle = angle
+            let report = try await ManufacturingChecks.evaluate(history.current, settings: settings, using: service)
+            let measured = report.findings.first { $0.kind == .fdmOverhang }?.measuredValue ?? 0
+            XCTAssertEqual(measured, area, accuracy: 1e-4, "\(angle)°")
+        }
+    }
+
+    @MainActor func testThinWallScreenMeasuresTheWholeCenteredOrTwoSidedStock() async throws {
+        let service = geometry
+        let (history, _, centered) = try await makeStockHistory(size: Point2(10, 10), thickness: 0.5, direction: .symmetric, geometry: service)
+        let sketch = try await add(Feature.rectSketch(Point2(20, 0), Point2(30, 10)), to: history)
+        let split = try await add(.extrude(.init(distance: 0.4, direction: .twoSides, reverseDistance: 0.3)),
+                                  inputs: [.profile(sketch.id)], to: history)
+        let found = try ManufacturingChecks.authoredScreen(history.current, minimumWall: 1.2)
+            .filter { $0.kind == .extrusionThickness }
+        XCTAssertEqual(found.count, 2)
+        let first = try XCTUnwrap(found.first { $0.featureID == centered.id })
+        XCTAssertEqual(first.measuredValue, 0.5)
+        XCTAssertEqual(first.correction?.value, 1.2)
+        let second = try XCTUnwrap(found.first { $0.featureID == split.id })
+        XCTAssertEqual(try XCTUnwrap(second.measuredValue), 0.7, accuracy: 1e-12)
+        XCTAssertNil(second.correction)
+        XCTAssertTrue(try ManufacturingChecks.authoredScreen(history.current, minimumWall: 0.5).isEmpty)
+    }
+
     @MainActor func testCNCPreviewChangesOneNamedFieldAndRechecksNativeBodies() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 16, geometry: service)

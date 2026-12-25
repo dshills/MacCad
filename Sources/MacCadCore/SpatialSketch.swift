@@ -485,8 +485,10 @@ public struct SpatialSketch: Codable, Sendable, Equatable {
         }
         if let station { changed.insert(station, at:i) }
         else {
+            // The new anchor loses its incoming dimensions, so keep the position they produced.
+            let anchor = i == 0 ? (try? solved())?[1] : nil
             changed.remove(at:i)
-            if i == 0 { changed[0] = Station(changed[0].point, tangent:changed[0].tangent, bendRadius:changed[0].bendRadius) }
+            if i == 0 { changed[0] = Station(anchor ?? changed[0].point, tangent:changed[0].tangent, bendRadius:changed[0].bendRadius) }
             if !closed {
                 changed[0].bendRadius = nil
                 changed[changed.count-1].bendRadius = nil
@@ -587,6 +589,29 @@ public enum SpatialFeature: Codable, Equatable, Sendable {
         case .surface: "Surface"
         case .sculpt: "Sculpt"
         case .loft(let design): design.profile == .sections ? "Spatial Loft" : "Spatial Sweep"
+        }
+    }
+    /// Parameters repeat the feature IDs of their inputs, so a copy must update both.
+    func remappingSources(_ map: (CADID) throws -> CADID) throws -> Self {
+        switch self {
+        case .path(var sketch):
+            sketch.constraints = try sketch.constraints?.map { constraint in
+                var copy = constraint
+                if let source = constraint.pin?.source { copy.pin?.source = try map(source) }
+                return copy
+            }
+            return .path(sketch)
+        case .surface(var design):
+            design.matches = try design.matches.map { match in
+                var copy = match
+                copy.featureID = try map(match.featureID)
+                return copy
+            }
+            design.trimSource = try design.trimSource.map(map)
+            design.sew = try design.sew?.map(map)
+            return .surface(design)
+        case .sculpt, .loft, .member, .gusset, .rolled:
+            return self
         }
     }
     func validate(inputs: [FeatureInput]) throws {

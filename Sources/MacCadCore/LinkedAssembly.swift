@@ -150,7 +150,7 @@ extension PartPackage {
                     let groups = Dictionary(grouping: old, by: { $0.instanceNames.last ?? "" })
                     localBySource = [:]
                     for body in incoming {
-                        guard let name = sourceRecords[body.id]?.name, let matches = groups[name], matches.count == 1 else {
+                        guard let name = sourceRecords[body.id].map({ ImportedPart.instanceName($0.name) }), let matches = groups[name], matches.count == 1 else {
                             throw SketchError.invalid("Use distinct matching solid names or choose Repair References to map each solid.")
                         }
                         localBySource[body.id] = matches[0]
@@ -176,7 +176,7 @@ extension PartPackage {
                 outputs.append(FeatureOutput(local, .create, Provenance.imported(partKey: part.partKey, instancePath: part.instancePath, slot: part.bodySlot)))
                 if let position = originalRecords[local] {
                     var record = result.manifest.bodies[position]
-                    if record.name == previous?.instanceNames.last { record.name = sourceRecord.name }
+                    if ImportedPart.instanceName(record.name) == previous?.instanceNames.last { record.name = sourceRecord.name }
                     record.appearance = sourceRecord.appearance
                     record.densityKgM3 = sourceRecord.densityKgM3
                     record.procurement = sourceRecord.procurement?.copied(remapping: &purchaseGroups)

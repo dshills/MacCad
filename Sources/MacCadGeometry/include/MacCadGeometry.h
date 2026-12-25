@@ -476,6 +476,8 @@ MCGStatus mcg_parting_draft(const MCGShape *target, const char *neutralKey, cons
 MCGStatus mcg_draft_faces(const MCGShape *target, const char *neutralKey, const char *const *wallKeys,
                          size_t count, double angle, const char *seed, MCGShape **out);
 MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
+// Keeps every solid left by the cut, unlike mcg_cut.
+MCGStatus mcg_cut_lumps(const MCGShape *target, const MCGShape *tool, MCGSolids **out);
 // Exact split into cells followed by material selection and internal seam removal.
 typedef enum { MCG_CELL_UNION, MCG_CELL_CUT, MCG_CELL_INTERSECT } MCGCellOperation;
 MCGStatus mcg_boolean_cells(const MCGShape *target, const MCGShape *const *tools,

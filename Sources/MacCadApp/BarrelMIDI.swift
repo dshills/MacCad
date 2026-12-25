@@ -90,6 +90,14 @@ enum BarrelMIDI {
         return program
     }
 
+    static func merge(_ data:Data,into p:MechanicalScore.Program,keepingPitches:Bool) throws -> MechanicalScore.Program {
+        let file=try read(data,voice:p.voice)
+        var score=p
+        score.steps=file.steps; score.bpm=file.bpm; score.notes=file.notes
+        if !keepingPitches {score.pitches=file.pitches}
+        return score
+    }
+
     static func write(_ p:MechanicalScore.Program) throws -> Data {
         try p.validate()
         func bytes(_ n:Int,_ count:Int) -> [UInt8] {

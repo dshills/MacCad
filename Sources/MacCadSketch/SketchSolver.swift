@@ -161,12 +161,11 @@ public struct SketchSolver: Sendable {
                     }
                 }
                 guard let rankPattern = system.jacobianPattern(for: hard, drag: nil, includingLockedCurves: true, expired: expired),
-                      let rankFactor = try factorRank(system, values, hard, pattern: rankPattern, workspace: &workspace, expired: expired),
+                      let rank = try solvedRank(system, values, hard, pattern: rankPattern, workspace: &workspace, expired: expired),
                       !expired() else { return solution(.nonconvergent, draft, hard) }
                 guard sketch.entities.allSatisfy({ $0.curve.isValid(in: sketch.coordinateSpace) }) else {
                     return solution(.inconsistent, draft, residual)
                 }
-                let rank = rankFactor.rank
                 if rank < hard.values.count - hard.boundRows.count { return solution(.redundant, draft, hard) }
                 let dof = values.count - rank
                 return solution(dof == 0 ? .fullyConstrained : .underconstrained, sketch, hard, degreesOfFreedom: dof)
@@ -273,11 +272,46 @@ public struct SketchSolver: Sendable {
         return LMStepper(rows: pattern.rows, columns: pattern.columns, pattern: pattern, matrix: workspace.matrix)
     }
 
-    private func factorRank(_ system: Equations, _ values: [Double], _ residual: Residual, pattern: JacobianPattern,
-                            workspace: inout JacobianWorkspace, expired: () -> Bool) throws -> SketchFactorization? {
-        guard pattern.rows > 0, pattern.columns > 0 else { return SketchFactorization(rows: pattern.rows, columns: pattern.columns, matrix: []) }
+    private func solvedRank(_ system: Equations, _ values: [Double], _ residual: Residual, pattern: JacobianPattern,
+                            workspace: inout JacobianWorkspace, expired: () -> Bool) throws -> Int? {
+        guard pattern.rows > 0, pattern.columns > 0 else { return 0 }
         guard try fillJacobian(system, values, residual, drag: nil, pattern: pattern, forRank: true, workspace: &workspace, expired: expired) else { return nil }
-        return SketchFactorization(rows: pattern.rows, columns: pattern.columns, matrix: workspace.matrix, vectors: false, expired: expired)
+        if let rank = certifiedFullRank(pattern, boundRows: residual.boundRows, workspace: &workspace) { return rank }
+        return SketchFactorization(rows: pattern.rows, columns: pattern.columns, matrix: workspace.matrix, vectors: false, expired: expired)?.rank
+    }
+
+    /// Proves that every unbounded row is independent without an SVD. The Gram matrix stays positive definite after the shift
+    /// only when each singular value clears SketchFactorization's rank threshold. Returns nil when that is not certain.
+    private func certifiedFullRank(_ pattern: JacobianPattern, boundRows: Set<Int>, workspace: inout JacobianWorkspace) -> Int? {
+        let rows = pattern.rows, rank = rows - boundRows.count
+        guard rows > 24, rank <= pattern.columns else { return nil }
+        JacobianWorkspace.resize(&workspace.choleskyBuffer, count: rows * rows)
+        var rowSums = Array(repeating: 0.0, count: rows), largestColumn = 0.0
+        for column in 0..<pattern.columns {
+            let affected = pattern.dependencies[column], start = column * rows
+            var columnSum = 0.0
+            for i in affected.indices {
+                let row = affected[i], value = workspace.matrix[start + row], base = row * rows
+                if value == 0 { continue }
+                rowSums[row] += abs(value); columnSum += abs(value)
+                for j in i..<affected.count {
+                    let product = value * workspace.matrix[start + affected[j]]
+                    workspace.choleskyBuffer[base + affected[j]] += product
+                }
+            }
+            largestColumn = max(largestColumn, columnSum)
+        }
+        // The largest singular value squared is at most the row-sum norm times the column-sum norm.
+        let bound = largestColumn * (rowSums.max() ?? 0)
+        let trace = (0..<rows).reduce(0.0) { $0 + workspace.choleskyBuffer[$1 * rows + $1] }
+        let shift = 4e-14 * bound + 1e-15 + 2 * Double(rows + 1) * Double.ulpOfOne * trace
+        for row in 0..<rows {
+            if boundRows.contains(row) { workspace.choleskyBuffer[row * rows + row] = 1 }
+            else { workspace.choleskyBuffer[row * rows + row] -= shift }
+        }
+        var uplo = Int8(76), n = Int32(rows), lda = n, info: Int32 = 0 // 'L'
+        dpotrf_(&uplo, &n, &workspace.choleskyBuffer, &lda, &info)
+        return info == 0 ? rank : nil
     }
 }
 
@@ -1956,10 +1990,27 @@ extension SketchSolver {
         var final = solved.sketch
         final.constraints += additions
         let check = try solve(final)
-        guard check.status == .fullyConstrained, check.sketch.entities == solved.sketch.entities else {
+        // Solving rescales coordinates by the component extent, so an unmoved curve can still change in its last bits.
+        guard check.status == .fullyConstrained,
+              zip(check.sketch.entities, solved.sketch.entities).allSatisfy({ Self.unmoved($0.curve, $1.curve) }) else {
             throw SketchError.invalid("Could not fully define this sketch without moving geometry. Add a driving dimension and try again.")
         }
         return SketchDefinition(degreesOfFreedom: freedom, movable: movable, additions: additions)
+    }
+
+    private static func unmoved(_ first: Curve, _ second: Curve) -> Bool {
+        let tolerance = 1e-9
+        func near(_ a: Point2, _ b: Point2) -> Bool { SketchGeometry2D.near(a, b, tolerance: tolerance) }
+        switch (first, second) {
+        case (.point(let a), .point(let b)): return near(a, b)
+        case (.line(let a, let b), .line(let c, let d)): return near(a, c) && near(b, d)
+        case (.circle(let a, let r), .circle(let b, let s)): return near(a, b) && abs(r - s) <= tolerance
+        case (.arc(let a, let r, let start, let sweep), .arc(let b, let s, let otherStart, let otherSweep)):
+            return near(a, b) && abs(r - s) <= tolerance && abs(start - otherStart) <= tolerance && abs(sweep - otherSweep) <= tolerance
+        case (.spline(let a, let b, let c, let d), .spline(let e, let f, let g, let h)):
+            return near(a, e) && near(b, f) && near(c, g) && near(d, h)
+        default: return false
+        }
     }
 
     private func definitionCandidates(_ draft: SketchDraft, inferRelations: Bool)

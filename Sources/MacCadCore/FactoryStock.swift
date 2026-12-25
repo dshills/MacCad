@@ -49,7 +49,21 @@ public struct FactoryStock: Codable, Equatable, Sendable {
         guard diameter != nil, !cuts.contains(where: { $0.kind == .mill || $0.kind == .drill }) else { return nil }
         try validate()
         for cut in cuts { try validate(cut) }
-        return try sections(cuts).compactMap { band -> Double? in
+        let remaining = try sections(cuts)
+        // A land turned below the bore leaves no band to measure. Facing it away
+        // or parting it off with a groove is intentional.
+        let faced = try sections(cuts.filter { $0.kind == .face || $0.kind == .bore })
+        let turned = try sections(cuts.filter { $0.kind != .face && $0.kind != .groove }.map { cut -> Cut in
+            var crest = cut
+            if crest.kind == .thread { crest.kind = .turn }
+            return crest
+        })
+        let destroyed = faced.contains { land in
+            let kept = turned.reduce(0.0) { $0 + max(0,min($1.b,land.b)-max($1.a,land.a)) }
+            return kept < land.b-land.a-1e-7
+        }
+        if destroyed { return 0 }
+        return remaining.compactMap { band -> Double? in
             guard max(band.inner.x,band.inner.y) > 0 else { return nil }
             let wall = band.outer - band.inner
             return min(wall.x,wall.y) - (band.thread?.depth ?? 0)
@@ -753,8 +767,15 @@ extension FactoryStock {
                 if overlap.overlapVolume <= 1e-9 { kept.append(region); continue }
                 let volume = try await geometry.properties(of:solid).volume
                 if volume-overlap.overlapVolume > 1e-9 {
-                    region.solid = try await geometry.cut(solid,with:[tool[0].solid])
-                    kept.append(region)
+                    do {
+                        region.solid = try await geometry.cut(solid,with:[tool[0].solid])
+                        kept.append(region)
+                    } catch let failure as GeometryFailure where failure.kind == .multipleResults {
+                        for lump in try await geometry.cutLumps(solid,with:tool[0].solid) {
+                            region.solid = lump
+                            kept.append(region)
+                        }
+                    }
                 }
             }
             result = kept

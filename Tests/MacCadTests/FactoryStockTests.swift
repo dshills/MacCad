@@ -47,6 +47,10 @@ final class FactoryStockTests: XCTestCase {
             cut:.init(kind:.drill,start:[0,0,50],end:[0,0,0],radius:8),
             tool:.init(name:"Drill",reach:55,diameter:16)),at:0)
         XCTAssertEqual(try codes(),[])
+        // The bar's air approach and overrun need no pilot.
+        job.operations[1].cut?.start.z = 52
+        job.operations[1].cut?.end.z = -1
+        XCTAssertEqual(try codes(),[])
         job.operations[0].cut?.end.z = 4
         XCTAssertEqual(try codes(),["pilot"])
     }

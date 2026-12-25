@@ -58,6 +58,36 @@ final class AssemblyBufferTests: XCTestCase {
         }
     }
 
+    @MainActor func testPickingBuildsTheIndexOnlyForBodiesUnderTheCursor() async throws {
+        let (history, seed, _) = try await makeStockHistory(size: Point2(20, 20), thickness: 6)
+        let other = try await makeStockHistory(size: Point2(20, 20), origin: Point2(200, 0), thickness: 6).stock
+        let near = seed.scene.mesh, far = other.scene.mesh
+        XCTAssertEqual(history.current.bodies.count, 1)
+        XCTAssertFalse(near.hasPickIndex); XCTAssertFalse(far.hasPickIndex)
+        let size = CGSize(width: 640, height: 480)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: seed.scene.properties.minimum, maximum: seed.scene.properties.maximum)
+        guard case .solid(let hit)? = ViewportPick.findSelection(point: SIMD2(320, 240), size: size, camera: camera,
+                                                                 bodies: [seed, other], kind: .face) else {
+            return XCTFail("Expected the centered body.")
+        }
+        XCTAssertEqual(hit.version.bodyId, seed.id)
+        XCTAssertTrue(near.hasPickIndex); XCTAssertFalse(far.hasPickIndex)
+        for axis in 0..<3 {
+            let points = far.vertices.map { $0.position[axis] }
+            let low = try XCTUnwrap(points.min()), high = try XCTUnwrap(points.max())
+            for (sign, limit) in [(1.0, high), (-1.0, -low)] {
+                var plane = SIMD4<Double>(0, 0, 0, -limit + 1e-6)
+                plane[axis] = sign
+                XCTAssertTrue(far.pickBounds.intersects([plane]))
+                plane.w = -limit - 1e-3
+                XCTAssertFalse(far.pickBounds.intersects([plane]))
+            }
+        }
+        XCTAssertFalse(far.hasPickIndex)
+    }
+
     @MainActor func testNavigatorIsolatesVisibleFinishMatchesAndRestoresOriginalFraming() async throws {
         let (history, seed, _) = try await makeStockHistory(size: Point2(80, 20), thickness: 6, geometry: geometry)
         let grid = try RectangularCutPattern(columns: 2, rows: 2, columnSpacing: 100, rowSpacing: 40)

@@ -1161,17 +1161,23 @@ public final class PartHistory {
     }
 
     /// An in-flight review can survive Save a Copy because it still edits the same content.
-    public func reidentify(_ id: CADID, preserving candidate: Candidate?) -> Candidate? {
+    public func reidentify(_ id: CADID, preserving candidate: Candidate?) -> Candidate? { reidentify(id)(candidate) }
+
+    /// Returns the conversion that carries a current candidate over to the new identity.
+    public func reidentify(_ id: CADID) -> (Candidate?) -> Candidate? {
         let previousGeneration = generation
         current.reidentify(id)
         for index in past.indices { past[index].reidentify(id) }
         for index in future.indices { future[index].reidentify(id) }
         generation = UUID()
         invalidateConfigurationComparison()
-        guard let candidate, candidate.generation == previousGeneration else { return nil }
-        var result = candidate.result; result.reidentify(id)
-        return Candidate(generation: generation, result: result, downstreamProblems: candidate.downstreamProblems,
-                         insertionContinuation: candidate.insertionContinuation, bodyGroupMoveCount: candidate.bodyGroupMoveCount)
+        let renewedGeneration = generation
+        return { candidate in
+            guard let candidate, candidate.generation == previousGeneration else { return nil }
+            var result = candidate.result; result.reidentify(id)
+            return Candidate(generation: renewedGeneration, result: result, downstreamProblems: candidate.downstreamProblems,
+                             insertionContinuation: candidate.insertionContinuation, bodyGroupMoveCount: candidate.bodyGroupMoveCount)
+        }
     }
 
     public func commit(_ candidate: Candidate) throws {

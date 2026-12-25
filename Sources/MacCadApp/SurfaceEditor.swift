@@ -24,10 +24,19 @@ extension SurfaceEdit {
         return SurfaceEdit(design: .init(patches: [left,right]))
     }
 
+    /// Both faces share one seam, so the second follows edits made to the first after Trim both.
+    func resolvedMutual() throws -> (id: CADID, design: SurfaceDesign)? {
+        guard let mutual, let region = mutual.design.region else { return self.mutual }
+        var cutter = design
+        cutter.region = nil; cutter.trimSource = nil
+        return (mutual.id, try mutual.design.trimmed(by: cutter, keepUV: region.keepUV))
+    }
+
     @MainActor
     func run(in document: SceneDocument, revision: UInt64, preview: Bool) async throws -> EvaluatedBody {
         guard document.canStartFeature, !document.isExporting else { throw MCPFailure("Finish the current operation first.") }
         try design.validate()
+        let mutual = try resolvedMutual()
         var package = document.part.package
         let parameters = Feature.Parameters.spatial(.surface(design))
         let links = design.surfaceSources.map(FeatureInput.featureSource)

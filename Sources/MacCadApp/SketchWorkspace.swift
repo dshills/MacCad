@@ -3644,8 +3644,19 @@ private extension Set {
     }
 }
 
+@MainActor
+private final class SketchDimensionLabelCache {
+    typealias Labels = (belts: [SketchDraft.BeltDimensions], titles: [CADID: String])
+    private var draft: SketchDraft?, cached: Labels = ([], [:])
+
+    func labels(for current: SketchDraft, compute: () -> Labels) -> Labels {
+        if draft != current { cached = compute(); draft = current }
+        return cached
+    }
+}
+
 struct SketchInspector: View {
-    private enum Input: Hashable {
+    enum Input: Hashable {
         case rectangleX, rectangleY, width, height, rectangleAngle
         case centeredDiameter, centerX, centerY, positionedDiameter
         case slotX, slotY, slotDistance, slotWidth, slotAngle
@@ -3660,17 +3671,17 @@ struct SketchInspector: View {
         case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius, roundedAngle
         case dogboneX, dogboneY, dogboneWidth, dogboneHeight, dogboneCutter
     }
-    private enum SplineOrientation: String, CaseIterable {
+    enum SplineOrientation: String, CaseIterable {
         case toothRight = "Tooth Right", toothAngle = "Tooth Angle"
     }
-    private enum PolygonOrientation: String, CaseIterable {
+    enum PolygonOrientation: String, CaseIterable {
         case flatBottom = "Flat Bottom", vertexRight = "Vertex Right", vertexAngle = "Vertex Angle"
     }
-    private enum PolygonSize: String, CaseIterable {
+    enum PolygonSize: String, CaseIterable {
         case inscribed = "Inscribed diameter", circumscribed = "Circumscribed diameter"
         func diameterFactor(sides: Int) -> Double { self == .inscribed ? 2 * cos(.pi / Double(sides)) : 2 }
     }
-    private enum SlotDirection: String, CaseIterable {
+    enum SlotDirection: String, CaseIterable {
         case horizontal = "Horizontal", vertical = "Vertical", atAngle = "At Angle"
     }
     private struct InputIssue: LocalizedError {
@@ -3684,7 +3695,7 @@ struct SketchInspector: View {
         var id: SketchRef { reference }
     }
 
-    private struct PrecisionInputs {
+    struct PrecisionInputs {
         private let unit: LengthUnit
         private var edits: [Input: String] = [:]
         var rectanglePlacement, roundedPlacement, dogbonePlacement: SketchDraft.RectanglePlacement
@@ -3720,25 +3731,21 @@ struct SketchInspector: View {
                      .keywayX, .keywayY, .splinedX, .splinedY, .polygonX, .polygonY,
                      .roundedX, .roundedY, .dogboneX, .dogboneY:
                     return "0"
-                case .width: return "60"
-                case .height: return "40"
                 case .rectangleAngle, .arcStart, .arcSlotStart, .keywayAngle, .roundedAngle: return "30"
-                case .centeredDiameter, .centerX, .centerY: return "10"
-                case .positionedDiameter: return "6"
                 case .slotAngle: return "45"
                 case .arcSweep: return "270"
                 case .arcSlotSweep: return "90"
                 case .splinedAngle, .polygonAngle: return "15"
-                case .slotX: return Dimensions.format(10, unit: unit)
+                case .slotX, .centeredDiameter, .centerX, .centerY: return Dimensions.format(10, unit: unit)
                 case .slotY, .shaftDiameter, .keywayDiameter: return Dimensions.format(20, unit: unit)
                 case .slotDistance: return Dimensions.format(25, unit: unit)
                 case .slotWidth, .arcSlotWidth: return Dimensions.format(8, unit: unit)
                 case .keyholeDiameter, .splinedRoot: return Dimensions.format(12, unit: unit)
-                case .keyholeWidth, .keywayWidth, .roundedRadius, .dogboneCutter: return Dimensions.format(6, unit: unit)
+                case .keyholeWidth, .keywayWidth, .roundedRadius, .dogboneCutter, .positionedDiameter: return Dimensions.format(6, unit: unit)
                 case .keyholeDistance, .splinedTip: return Dimensions.format(15, unit: unit)
-                case .beltFirstDiameter, .roundedHeight: return Dimensions.format(40, unit: unit)
+                case .beltFirstDiameter, .roundedHeight, .height: return Dimensions.format(40, unit: unit)
                 case .beltSecondDiameter, .arcRadius, .arcSlotRadius, .polygonDiameter: return Dimensions.format(24, unit: unit)
-                case .beltDistance, .roundedWidth: return Dimensions.format(60, unit: unit)
+                case .beltDistance, .roundedWidth, .width: return Dimensions.format(60, unit: unit)
                 case .shaftOffset, .keywayOffset: return Dimensions.format(7, unit: unit)
                 case .splinedWidth: return Dimensions.format(4, unit: unit)
                 case .dogboneWidth: return Dimensions.format(30, unit: unit)
@@ -3754,6 +3761,7 @@ struct SketchInspector: View {
     let session: SketchSession
     let planeOffsetFocus: UUID?
     @State private var inputs: PrecisionInputs
+    @State private var labelCache = SketchDimensionLabelCache()
     @State private var expandedInputs: Set<SketchTools.PrecisionInput> = []
     @State private var inputIssue: InputIssue?
     @State private var dimensionDrafts: [CADID: SketchDimensionDraft] = [:]
@@ -4742,8 +4750,8 @@ struct SketchInspector: View {
     @ViewBuilder private var drivingDimensions: some View {
         let dimensions = session.visibleConstraints.filter { $0.kind.hasScalar || $0.kind == .fixPoint }
         if !dimensions.isEmpty {
-            let belts = session.draft.dimensionedBelts()
-            let labels = precisionDimensionLabels(belts: belts)
+            let cached = labelCache.labels(for: session.draft) { drivingDimensionLabels() }
+            let belts = cached.belts, labels = cached.titles
             let lengths = beltLengths(belts, dimensions: dimensions)
             VStack(alignment: .leading, spacing: 7) {
                 Text("Driving dimensions").font(.subheadline.weight(.semibold))
@@ -4757,6 +4765,15 @@ struct SketchInspector: View {
                 Divider()
             }
         }
+    }
+
+    private func drivingDimensionLabels() -> SketchDimensionLabelCache.Labels {
+        let belts = session.draft.dimensionedBelts()
+        var titles = precisionDimensionLabels(belts: belts)
+        for constraint in session.draft.constraints where constraint.kind.hasScalar || constraint.kind == .fixPoint {
+            if titles[constraint.id] == nil { titles[constraint.id] = label(constraint) }
+        }
+        return (belts, titles)
     }
 
     private func beltLengths(_ belts: [SketchDraft.BeltDimensions], dimensions: [SketchConstraint]) -> [CADID: Double] {

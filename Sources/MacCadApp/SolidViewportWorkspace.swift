@@ -244,6 +244,7 @@ struct SolidViewportWorkspace: View {
                                ? BlueprintDimensionsOverlay.Annotation.allCases.compactMap { dimensionFrames[$0] } : [])
                         BlueprintCallouts(viewportCamera: viewportCamera, split: split, style: style, labels: labels,
                                           labelSignature: BlueprintCalloutSignature(requests: blueprintRequests,
+                                                                                    isResolved: { blueprintResults[$0]?.anchors != nil },
                                                                                     meshes: displayed.map(\.scene.mesh.id),
                                                                                     unit: document.unit),
                                           obstructions: obstructions)
@@ -2850,13 +2851,14 @@ private struct BlueprintCalloutLabel {
     }
 }
 
-private struct BlueprintCalloutSignature: Equatable {
+struct BlueprintCalloutSignature: Equatable {
+    // Anchors arrive after their request. Only resolved requests have a label to place.
     let requests: [AnyHashable]
     let meshes: [UUID]
     let unit: LengthUnit
 
-    init<R: Hashable>(requests: [R], meshes: [UUID], unit: LengthUnit) {
-        self.requests = requests.map(AnyHashable.init)
+    init<R: Hashable>(requests: [R], isResolved: (R) -> Bool, meshes: [UUID], unit: LengthUnit) {
+        self.requests = requests.filter(isResolved).map { AnyHashable($0) }
         self.meshes = meshes
         self.unit = unit
     }

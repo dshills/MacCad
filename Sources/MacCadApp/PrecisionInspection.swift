@@ -374,6 +374,20 @@ struct CutterAccess: Equatable, Codable, Sendable {
         var areaVector: P { simd_cross(b-a,c-a) }
         var area: Double { simd_length(areaVector) / 2 }
 
+        /// Bound this facet's distance from its curved surface using the change in
+        /// surface normal along each side. Flat faces and unreliable normals give zero.
+        func facetError(_ mesh: DisplayMesh, _ index: Int) -> Double {
+            let i = index * 3
+            let na = P(mesh.vertices[Int(mesh.indices[i])].normal)
+            let nb = P(mesh.vertices[Int(mesh.indices[i + 1])].normal)
+            let nc = P(mesh.vertices[Int(mesh.indices[i + 2])].normal)
+            let n = simd_normalize(areaVector), side = simd_dot(n,na) < 0 ? -n : n
+            guard simd_dot(side,na) > 0.9, simd_dot(side,nb) > 0.9, simd_dot(side,nc) > 0.9 else { return 0 }
+            let ab: Double = simd_dot(b-a,nb-na), bc: Double = simd_dot(c-b,nc-nb), ca: Double = simd_dot(a-c,na-nc)
+            // Display meshes use a 0.1 mm linear deflection.
+            return min(max(abs(ab),abs(bc),abs(ca)) / 6,0.1)
+        }
+
         func intersects(_ from: P, _ to: P, radius: Double) -> Bool {
             let n = areaVector
             let n2 = simd_length_squared(n)
@@ -403,7 +417,8 @@ struct CutterAccess: Equatable, Codable, Sendable {
         }
     }
 
-    private func clear(_ mesh: DisplayMesh, from: P, to: P, radius: Double, budget: inout Int) throws -> Bool {
+    /// Pass the contact facet's error to ignore overlaps within the display mesh tolerance.
+    private func clear(_ mesh: DisplayMesh, from: P, to: P, radius: Double, contactError: Double? = nil, budget: inout Int) throws -> Bool {
         guard simd_length_squared(to-from) > 1e-16 else { return true }
         let rise = P(repeating:radius)
         let lo = simd_min(from,to) - rise, hi = simd_max(from,to) + rise
@@ -414,7 +429,12 @@ struct CutterAccess: Equatable, Codable, Sendable {
         mesh.pickIndex.triangles.forEach(overlapping:planes) { ordinal in
             guard !hit, budget > 0 else { return }
             budget -= 1
-            hit = Triangle(mesh,ordinal).intersects(from,to,radius:radius)
+            let triangle = Triangle(mesh,ordinal)
+            hit = triangle.intersects(from,to,radius:radius)
+            if hit, let contactError {
+                let allowance = min(contactError + triangle.facetError(mesh,ordinal),radius / 2)
+                if allowance > 0 { hit = triangle.intersects(from,to,radius:radius-allowance) }
+            }
         }
         guard budget > 0 else { throw MCPFailure("The cutter sweep reached its triangle budget. Choose one face or fewer samples.") }
         return !hit
@@ -469,12 +489,19 @@ struct CutterAccess: Equatable, Codable, Sendable {
             let orientation = mesh.vertices[Int(mesh.indices[index*3])].normal
             var normal = simd_normalize(triangle.areaVector)
             if simd_dot(normal,P(orientation)) < 0 { normal = -normal }
+            let contactError = triangle.facetError(mesh,index)
+            if contactError > 0 {
+                let na = P(orientation), nb = P(mesh.vertices[Int(mesh.indices[index*3+1])].normal)
+                let nc = P(mesh.vertices[Int(mesh.indices[index*3+2])].normal)
+                let blend: P = na*(1-u) + nb*(u*(1-v)) + nc*(u*v)
+                normal = simd_normalize(blend)
+            }
             let center = point + normal * radius
             func accessible(_ direction: P) throws -> Bool {
                 // Holder capsule begins with its lower pole at the stickout plane.
                 let start = stickoutMM - radius + holderRadius
                 let end = center + direction * exit
-                guard try clear(mesh,from:center,to:end,radius:radius-1e-7,budget:&budget) else { return false }
+                guard try clear(mesh,from:center,to:end,radius:radius-1e-7,contactError:contactError,budget:&budget) else { return false }
                 return start >= exit ? true : try clear(mesh,from:center + direction*start,to:end,radius:holderRadius-1e-7,budget:&budget)
             }
             var preferred: P?

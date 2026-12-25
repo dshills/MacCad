@@ -205,6 +205,25 @@ extension SceneDocument {
         sequenceDraft = rig
         showCompound(.init())
     }
+
+    /// Recutting needs the playback session closed. Reopen the staged timing if the save fails.
+    func saveMotionSequence(_ draft: CompoundMotion, at revision: UInt64) async throws {
+        guard sequenceDraft != nil else { return }
+        var controls = compoundState ?? .init()
+        let study = sequenceStudy, box = sequenceBox
+        closeCompound()
+        do { try await MotionSequence.save(draft,in:self,at:revision,preview:false) }
+        catch {
+            if part.package.manifest.revision == revision, canOpenCompound {
+                sequenceDraft = draft
+                controls.playing = false
+                showCompound(controls)
+                sequenceStudy = study
+                sequenceBox = box
+            }
+            throw error
+        }
+    }
 }
 
 /// A live editor above the viewport. The original rig remains in the document
@@ -263,9 +282,8 @@ struct MotionSequenceEditor: View {
     private func save() {
         guard let revision else { return }
         let draft = rig
-        document.closeCompound()
         Task {
-            do { try await MotionSequence.save(draft,in:document,at:revision,preview:false) }
+            do { try await document.saveMotionSequence(draft,at:revision) }
             catch { document.report(error) }
         }
     }

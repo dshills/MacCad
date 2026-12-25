@@ -80,6 +80,8 @@ final class StockSimulationTests: XCTestCase {
         let tools = try BlankSelection.lathe(sample,for:shape,pitch:5)
         XCTAssertEqual(tools.stockDiameterMM,25); XCTAssertEqual(tools.stockLengthMM,30)
         XCTAssertThrowsError(try BlankSelection.lathe(sample,for:shape,pitch:0))
+        XCTAssertEqual(try BlankSelection.round(584.2,pitch:25.4),584.2,accuracy:1e-9)
+        XCTAssertEqual(try BlankSelection.round(584.3,pitch:25.4),609.6,accuracy:1e-9)
         let reading = TurningSetup.Reading(dimension:"station_1",actualMM:7.1,lowerMM:-0.02,upperMM:0.02)
         let report = try TurningSetup.plan(shape,volume:volume,tooling:tools,readings:[reading])
         let setup = StockSimulation.Setup.lathe(report)

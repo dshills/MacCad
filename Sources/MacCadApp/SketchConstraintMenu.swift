@@ -145,11 +145,14 @@ private struct SketchDrivingInput: View {
 }
 
 struct SketchDefinitionSheet: View {
+    private struct Request: Equatable { let source: SketchDraft, infer: Bool }
+
     let source: SketchDraft
     let unit: LengthUnit
     let apply: (SketchDraft, SketchDefinition) -> Void
     @Environment(\.dismiss) private var dismiss
     @CurrentWorkspaceStyle private var style
+    @State private var measured: SketchDraft?
     @State private var plan: SketchDefinition?
     @State private var issue: String?
     @State private var infer = true
@@ -202,19 +205,19 @@ struct SketchDefinitionSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Apply Dimensions") {
-                    if let plan { apply(source, plan); dismiss() }
+                    if let measured, let plan { apply(measured, plan); dismiss() }
                 }.disabled(plan?.additions.isEmpty != false).keyboardShortcut(.defaultAction)
             }
         }
         .padding(20).background(style.window)
         .onChange(of: handles) { _, _ in selected = [] }
-        .task(id: infer) {
+        .task(id: Request(source: source, infer: infer)) {
             plan = nil; issue = nil; selected = []
             do {
                 let request = source, relations = infer
                 let worker = Task.detached(priority: .userInitiated) { try SketchSolver().definition(request, inferRelations: relations) }
                 let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
-                if !Task.isCancelled { plan = result }
+                if !Task.isCancelled { measured = request; plan = result }
             } catch { if !Task.isCancelled { issue = error.localizedDescription } }
         }
     }

@@ -85,6 +85,7 @@ struct DesignComparison: Sendable {
         if a.designRequirements != b.designRequirements { sections.append("Design checks") }
         if a.shopDrawings != b.shopDrawings || a.assemblyDrawing != b.assemblyDrawing { sections.append("Drawings") }
         if a.savedCameraViews != b.savedCameraViews || a.explodedView != b.explodedView { sections.append("Views") }
+        if a.photoReferences != b.photoReferences || a.photoMeasurements != b.photoMeasurements { sections.append("Reference photos") }
         if a.configurations != b.configurations || a.configurationRules != b.configurationRules { sections.append("Configurations") }
         if a.displayLengthUnit != b.displayLengthUnit { sections.append("Units") }
         if a.sketchVisibility != b.sketchVisibility { sections.append("Sketch visibility") }

@@ -147,6 +147,48 @@ final class ProfileAndHoleTests: XCTestCase {
         XCTAssertEqual(PDFDocument(data: pdf.data)?.pageCount, 1)
     }
 
+    @MainActor func testSectionChangesInsideAPlacedComponentSurviveClosingTheEditor() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5)
+        let placement = ComponentPlacement(translation: SIMD3(40, 20, 2), rotation: SIMD3(0, 0, .pi / 2))
+        try history.commit(await history.prepareComponentPlacement(nil, placement: placement))
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let pose = document.part.package.manifest.componentPlacement(nil).rigidPose
+        document.selectBody(stock.id)
+        document.beginCommand(.transform)
+        XCTAssertNotNil(document.command); XCTAssertNil(document.viewportSection)
+        document.showSection(true)
+        let local = try XCTUnwrap(document.viewportSection)
+        document.cancelEditing()
+        let world = try XCTUnwrap(document.viewportSection, "The section was opened during the edit.")
+        assertDistance(world.origin, pose.point(local.origin), accuracy: 1e-7)
+        assertDistance(world.normal, pose.rotation.act(local.normal), accuracy: 1e-7)
+
+        document.selectBody(stock.id)
+        document.beginCommand(.transform)
+        document.cancelEditing()
+        XCTAssertEqual(document.viewportSection, world, "An untouched section returns exactly.")
+        document.selectBody(stock.id)
+        document.beginCommand(.transform)
+        document.showSection(false)
+        document.cancelEditing()
+        XCTAssertNil(document.viewportSection)
+    }
+
+    @MainActor func testProjectedEdgeMenuLabelsMatchTheUnhintedLookup() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.showSketch()
+        document.beginSketchProjection()
+        let options = document.sketchProjectionEdgeOptions(for: stock.version)
+        XCTAssertFalse(options.isEmpty)
+        for pick in options {
+            XCTAssertNotNil(pick.meshOrdinal)
+            XCTAssertEqual(document.sketchProjectionSourceLabel(pick), document.projectedEdgeLabel(pick.version, key: pick.key))
+        }
+    }
+
     @MainActor func testComponentProjectionReplaysWorldLinksAndPreservesLegacyDesignLinks() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5)
         let (create, owner) = try await history.prepareCreateComponent(name: "Layout")
@@ -2677,6 +2719,25 @@ final class ProfileAndHolePartBTests: XCTestCase {
         XCTAssertEqual(reopened.states[witness.id], .valid)
         XCTAssertEqual(reopened.states[followerFinish.id], .valid)
         XCTAssertEqual(try XCTUnwrap(reopened.versions[followerBody.version]).scene.properties.volume, modified.volume, accuracy: 1e-6)
+    }
+
+    @MainActor func testMakeInstanceIndependentKeepsItsFaceFinish() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8, geometry: service)
+        let turn = RigidTransform(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(65, 0, 4), pivot: .bodyCentroid)
+        let link = try await add(.bodyInstance(turn), inputs: [.target(stock.version)], to: history)
+        let instance = try bodyFor(link.id, in: history), top = try await instance.topFace(at: 12, geometry: service)
+        XCTAssertTrue(try history.setFaceFinish(.brass, on: instance.id, reference: top.key))
+
+        try history.commit(await history.prepareIndependentInstance(link.id))
+        let independent = try XCTUnwrap(history.current.versions[instance.version]), mesh = independent.scene.mesh
+        let record = try XCTUnwrap(history.current.package.manifest.bodies.first { $0.id == instance.id })
+        XCTAssertEqual(Array(record.faceFinishes.values), [.brass])
+        let key = try XCTUnwrap(record.faceFinishes.keys.first)
+        let ordinal = try XCTUnwrap(mesh.faceOrdinal(for: mesh.preferredFaceReference(key)))
+        let center = try await service.measure(independent.scene.solid, key: "", kind: .area, meshOrdinal: ordinal).1
+        let expected = try await service.measure(instance.scene.solid, key: top.key, kind: .area).1
+        assertDistance(center, expected, accuracy: 1e-5)
     }
 
     @MainActor func testMakeStepInstanceIndependentKeepsImportedStockAfterTheSourceIsSuppressed() async throws {

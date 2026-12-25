@@ -539,6 +539,8 @@ final class SceneDocument: ObservableObject {
         didSet { viewportCamera.objectWillChange.send() }
     }
     @Published var suspensionControls = SuspensionControls()
+    /// Unsaved study for an inspector that reopens after a failed save.
+    var suspensionDraft: SuspensionStudy?
     @Published private(set) var assemblyMotionEditorID: UUID?
     private(set) var jointPlayback: JointPlayback? {
         didSet {
@@ -831,11 +833,13 @@ final class SceneDocument: ObservableObject {
     private struct ProfileRepair {
         let command: ModelCommand, selectedFeature: CADID?, selectedBody: CADID?, picks: [Pick]
         let error: String?, inputIssue: ModelInputError?, entities: Set<String>
-        let preview: PartHistory.Candidate?, previewMatchesInputs: Bool, automaticPreview: Bool
+        var preview: PartHistory.Candidate?
+        let previewMatchesInputs: Bool, automaticPreview: Bool
     }
     private struct EditingView { let camera: Camera, picks: [Pick], selectedFeature: CADID?, selectedBody: CADID? }
     private struct ComponentViewport {
         let owner: CADID?, pose: AssemblyRigidPose, worldCamera: Camera, worldSection: ViewportSection?
+        var localSection: ViewportSection?
         var referenceBoundary: CADID?, referenceRequest = UUID()
     }
     private var componentViewport: ComponentViewport?, componentViewportTask: Task<Void, Never>?
@@ -897,7 +901,9 @@ final class SceneDocument: ObservableObject {
 
     var drawingProjections: AssemblyProjectionCache { manifestCache.drawings }
     private var profileRegionCache: (evaluation: UUID, profile: CADID, result: Result<[SketchRegion], Error>)?
-    private var resumesPreviewAfterPlacement = false, waitingForInitialContents = false
+    private var resumesPreviewAfterPlacement = false, awaitsInitialContents = false
+    /// A failed first open leaves a blank window. Editing or saving that window makes its contents intentional.
+    private var waitingForInitialContents: Bool { awaitsInitialContents && !dirty && url == nil }
     private var measurementTask: Task<Void, Never>?, shellOpeningTask: Task<Void, Never>?, massInputs: [MassInput]?
     private var chamferReferenceTask: Task<Void, Never>?, variableFilletEndpointTask: Task<Void, Never>?
     var previousEvaluation: PartEvaluation? { history.previousEvaluation }
@@ -1047,6 +1053,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var isPreparingBodyGroupMove = false
     @Published private(set) var isPreparingComponentPlacement = false
     enum PartLibraryRequest: Equatable { case browse, captureBodies, captureComponent }
+    private var pendingDependencyInspector: DependencyInspectorRequest?
     private var pendingPartLibrary: PartLibraryRequest?, pendingImageExport: ImageExportSubject?
     @Published var saveOrExportRequest: SaveOrExportRequest?
     @Published var showsSavedCameraViews = false
@@ -1121,7 +1128,7 @@ final class SceneDocument: ObservableObject {
 
     var dirty: Bool { manifest.revision != savedRevision }
     var canSave: Bool { !saving && !openingNativeFile && !fileFinalizing }
-    var canDuplicate: Bool { !openingNativeFile && !fileFinalizing && (!waitingForInitialContents || dirty || url != nil) }
+    var canDuplicate: Bool { !openingNativeFile && !fileFinalizing && !waitingForInitialContents }
     var isChoosingSketchPlane: Bool { !sketchSupportDatums.isEmpty }
     var isSolvingSketchDraft: Bool { solveDraft != nil }
     var isRebuildingSketch: Bool { sketch != nil && (isWorking || isSolvingSketchDraft) }
@@ -1572,6 +1579,8 @@ final class SceneDocument: ObservableObject {
     var canInspectTimelineChange: Bool { !editing && workspace == .solid && !showsStudio && !commandSearch }
     var editing: Bool { featureInsertion != nil || !canStartFeature }
     var hasCloseableDraft: Bool { editing && factorySession == nil && robotPlayback == nil && linkageState == nil && compoundState == nil && (explodedEditorID != nil || !isShowingExplodedView) }
+    /// Inspection sessions hold nothing to lose, so closing may proceed while one is showing.
+    var canFinalizeClose: Bool { !hasCloseableDraft && !isWorking && !saving && !fileFinalizing }
     private var canTraverseSketchHistory: Bool {
         showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil && !hasSketchPreviewCommand
     }
@@ -1630,8 +1639,11 @@ final class SceneDocument: ObservableObject {
     }
 
     func requestDependencyInspector(_ target: DependencyNode.ID? = nil, direction: DependencyTrace.Direction = .inputs) {
-        if !fileFinalizing, let selected = target ?? dependencySelection { dependencyInspectorRequest = .init(root: selected, direction: direction) }
+        guard !fileFinalizing, let selected = target ?? dependencySelection else { return }
+        let request = DependencyInspectorRequest(root: selected, direction: direction)
+        if commandSearch { pendingDependencyInspector = request } else { dependencyInspectorRequest = request }
     }
+    func takeDependencyInspectorRequest() -> DependencyInspectorRequest? { takePending(&pendingDependencyInspector) { _ in !fileFinalizing } }
 
     func canRevealDependency(_ id: DependencyNode.ID) -> Bool {
         guard !isWorking, !fileFinalizing, !commandSearch else { return false }
@@ -2884,12 +2896,10 @@ final class SceneDocument: ObservableObject {
             if !pose.isIdentity {
                 let inverse = pose.inverse
                 camera.rebase(by: inverse)
-                if let s = viewportSection {
-                    viewportSection = ViewportSection(plane: .face(origin: inverse.point(s.plane.reference), inward: inverse.rotation.act(s.normal)),
-                                                      offset: s.offset, keepPositive: s.keepPositive)
-                }
+                if let s = viewportSection { viewportSection = s.moved(by: inverse) }
                 picks = picks.map { var local = $0; local.location = $0.location.map(inverse.point); return local }
             }
+            componentViewport?.localSection = viewportSection
             prepareComponentReferences(before: boundary)
         } else if componentViewport?.referenceBoundary != boundary { prepareComponentReferences(before: boundary) }
     }
@@ -2897,7 +2907,10 @@ final class SceneDocument: ObservableObject {
     private func restoreComponentViewport() {
         guard let context = componentViewport else { return }
         cancelTask(\.componentViewportTask); componentViewportReferences.removeAll(); componentViewport = nil
-        stopCameraAnimations(); camera = context.worldCamera; viewportSection = context.worldSection
+        stopCameraAnimations(); camera = context.worldCamera
+        // A section changed during the edit stays; an untouched one returns exactly as it was.
+        if viewportSection == context.localSection { viewportSection = context.worldSection }
+        else if !context.pose.isIdentity { viewportSection = viewportSection?.moved(by: context.pose) }
         if previousView == nil { picks = [] }
     }
 
@@ -3744,7 +3757,7 @@ final class SceneDocument: ObservableObject {
     @discardableResult
     func openSTEP(_ url: URL, asNewDocument: Bool = false) -> Task<Void, Never> {
         guard !fileFinalizing else { return Task {} }
-        if asNewDocument { waitingForInitialContents = true }
+        if asNewDocument { awaitsInitialContents = true }
         return run(importingSTEP: true) { document in
             do {
                 let imported = try await document.geometry.importSTEP(url, budget: try ImportedGeometryBudget(payloads: document.manifest.payloads))
@@ -3802,7 +3815,7 @@ final class SceneDocument: ObservableObject {
             candidate = try candidate.attachingImportedDefinitions(definitions)
             try Task.checkCancellation()
         }
-        try accept(candidate, selection: feature.id); waitingForInitialContents = false; fit()
+        try accept(candidate, selection: feature.id); awaitsInitialContents = false; fit()
     }
 
     func exportScope() -> ExportScope {
@@ -4736,6 +4749,10 @@ final class SceneDocument: ObservableObject {
                 } else { expectation = .absent }
                 try Task.checkCancellation()
                 let written = try await NativePackage.save(captured, to: url, expecting: expectation)
+                if asCopy, let self {
+                    // A new document identity rejects any edit that is still evaluating. Let it land first.
+                    while self.isWorking, !self.isPreviewing, let operation = self.load { await operation.value }
+                }
                 if let self, self.saveRequest == request, self.replacementToken == replacement {
                     let rebound = self.url != url || asCopy
                     let restorePreview = self.confirmation == nil && (self.isPreviewing || self.preview != nil)
@@ -4743,11 +4760,12 @@ final class SceneDocument: ObservableObject {
                         if self.isPreviewing { self.cancelLoad() }
                         if self.productConfigurationEditorID != nil { self.clearProductConfigurationComparison() }
                         if self.manufacturingChecksEditorID != nil { self.clearManufacturingChecks() }
-                        let candidate = self.history.reidentify(copiedID, preserving: self.nativeInsertion?.candidate ?? self.confirmation)
+                        let preserve = self.history.reidentify(copiedID)
+                        let candidate = preserve(self.nativeInsertion?.candidate ?? self.confirmation)
                         if self.nativeInsertion != nil { self.nativeInsertion?.candidate = candidate }
                         else { self.confirmation = candidate }
                         self.parameterPreviewManifest?.reidentify(copiedID)
-                        self.settledPreview = nil
+                        self.settledPreview = nil; self.preserveEditorPreviews(preserve)
                     }
                     self.savedRevision = captured.manifest.revision; self.fileGeneration = written; self.url = url
                     if asCopy {
@@ -4777,6 +4795,19 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    private func preserveEditorPreviews(_ preserve: (PartHistory.Candidate?) -> PartHistory.Candidate?) {
+        assemblyMotionCandidate = preserve(assemblyMotionCandidate)
+        if let parked = profileRepair { profileRepair?.preview = preserve(parked.preview) }
+        if var repair = faceRepair {
+            repair.preview = preserve(repair.preview)
+            if case .hole(var parked) = repair.source { parked.preview = preserve(parked.preview); repair.source = .hole(parked) }
+            faceRepair = repair
+        }
+        if var repair = constructionRepair, var preview = repair.preview, let candidate = preserve(preview.candidate) {
+            preview.candidate = candidate; repair.preview = preview; constructionRepair = repair
+        }
+    }
+
     func ownsNativeLocation(_ location: NativeDocumentLocation) -> Bool {
         if let saveDestination, saveDestination.matches(location) { return true }
         return url.map { location.matches(bound: $0, generation: fileGeneration) } ?? false
@@ -4795,12 +4826,15 @@ final class SceneDocument: ObservableObject {
                 || (failure.domain == NSPOSIXErrorDomain && failure.code == Int(ENOSPC)) {
                 return "There isn’t enough space to save this document here."
             }
+            if failure.domain == NSPOSIXErrorDomain && failure.code == Int(ENOTSUP) {
+                return "This disk can’t safely replace a saved document."
+            }
             cause = failure.userInfo[NSUnderlyingErrorKey] as? NSError
         }
         return nil
     }
 
-    func beginCloseFinalization() -> Bool { guard !editing, !saving else { return false }; fileFinalizing = true; return true }
+    func beginCloseFinalization() -> Bool { guard canFinalizeClose else { return false }; fileFinalizing = true; return true }
     // A disconnected monitor has no editor to answer a save sheet. Preserve the
     // last committed model without writing to the caller's file or applying drafts.
     func preserveMCPWork() async throws {
@@ -5752,13 +5786,16 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    func projectedEdgeLabel(_ version: BodyVersion, key: String) -> String {
+    func projectedEdgeLabel(_ version: BodyVersion, key: String, hint: UInt32? = nil) -> String {
         let name = bodyDisplayNames.label(for: version.bodyId)
         guard let mesh = part.versions[version]?.scene.mesh,
-              let number = mesh.edgeOrdinal(for: mesh.preferredEdgeReference(key)) else {
+              let number = mesh.edgeOrdinal(for: mesh.preferredEdgeReference(key), hint: key.isEmpty ? nil : hint) else {
             return "Unavailable edge · \(name)"
         }
-        return "\(name) · \(mesh.edges.first { $0.key == number }?.isSpline == true ? "Spline edge" : "Edge") \(number)"
+        // Edge ordinals normally follow storage order.
+        let slot = Int(number) - 1
+        let edge = mesh.edges.indices.contains(slot) && mesh.edges[slot].key == number ? mesh.edges[slot] : mesh.edges.first { $0.key == number }
+        return "\(name) · \(edge?.isSpline == true ? "Spline edge" : "Edge") \(number)"
     }
 
     var canVisitSketchProjectionSource: Bool {
@@ -5838,7 +5875,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func sketchProjectionSourceLabel(_ pick: Pick) -> String {
-        if pick.kind == .edge { return projectedEdgeLabel(pick.version, key: pick.key) }
+        if pick.kind == .edge { return projectedEdgeLabel(pick.version, key: pick.key, hint: pick.meshOrdinal) }
         let name = bodyDisplayNames.label(for: pick.version.bodyId)
         return pick.meshOrdinal.map { "\(name) · Face \($0)" } ?? "\(name) · Planar face"
     }
@@ -9858,11 +9895,8 @@ final class SceneDocument: ObservableObject {
         guard let command, let target = command.target, let mesh = authoringPart.versions[target]?.scene.mesh else { return [] }
         let openings = command.sealedShell ? [] : [command.shellOpening].compactMap { $0 } + command.extraShellOpenings
         let used = Set(command.shellWalls + openings)
-        return shellOpeningChoices(for: target).filter { choice in
-            guard !used.contains(choice.key),
-                  let ordinal = mesh.faceOrdinal(for: choice.key) else { return false }
-            return mesh.persistentPlanarFaceOrdinals.contains(ordinal) || mesh.isRoundWall(ordinal)
-        }
+        let eligible = Set(mesh.faceReferences.lazy.filter { mesh.planarFaceKeys.contains($0.key) || mesh.isRoundWall($0.key) }.map(\.value))
+        return shellOpeningChoices(for: target).filter { !used.contains($0.key) && eligible.contains($0.key) }
     }
     func setShellMode(_ mode: ModelCommand.ShellMode) {
         guard command?.kind == .shell else { return }
@@ -9962,9 +9996,13 @@ final class SceneDocument: ObservableObject {
         profileIssues = []; viewportGeneration = UUID(); reframeCommandIfOffscreen()
     }
     private func requestPreview(_ command: ModelCommand, delay: Duration = .zero, liveUpdate: Bool = false) {
-        guard repeatDrag == nil, !hasActiveModelPlacement, !isPlacingHolePoint, !isCheckingVariableFilletEndpoints,
-              !command.awaitsSketchHandoffChoice else { return }
+        guard repeatDrag == nil, !hasActiveModelPlacement, !isPlacingHolePoint, !command.awaitsSketchHandoffChoice else { return }
         previewMatchesInputs = false
+        if isCheckingVariableFilletEndpoints {
+            // A preview of the previous inputs must not settle while the new path is checked.
+            if isPreviewing { cancelLoad(keepingPreview: true) }
+            return
+        }
         let feature: Feature
         do { feature = try command.feature(unit: unit); try validateSelection(for: command, feature: feature) }
         catch {
@@ -12338,7 +12376,7 @@ final class SceneDocument: ObservableObject {
         cancelLoad(keepingPreview: keepingPreview)
         let request = revision
         error = nil; isPreviewing = previewing; self.openingNativeFile = openingNativeFile
-        if openingNativeFile && url == nil && !dirty { waitingForInitialContents = true }
+        if openingNativeFile && url == nil && !dirty { awaitsInitialContents = true }
         self.importingSTEP = importingSTEP; isWorking = true
         let operation = Task { [weak self] in
             guard let self else { return }
@@ -12350,7 +12388,7 @@ final class SceneDocument: ObservableObject {
             }
             do {
                 try await action(self)
-                if openingNativeFile, self.revision == request { self.waitingForInitialContents = false }
+                if openingNativeFile, self.revision == request { self.awaitsInitialContents = false }
             } catch is CancellationError {}
             catch {
                 if self.revision == request {

@@ -257,6 +257,28 @@ extension MacCadMCP {
     }
 }
 
+/// Footprints walk every display triangle. Keep them while the sheet redraws for typing or selection.
+private final class RepairReferences {
+    private struct Key: Hashable { let source: CADID, kind: InterfaceRepair.Support.Kind }
+    private var fits: [[CADID: CADID]: [InterfaceRepair.Support: InterfaceRepair.Proposal]] = [:]
+    private var rows: [Key: [InterfaceRepair.Choice]] = [:]
+
+    func proposals(_ mapping: [CADID: CADID], in review: InterfaceRepair) -> [InterfaceRepair.Support: InterfaceRepair.Proposal] {
+        if let saved = fits[mapping] { return saved }
+        let result = review.proposals(mapping: mapping)
+        fits[mapping] = result
+        return result
+    }
+
+    func choices(_ kind: InterfaceRepair.Support.Kind, on source: CADID, in review: InterfaceRepair) -> [InterfaceRepair.Choice] {
+        let key = Key(source: source, kind: kind)
+        if let saved = rows[key] { return saved }
+        let result = review.choices(kind, on: source)
+        rows[key] = result
+        return result
+    }
+}
+
 struct InterfaceRepairSheet: View {
     let review: InterfaceRepair
     let preview: ([CADID: CADID], [InterfaceRepair.Support: UInt32], Set<CADID>) -> Void
@@ -267,6 +289,7 @@ struct InterfaceRepairSheet: View {
     @State private var retiring = Set<CADID>()
     @State private var search = ""
     @State private var faces: [InterfaceRepair.Support: UInt32] = [:]
+    @State private var references = RepairReferences()
 
     init(review: InterfaceRepair, preview: @escaping ([CADID: CADID], [InterfaceRepair.Support: UInt32], Set<CADID>) -> Void) {
         self.review = review; self.preview = preview
@@ -360,7 +383,7 @@ struct InterfaceRepairSheet: View {
                 Label(names, systemImage: "arrow.triangle.branch").lineLimit(1).help(names).font(.callout)
             }
             if let source = mapping[slot.id], review.supports.contains(where: { $0.local == slot.id }) {
-                let fits = review.proposals(mapping: [slot.id: source])
+                let fits = references.proposals([slot.id: source], in: review)
                 Menu("Linked references · \(faces.keys.filter { $0.local == slot.id }.count) changed") {
                     ForEach(review.supports.filter { $0.local == slot.id }) { support in
                         Menu("\(support.title) · \(support.kind.rawValue.capitalized) · Input \(support.input + 1)") {
@@ -368,7 +391,7 @@ struct InterfaceRepairSheet: View {
                                 Button("Use #\(fit.ordinal) · \(fit.label)") { faces[support] = fit.ordinal }
                             } else { Text("No clear match. Choose a reference.") }
                             Button("Require exact recovery") { faces[support] = nil }
-                            ForEach(review.choices(support.kind, on: source)) { plane in
+                            ForEach(references.choices(support.kind, on: source, in: review)) { plane in
                                 Button((faces[support] == plane.id ? "✓  " : "") + plane.title) { faces[support] = plane.id }
                             }
                         }

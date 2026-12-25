@@ -171,11 +171,11 @@ public enum ManufacturingChecks {
                     belowMinimum(fit.clearance, settings.minimumClearance, subject: "fit clearance", kind: .fittedClearance,
                                  title: "Fit clearance below threshold", feature: feature, bodies: created,
                                  correction: .fittedClearance, validRange: FittedPartParameters.clearanceRange)].compactMap { $0 }
-        case .extrude(let extrusion) where simpleStock(extrusion) && (extrusion.direction == .normal || extrusion.direction == .reverse):
+        case .extrude(let extrusion) where simpleStock(extrusion):
             let unmodified = created.filter { model.active[$0]?.featureId == feature.id }
-            return [belowMinimum(extrusion.distance, settings.minimumWall, subject: "extrusion thickness", kind: .extrusionThickness,
+            return [belowMinimum(extrusion.distance + (extrusion.reverseDistance ?? 0), settings.minimumWall, subject: "extrusion thickness", kind: .extrusionThickness,
                                  title: "Extrusion thickness below threshold", feature: feature, bodies: unmodified,
-                                 correction: .extrusionThickness, validRange: ModelLimits.positiveLength)].compactMap { $0 }
+                                 correction: extrusion.direction == .twoSides ? nil : .extrusionThickness, validRange: ModelLimits.positiveLength)].compactMap { $0 }
         case .hole(let hole) where settings.process == .cnc:
             let targets = feature.holeTargets.map(\.bodyId).filter { id in
                 live.contains(id) && model.versions[BodyVersion(id, feature.id)] != nil
@@ -205,10 +205,10 @@ public enum ManufacturingChecks {
     }
 
     private static func belowMinimum(_ value: Double, _ minimum: Double, subject: String, kind: Finding.Kind,
-                                     title: String, feature: Feature, bodies: [CADID], correction: Correction.Kind,
+                                     title: String, feature: Feature, bodies: [CADID], correction: Correction.Kind?,
                                      validRange: ClosedRange<Double>) -> Finding? {
         guard value < minimum, !bodies.isEmpty else { return nil }
-        let change = validRange.contains(minimum) ? Correction(kind: correction, featureID: feature.id, value: minimum) : nil
+        let change = validRange.contains(minimum) ? correction.map { Correction(kind: $0, featureID: feature.id, value: minimum) } : nil
         let message = "\(feature.name) has an authored \(subject) of \(millimeters(value)) against a \(millimeters(minimum)) threshold."
         return Finding(kind, title, message, bodies: bodies, feature: feature.id,
                        correction: change, measurement: value, threshold: minimum)
@@ -378,7 +378,7 @@ public enum ManufacturingChecks {
 
     private static func screenFacets(_ bodies: [EvaluatedBody], names: [CADID: String], report: inout Report) throws {
         let angle = report.settings.overhangAngle
-        let overhangNormal = -sin(angle * .pi / 180)
+        let overhangNormal = -cos(angle * .pi / 180)
         for body in bodies {
             try Task.checkCancellation()
             let scan = try supportFacets(in: body.scene.mesh, minimumZ: body.scene.properties.minimum.z,

@@ -276,6 +276,8 @@ public struct ParameterUsage: Equatable, Sendable {
     public fileprivate(set) var parameters: [String] = []
     public fileprivate(set) var features: [FeatureUse] = []
     public fileprivate(set) var drawings: [DrawingUse] = []
+    /// Unique names of flexible components whose anchor formulas use the parameter.
+    public fileprivate(set) var flexibleComponents: [String] = []
     public init() {}
 }
 
@@ -323,6 +325,13 @@ extension PartManifest {
             let use = ParameterUsage.DrawingUse(id: drawing.bodyID, name: name)
             for parameter in try includingSources(referencedNames(in: formula)) where upstream[parameter] != nil {
                 result[parameter, default: .init()].drawings.append(use)
+            }
+        }
+        for component in flexibleComponents ?? [] {
+            var references: Set<String> = []
+            for formula in component.formulas { references.formUnion(try referencedNames(in: formula)) }
+            for parameter in includingSources(references) where upstream[parameter] != nil {
+                result[parameter, default: .init()].flexibleComponents.append(component.name)
             }
         }
         return result

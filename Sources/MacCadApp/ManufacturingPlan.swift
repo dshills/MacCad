@@ -6,7 +6,7 @@ import MacCadCore
 enum BlankSelection {
     static func round(_ minimum: Double, pitch: Double) throws -> Double {
         guard (0.001...1e6).contains(pitch) else { throw MCPFailure("Choose a stock increment from 0.001 to 1,000,000 mm.") }
-        return ceil(minimum/pitch)*pitch
+        return ceil(minimum/pitch - 1e-9)*pitch
     }
 
     static func lathe(_ tooling: TurningSetup.Tooling, for profile: TurningProfile, pitch: Double) throws -> TurningSetup.Tooling {

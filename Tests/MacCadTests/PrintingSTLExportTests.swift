@@ -318,6 +318,20 @@ final class PrintingSTLExportTests: XCTestCase {
         XCTAssertThrowsError(try fields.layout(bodies))
     }
 
+    func testPlateAcceptsMeshRoundingAwayFromTheOrigin() async throws {
+        let service = geometry, box = try await service.box(width: 99.8, depth: 20, height: 10)
+        let solid = try await service.transform(box, by: .init(translation: SIMD3(300.3, 0, 0)))
+        let properties = try await service.properties(of: solid)
+        let body = PrintingSTLExport.SelectedBody(id: CADID(), name: "Far", solid: solid, properties: properties)
+        let mesh = try await service.verifiedSTL(for: solid)
+        XCTAssertGreaterThan(mesh.maximum.x - mesh.minimum.x, properties.maximum.x - properties.minimum.x + 0.00001)
+        let plate = try PrintPlate([body], settings: .init(width: 200, depth: 200, height: 200))
+        let output = try temporaryFolder().appendingPathComponent("Far.3mf")
+        let receipt = try await PrintingSTLExport.write([body], mode: .threeMF, to: output, geometry: service, plate: plate)
+        XCTAssertEqual(receipt.triangleCount, 12)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
+    }
+
     @MainActor private func addBox(_ size: Double, at origin: SIMD3<Double>, name: String, to history: PartHistory,
                                    geometry: GeometryService) async throws -> BodyVersion {
         let solid = try await geometry.box(width: size, depth: size, height: size)

@@ -33,6 +33,43 @@ final class ModelConfigurationTests: XCTestCase {
         XCTAssertEqual(m.bodies.first?.densityKgM3,8000)
     }
 
+    @MainActor func testFamilyCanBeRecapturedAfterDeletingAnInheritedParameter() throws {
+        for parentFirst in [true, false] {
+            var m = PartManifest(occt: "7.9.0")
+            m.setParameters([try parameter("depth", "4 mm"), try parameter("width", "9 mm")])
+            let parent = try m.captureConfiguration(name: "Parent"), child = try m.captureConfiguration(name: "Child")
+            let depth = try XCTUnwrap(m.parameterIdentity(named: "depth")), width = try XCTUnwrap(m.parameterIdentity(named: "width"))
+            try m.editConfiguration(child.id, name: child.name, overriding: [:],
+                                    family: .init(parentID: parent.id, inherited: [depth, width], partNumber: "P-02"))
+            m.setParameters([try parameter("width", "9 mm")])
+            XCTAssertThrowsError(try m.applyConfiguration(child.id))
+            for row in parentFirst ? [parent, child] : [child, parent] {
+                try m.captureConfiguration(name: row.name, replacing: row.id)
+                try m.validateFamilies()
+            }
+            let family = try XCTUnwrap(m.configurations.first { $0.id == child.id }?.family)
+            XCTAssertEqual(family, .init(parentID: parent.id, inherited: [width], partNumber: "P-02"))
+            m = try JSONDecoder().decode(PartManifest.self, from: JSONEncoder().encode(m))
+            for row in [parent, child] { try m.applyConfiguration(row.id) }
+        }
+    }
+
+    @MainActor func testCompatibilityRulesTreatRoundedEqualValuesAsEqual() throws {
+        let cases: [(String, String, ParameterKind)] = [("0.1 + 0.2", "0.3", .number), ("0.1 in + 0.2 in", "0.3 in", .length)]
+        for (sum, whole, kind) in cases {
+            var m = PartManifest(occt: "7.9.0")
+            m.setParameters([try parameter("a", sum, kind: kind), try parameter("b", whole, kind: kind)])
+            let variant = try m.captureConfiguration(name: "Equal")
+            let a = try XCTUnwrap(m.parameterIdentity(named: "a")), b = try XCTUnwrap(m.parameterIdentity(named: "b"))
+            for (left, right) in [(a, b), (b, a)] {
+                try m.setConfigurationRules([.init(left: left, relation: .atMost, right: right)])
+                XCTAssertNoThrow(try m.applyConfiguration(variant.id))
+                try m.setConfigurationRules([.init(left: left, relation: .lessThan, right: right)])
+                XCTAssertThrowsError(try m.applyConfiguration(variant.id))
+            }
+        }
+    }
+
     @MainActor func testDesignTableOptionsSurviveReopenAndRejectPartialUpdates() async throws {
         let history = makeHistory()
         try await setParameters([parameter("depth", "4 mm")], in: history)

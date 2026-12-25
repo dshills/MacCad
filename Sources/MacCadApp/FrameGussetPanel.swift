@@ -97,6 +97,7 @@ struct FrameGussetPanel: View {
     @State private var name: String
     @State private var error: String?
     @State private var working = false
+    @State private var task: Task<Void,Never>?
     @Environment(\.dismiss) private var dismiss
 
     init(document: SceneDocument, edit: SpatialEdit, plate: FrameGusset) {
@@ -109,7 +110,7 @@ struct FrameGussetPanel: View {
             }
             return false
         }
-        _source = State(initialValue:paths.first { $0.id == edit.sources.first }?.id ?? paths.last?.id)
+        _source = State(initialValue:edit.initialSource(in:paths))
         _g = State(initialValue:plate)
         _name = State(initialValue:manifest.features.first { $0.id == edit.id }?.name ?? "Gusset Plate")
     }
@@ -131,6 +132,7 @@ struct FrameGussetPanel: View {
                 HStack(alignment:.top,spacing:18) {
                     VStack(alignment:.leading,spacing:10) {
                         Picker("Skeleton",selection:$source) {
+                            if source == nil { Text("Choose a valid 3D sketch").tag(CADID?.none) }
                             ForEach(paths) { Text($0.name).tag(Optional($0.id)) }
                         }
                         let members = (try? FramePiece.list(document.part,source:source)) ?? []
@@ -158,20 +160,21 @@ struct FrameGussetPanel: View {
                         field("Root relief",$g.relief); field("Clip tips",$g.tipClip)
                         field("Opening Ø",$g.holeDiameter)
                     }.frame(width:248)
-                }
+                }.disabled(working)
                 Text("Insets follow the inside faces. Offset follows A × B. Verify contact with the actual supports after applying.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let error { Text(error).foregroundStyle(.orange).lineLimit(2).help(error) }
             HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Export Preview DXF…") { export(layout) }.disabled(!valid)
+                Button("Cancel") { task?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Export Preview DXF…") { export(layout) }.disabled(working || !valid)
                 Spacer()
                 Text("Dimensions in mm").foregroundStyle(.secondary)
                 Button(edit.editing ? "Update Plate" : "Create Plate") { apply() }
-                    .keyboardShortcut(.defaultAction).disabled(!valid || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    .keyboardShortcut(.defaultAction).disabled(working || !valid || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
-        }.padding(18).frame(width:770,height:568).disabled(working)
+        }.padding(18).frame(width:770,height:568)
+        .onDisappear { task?.cancel() }
         .onChange(of:document.part.package.manifest.revision) { if !working { error = "Model changed. Reopen the plate." } }
     }
 
@@ -189,7 +192,7 @@ struct FrameGussetPanel: View {
         guard let source else { return }
         let operation = SpatialEdit(.gusset(g),sources:[source],editing:edit.editing ? edit.id : nil,name:name)
         working = true
-        Task { @MainActor in
+        task = Task { @MainActor in
             defer { working = false }
             do {
                 _ = try await operation.apply(document,revision:revision,preview:false)

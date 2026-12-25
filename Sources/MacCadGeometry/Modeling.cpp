@@ -557,9 +557,15 @@ void checkIntersections(const std::vector<ProfileCurve> &curves, const std::vect
 std::vector<Loop> classifiedProfileLoops(const std::vector<ProfileCurve> &analytic, const gp_Pln &plane) {
     auto loops = connect(analytic, plane);
     checkIntersections(analytic, loops);
+    std::vector<Bnd_Box2d> boxes(loops.size());
+    for (size_t i = 0; i < loops.size(); ++i) {
+        for (const auto index : loops[i].curveIndices) {
+            BndLib_Add2dCurve::Add(analytic[index].curve, 10 * tolerance, boxes[i]);
+        }
+    }
     for (size_t i = 0; i < loops.size(); ++i) {
         for (size_t j = 0; j < loops.size(); ++j) {
-            if (i == j) { continue; }
+            if (i == j || (!boxes[j].IsVoid() && boxes[j].IsOut(loops[i].testPoint))) { continue; }
             BRepClass_FaceClassifier classifier(loops[j].region, loops[i].testPoint, tolerance);
             if (classifier.State() == TopAbs_IN) { loops[i].containers.push_back(j); }
             if (classifier.State() == TopAbs_ON) { throw ProfileError("Sketch profile loops touch."); }
@@ -7264,6 +7270,31 @@ MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t c
     return booleanResult<BRepAlgoAPI_Cut>(target, tools, count, out);
 }
 
+MCGStatus mcg_cut_lumps(const MCGShape *target, const MCGShape *tool, MCGSolids **out) {
+    if (const auto r = initOut(out, "A solid output is required."); r.code != MCG_OK) { return r; }
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
+    if (!tool) { return status(MCG_MISSING_INPUT, "Select a tool.", MCG_INPUT_TOOL); }
+    return guarded([&] {
+        BRepAlgoAPI_Cut operation;
+        if (!runBoolean(operation, target->solid, tool->solid)) {
+            return status(MCG_KERNEL_ERROR, "OCCT could not combine the solids.");
+        }
+        const auto solids = mapShapes(operation.Shape(), TopAbs_SOLID);
+        if (solids.IsEmpty()) { return status(MCG_EMPTY_RESULT, "The cut removes the entire target."); }
+        auto result = std::make_unique<MCGSolids>();
+        for (int i = 1; i <= solids.Extent(); ++i) {
+            MCGProperties after{};
+            if (const auto check = oneValidSolid(solids(i), after); check.code != MCG_OK) { return check; }
+            auto lump = makeResultShape(solids(i), target->bodyKey);
+            mapHistory(*lump, operation, {target, tool});
+            lump->remember(after);
+            result->shapes.push_back(std::move(lump));
+        }
+        *out = result.release();
+        return status();
+    });
+}
+
 namespace {
 struct ThreadWall {
     std::array<TopoDS_Edge, 2> rims;
@@ -8993,7 +9024,7 @@ MCGStatus mcg_make_strip_coil_cancellable(double meanDiameter, double stripWidth
     const double circumference = kPi * meanDiameter, length = std::hypot(circumference, pitch);
     const double sinAlpha = pitch / length, cosAlpha = circumference / length;
     const double offset = std::atan2(stripThickness * sinAlpha, meanDiameter - stripWidth);
-    if (pitch * (1 - offset / kPi) < stripThickness * cosAlpha + 0.001) {
+    if (turns > 0.75 && pitch * (1 - offset / kPi) < stripThickness * cosAlpha + 0.001) {
         return status(MCG_INVALID_INPUT, "Increase the pitch or reduce strip thickness to separate adjacent turns.", MCG_INPUT_AMOUNT);
     }
     const auto cancelled = [&] { return shouldCancel && shouldCancel(context); };
@@ -9803,8 +9834,15 @@ MCGStatus authoredShellOpening(const MCGShape &stock, const ShellTopology &topol
         return status();
     }
     const auto section = shellSection(*boundary);
-    if (!section || ((std::holds_alternative<RadialShellOutline>(*section) || std::holds_alternative<PolygonShell>(*section))
-        && !sameShellWalls(*boundary, shellBoundary(stock, topology, opposite, basis)))) { return unsupported; }
+    if (!section) {
+        // A rounded rectangle can be drawn at an angle to the sketch axes.
+        const auto angled = existingShellOpening(stock, topology, topology.faces.FindIndex(cap), volume);
+        if (!angled || !std::holds_alternative<ShellOutline>(angled->section)) { return unsupported; }
+        plan = *angled;
+        return status();
+    }
+    if ((std::holds_alternative<RadialShellOutline>(*section) || std::holds_alternative<PolygonShell>(*section))
+        && !sameShellWalls(*boundary, shellBoundary(stock, topology, opposite, basis))) { return unsupported; }
 
     plan = {basis, outward, cap, opensStart ? caps.start : caps.end, *depth, *section};
     return status();
@@ -10391,6 +10429,38 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
                 return publishThickened(std::move(result));
             }
         }
+        // A complete torus has only seam edges, so it also needs two shells.
+        if (type == GeomAbs_Torus) {
+            bool closed = true;
+            for (TopExp_Explorer it(face, TopAbs_EDGE); closed && it.More(); it.Next()) {
+                closed = BRep_Tool::IsClosed(TopoDS::Edge(it.Current()), face);
+            }
+            if (closed) {
+                const auto torus = surface.Torus();
+                const bool convex = direct == (face.Orientation() == TopAbs_FORWARD);
+                const double major = torus.MajorRadius();
+                const double inner = torus.MinorRadius() - (convex ? inward : outward);
+                const double outer = torus.MinorRadius() + (convex ? outward : inward);
+                const double volume = 2 * kPi * kPi * major * (outer - inner) * (outer + inner);
+                const auto frame = torus.Position().Ax2();
+                const auto outside = BRepPrimAPI_MakeTorus(frame, major, outer).Shell();
+                const auto inside = BRepPrimAPI_MakeTorus(frame, major, inner).Shell();
+                auto solid = BRepBuilderAPI_MakeSolid(outside, TopoDS::Shell(inside.Reversed())).Solid();
+                if (oneValidSolid(solid, after).code != MCG_OK || mapShapes(solid, TopAbs_SHELL).Extent() != 2 ||
+                    std::abs(after.volume - volume) > std::max(1e-6, volume * 1e-8)) { return invalid; }
+                auto result = makeResultShape(solid, target->bodyKey);
+                const auto skins = mapShapes(solid, TopAbs_FACE);
+                if (skins.Extent() != 2) { return invalid; }
+                const bool retainOuter = convex == (outward == 0);
+                for (int i = 1; i <= skins.Extent(); ++i) {
+                    const auto skin = BRepAdaptor_Surface(TopoDS::Face(skins(i))).Torus();
+                    const bool isOuter = skin.MinorRadius() > (inner + outer) / 2;
+                    const auto key = (isOuter == retainOuter) ? std::string(faceKey) : subshapeKey("history", "thicken", {seed, faceKey});
+                    result->tags.push_back({skins(i), key, static_cast<uint32_t>(i)});
+                }
+                return publishThickened(std::move(result));
+            }
+        }
         // OCCT's analytic cone offset uses the sign of the radius change even
         // for a left-handed axis system. Generic offset surfaces use the normal.
         const bool indirectCone = type == GeomAbs_Cone && !direct &&
@@ -10657,6 +10727,22 @@ MCGStatus mcg_shell_with_walls(const MCGShape *target, const char *const *openin
         // identify generated faces on the wall opposite each stock face.
         mapHistory(*result, operation, {&stock});
         const auto faces = mapShapes(result->solid, TopAbs_FACE);
+        if (count && !outward) {
+            // Opposite offsets that pass each other leave a valid pocket whose
+            // walls point the wrong way. A flat inner wall must oppose its source.
+            ShapeMap openings;
+            for (const auto &opening : remove) { openings.Add(opening); }
+            for (const auto &source : mapShapes(stock.solid, TopAbs_FACE)) {
+                gp_Pln wall, offset;
+                if (openings.Contains(source) || !supportPlane(TopoDS::Face(source), wall)) { continue; }
+                for (const auto &image : operation.Generated(source)) {
+                    const int index = image.ShapeType() == TopAbs_FACE ? faces.FindIndex(image) : 0;
+                    if (index && supportPlane(TopoDS::Face(faces(index)), offset)
+                        && wall.Distance(offset.Location()) > tolerance
+                        && offset.Axis().Direction().IsEqual(wall.Axis().Direction(), 1e-8)) { return invalid; }
+                }
+            }
+        }
         for (const auto &source : preferredTags(stock)) {
             if (source.shape.ShapeType() != TopAbs_FACE) { continue; }
             if (faces.Contains(source.shape)) { publishSemanticFaceKey(*result, source.shape, source.key); }
@@ -15772,12 +15858,13 @@ MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverl
                             MCGShouldCancel cancel, const void *context) {
     if (!pairs || !results || !count || count > 4096) { return status(MCG_INVALID_INPUT, "Invalid overlap batch."); }
     return guarded([&] {
-        // Perform screening and read the verification caches serially. Only shapes
-        // referenced by multiple surviving pairs need isolated geometry copies.
+        // Perform screening and read the verification caches serially. Only geometry
+        // referenced by multiple surviving pairs needs isolated copies. Rigid
+        // instances are distinct shapes that share the same underlying geometry.
         struct Probe { size_t index; gp_Vec center; int weight; bool spline; };
         std::vector<Probe> pending;
         pending.reserve(count);
-        std::unordered_map<const MCGShape *, size_t> uses;
+        std::unordered_map<const TopoDS_TShape *, size_t> uses;
         uses.reserve(count * 2);
         BoundaryCache cache;
         for (size_t i = 0; i < count; ++i) {
@@ -15793,8 +15880,8 @@ MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverl
                 const int weight = spline ? shapeCount(a, TopAbs_FACE) + shapeCount(b, TopAbs_FACE)
                                           : priority ? std::numeric_limits<int>::max() : 0;
                 pending.push_back({i, center, weight, spline});
-                ++uses[pairs[2*i]];
-                ++uses[pairs[2*i+1]];
+                ++uses[a.TShape().get()];
+                ++uses[b.TShape().get()];
             }
         }
         std::stable_sort(pending.begin(), pending.end(), [](const Probe &a, const Probe &b) { return a.weight > b.weight; });
@@ -15818,8 +15905,8 @@ MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverl
                         results[i].status = guarded([&] {
                             const auto *first = pairs[2*i], *second = pairs[2*i+1];
                             const auto local = localCenterLocation(pending[k].center);
-                            job.left = placeLocalCopy(first->solid, local, uses.at(first) > 1);
-                            job.right = placeLocalCopy(second->solid, local, uses.at(second) > 1);
+                            job.left = placeLocalCopy(first->solid, local, uses.at(first->solid.TShape().get()) > 1);
+                            job.right = placeLocalCopy(second->solid, local, uses.at(second->solid.TShape().get()) > 1);
                             return status();
                         });
                     }
@@ -16098,6 +16185,7 @@ MCGStatus applyDirectEditBoolean(bool addMaterial, const MCGShape *target, const
             return failure;
         }
         auto result = makeResultShape(soleSolid(op.Shape()), target->bodyKey);
+        if (hasZeroThickness(result->solid) && !hasZeroThickness(target->solid)) { return failure; }
         result->remember(after);
         if (!verify(*result, op, after)) { return failure; }
         *out = result.release();
@@ -16730,6 +16818,7 @@ MCGStatus mcg_bore_layout(const MCGShape *target, const char *const *keys, size_
             || oneValidSolid(cut.Shape(), after).code != MCG_OK
             || !matches(before.volume - after.volume, copies - 1)) { return failure; }
         auto result = makeResultShape(soleSolid(cut.Shape()), target->bodyKey);
+        if (hasZeroThickness(result->solid) && !hasZeroThickness(target->solid)) { return failure; }
         result->remember(after);
         const auto faces = mapShapes(result->solid, TopAbs_FACE);
         if (faces.Extent() != source.Extent() + static_cast<int>((copies - 1) * count)) { return failure; }

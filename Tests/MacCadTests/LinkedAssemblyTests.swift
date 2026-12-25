@@ -61,6 +61,24 @@ final class LinkedAssemblyTests: XCTestCase {
         XCTAssertEqual(stock.current.bodies.count, 1)
     }
 
+    @MainActor func testParentChangeKeepsItsExplanationWhenNeighborLoadingIsCanceled() async throws {
+        let parent = try makeDocument(), source = try makeDocument()
+        defer { parent.cancelOperations(); source.cancelOperations() }
+        await parent.openTemplate(.changeGearTrain).value
+        try await parent.saveSuspension(SuspensionStudy(), revision: parent.part.package.manifest.revision)
+        let window = makeDocumentWindow(parent)
+        let feature = try XCTUnwrap(parent.part.package.manifest.features.first)
+        let context = AssemblyEditingContext(parent: window, feature: feature, source: source)
+        source.assemblyEditingContext = context
+        context.load(parent.part.assembledBodies, by: .identity, in: source)
+        let loading = try XCTUnwrap(context.task)
+        parent.undo()
+        await loading.value
+        XCTAssertEqual(context.failure, "Assembly changed or closed. Reopen Edit in Context.")
+        XCTAssertTrue(context.neighbors.isEmpty)
+        withExtendedLifetime(window) {}
+    }
+
     @MainActor func testContextProjectsBoundaryAndEdgeThenExtrudesInReverseToTheNeighborWithClearance() async throws {
         let (source, _, _) = try await makeStockHistory(thickness: 4)
         let (_, plate, _) = try await makeStockHistory(origin: Point2(72, 0), thickness: 12)
@@ -130,6 +148,21 @@ final class LinkedAssemblyTests: XCTestCase {
         XCTAssertEqual(history.current.package.manifest.linkedAssemblies.count, 2)
         history.undo()
         XCTAssertEqual(history.current.bodies.first?.scene.properties.volume ?? 0, 60*40*8, accuracy: 0.001)
+    }
+
+    @MainActor func testLongSourceBodyNamesStaySavableAndFollowRefresh() async throws {
+        let (stock, _, _) = try await makeStockHistory(thickness: 8)
+        let history = makeHistory(), long = String(repeating: "n", count: 129)
+        try await edit(stock) { $0.manifest.bodies[0].name = long }
+        try await apply(.insert(name: "Station", placement: .identity), stock, to: history)
+        XCTAssertEqual(history.current.package.manifest.bodies.first?.name, long)
+        let file = try temporaryFolder().appendingPathComponent("Long Name.maccad")
+        try await NativePackage.save(history.current.package, to: file)
+        let package = try await NativePackage.open(file)
+        XCTAssertEqual(package.manifest.features, history.current.package.manifest.features)
+        try await edit(stock) { $0.manifest.bodies[0].name = "Short" }
+        try await apply(.refresh(feature: nil), stock, to: history)
+        XCTAssertEqual(history.current.package.manifest.bodies.first?.name, "Short")
     }
 
     @MainActor func testNestedCycleRejectedAndExplicitReplacementKeepsIdentity() async throws {

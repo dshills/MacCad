@@ -2915,10 +2915,13 @@ public struct ImportedPart: Codable, Equatable, Sendable {
     private init(bodyId: CADID, partKey: String, payloadPath: String, instancePath: [String], instanceNames: [String],
                  bodySlot: Int, sourceUnit: String, millimetersPerSourceUnit: Double, rgba: [Double]?) {
         self.bodyId = bodyId; self.partKey = partKey; self.instancePath = instancePath
-        self.instanceNames = instanceNames.contains { !$0.isEmpty } ? instanceNames : []
+        self.instanceNames = instanceNames.contains { !$0.isEmpty } ? instanceNames.map(Self.instanceName) : []
         self.bodySlot = bodySlot; self.sourceUnit = sourceUnit; self.millimetersPerSourceUnit = millimetersPerSourceUnit
         self.rgba = rgba; self.payloadPath = payloadPath
     }
+
+    /// The saved form of an occurrence name, limited to the length that decoding accepts.
+    static func instanceName(_ name: String) -> String { String(name.unicodeScalars.prefix(128)) }
 
     func assigningBodyID(_ id: CADID, payloadPath: String? = nil) -> Self {
         Self(bodyId: id, partKey: partKey, payloadPath: payloadPath ?? self.payloadPath, instancePath: instancePath, instanceNames: instanceNames,

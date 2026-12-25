@@ -88,6 +88,18 @@ extension MacCadMCP {
     }
 }
 
+/// Changing the drag plane, row or message redraws the editor without changing the constraints.
+private final class MechanismSolve {
+    private var last: (model: AssemblyMechanism, result: Result<AssemblyMechanism.Solution, Error>)?
+
+    func callAsFunction(_ model: AssemblyMechanism) -> Result<AssemblyMechanism.Solution, Error> {
+        if let last, last.model == model { return last.result }
+        let result = Result { try model.solve() }
+        last = (model, result)
+        return result
+    }
+}
+
 struct AssemblyMechanismEditor: View {
     typealias Model = AssemblyMechanism
     typealias Point = SIMD3<Double>
@@ -97,6 +109,7 @@ struct AssemblyMechanismEditor: View {
     let centers: [CADID:Point]
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Model
+    @State private var solve = MechanismSolve()
     @State private var groupsOpen: Bool
     @State private var group = 0
     @State private var row = 0
@@ -125,7 +138,7 @@ struct AssemblyMechanismEditor: View {
     }
 
     var body: some View {
-        let result = Result { try draft.solve() }
+        let result = solve(draft)
         let solution = try? result.get()
         VStack(spacing:14) {
             HStack {
