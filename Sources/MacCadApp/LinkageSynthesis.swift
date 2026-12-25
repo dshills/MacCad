@@ -137,12 +137,9 @@ extension MacCadMCP {
         try requireRevision(args, in: doc)
         let revision = doc.part.package.manifest.revision
         var r = LinkageSynthesis.Request()
-        r.strokeDegrees = try args.optional("strokeDegrees") ?? r.strokeDegrees
-        r.groundMM = try args.optional("groundMM") ?? r.groundMM
-        r.maxCrankMM = try args.optional("maxCrankMM") ?? r.maxCrankMM
-        r.minTransmissionDegrees = try args.optional("minTransmissionDegrees") ?? r.minTransmissionDegrees
-        r.resistingNM = try args.optional("resistingNM") ?? r.resistingNM
-        r.clearanceMM = try args.optional("clearanceMM") ?? r.clearanceMM
+        try args.update(&r, ("strokeDegrees", \.strokeDegrees), ("groundMM", \.groundMM),
+                        ("maxCrankMM", \.maxCrankMM), ("minTransmissionDegrees", \.minTransmissionDegrees),
+                        ("resistingNM", \.resistingNM), ("clearanceMM", \.clearanceMM))
         r.objective = try args.optional("objective") ?? r.objective
         let designs = try await Self.runDetached { [r] in try LinkageSynthesis.search(r) }
         try requireRevision(args, in: doc)

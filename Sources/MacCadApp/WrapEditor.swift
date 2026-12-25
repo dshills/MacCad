@@ -138,10 +138,8 @@ extension MacCadMCP {
         item.label.font = try args.optional("font") ?? item.label.font
         item.label.height = try args.optional("height") ?? item.label.height
         if let mode: String = try args.optional("mode") { item.raised = mode == "emboss" }
-        item.angle = try args.optional("angle") ?? item.angle
-        item.rotation = try args.optional("rotation") ?? item.rotation
-        item.offset = try args.optional("offset") ?? item.offset
-        item.depth = try args.optional("depth") ?? item.depth
+        try args.update(&item, ("angle", \.angle), ("rotation", \.rotation), ("offset", \.offset),
+                        ("depth", \.depth))
         item.layout.zeroReference = try args.optional("zeroReference") ?? item.layout.zeroReference
         item.layout.reverseAxis = try args.optional("reverseAxis") ?? item.layout.reverseAxis
         item.layout.normalDepth = try args.optional("normalDepth") ?? item.layout.normalDepth

@@ -72,20 +72,20 @@ final class InlineSolidDimensionTests: XCTestCase {
         var draft = ModelCommand(kind: .helicalCoil, amount: "").usingParameters(values)
         draft.loadHelicalCoil(nil, unit: .mm)
         draft.setCoilSection(.tube, unit: .mm)
-        draft.coilWire = "stock"
-        draft.coilWall = "gauge"
+        draft[.coilWire] = "stock"
+        draft[.coilWall] = "gauge"
         draft.setCoilTapered(true, unit: .mm)
-        draft.coilEndDiameter = "nose"
+        draft[.coilEndDiameter] = "nose"
         draft.setCoilVariablePitch(true, unit: .mm)
-        draft.coilEndPitch = "opening"
+        draft[.coilEndPitch] = "opening"
         let tube = try draft.feature(unit: .mm)
         draft.setCoilSection(.strip, unit: .mm)
         XCTAssertTrue(try draft.feature(unit: .mm).expressions.isEmpty)
         for hidden in [ModelInputError.Field.coilWall, .coilEndDiameter, .coilEndPitch] {
             XCTAssertNil(ModelNumericInput(hidden, for: draft, sketchSpace: .datum))
         }
-        draft.coilWire = "ribbon"
-        draft.coilStripThickness = "foil"
+        draft[.coilWire] = "ribbon"
+        draft[.coilStripThickness] = "foil"
         let feature = try draft.feature(unit: .mm)
         XCTAssertEqual(Set(feature.expressions.map(\.field)), [.coilWire, .coilStripThickness])
         guard case .helicalCoil(let strip) = feature.parameters else { return XCTFail("Expected a strip coil.") }
@@ -166,7 +166,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         edit.circularCount = "4"
         edit.omittedPathInstances = [4]
         edit.loadPathPitch(10, endPitch: 12, unit: .inch)
-        edit.pathEndPitch = "gap"
+        edit[.pathEndPitch] = "gap"
         let metrics = try PathPatternMetrics(edit.pathPatternParameters(unit: .inch), in: sketch)
         XCTAssertEqual(metrics.remaining, 20 * .pi - 33, accuracy: 1e-10)
         let end = try XCTUnwrap(ModelNumericInput(.pathEndPitch, for: edit, sketchSpace: .datum, unit: .inch,
@@ -190,7 +190,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertEqual(try draft.resolvedSpurGear(unit: .mm).helixAngle, 0)
 
         draft = draft.usingParameters(["lean": .init(kind: .angle, value: 0)])
-        draft.gearHelix = "lean"
+        draft[.gearHelix] = "lean"
         draft.amount = "100"
         draft.setHerringbone(true, unit: .mm)
         let feature = try draft.feature(unit: .mm)
@@ -199,7 +199,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         var edit = ModelCommand(id: feature.id, kind: .spurGear, amount: "")
         edit.loadSpurGear(straight, unit: .inch)
         edit = edit.usingParameters(["lean": .init(kind: .angle, value: -.pi / 6)], expressions: feature.expressions)
-        XCTAssertEqual(edit.gearHelix, "lean")
+        XCTAssertEqual(edit[.gearHelix], "lean")
         let mirrored = try edit.resolvedSpurGear(unit: .inch)
         XCTAssertTrue(mirrored.herringbone); XCTAssertLessThan(mirrored.centerTwist, -.pi / 4)
         XCTAssertEqual(mirrored.faceTwist, 0)
@@ -220,7 +220,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         edit.setInternalGear(false, unit: .inch)
         XCTAssertEqual(try edit.resolvedSpurGear(unit: .inch), mirrored)
         edit.setHerringbone(false, unit: .inch)
-        XCTAssertThrowsError(try edit.resolvedSpurGear(unit: .inch)); XCTAssertEqual(edit.gearHelix, "lean")
+        XCTAssertThrowsError(try edit.resolvedSpurGear(unit: .inch)); XCTAssertEqual(edit[.gearHelix], "lean")
     }
 
     @MainActor func testHelixAngleKeepsItsDriverAcrossUnitsAndRingTypeChanges() throws {
@@ -233,7 +233,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         let values: [String: ParameterValue] = ["tooth_lean": .init(kind: .angle, value: .pi / 6)]
         var draft = try XCTUnwrap(doc.command).usingParameters(values)
         XCTAssertEqual(try draft.resolvedSpurGear(unit: .mm).helixAngle, 0)
-        draft.gearHelix = "tooth_lean"
+        draft[.gearHelix] = "tooth_lean"
         let feature = try draft.feature(unit: .mm)
         guard case .spurGear(let gear) = feature.parameters else { return XCTFail("Expected a helical gear.") }
         let inline = InlineSolidDimension.fields(of: feature.parameters)
@@ -243,7 +243,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         var edit = ModelCommand(id: feature.id, kind: .spurGear, amount: "")
         edit.loadSpurGear(gear, unit: .inch)
         edit = edit.usingParameters(values, expressions: feature.expressions)
-        XCTAssertEqual(edit.gearHelix, "tooth_lean"); XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        XCTAssertEqual(edit[.gearHelix], "tooth_lean"); XCTAssertEqual(try edit.feature(unit: .inch), feature)
         let angle = try XCTUnwrap(ModelNumericInput(.gearHelix, for: edit, sketchSpace: .datum, unit: .inch))
         XCTAssertEqual(angle.kind, .angle)
         XCTAssertEqual(angle.bounds(at: gear.helixAngle), SpurGearParameters.helixAngleRange)
@@ -284,9 +284,9 @@ final class InlineSolidDimensionTests: XCTestCase {
         draft.loadSpurGear(nil, unit: .mm)
         let teeth = try XCTUnwrap(ModelNumericInput(.gearTeeth, for: draft, sketchSpace: .datum))
         XCTAssertEqual(teeth.bounds(at: 24), 12...60)
-        draft.gearTeeth = "12"
+        draft[.gearTeeth] = "12"
         XCTAssertThrowsError(try draft.resolvedSpurGear(unit: .mm))
-        draft.gearProfileShift = "pinion_shift"
+        draft[.gearProfileShift] = "pinion_shift"
         let feature = try draft.feature(unit: .mm)
         guard case .spurGear(let pinion) = feature.parameters else { return XCTFail("Expected a shifted pinion.") }
         let inline = InlineSolidDimension.fields(of: feature.parameters)
@@ -295,7 +295,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         var edit = ModelCommand(id: feature.id, kind: .spurGear, amount: "")
         edit.loadSpurGear(pinion, unit: .inch)
         edit = edit.usingParameters(values, expressions: feature.expressions)
-        XCTAssertEqual(edit.gearProfileShift, "pinion_shift"); XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        XCTAssertEqual(edit[.gearProfileShift], "pinion_shift"); XCTAssertEqual(try edit.feature(unit: .inch), feature)
         let shift = try XCTUnwrap(ModelNumericInput(.gearProfileShift, for: edit, sketchSpace: .datum, unit: .inch))
         XCTAssertEqual(shift.kind, .number); XCTAssertEqual(shift.bounds(at: 0.35), -0.5...0.5)
         _ = try shift.scrub(to: 0.4, unit: .inch, gesture: nil, previous: nil, in: &edit)
@@ -318,31 +318,31 @@ final class InlineSolidDimensionTests: XCTestCase {
         var draft = ModelCommand(kind: .spurGear, amount: "")
             .usingParameters(["teeth_count": .init(kind: .number, value: 32)])
         draft.loadSpurGear(nil, unit: .mm)
-        draft.gearTeeth = "32"
-        draft.gearPressure = "15"
+        draft[.gearTeeth] = "32"
+        draft[.gearPressure] = "15"
         draft.setInternalGear(true, unit: .mm)
         XCTAssertEqual(try draft.resolvedSpurGear(unit: .mm).teeth, 59)
         draft.setInternalGear(false, unit: .mm)
-        XCTAssertEqual(draft.gearTeeth, "32")
-        draft.gearTeeth = "teeth_count"
+        XCTAssertEqual(draft[.gearTeeth], "32")
+        draft[.gearTeeth] = "teeth_count"
         draft.setInternalGear(true, unit: .mm)
-        XCTAssertEqual(draft.gearTeeth, "teeth_count"); XCTAssertThrowsError(try draft.resolvedSpurGear(unit: .mm))
-        draft.gearTeeth = "60"
+        XCTAssertEqual(draft[.gearTeeth], "teeth_count"); XCTAssertThrowsError(try draft.resolvedSpurGear(unit: .mm))
+        draft[.gearTeeth] = "60"
         draft.setInternalGear(false, unit: .mm)
-        XCTAssertEqual(draft.gearTeeth, "60")
+        XCTAssertEqual(draft[.gearTeeth], "60")
     }
 
     func testPinionAndRackShareAnAngleAcrossUnitsAndKeepIndependentScrubOffsets() throws {
         let values: [String: ParameterValue] = ["mesh_angle": .init(kind: .angle, value: .pi / 9)]
         var pinion = ModelCommand(kind: .spurGear, amount: "").usingParameters(values)
         pinion.loadSpurGear(nil, unit: .mm)
-        pinion.gearTeeth = "32"
-        pinion.gearModule = "2"
-        pinion.gearPressure = "mesh_angle"
+        pinion[.gearTeeth] = "32"
+        pinion[.gearModule] = "2"
+        pinion[.gearPressure] = "mesh_angle"
         var rack = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)
         rack.loadGearRack(nil, unit: .mm)
-        rack.gearModule = "2"
-        rack.gearPressure = "mesh_angle"
+        rack[.gearModule] = "2"
+        rack[.gearPressure] = "mesh_angle"
         let gearFeature = try pinion.feature(unit: .mm), rackFeature = try rack.feature(unit: .mm)
         guard case .spurGear(let gear) = gearFeature.parameters,
               case .gearRack(let rail) = rackFeature.parameters else { return XCTFail("Expected rack and pinion.") }
@@ -353,7 +353,7 @@ final class InlineSolidDimensionTests: XCTestCase {
         pinion = pinion.usingParameters(changed, expressions: gearFeature.expressions)
         rack = rack.usingParameters(changed, expressions: rackFeature.expressions)
         for draft in [pinion, rack] {
-            XCTAssertEqual(draft.gearPressure, "mesh_angle")
+            XCTAssertEqual(draft[.gearPressure], "mesh_angle")
             let fields = InlineSolidDimension.fields(of: try draft.feature(unit: .inch).parameters)
             XCTAssertEqual(try XCTUnwrap(fields.first { $0.0 == .gearPressure }?.2), .pi / 8, accuracy: 1e-12)
         }
@@ -374,11 +374,11 @@ final class InlineSolidDimensionTests: XCTestCase {
         var draft = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)
         draft.loadGearRack(nil, unit: .mm)
         draft.amount = "12"
-        draft.rackTravel = "3"
-        draft.rackLeftExtension = "2"
-        draft.rackRightExtension = "4"
+        draft[.rackTravel] = "3"
+        draft[.rackLeftExtension] = "2"
+        draft[.rackRightExtension] = "4"
         let straight = try draft.resolvedGearRack(unit: .mm)
-        draft.gearHelix = "mesh_lean"
+        draft[.gearHelix] = "mesh_lean"
         draft.setHerringbone(true, unit: .mm)
         let feature = try draft.feature(unit: .mm)
         guard case .gearRack(let rack) = feature.parameters else { return XCTFail("Expected a gear rack.") }
@@ -414,10 +414,10 @@ final class InlineSolidDimensionPartBTests: XCTestCase {
         let values: [String: ParameterValue] = ["mount": .init(kind: .length, value: 12)]
         var draft = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)
         draft.loadGearRack(nil, unit: .mm)
-        draft.rackTravel = "7 mm"
+        draft[.rackTravel] = "7 mm"
         let teeth = try draft.resolvedGearRack(unit: .mm)
-        draft.rackLeftExtension = "mount"
-        draft.rackRightExtension = "mount / 2"
+        draft[.rackLeftExtension] = "mount"
+        draft[.rackRightExtension] = "mount / 2"
         let feature = try draft.feature(unit: .mm)
         guard case .gearRack(let rack) = feature.parameters else { return XCTFail("Expected a gear rack.") }
         let inline = Dictionary(uniqueKeysWithValues: InlineSolidDimension.fields(of: feature.parameters).map { ($0.0, $0.2) })
@@ -435,7 +435,7 @@ final class InlineSolidDimensionPartBTests: XCTestCase {
         XCTAssertEqual(result.leftEnd, teeth.leftEnd - 18, accuracy: 1e-10)
         XCTAssertEqual(result.rightEnd, teeth.rightEnd + 8, accuracy: 1e-10)
         XCTAssertEqual(result.length, teeth.toothedLength + 26, accuracy: 1e-10); XCTAssertEqual(result.travel, 7)
-        edit.rackRightExtension = "-1 mm"
+        edit[.rackRightExtension] = "-1 mm"
         XCTAssertThrowsError(try edit.feature(unit: .inch)) { error in
             XCTAssertEqual((error as? ModelInputError)?.fields, [.rackRightExtension])
         }
@@ -445,9 +445,9 @@ final class InlineSolidDimensionPartBTests: XCTestCase {
         let values: [String: ParameterValue] = ["pitch_offset": .init(kind: .length, value: 4)]
         var draft = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)
         draft.loadGearRack(nil, unit: .mm)
-        draft.gearTeeth = "12"
-        draft.rackBase = "3 mm * 2"
-        draft.rackTravel = "pitch_offset"
+        draft[.gearTeeth] = "12"
+        draft[.rackBase] = "3 mm * 2"
+        draft[.rackTravel] = "pitch_offset"
         let travel = try XCTUnwrap(ModelNumericInput(.rackTravel, for: draft, sketchSpace: .datum))
         _ = try travel.scrub(to: -6, unit: .mm, gesture: nil, previous: nil, in: &draft)
         let feature = try draft.feature(unit: .mm)
@@ -458,7 +458,7 @@ final class InlineSolidDimensionPartBTests: XCTestCase {
         var reopened = ModelCommand(id: feature.id, kind: .gearRack, amount: "")
         reopened.loadGearRack(rack, unit: .inch)
         reopened = reopened.usingParameters(values, expressions: feature.expressions)
-        XCTAssertEqual(reopened.rackBase, "3 mm * 2"); XCTAssertEqual(try reopened.feature(unit: .inch), feature)
+        XCTAssertEqual(reopened[.rackBase], "3 mm * 2"); XCTAssertEqual(try reopened.feature(unit: .inch), feature)
         let moved = reopened.usingParameters(["pitch_offset": .init(kind: .length, value: 12)], expressions: feature.expressions)
         XCTAssertEqual(try moved.resolvedGearRack(unit: .inch).travel, 2)
     }
@@ -468,8 +468,8 @@ final class InlineSolidDimensionPartBTests: XCTestCase {
                                                  "clocking": .init(kind: .angle, value: -.pi / 12)]
         var draft = ModelCommand(kind: .spurGear, amount: "").usingParameters(values)
         draft.loadSpurGear(nil, unit: .mm)
-        draft.gearThinning = "pair_play / 2"
-        draft.gearPhase = "clocking"
+        draft[.gearThinning] = "pair_play / 2"
+        draft[.gearPhase] = "clocking"
         let feature = try draft.feature(unit: .mm)
         guard case .spurGear(let gear) = feature.parameters else { return XCTFail("Expected a spur gear.") }
         let inline = Dictionary(uniqueKeysWithValues: InlineSolidDimension.fields(of: feature.parameters).map { ($0.0, $0.2) })
@@ -480,12 +480,12 @@ final class InlineSolidDimensionPartBTests: XCTestCase {
         reopened.loadSpurGear(gear, unit: .inch)
         XCTAssertEqual(try reopened.resolvedSpurGear(unit: .inch), gear)
         reopened = reopened.usingParameters(values, expressions: feature.expressions)
-        XCTAssertEqual(reopened.gearThinning, "pair_play / 2"); XCTAssertEqual(reopened.gearPhase, "clocking")
+        XCTAssertEqual(reopened[.gearThinning], "pair_play / 2"); XCTAssertEqual(reopened[.gearPhase], "clocking")
         XCTAssertEqual(try reopened.feature(unit: .inch), feature)
-        reopened.gearModule = "1 mm"
+        reopened[.gearModule] = "1 mm"
         let thinning = try XCTUnwrap(ModelNumericInput(.gearThinning, for: reopened, sketchSpace: .datum, unit: .inch))
         XCTAssertEqual(thinning.bounds(at: 0.1), 0...0.25)
-        reopened.gearPhase = "-45"
+        reopened[.gearPhase] = "-45"
         XCTAssertEqual(try reopened.resolvedSpurGear(unit: .inch).phase, -.pi / 4, accuracy: 1e-12)
     }
 

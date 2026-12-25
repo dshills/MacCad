@@ -349,16 +349,4 @@ final class PrintingSTLExportTests: XCTestCase {
         await operation.value
         XCTAssertNil(document.error); XCTAssertEqual(document.exportedName, url.path)
     }
-
-    private func unzip(_ arguments: [String]) throws -> Data {
-        let pipe = Pipe(), process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        process.arguments = arguments
-        process.standardOutput = pipe
-        try process.run()
-        let output = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        XCTAssertEqual(process.terminationStatus, 0, String(decoding: output, as: UTF8.self))
-        return output
-    }
 }

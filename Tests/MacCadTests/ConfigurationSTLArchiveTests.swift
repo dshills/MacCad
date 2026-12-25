@@ -212,38 +212,16 @@ final class ConfigurationSTLArchiveTests: XCTestCase {
         XCTAssertThrowsError(try traversal.append(path: "../escape.stl", data: data))
     }
 
-    private func unzip(_ arguments: [String]) throws -> Data {
-        let pipe = Pipe(), process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        process.arguments = arguments
-        process.standardOutput = pipe
-        try process.run()
-        let output = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        XCTAssertEqual(process.terminationStatus, 0, String(decoding: output, as: UTF8.self))
-        return output
-    }
-
     private func inspectSTL(_ data: Data) throws -> (count: Int, minimum: [Double], maximum: [Double]) {
-        try data.withUnsafeBytes { bytes in
-            guard bytes.count >= 84 else { throw SketchError.invalid("Missing STL header.") }
-            let count = Int(UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: 80, as: UInt32.self)))
-            guard count > 0, bytes.count == 84 + 50 * count else { throw SketchError.invalid("The STL facet count does not match its byte length.") }
-            var minimum = [Double](repeating: .infinity, count: 3), maximum = [Double](repeating: -.infinity, count: 3)
-            for triangle in 0..<count {
-                for vertex in 0..<3 {
-                    for axis in 0..<3 {
-                        let offset = 84 + 50 * triangle + 12 + 12 * vertex + 4 * axis
-                        let bits = UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
-                        let position = Double(Float(bitPattern: bits))
-                        XCTAssertTrue(position.isFinite)
-                        minimum[axis] = min(minimum[axis], position)
-                        maximum[axis] = max(maximum[axis], position)
-                    }
-                }
+        let mesh = try BinarySTL(data: data)
+        XCTAssertFalse(mesh.facets.isEmpty)
+        for facet in mesh.facets {
+            for point in [facet.a, facet.b, facet.c] {
+                XCTAssertTrue(point.x.isFinite && point.y.isFinite && point.z.isFinite)
             }
-            return (count, minimum, maximum)
         }
+        let (lo, hi) = mesh.bounds
+        return (mesh.facets.count, [lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z])
     }
 
     private struct Archive: Decodable {

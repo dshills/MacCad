@@ -124,15 +124,33 @@ public enum SketchCoordinateSpace: Equatable, Sendable {
     public func contains(_ point: Point2) -> Bool { abs(point.x) <= coordinateLimit && abs(point.y) <= coordinateLimit }
 }
 
+public extension StringProtocol {
+    /// Validate the canonical spelling without allocating a UUID and two formatted strings.
+    var isLowercaseUUID: Bool {
+        var text = String(self)
+        return text.withUTF8 { bytes in
+            guard bytes.count == 36 else { return false }
+            for i in bytes.indices {
+                let byte = bytes[i]
+                switch i {
+                case 8, 13, 18, 23: if byte != 45 { return false }
+                default: if !(48...57).contains(byte) && !(97...102).contains(byte) { return false }
+                }
+            }
+            return true
+        }
+    }
+}
+
 public struct CADID: Codable, Hashable, Sendable, Comparable, CustomStringConvertible {
     public let description: String
     public init() { self.init(uuid: UUID()) }
     init(uuid: UUID) { description = uuid.uuidString.lowercased() }
     public init(from decoder: Decoder) throws {
-        let value = try decoder.singleValueContainer().decode(String.self)
-        guard let uuid = UUID(uuidString: value), uuid.uuidString.lowercased() == value else {
-            throw SketchError.invalid("Expected a lowercase UUID.")
-        }
+        try self.init(validating: decoder.singleValueContainer().decode(String.self))
+    }
+    public init(validating value: String) throws {
+        guard value.isLowercaseUUID else { throw SketchError.invalid("Expected a lowercase UUID.") }
         description = value
     }
     public func encode(to encoder: Encoder) throws { var v = encoder.singleValueContainer(); try v.encode(description) }

@@ -151,11 +151,7 @@ final class SketchLabelPlacementTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.title = "Fixture Plate — MacCad"
-        let workspace = WorkspaceView(document: document, openSTEP: {}, exportToFile: { _ in }, openShopDrawing: {},
-                                      openExplodedDrawing: {}, openPartsList: {}, openModelingWorkflows: {},
-                                      chooseImageExport: { _ in }, completeSaveOrExport: { _, _ in }, openReusablePart: {},
-                                      openPartLibrary: { _ in }, dropLibraryPart: { _, _ in false },
-                                      chooseConfigurationSTLArchive: { _ in }, chooseConfigurationFabricationPackage: { _ in })
+        let workspace = WorkspaceView.testing(document)
         let host = NSHostingView(rootView: workspace)
         window.contentView = host
         defer { window.close() }

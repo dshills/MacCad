@@ -284,11 +284,8 @@ extension MacCadMCP {
             setup.motorNM = try args.optional("motorNM") ?? setup.motorNM
             setup.duration = try args.optional("duration") ?? setup.duration
             setup.motorSeconds = try args.optional("motorSeconds") ?? min(setup.duration,setup.motorSeconds)
-            setup.startRPM = try args.optional("startRPM") ?? setup.startRPM
-            setup.loadNM = try args.optional("loadNM") ?? setup.loadNM
-            setup.dragNM = try args.optional("dragNM") ?? setup.dragNM
-            setup.dampingNMS = try args.optional("dampingNMS") ?? setup.dampingNMS
-            setup.densityKgM3 = try args.optional("densityKgM3") ?? setup.densityKgM3
+            try args.update(&setup, ("startRPM", \.startRPM), ("loadNM", \.loadNM), ("dragNM", \.dragNM),
+                            ("dampingNMS", \.dampingNMS), ("densityKgM3", \.densityKgM3))
             setup.declared = try args.optional("declared") ?? false
             setup.overrides = try args.optional("overrides") ?? []
             session = try await doc.dynamicSession(setup)

@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+import simd
 import MacCadSketch
 @testable import MacCad
 @testable import MacCadCore
@@ -7,6 +8,25 @@ import MacCadSketch
 final class ExperienceTests: XCTestCase {
     private func rig() -> CompoundMotion {
         .init(joints:(0...1).map { .init(name:"Rail \($0)",axis:[1,0,0],pivot:.zero,ratios:.zero,linear:true,bodies:[]) })
+    }
+    func testCableOnNestedFollowerMatchesFullAssemblyPose() throws {
+        let id = CADID()
+        let assembly = CompoundMotion(joints:[
+            .init(name:"Turn",axis:[0,0,1],pivot:[3,4,0],ratios:.zero,linear:false,bodies:[CADID()]),
+            .init(name:"Slide",parent:0,axis:[1,0,0],pivot:.zero,ratios:.zero,linear:true,bodies:[id,CADID()]),
+            .init(name:"Spare",axis:[0,1,0],pivot:.zero,ratios:.zero,linear:true,bodies:[CADID()])
+        ])
+        var axis = Experience.Axis(joint:0,lower:-180,upper:180,inertia:1)
+        axis.speed = 90
+        var program = Experience(seconds:1,axes:[axis])
+        program.followers = [.init(joint:1,driver:0,gain:0.2)]
+        let lead = Experience.Lead(joint:1,anchor:[-2,5,0],tip:[10,0,0],lengthMM:25)
+        program.lead = lead
+        for frame in try program.simulate(in:assembly,samples:17).frames {
+            let m = try XCTUnwrap(program.pose(frame.states,in:assembly)[id])
+            let end = simd_quatd(angle:m.angle,axis:m.axis).act(lead.tip-m.pivot) + m.pivot + m.translation
+            XCTAssertEqual(try XCTUnwrap(frame.cableSlackMM),lead.lengthMM-simd_distance(lead.anchor,end),accuracy:1e-10)
+        }
     }
     func testContactConservesMomentumAndStopsDoNotCreateEnergy() throws {
         var x = Experience.Axis(joint:0,lower:-100,upper:100,inertia:1)
@@ -108,6 +128,11 @@ extension ExperienceTests {
             try doc.presentExperience(p,fraction:0.3,mounted:true)
             XCTAssertNotEqual(doc.camera.center,center)
         }
+        var revised = p
+        revised.seconds += 0.1
+        try doc.presentExperience(revised,fraction:0.3)
+        XCTAssertEqual(doc.camera.center,center)
+        XCTAssertEqual(doc.experienceSession?.run.frames.last?.time,revised.seconds)
         doc.closeCompound()
         XCTAssertNil(doc.experienceSession)
         XCTAssertTrue(doc.compoundPose.isEmpty)

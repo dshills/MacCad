@@ -21,7 +21,7 @@ final class SurfaceShellTests: XCTestCase {
         let original = toggled.amount
         toggled.setShellDirection(.twoSided, unit: .mm)
         toggled.setShellDirection(.symmetric, unit: .mm)
-        XCTAssertEqual(toggled.amount, original); XCTAssertTrue(toggled.shellOutwardThickness.isEmpty)
+        XCTAssertEqual(toggled.amount, original); XCTAssertTrue(toggled[.outwardThickness].isEmpty)
         await doc.applyCommand { $0.setShellDirection(.twoSided, unit: .mm) }
         let split = try XCTUnwrap(doc.part.package.manifest.features.first { $0.id == layer.id })
         XCTAssertEqual(InlineSolidDimension.fields(of: split.parameters).map { $0.0 }, [.amount, .outwardThickness])
@@ -31,7 +31,7 @@ final class SurfaceShellTests: XCTestCase {
         XCTAssertEqual(result.scene.properties.maximum.z, 15, accuracy: 1e-5)
         doc.editFeature(layer.id)
         doc.setShellMode(.general)
-        XCTAssertTrue(doc.command?.shellOutwardThickness.isEmpty == true)
+        XCTAssertTrue(doc.command?[.outwardThickness].isEmpty == true)
         XCTAssertEqual(doc.command?.shellDirection, .inward)
     }
 
@@ -70,7 +70,7 @@ final class SurfaceShellTests: XCTestCase {
         command.thickenFace = true
         command.shellOpening = key
         command.setShellDirection(.twoSided, unit: .mm)
-        command.shellOutwardThickness = "1"
+        command[.outwardThickness] = "1"
         let layer = try command.feature(unit: .mm)
         try await append([layer], to: history)
         let reopened = try await roundTrip(history), doc = try await openDocument(copyOf: reopened.package)

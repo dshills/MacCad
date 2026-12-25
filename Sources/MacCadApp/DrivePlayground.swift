@@ -432,17 +432,10 @@ extension MacCadMCP {
             s.device = try args.optional("device") ?? s.device
             s.teeth = try args.optional("teeth") ?? s.teeth
             s.engaged = try args.optional("engaged") ?? s.engaged
-            s.massKG = try args.optional("massKG") ?? s.massKG
-            s.springNPerMM = try args.optional("springNPerMM") ?? s.springNPerMM
-            s.preloadN = try args.optional("preloadN") ?? s.preloadN
-            s.gravity = try args.optional("gravity") ?? s.gravity
-            s.frictionN = try args.optional("frictionN") ?? s.frictionN
-            s.torqueLimitNM = try args.optional("torqueLimitNM") ?? s.torqueLimitNM
-            s.travelLimitMM = try args.optional("travelLimitMM") ?? s.travelLimitMM
-            s.loadNM = try args.optional("loadNM") ?? s.loadNM
-            s.rpm = try args.optional("rpm") ?? s.rpm
-            s.windDegrees = try args.optional("windDegrees") ?? s.windDegrees
-            s.stiffnessNMPerRad = try args.optional("stiffnessNMPerRad") ?? s.stiffnessNMPerRad
+            try args.update(&s, ("massKG", \.massKG), ("springNPerMM", \.springNPerMM), ("preloadN", \.preloadN),
+                            ("gravity", \.gravity), ("frictionN", \.frictionN), ("torqueLimitNM", \.torqueLimitNM),
+                            ("travelLimitMM", \.travelLimitMM), ("loadNM", \.loadNM), ("rpm", \.rpm),
+                            ("windDegrees", \.windDegrees), ("stiffnessNMPerRad", \.stiffnessNMPerRad))
             let commands: [Double] = try args.optional("handleDegrees") ?? [0]
             guard (1...720).contains(commands.count),commands.allSatisfy({(0...360).contains($0)}) else {
                 throw MCPFailure("Use 1–720 handle angles in 0–360°.")

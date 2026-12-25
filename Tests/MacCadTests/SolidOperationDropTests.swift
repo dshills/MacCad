@@ -169,11 +169,7 @@ final class SolidOperationDropTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.title = "Direct Modeling — MacCad"
-        let view = WorkspaceView(document: document, openSTEP: {}, exportToFile: { _ in }, openShopDrawing: {},
-                                 openExplodedDrawing: {}, openPartsList: {}, openModelingWorkflows: {},
-                                 chooseImageExport: { _ in }, completeSaveOrExport: { _, _ in }, openReusablePart: {},
-                                 openPartLibrary: { _ in }, dropLibraryPart: { _, _ in false },
-                                 chooseConfigurationSTLArchive: { _ in }, chooseConfigurationFabricationPackage: { _ in })
+        let view = WorkspaceView.testing(document)
         let host = NSHostingView(rootView: view)
         window.contentView = host
         document.camera.fit(minimum: .zero, maximum: SIMD3(100, 0, 40))

@@ -43,7 +43,7 @@ final class SolidEditingTests: XCTestCase {
         await document.previewCommand {
             $0.amount = "2"
             $0.setIndependentShellFloor(true, unit: .mm)
-            $0.shellFloorThickness = "3"
+            $0[.floorThickness] = "3"
         }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let result = try document.firstPreviewBody()
@@ -54,12 +54,12 @@ final class SolidEditingTests: XCTestCase {
         let floor = try await result.planarFace(normal: normal, offset: floorHeight, geometry: service)
         let (floorArea, _) = try await service.measure(result.scene.solid, key: floor, kind: .area)
         XCTAssertEqual(floorArea, 46 * 26, accuracy: 1e-7)
-        await document.changeAndWait { $0.shellFloorThickness = "11" }
+        await document.changeAndWait { $0[.floorThickness] = "11" }
         XCTAssertEqual(document.inputIssue?.fields, [.floorThickness]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === result.scene.solid)
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), 7, accuracy: 1e-7)
         XCTAssertTrue(document.canLookAtShellOpening); XCTAssertEqual(document.part.package.manifest, authored)
-        await document.changeAndApply { $0.shellFloorThickness = "3" }
+        await document.changeAndApply { $0[.floorThickness] = "3" }
         let shell = try XCTUnwrap(document.selectedRecord)
         XCTAssertEqual(shell.inputs, [.target(stock.version), .face(stock.version, cap)])
         let resultVersion = BodyVersion(stock.id, shell.id)
@@ -126,7 +126,7 @@ final class SolidEditingTests: XCTestCase {
         document.changeCommand {
             $0.amount = "2 mm"
             $0.setIndependentShellFloor(true, unit: .mm)
-            $0.shellFloorThickness = "3 mm"
+            $0[.floorThickness] = "3 mm"
         }
         document.previewCommand()
         await waitForWorker(document)
@@ -162,11 +162,11 @@ final class SolidEditingTests: XCTestCase {
         }
 
         let topPreview = try await checkPreview(openAtTop: true)
-        await document.changeAndWait { $0.shellFloorThickness = "18 mm" }
+        await document.changeAndWait { $0[.floorThickness] = "18 mm" }
         XCTAssertEqual(document.inputIssue?.fields, [.floorThickness]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === topPreview.scene.solid)
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floorThickness, accuracy: 1e-8)
-        await document.changeAndWait { $0.shellFloorThickness = "3 mm" }
+        await document.changeAndWait { $0[.floorThickness] = "3 mm" }
         document.setShellOpening(bottom)
         await waitForWorker(document)
         let bottomPreview = try await checkPreview(openAtTop: false)
@@ -225,7 +225,7 @@ final class SolidEditingTests: XCTestCase {
         document.changeCommand {
             $0.amount = "2.5 mm"
             $0.setIndependentShellFloor(true, unit: .mm)
-            $0.shellFloorThickness = "4 mm"
+            $0[.floorThickness] = "4 mm"
         }
         document.previewCommand()
         await waitForWorker(document)
@@ -276,11 +276,11 @@ final class SolidEditingTests: XCTestCase {
         }
 
         let upper = try await checkPreview(openAtTop: true)
-        await document.changeAndWait { $0.shellFloorThickness = "24 mm" }
+        await document.changeAndWait { $0[.floorThickness] = "24 mm" }
         XCTAssertEqual(document.inputIssue?.fields, [.floorThickness]); XCTAssertFalse(document.canApplyPreview)
         XCTAssertTrue(document.previewBodies.first?.scene.solid === upper.scene.solid)
         XCTAssertEqual(try XCTUnwrap(document.shellDepths?.cavity), height - floor, accuracy: 1e-8)
-        await document.changeAndWait { $0.shellFloorThickness = "4 mm" }
+        await document.changeAndWait { $0[.floorThickness] = "4 mm" }
         document.setShellOpening(bottom)
         await waitForWorker(document)
 
@@ -345,7 +345,7 @@ final class SolidEditingTests: XCTestCase {
         document.changeCommand {
             $0.amount = "2 mm"
             $0.setIndependentShellFloor(true, unit: .mm)
-            $0.shellFloorThickness = "3.5 mm"
+            $0[.floorThickness] = "3.5 mm"
         }
         document.previewCommand()
         await waitForWorker(document)
@@ -569,16 +569,16 @@ final class SolidEditingTests: XCTestCase {
             command.setIndependentShellFloor(true, unit: .mm)
         }
         XCTAssertEqual(try document.command?.dimensionValue(.floorThickness, unit: .mm), 2)
-        await document.previewCommand { $0.shellFloorThickness = "4 mm" }
+        await document.previewCommand { $0[.floorThickness] = "4 mm" }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let preview = try document.firstPreviewBody()
         XCTAssertEqual(preview.scene.properties.volume, 5_952, accuracy: 1e-6)
-        await document.changeAndWait { $0.shellFloorThickness = "12 mm" }
+        await document.changeAndWait { $0[.floorThickness] = "12 mm" }
         XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.floorThickness])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === preview.scene.solid)
         await document.changeAndAssertPreview { $0.setIndependentShellFloor(false, unit: .mm) }
         XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, 4_440, accuracy: 1e-6)
-        await document.changeAndApply { $0.setIndependentShellFloor(true, unit: .mm); $0.shellFloorThickness = "4 mm" }
+        await document.changeAndApply { $0.setIndependentShellFloor(true, unit: .mm); $0[.floorThickness] = "4 mm" }
         let record = try XCTUnwrap(document.selectedRecord), draft = try XCTUnwrap(document.modelDraft(for: record))
         XCTAssertEqual(draft.shellOpening, opening); XCTAssertTrue(draft.hasIndependentShellFloor)
         XCTAssertEqual(try draft.dimensionValue(.amount, unit: .mm), 2)
@@ -3899,9 +3899,9 @@ final class SolidEditingPartCTests: XCTestCase {
         doc.appendFilletStation()
         await doc.applyCommand { draft in
             draft.amount = "2"
-            draft.filletEndRadius = "2"
-            draft.filletMiddleRadius = "crown"
-            draft.filletMiddlePercent = "location"
+            draft[.filletEndRadius] = "2"
+            draft[.filletMiddleRadius] = "crown"
+            draft[.filletMiddlePercent] = "location"
         }
         let id = try XCTUnwrap(doc.selectedRecord?.id)
         doc.editFeature(id)
@@ -3919,8 +3919,8 @@ final class SolidEditingPartCTests: XCTestCase {
         try await waitUntil(iterations: 400) { !doc.isCheckingVariableFilletEndpoints }
         doc.removeFilletStation(at: 0)
         doc.removeFilletStation(at: 1)
-        XCTAssertEqual(doc.command?.filletMiddleRadius, "crown")
-        XCTAssertEqual(doc.command?.filletMiddlePercent, "location")
+        XCTAssertEqual(doc.command?[.filletMiddleRadius], "crown")
+        XCTAssertEqual(doc.command?[.filletMiddlePercent], "location")
         await doc.applyCommand { _ in }
         let compact = try XCTUnwrap(doc.selectedRecord)
         XCTAssertEqual(Set(compact.expressions.map(\.field)), [.filletMiddleRadius, .filletMiddlePercent])
@@ -3957,7 +3957,7 @@ final class SolidEditingPartCTests: XCTestCase {
         document.selectCommandEdge(try frontFilletEdge(on: stock), toggling: false)
         document.setVariableFillet(true)
         try await waitUntil(iterations: 400) { document.orientedVariableFilletEndpoints != nil }
-        await document.applyCommand { $0.amount = "2"; $0.filletEndRadius = "4" }
+        await document.applyCommand { $0.amount = "2"; $0[.filletEndRadius] = "4" }
         let saved = try XCTUnwrap(document.selectedRecord)
         document.editFeature(saved.id)
         try await waitUntil(iterations: 400) { !document.isCheckingVariableFilletEndpoints }
@@ -3986,7 +3986,7 @@ final class SolidEditingPartCTests: XCTestCase {
         if try XCTUnwrap(document.orientedVariableFilletEndpoints).start.point.x > 30 { document.swapVariableFilletEnds() }
         document.setFilletMiddleRadius(true)
         await document.previewCommand {
-            $0.amount = "2"; $0.filletEndRadius = "2"; $0.filletMiddleRadius = "6"; $0.filletMiddlePercent = "25"
+            $0.amount = "2"; $0[.filletEndRadius] = "2"; $0[.filletMiddleRadius] = "6"; $0[.filletMiddlePercent] = "25"
         }
         func checkStation(_ body: EvaluatedBody, x: Double) async throws {
             let profile = try await service.section(of: body.scene.solid, origin: SIMD3(x, 0, 0), normal: SIMD3(1, 0, 0))
@@ -3996,17 +3996,17 @@ final class SolidEditingPartCTests: XCTestCase {
         document.swapVariableFilletEnds()
         await document.waitUntilIdle()
         try await checkStation(document.firstPreviewBody(), x: 45)
-        await document.changeAndWait { $0.filletMiddlePercent = "100" }
+        await document.changeAndWait { $0[.filletMiddlePercent] = "100" }
         XCTAssertEqual(document.inputIssue?.fields, [.filletMiddlePercent]); XCTAssertFalse(document.canApplyPreview)
-        await document.changeAndApply { $0.filletMiddlePercent = "25" }
+        await document.changeAndApply { $0[.filletMiddlePercent] = "25" }
         let finish = try XCTUnwrap(document.selectedRecord)
         try await history.reopen(document.part.package)
         let reopened = try await roundTrip(history)
         try await checkStation(firstBody(in: reopened), x: 45)
         XCTAssertEqual(reopened.package.manifest.features.last?.parameters, finish.parameters)
         document.editFeature(finish.id)
-        XCTAssertEqual(document.command?.filletMiddlePercent, "25")
-        XCTAssertEqual(document.command?.filletMiddleRadius, "6")
+        XCTAssertEqual(document.command?[.filletMiddlePercent], "25")
+        XCTAssertEqual(document.command?[.filletMiddleRadius], "6")
         try await waitUntil(iterations: 400) { !document.isCheckingVariableFilletEndpoints }
         document.setFilletMiddleRadius(false)
         await document.previewAndWait()
@@ -4061,7 +4061,7 @@ final class SolidEditingPartCTests: XCTestCase {
         if document.command?.filletStartVertex != left.key { document.swapVariableFilletEnds() }
         XCTAssertEqual(document.command?.filletStartVertex, left.key)
         XCTAssertEqual(document.command?.filletEndVertex, right.key)
-        await document.previewCommand { $0.amount = "fillet_start"; $0.filletEndRadius = "fillet_end" }
+        await document.previewCommand { $0.amount = "fillet_start"; $0[.filletEndRadius] = "fillet_end" }
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let initial = try document.firstPreviewBody()
         try await check(initial, height: 16, leftRadius: 2, rightRadius: 6)
@@ -4070,11 +4070,11 @@ final class SolidEditingPartCTests: XCTestCase {
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         let reversed = try document.firstPreviewBody()
         try await check(reversed, height: 16, leftRadius: 6, rightRadius: 2)
-        await document.changeAndWait { $0.filletEndRadius = "-1 mm" }
+        await document.changeAndWait { $0[.filletEndRadius] = "-1 mm" }
         XCTAssertFalse(document.canApplyPreview); XCTAssertEqual(document.inputIssue?.fields, [.filletEndRadius])
         XCTAssertTrue(document.previewBodies.first?.scene.solid === reversed.scene.solid)
         XCTAssertEqual(document.part.active[stock.id], stock.version)
-        await document.changeAndApply { $0.filletEndRadius = "fillet_end" }
+        await document.changeAndApply { $0[.filletEndRadius] = "fillet_end" }
         let feature = try XCTUnwrap(document.selectedRecord), version = BodyVersion(stock.id, feature.id)
         let inputs: [FeatureInput] = [.target(stock.version), .edge(stock.version, edgeKey)]
         XCTAssertEqual(feature.inputs, inputs)
@@ -4238,7 +4238,7 @@ final class SolidEditingPartCTests: XCTestCase {
             XCTAssertEqual(document.orientedVariableFilletEndpoints?.start.key, start.key)
             XCTAssertEqual(document.orientedVariableFilletEndpoints?.end.key, end.key)
         }
-        await document.applyCommand { $0.amount = "lip_start"; $0.filletEndRadius = "lip_end" }
+        await document.applyCommand { $0.amount = "lip_start"; $0[.filletEndRadius] = "lip_end" }
         let fillet = try XCTUnwrap(document.selectedRecord)
         let expressions = [FeatureExpression(field: .amount, formula: try .init("lip_start", unit: .mm)),
             FeatureExpression(field: .filletEndRadius, formula: try .init("lip_end", unit: .mm))

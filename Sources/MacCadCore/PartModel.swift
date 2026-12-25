@@ -4096,10 +4096,6 @@ extension KeyedEncodingContainer {
 }
 
 extension StringProtocol {
-    var isLowercaseUUID: Bool {
-        let text = String(self)
-        return UUID(uuidString: text)?.uuidString.lowercased() == text
-    }
     var isLowercaseSHA256Hex: Bool {
         utf8.count == 64 && utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }

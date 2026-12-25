@@ -255,22 +255,6 @@ final class NamedPartWorkflowTests: XCTestCase {
 
     @MainActor private func captureIfRequested(_ document: SceneDocument) async throws {
         guard let path = ProcessInfo.processInfo.environment["MACCAD_NAMED_PART_SCREENSHOT"] else { return }
-        let window = MacCadWindow(contentRect: NSRect(x: 80, y: 100, width: 1_100, height: 690),
-                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.sceneDocument = document
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        let host = NSHostingView(rootView: WorkspaceView(document: document, openSTEP: {}, exportToFile: { _ in },
-            openShopDrawing: {}, openExplodedDrawing: {}, openPartsList: {}, openModelingWorkflows: {},
-            chooseImageExport: { _ in }, completeSaveOrExport: { _, _ in }, openReusablePart: {},
-            openPartLibrary: { _ in }, dropLibraryPart: { _, _ in false }, chooseConfigurationSTLArchive: { _ in },
-            chooseConfigurationFabricationPackage: { _ in }))
-        window.contentView = host
-        window.orderFrontRegardless()
-        defer { window.close() }
-        host.layoutSubtreeIfNeeded()
-        document.fit()
-        try await Task.sleep(for: .milliseconds(160))
-        try host.writePNG(toPath: path)
+        try await captureSketchWorkspace(document,toPath:path)
     }
 }

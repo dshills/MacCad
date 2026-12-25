@@ -177,13 +177,9 @@ extension MacCadMCP {
         }
         try args.requireKeys(keys,"Use only the fields supported by this mechanism and action.")
         guard abs(degrees) <= 36000 else { throw MCPFailure("Use ±36,000° of drive travel.") }
-        p.spacingMM = try args.optional("spacingMM") ?? p.spacingMM
-        p.driverMM = try args.optional("driverMM") ?? p.driverMM
-        p.drivenMM = try args.optional("drivenMM") ?? p.drivenMM
-        p.idlerMM = try args.optional("idlerMM") ?? p.idlerMM
-        p.liftMM = try args.optional("liftMM") ?? p.liftMM
-        p.travelMM = try args.optional("travelMM") ?? p.travelMM
-        p.springRate = try args.optional("springRate") ?? p.springRate
+        try args.update(&p, ("spacingMM", \.spacingMM), ("driverMM", \.driverMM), ("drivenMM", \.drivenMM),
+                        ("idlerMM", \.idlerMM), ("liftMM", \.liftMM), ("travelMM", \.travelMM),
+                        ("springRate", \.springRate))
         p.teeth = try args.optional("teeth") ?? p.teeth
         p.spanLinks = try args.optional("spanLinks") ?? p.spanLinks
         p.pitchMM = try args.optional("pitchMM") ?? p.pitchMM

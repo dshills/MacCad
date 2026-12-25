@@ -228,22 +228,22 @@ extension GearRackTests {
         XCTAssertTrue(doc.canBegin(.gearRack))
         doc.beginCommand(.gearRack)
         await doc.previewCommand {
-            $0.gearTeeth = "16"
-            $0.gearModule = "2"
+            $0[.gearTeeth] = "16"
+            $0[.gearModule] = "2"
             $0.amount = "9"
-            $0.rackBase = "6"
-            $0.gearThinning = "0.15"
-            $0.rackTravel = "stroke"
+            $0[.rackBase] = "6"
+            $0[.gearThinning] = "0.15"
+            $0[.rackTravel] = "stroke"
         }
         let preview = try doc.firstPreviewBody()
-        await doc.changeAndWait { $0.rackBase = "0" }
+        await doc.changeAndWait { $0[.rackBase] = "0" }
         XCTAssertFalse(doc.canApplyPreview); XCTAssertEqual(doc.inputIssue?.fields, [.rackBase])
         XCTAssertTrue(doc.previewBodies.first?.scene.solid === preview.scene.solid)
-        await doc.changeAndApply { $0.rackBase = "6" }
+        await doc.changeAndApply { $0[.rackBase] = "6" }
         let feature = try XCTUnwrap(doc.selectedRecord), body = try doc.firstBody()
         XCTAssertEqual(body.scene.properties.minimum.x, -5 - 16 * .pi, accuracy: 1e-6)
         doc.editFeature(feature.id)
-        XCTAssertEqual(doc.command?.rackTravel, "stroke")
+        XCTAssertEqual(doc.command?[.rackTravel], "stroke")
         doc.cancelCommand()
         try await history.reopen(doc.part.package)
         try await setParameters(stroke("15 mm"), in: history, checkDownstream: true)

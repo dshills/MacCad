@@ -325,17 +325,12 @@ extension MacCadMCP {
         }
         var r = item?.recipe ?? OrnamentRecipe()
         r.kind = try args.optional("kind") ?? r.kind
-        r.radiusMM = try args.optional("radiusMM") ?? r.radiusMM
-        r.innerMM = try args.optional("innerMM") ?? r.innerMM
-        r.amplitudeMM = try args.optional("amplitudeMM") ?? r.amplitudeMM
-        r.fillPercent = try args.optional("fillPercent") ?? r.fillPercent
+        try args.update(&r, ("radiusMM", \.radiusMM), ("innerMM", \.innerMM), ("amplitudeMM", \.amplitudeMM),
+                        ("fillPercent", \.fillPercent))
         r.lobes = try args.optional("lobes") ?? r.lobes
         r.rows = try args.optional("rows") ?? r.rows
-        r.phaseDegrees = try args.optional("phaseDegrees") ?? r.phaseDegrees
-        r.depthMM = try args.optional("depthMM") ?? r.depthMM
-        r.thicknessMM = try args.optional("thicknessMM") ?? r.thicknessMM
-        r.xMM = try args.optional("xMM") ?? r.xMM
-        r.yMM = try args.optional("yMM") ?? r.yMM
+        try args.update(&r, ("phaseDegrees", \.phaseDegrees), ("depthMM", \.depthMM),
+                        ("thicknessMM", \.thicknessMM), ("xMM", \.xMM), ("yMM", \.yMM))
         r.plane = try args.optional("plane") ?? r.plane
         r.offsetMM = try args.optional("offsetMM") ?? r.offsetMM
         var support: FeatureInput?

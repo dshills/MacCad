@@ -4,6 +4,7 @@ import MacCadSketch
 import UniformTypeIdentifiers
 
 struct ExperienceSession {
+    let evaluationID: UUID
     let program: Experience
     let run: Experience.Run
     let original: Camera
@@ -38,19 +39,29 @@ extension SceneDocument {
               (0.001...60).contains(p.seconds), (0...1).contains(fraction), !mounted || p.cameraJoint != nil else {
             throw MCPFailure("Finish the active operation, choose a fraction from 0 to 1 and check your camera joint.")
         }
-        let result = try p.simulate(in:rig,samples:max(121,Int(p.seconds * 60)+1))
-        let original = experienceSession?.original ?? camera
-        if experienceSession?.mounted == true { camera = original }
+        let prior = experienceSession
+        let result: Experience.Run
+        if let prior, prior.evaluationID == part.evaluationID, prior.program == p {
+            result = prior.run
+        } else {
+            result = try p.simulate(in:rig,samples:max(121,Int(p.seconds * 60)+1))
+        }
+        let original = prior?.original ?? camera
+        if prior?.mounted == true && !mounted { camera = original }
         compoundTask?.cancel(); compoundTask = nil
-        compoundState = CompoundControls()
-        experienceSession = .init(program:p,run:result,original:original,fraction:fraction,playing:false,mounted:mounted)
-        scrubExperience(fraction)
+        if prior == nil { compoundState = CompoundControls() }
+        displayExperience(.init(evaluationID:part.evaluationID,program:p,run:result,original:original,
+                                fraction:fraction,playing:false,mounted:mounted), in:rig)
         if play { playExperience() }
     }
 
     func scrubExperience(_ fraction: Double) {
         guard var s = experienceSession, let rig = part.package.manifest.compoundMotion else { return }
         s.fraction = min(1,max(0,fraction))
+        displayExperience(s, in:rig)
+    }
+
+    private func displayExperience(_ s: ExperienceSession, in rig: CompoundMotion) {
         compoundPose = s.program.pose(s.run.at(s.fraction).states,in:rig)
         if s.mounted {
             let lens = part.package.manifest.savedCameraViews.first { $0.name == "Lens" }.map { Camera(savedPose:$0.pose) }

@@ -8595,19 +8595,19 @@ final class SceneDocument: ObservableObject {
             }
         case .variableFillet(let p):
             return edgeFinish(.fillet, distance: p.startRadius) { draft in
-                draft.variableFillet = true; draft.filletEndRadius = Dimensions.format(p.endRadius, unit: unit)
+                draft.variableFillet = true; draft[.filletEndRadius] = Dimensions.format(p.endRadius, unit: unit)
                 draft.storedFilletEndRadius = p.endRadius; draft.filletStartVertex = p.startVertexKey; draft.filletEndVertex = p.endVertexKey
                 draft.loadFilletStations(p.stations, unit: unit)
             }
         case .twoDistanceChamfer(let c):
             return edgeFinish(.chamfer, distance: c.distance) { draft in
-                draft.chamferMethod = .twoDistances; draft.otherChamferDistance = Dimensions.format(c.otherDistance, unit: unit)
+                draft.chamferMethod = .twoDistances; draft[.otherChamferDistance] = Dimensions.format(c.otherDistance, unit: unit)
                 draft.storedOtherChamferDistance = c.otherDistance
                 if case .face(_, let k)? = feature.inputs.dropFirst().first { draft.chamferReferenceFace = k }
             }
         case .distanceAngleChamfer(let c):
             return edgeFinish(.chamfer, distance: c.distance) { draft in
-                draft.chamferMethod = .distanceAngle; draft.chamferAngle = ModelCommand.angleText(c.angle); draft.storedChamferAngle = c.angle
+                draft.chamferMethod = .distanceAngle; draft[.chamferAngle] = ModelCommand.angleText(c.angle); draft.storedChamferAngle = c.angle
                 if case .face(_, let k)? = feature.inputs.dropFirst().first { draft.chamferReferenceFace = k }
             }
         case .boolean(let op, let keepTool, let partition):
@@ -8622,7 +8622,7 @@ final class SceneDocument: ObservableObject {
                 if let a = t.faceAlignment {
                     draft.transformMode = a.referenceKind == .circularEdge ? .circularEdges : .faces
                     draft.alignmentMovingReference = feature.inputs.dropFirst().first; draft.alignmentFixedReference = feature.inputs.dropFirst(2).first
-                    draft.alignmentGap = Dimensions.format(a.gap, unit: unit); draft.alignmentTwist = ModelCommand.angleText(a.twist)
+                    draft[.alignmentGap] = Dimensions.format(a.gap, unit: unit); draft[.alignmentTwist] = ModelCommand.angleText(a.twist)
                     draft.alignmentNormalRelation = a.normalRelation
                 }
             }
@@ -8656,9 +8656,9 @@ final class SceneDocument: ObservableObject {
                 if let rim = p.rim { draft.loadRim(rim, unit: unit) }
                 draft.shellDirection = .init(p.method); draft.sealedShell = p.method?.isSealed == true
                 draft.thickenFace = p.method?.isThickening == true; draft.roundedShell = p.method == .roundedOutward
-                if let outward = p.outwardThickness { draft.shellOutwardThickness = draft.exactDimensionText(outward, for: .outwardThickness, unit: unit) }
+                if let outward = p.outwardThickness { draft[.outwardThickness] = draft.exactDimensionText(outward, for: .outwardThickness, unit: unit) }
                 if let floor = p.floorThickness {
-                    draft.hasIndependentShellFloor = true; draft.shellFloorThickness = draft.exactDimensionText(floor, for: .floorThickness, unit: unit)
+                    draft.hasIndependentShellFloor = true; draft[.floorThickness] = draft.exactDimensionText(floor, for: .floorThickness, unit: unit)
                 }
                 if draft.offsetShell {
                     let mesh = draft.target.flatMap { authoringPart.versions[$0]?.scene.mesh }
@@ -8945,7 +8945,7 @@ final class SceneDocument: ObservableObject {
     func setFixedPathPitch(_ enabled: Bool) {
         guard let command, command.kind == .pathPattern, command.fixedPathPitch != enabled else { return }
         changeCommand(livePreview: command.target != nil && command.pathPatternEntity != nil) { draft in
-            if enabled, draft.pathPitch.isEmpty {
+            if enabled, draft[.pathDistance].isEmpty {
                 let pitch = fittedPathMetrics(for: draft).map { min($0.spacing, $0.maximumPitch) } ?? 1
                 draft.loadPathPitch(max(SketchParameters.pathDistanceRange.lowerBound, pitch), unit: unit)
             } else { draft.fixedPathPitch = enabled }
@@ -8955,7 +8955,7 @@ final class SceneDocument: ObservableObject {
         guard let command, command.kind == .pathPattern, command.fixedPathPitch, command.variablePathPitch != enabled else { return }
         changeCommand(livePreview: command.target != nil && command.pathPatternEntity != nil) { draft in
             draft.variablePathPitch = enabled
-            guard enabled, draft.pathEndPitch.isEmpty, let input = numericInput(.pathEndPitch, for: draft) else { return }
+            guard enabled, draft[.pathEndPitch].isEmpty, let input = numericInput(.pathEndPitch, for: draft) else { return }
             let minimum = SketchParameters.pathDistanceRange.lowerBound
             let start = max(minimum, (try? draft.dimensionValue(.pathDistance, unit: unit)) ?? 1), limit = input.bounds(at: start).upperBound
             input.setExact(max(minimum, limit >= start * 1.5 ? start * 1.5 : min(limit, start * 0.75)), unit: unit, in: &draft)
@@ -9461,9 +9461,9 @@ final class SceneDocument: ObservableObject {
         changeCommand {
             if enabled { $0.cornerFillet = false }
             $0.variableFillet = enabled
-            if enabled && $0.filletEndRadius.isEmpty {
+            if enabled && $0[.filletEndRadius].isEmpty {
                 let radius = (try? $0.dimensionValue(.amount, unit: unit)) ?? 1
-                $0.storedFilletEndRadius = radius; $0.filletEndRadius = $0.exactDimensionText(radius, for: .filletEndRadius, unit: unit)
+                $0.storedFilletEndRadius = radius; $0[.filletEndRadius] = $0.exactDimensionText(radius, for: .filletEndRadius, unit: unit)
             }
         }
     }

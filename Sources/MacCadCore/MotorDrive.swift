@@ -255,7 +255,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         public func pose(at fraction: Double) -> [CADID: Motion] {
             let progress = drive.clock.position(fraction)
             let input = (drive.rpm < 0 ? -1.0 : 1.0) * drive.turns * progress
-            var result: [CADID: Motion] = [:]
+            var result = Dictionary<CADID, Motion>(minimumCapacity:stepIndices.count)
             for step in steps {
                 let axis = step.stage.axis.vector
                 let amount: Double

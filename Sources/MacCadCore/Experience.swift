@@ -247,8 +247,10 @@ extension Experience {
         var moving = axes.map { Moving($0, joint: rig.joints[$0.joint], g: gravity ?? 0) }
         let indices = Dictionary(uniqueKeysWithValues: axes.enumerated().map { ($0.element.joint, $0.offset) })
         let pairs = (contacts ?? []).map { (indices[$0.left]!,indices[$0.right]!,$0) }
+        let measuring = try lead.map { try rig.measuring($0.joint) }
         let commands = cues ?? []
         var cue = 0, time = 0.0, result = Run(), touching = Set<Int>()
+        result.frames.reserveCapacity(samples)
         // The instrument sampling rate must not change motor integration,
         // contact impulses or cutoff timing. Interpolate within the last step.
         var previous = [State](), previousTime = 0.0
@@ -301,13 +303,8 @@ extension Experience {
                 }
             }
             var slack: Double?
-            if let lead {
-                let joint = rig.joints[lead.joint]
-                guard let id = joint.bodies.first, let p = pose(states,in:rig)[id] else {
-                    throw ModelInputError("Attach the cable tip to a joint with a body.")
-                }
-                let rotation = simd_quatd(angle:p.angle,axis:p.axis)
-                let end = rotation.act(lead.tip - p.pivot) + p.pivot + p.translation
+            if let lead, let measuring {
+                let end = try measuring.location(lead.tip,on:lead.joint,in:pose(states,in:measuring))
                 let remaining = lead.lengthMM - simd_length(end - lead.anchor)
                 if remaining < 0 && (result.minimumSlackMM ?? 0) >= 0 { result.record(target,lead.joint,"cable") }
                 result.minimumSlackMM = min(remaining,result.minimumSlackMM ?? .infinity)

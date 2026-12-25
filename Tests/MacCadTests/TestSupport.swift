@@ -199,6 +199,32 @@ extension XCTestCase {
     }
     func writePNG(_ image: CGImage, to url: URL, file: StaticString = #filePath, line: UInt = #line) throws { try pngData(for: image, file: file, line: line).write(to: url, options: .atomic) }
     func writePNG(_ image: CGImage, toPath path: String, file: StaticString = #filePath, line: UInt = #line) throws { try writePNG(image, to: URL(fileURLWithPath: path), file: file, line: line) }
+    @MainActor func captureSketchWorkspace(_ document: SceneDocument, toPath path: String) async throws {
+        let window = MacCadWindow(contentRect: NSRect(x: 80, y: 100, width: 1_100, height: 690),
+                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.sceneDocument = document
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        let host = NSHostingView(rootView: WorkspaceView.testing(document))
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        document.fit()
+        try await Task.sleep(for: .milliseconds(160))
+        try host.writePNG(toPath: path)
+    }
+    func unzip(_ arguments: [String], file: StaticString = #filePath, line: UInt = #line) throws -> Data {
+        let pipe = Pipe(), process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = arguments
+        process.standardOutput = pipe
+        try process.run()
+        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0, String(decoding: output, as: UTF8.self), file: file, line: line)
+        return output
+    }
     @MainActor func makeDocumentWindow(_ document: SceneDocument, attachWorkspace: Bool = false) -> DocumentWindow {
         DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil }, attachWorkspace: attachWorkspace)
     }
@@ -612,14 +638,19 @@ struct ObservationTimeout: Error { let checkpoint: String }
 final class QualificationGate: @unchecked Sendable {
     private let release: DispatchSemaphore, remaining: OSAllocatedUnfairLock<Int?>, entered: OSAllocatedUnfairLock<Bool>
     let geometry: GeometryService
-    init(resources: URL, holdTimeout: DispatchTimeInterval) {
+    init(resources: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT"),
+         holdTimeout: DispatchTimeInterval = .seconds(10), onEntry: XCTestExpectation? = nil) {
         let release = DispatchSemaphore(value: 0), remaining = OSAllocatedUnfairLock(initialState: Optional<Int>.none), entered = OSAllocatedUnfairLock(initialState: false)
         self.release = release; self.remaining = remaining; self.entered = entered
         geometry = GeometryService(resources: resources, didRelease: nil, willRun: {
             let shouldHold = remaining.withLock { count -> Bool in
                 guard let n = count else { return false }; count = n == 1 ? nil : n - 1; return n == 1
             }
-            if shouldHold { entered.withLock { $0 = true }; _ = release.wait(timeout: .now() + holdTimeout) }
+            if shouldHold {
+                entered.withLock { $0 = true }
+                onEntry?.fulfill()
+                _ = release.wait(timeout: .now() + holdTimeout)
+            }
         })
     }
     var isEntered: Bool { entered.withLock { $0 } }
@@ -716,4 +747,14 @@ struct TestRaster {
         let i = (y * width + x) * 4; return SIMD4(bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3])
     }
     func alpha(x: Int, y: Int) -> UInt8 { bytes[(y * width + x) * 4 + 3] }
+}
+
+extension WorkspaceView {
+    @MainActor static func testing(_ document: SceneDocument) -> WorkspaceView {
+        WorkspaceView(document: document, openSTEP: {}, exportToFile: { _ in },
+            openShopDrawing: {}, openExplodedDrawing: {}, openPartsList: {}, openModelingWorkflows: {},
+            chooseImageExport: { _ in }, completeSaveOrExport: { _, _ in }, openReusablePart: {},
+            openPartLibrary: { _ in }, dropLibraryPart: { _, _ in false }, chooseConfigurationSTLArchive: { _ in },
+            chooseConfigurationFabricationPackage: { _ in })
+    }
 }

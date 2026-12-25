@@ -9,6 +9,15 @@ import MacCadPersistence
 import MacCadSketch
 
 final class PhaseOneTests: XCTestCase {
+    func testCADIDRequiresCanonicalLowercaseUUID() throws {
+        let valid = "a1234567-89ab-cdef-0123-456789abcdef"
+        XCTAssertEqual(try CADID(validating:valid).description, valid)
+        for value in [valid.uppercased(), valid + "\0", String(valid.dropLast()), "g" + valid.dropFirst(),
+                      valid.replacingOccurrences(of:"7-8",with:"-78"), "é" + valid.dropFirst(2)] {
+            XCTAssertThrowsError(try JSONDecoder().decode(CADID.self, from:JSONEncoder().encode(value)))
+        }
+    }
+
     func testDimensionTextRoundTripsLocalizedDigitsAndSigns() throws {
         for identifier in ["en_US", "fr_FR", "ar_EG", "fa_IR", "sv_SE"] {
             let locale = Locale(identifier: identifier), length = Dimensions.format(-12.5, unit: .cm, locale: locale)

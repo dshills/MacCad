@@ -3814,47 +3814,32 @@ final class PhaseThreePartBTests: XCTestCase {
     }
 
     @MainActor func testCanceledMeasurementCannotReplaceTheCurrentReading() async throws {
-        let entered = expectation(description: "Edge measurement entered OCCT"), release = DispatchSemaphore(value: 0)
-        defer { release.signal() }
-        let hold = OSAllocatedUnfairLock(initialState: false)
-        let service = GeometryService(resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT"),
-                                      didRelease: nil, willRun: {
-            let shouldHold = hold.withLock { armed in
-                defer { armed = false }
-                return armed
-            }
-            if shouldHold { entered.fulfill(); _ = release.wait(timeout: .now() + 10) }
-        })
+        let entered = expectation(description: "Edge measurement entered OCCT")
+        let gate = QualificationGate(onEntry: entered)
+        defer { gate.signal() }
+        let service = gate.geometry
         let document = try makeDocument(geometry: service)
         await document.openPart(fixtures.appendingPathComponent("Performance/plate-25-v1.maccad")).value
         let body = try firstBody(in: document.part), edge = try XCTUnwrap(body.scene.mesh.edgeReferences.values.first)
         document.measure()
         document.setMeasurementMode(.length)
-        hold.withLock { $0 = true }
+        gate.arm()
         document.selectEdge(body, key: edge)
         await fulfillment(of: [entered], timeout: 4)
         document.setMeasurementMode(.volume)
         let expected = MeasurementState.reading(.init(mode: .volume, magnitude: body.scene.properties.volume))
         try await waitUntil { document.measurement == expected }
         XCTAssertEqual(document.measurement, expected)
-        release.signal()
+        gate.signal()
         try await waitUntil { !service.isWorkerBusy }
         XCTAssertFalse(service.isWorkerBusy); XCTAssertEqual(document.measurement, expected)
     }
 
     @MainActor func testMassPropertiesFollowsBodySelectionAndNeverPublishesGeometry() async throws {
         let entered = expectation(description: "Mass properties entered the geometry worker")
-        let release = DispatchSemaphore(value: 0)
-        defer { release.signal() }
-        let hold = OSAllocatedUnfairLock(initialState: false)
-        let service = GeometryService(resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT"),
-                                      didRelease: nil, willRun: {
-            let shouldHold = hold.withLock { armed in
-                defer { armed = false }
-                return armed
-            }
-            if shouldHold { entered.fulfill(); _ = release.wait(timeout: .now() + 10) }
-        })
+        let gate = QualificationGate(onEntry: entered)
+        defer { gate.signal() }
+        let service = gate.geometry
         let history = makeHistory(geometry: service)
         for (start, end, depth) in [(Point2.zero, Point2(8, 4), 6.0), (Point2(20, 0), Point2(25, 10), 2.0)] {
             let outline = try Feature.rectSketch(start, end), extrusion = Feature.extrude(outline.id, distance: depth)
@@ -3867,7 +3852,7 @@ final class PhaseThreePartBTests: XCTestCase {
         let document = try await openDocument(copyOf: package, geometry: service, assertNoError: false)
         let original = document.part.package.manifest
         document.selectBody(front.id)
-        hold.withLock { $0 = true }
+        gate.arm()
         document.measureMassProperties()
         XCTAssertEqual(document.measurementPickKind, .body)
         await fulfillment(of: [entered], timeout: 4)
@@ -3877,7 +3862,7 @@ final class PhaseThreePartBTests: XCTestCase {
         let expected = MeasurementState.reading(.init(mode: .volume, magnitude: rear.scene.properties.volume))
         try await waitUntil { document.measurement == expected }
         XCTAssertEqual(document.measurement, expected)
-        release.signal()
+        gate.signal()
         try await waitUntil { !service.isWorkerBusy }
         XCTAssertEqual(document.measurement, expected)
         func reading() async throws -> BodyMassProperties { try await document.waitForMassProperties() }
@@ -6134,17 +6119,9 @@ final class PhaseThreePartDTests: XCTestCase {
     @MainActor func testDuplicateWaitsForNativeContentsAndCopiesIndependentHistory() async throws {
         let directory = try temporaryFolder(), original = fixtures.appendingPathComponent("Performance/plate-25-v1.maccad")
         let entered = expectation(description: "Native Open is replaying the fixture")
-        let release = DispatchSemaphore(value: 0)
-        defer { release.signal() }
-        let hold = OSAllocatedUnfairLock(initialState: false)
-        let service = GeometryService(resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT"),
-                                      didRelease: nil, willRun: {
-            let shouldHold = hold.withLock { armed in
-                defer { armed = false }
-                return armed
-            }
-            if shouldHold { entered.fulfill(); _ = release.wait(timeout: .now() + 10) }
-        })
+        let gate = QualificationGate(onEntry: entered)
+        defer { gate.signal() }
+        let service = gate.geometry
         let source = try makeDocument(geometry: service, recoveryRoot: directory)
         XCTAssertTrue(source.canDuplicate, "A deliberate new untitled part is a valid document.")
         let missing = directory.appendingPathComponent("Missing.maccad")
@@ -6155,12 +6132,12 @@ final class PhaseThreePartDTests: XCTestCase {
         source.cancelLoad()
         await canceled.value
         XCTAssertFalse(source.canDuplicate, "Canceling the initial open must not publish a blank duplicate source.")
-        hold.withLock { $0 = true }
+        gate.arm()
         let open = source.openPart(original)
         await fulfillment(of: [entered], timeout: 4)
         XCTAssertTrue(source.isWorking); XCTAssertTrue(source.part.bodies.isEmpty)
         XCTAssertFalse(source.canDuplicate)
-        release.signal()
+        gate.signal()
         await open.value
         XCTAssertNil(source.error); XCTAssertTrue(source.canDuplicate)
         XCTAssertEqual(source.part.bodies.count, 1)
@@ -7414,17 +7391,17 @@ final class PhaseThreePartDTests: XCTestCase {
             XCTAssertFalse(guideDocument.isPickingAlignmentReference(.fixed))
             try checkGuides(at: committedCenter, pointing: fixedNormal)
 
-            await guideDocument.previewCommand { $0.alignmentNormalRelation = .opposed; $0.alignmentGap = "-4 mm" }
+            await guideDocument.previewCommand { $0.alignmentNormalRelation = .opposed; $0[.alignmentGap] = "-4 mm" }
             XCTAssertTrue(guideDocument.canApplyPreview, guideDocument.error ?? "")
             let proposedCenter = fixedCenter - 4 * fixedNormal
             try checkGuides(at: proposedCenter, pointing: -fixedNormal)
 
-            await guideDocument.previewCommand { $0.alignmentNormalRelation = .same; $0.alignmentGap = "100001 mm" }
+            await guideDocument.previewCommand { $0.alignmentNormalRelation = .same; $0[.alignmentGap] = "100001 mm" }
             XCTAssertEqual(guideDocument.inputIssue?.fields, [.alignmentGap])
             XCTAssertFalse(guideDocument.canApplyPreview)
             try checkGuides(at: proposedCenter, pointing: -fixedNormal)
 
-            await guideDocument.previewCommand { $0.alignmentNormalRelation = .opposed; $0.alignmentGap = "-4 mm" }
+            await guideDocument.previewCommand { $0.alignmentNormalRelation = .opposed; $0[.alignmentGap] = "-4 mm" }
             guideDocument.applyPreview()
             XCTAssertTrue(try XCTUnwrap(guideDocument.confirmation).downstreamProblems.contains { $0.id == capLimited.id })
             try checkGuides(at: proposedCenter, pointing: -fixedNormal)
@@ -8413,22 +8390,9 @@ final class PhaseThreeTests: XCTestCase {
         let stlWrite = try XCTUnwrap(document.exportGeometry(frozen, format: .stl, to: stl))
         await stlWrite.value
         XCTAssertNil(document.error)
-        let bytes = try Data(contentsOf: stl)
-        guard bytes.count == 84 + 12 * 50 else { return XCTFail("Expected one closed box in the STL.") }
-        let corners = bytes.withUnsafeBytes { bytes in
-            (0..<12).flatMap { facet in
-                (0..<3).map { vertex -> SIMD3<Double> in
-                    let base = 84 + facet * 50 + 12 + vertex * 12
-                    func axis(_ offset: Int) -> Double {
-                        let bits = UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: base + offset, as: UInt32.self))
-                        return Double(Float(bitPattern: bits))
-                    }
-                    return SIMD3(axis(0), axis(4), axis(8))
-                }
-            }
-        }
-        let minimum = corners.reduce(originalBody.scene.properties.maximum, simd_min)
-        let maximum = corners.reduce(originalBody.scene.properties.minimum, simd_max)
+        let mesh = try BinarySTL(contentsOf: stl)
+        XCTAssertEqual(mesh.facets.count, 12)
+        let (minimum, maximum) = mesh.bounds
         for axis in 0..<3 {
             XCTAssertEqual(minimum[axis], originalBody.scene.properties.minimum[axis], accuracy: 1e-6)
             XCTAssertEqual(maximum[axis], originalBody.scene.properties.maximum[axis], accuracy: 1e-6)
@@ -8505,18 +8469,9 @@ final class PhaseThreeTests: XCTestCase {
         let stlExport = try XCTUnwrap(document.exportGeometry(frozen, format: .stl, to: stl))
         await stlExport.value
         XCTAssertNil(document.error)
-        let mesh = try Data(contentsOf: stl)
-        guard mesh.count == 84 + 24 * 50 else { return XCTFail("Expected two closed boxes in the STL.") }
-        let coordinates = mesh.withUnsafeBytes { bytes -> [Float] in
-            let count = Int(UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: 80, as: UInt32.self)))
-            guard count == 24 else { return [] }
-            return (0..<count).flatMap { triangle in
-                (0..<3).map { corner in
-                    let offset = 84 + triangle * 50 + 12 + corner * 12
-                    return Float(bitPattern: UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self)))
-                }
-            }
-        }
+        let mesh = try BinarySTL(contentsOf: stl)
+        XCTAssertEqual(mesh.facets.count, 24)
+        let coordinates = mesh.facets.flatMap { [$0.a.x, $0.b.x, $0.c.x] }
         XCTAssertEqual(coordinates.count, 72); XCTAssertEqual(coordinates.min(), 0)
         XCTAssertEqual(coordinates.max(), 15)
     }
@@ -8526,23 +8481,15 @@ final class PhaseThreeTests: XCTestCase {
         let copy = directory.appendingPathComponent("Dirty Copy.maccad")
         try FileManager.default.copyItem(at: fixtures.appendingPathComponent("Performance/plate-25-v1.maccad"), to: original)
         let entered = expectation(description: "Reload starts replaying the saved geometry")
-        let release = DispatchSemaphore(value: 0)
-        defer { release.signal() }
-        let hold = OSAllocatedUnfairLock(initialState: false)
-        let service = GeometryService(resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT"),
-                                      didRelease: nil, willRun: {
-            let shouldHold = hold.withLock { armed in
-                defer { armed = false }
-                return armed
-            }
-            if shouldHold { entered.fulfill(); _ = release.wait(timeout: .now() + 10) }
-        })
+        let gate = QualificationGate(onEntry: entered)
+        defer { gate.signal() }
+        let service = gate.geometry
         let document = try await openDocument(at: original, geometry: service, recoveryRoot: directory, assertNoError: false)
         let saved = try await NativePackage.load(original)
         document.setUnits(.inch)
         await document.waitUntilIdle()
         XCTAssertTrue(document.dirty); XCTAssertTrue(document.canSave)
-        hold.withLock { $0 = true }
+        gate.arm()
         let reload = document.openPart(original, replacing: true)
         XCTAssertFalse(document.canSave)
         await fulfillment(of: [entered], timeout: 4)
@@ -8550,7 +8497,7 @@ final class PhaseThreeTests: XCTestCase {
         let copied = await document.savePart(to: copy, asCopy: true).value
         XCTAssertFalse(overwrote); XCTAssertFalse(copied)
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
-        release.signal()
+        gate.signal()
         await reload.value
         XCTAssertNil(document.error); XCTAssertTrue(document.canSave)
         XCTAssertFalse(document.dirty); XCTAssertEqual(document.unit, saved.package.manifest.displayLengthUnit)

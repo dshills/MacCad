@@ -1381,8 +1381,6 @@ struct ModelCommand: Equatable {
     var fixedPathPitch = false
     var variablePathPitch = false
     var usesVariablePathPitch: Bool { kind == .pathPattern && fixedPathPitch && variablePathPitch }
-    var pathPitch: String { get { fields[.pathDistance] } set { fields[.pathDistance] = newValue } }
-    var pathEndPitch: String { get { fields[.pathEndPitch] } set { fields[.pathEndPitch] = newValue } }
     var omittedPathInstances: Set<Int> = []
     var samePurchase = false
     var omittedBodyPositions: Set<HolePatternPosition> = []
@@ -1393,6 +1391,10 @@ struct ModelCommand: Equatable {
     private var inactivePatternAngle: NumericFieldStore.SavedValue?
     var patternFaceFrame: SketchFrame?, authoredPatternFaceFrame: SketchFrame?, patternResult = BodyCopyResult.newBody
     fileprivate var fields: NumericFieldStore
+    subscript(_ field: ModelInputError.Field) -> String {
+        get { fields[field] }
+        set { fields[field] = newValue }
+    }
     var axis: CADID?, revolveAxisSource = RevolveAxisSource.constructionLine, revolveAxisEdge: EdgeSlot?
     private(set) var revolveDirection = RevolveDirection.oneSide
     var revolveSymmetric: Bool {
@@ -1614,20 +1616,6 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.seatAlignment?.twist ?? 0, for: .alignmentTwist, ofAngle: true, unit: unit)
     }
 
-    var gearTeeth: String { get { fields[.gearTeeth] } set { fields[.gearTeeth] = newValue } }
-    var gearModule: String { get { fields[.gearModule] } set { fields[.gearModule] = newValue } }
-    var gearBore: String { get { fields[.gearBore] } set { fields[.gearBore] = newValue } }
-    var gearRim: String { get { fields[.gearRim] } set { fields[.gearRim] = newValue } }
-    var gearThinning: String { get { fields[.gearThinning] } set { fields[.gearThinning] = newValue } }
-    var gearPhase: String { get { fields[.gearPhase] } set { fields[.gearPhase] = newValue } }
-    var gearPressure: String { get { fields[.gearPressure] } set { fields[.gearPressure] = newValue } }
-    var gearProfileShift: String { get { fields[.gearProfileShift] } set { fields[.gearProfileShift] = newValue } }
-    var gearHelix: String { get { fields[.gearHelix] } set { fields[.gearHelix] = newValue } }
-    var rackBase: String { get { fields[.rackBase] } set { fields[.rackBase] = newValue } }
-    var rackTravel: String { get { fields[.rackTravel] } set { fields[.rackTravel] = newValue } }
-    var rackLeftExtension: String { get { fields[.rackLeftExtension] } set { fields[.rackLeftExtension] = newValue } }
-    var rackRightExtension: String { get { fields[.rackRightExtension] } set { fields[.rackRightExtension] = newValue } }
-
     var gearTeethRange: ClosedRange<Int> {
         if kind == .gearRack { return GearRackParameters.teethRange }
         return internalGear ? SpurGearParameters.internalTeethRange : SpurGearParameters.teethRange
@@ -1639,7 +1627,7 @@ struct ModelCommand: Equatable {
 
     func gearHelixLimit(unit: LengthUnit) -> Double {
         if kind == .gearRack { return GearRackParameters.helixAngleRange.upperBound }
-        guard let teeth = try? fields.count(gearTeeth, field: .gearTeeth, unit: unit), gearTeethRange.contains(teeth),
+        guard let teeth = try? fields.count(fields[.gearTeeth], field: .gearTeeth, unit: unit), gearTeethRange.contains(teeth),
               let module = try? dimensionValue(.gearModule, unit: unit), SpurGearParameters.moduleRange.contains(module),
               let width = try? dimensionValue(.amount, unit: unit), SpurGearParameters.faceWidthRange.contains(width)
         else { return SpurGearParameters.helixAngleRange.upperBound }
@@ -1654,7 +1642,7 @@ struct ModelCommand: Equatable {
         gearHub = parameters?.hub != nil; gearSpokes = parameters?.spokes != nil
         if let spokes = parameters?.spokes { loadSpokes(spokes, unit: unit) }
         herringbone = parameters?.herringbone ?? false; suggestedHelix = nil; ringSeed = nil
-        gearTeeth = String(parameters?.teeth ?? 24); gearProfileShift = Self.numberText(parameters?.profileShift ?? 0)
+        fields[.gearTeeth] = String(parameters?.teeth ?? 24); fields[.gearProfileShift] = Self.numberText(parameters?.profileShift ?? 0)
         fields.load([(.gearHubDiameter, parameters?.hub?.diameter ?? 20), (.gearHubStart, parameters?.hub?.start ?? 0),
                      (.gearHubEnd, parameters?.hub?.end ?? 5), (.gearKeyWidth, parameters?.keyway?.width ?? 3),
                      (.gearKeyDepth, parameters?.keyway?.depth ?? 1.5), (.gearModule, parameters?.module ?? 2),
@@ -1690,14 +1678,14 @@ struct ModelCommand: Equatable {
         herringbone = enabled
         if enabled {
             // Only seed a literal zero. A driving expression can pass through straight teeth.
-            guard fields.formula(for: gearHelix, field: .gearHelix) == nil,
-                  Dimensions.isDimensionLiteral(gearHelix, kind: .angle, unit: unit),
+            guard fields.formula(for: fields[.gearHelix], field: .gearHelix) == nil,
+                  Dimensions.isDimensionLiteral(fields[.gearHelix], kind: .angle, unit: unit),
                   (try? dimensionValue(.gearHelix, unit: unit)) == 0 else { return }
             let degrees = min(20, (gearHelixLimit(unit: unit) * 1800 / .pi).rounded(.down) / 10)
-            gearHelix = Self.angleText(degrees * .pi / 180)
-            suggestedHelix = gearHelix
+            fields[.gearHelix] = Self.angleText(degrees * .pi / 180)
+            suggestedHelix = fields[.gearHelix]
         } else {
-            if gearHelix == suggestedHelix { gearHelix = Self.angleText(0) }
+            if fields[.gearHelix] == suggestedHelix { fields[.gearHelix] = Self.angleText(0) }
             suggestedHelix = nil
         }
     }
@@ -1708,21 +1696,21 @@ struct ModelCommand: Equatable {
         if enabled {
             bevelMateTeeth = nil
             wormStarts = nil
-            guard fields.formula(for: gearTeeth, field: .gearTeeth) == nil,
-                  Dimensions.isDimensionLiteral(gearTeeth, kind: .number, unit: unit),
-                  let count = Dimensions.integer(gearTeeth), SpurGearParameters.teethRange.contains(count) else { return }
+            guard fields.formula(for: fields[.gearTeeth], field: .gearTeeth) == nil,
+                  Dimensions.isDimensionLiteral(fields[.gearTeeth], kind: .number, unit: unit),
+                  let count = Dimensions.integer(fields[.gearTeeth]), SpurGearParameters.teethRange.contains(count) else { return }
             // A shallow pressure angle needs more teeth. Ask the same validator as the preview.
             let lower = max(count, gearTeethRange.lowerBound)
             var candidate = self
             let seed = (lower...gearTeethRange.upperBound).first { teeth in
-                candidate.gearTeeth = String(teeth)
+                candidate[.gearTeeth] = String(teeth)
                 return (try? candidate.resolvedSpurGear(unit: unit)) != nil
             } ?? lower
             guard seed != count else { return }
-            ringSeed = RingSeed(externalTeeth: gearTeeth, ringTeeth: String(seed))
-            gearTeeth = String(seed)
+            ringSeed = RingSeed(externalTeeth: fields[.gearTeeth], ringTeeth: String(seed))
+            fields[.gearTeeth] = String(seed)
         } else {
-            if let ringSeed, gearTeeth == ringSeed.ringTeeth { gearTeeth = ringSeed.externalTeeth }
+            if let ringSeed, fields[.gearTeeth] == ringSeed.ringTeeth { fields[.gearTeeth] = ringSeed.externalTeeth }
             ringSeed = nil
         }
     }
@@ -1749,7 +1737,7 @@ struct ModelCommand: Equatable {
                                depth: dimensionValue(.gearKeyDepth, unit: unit),
                                angle: dimensionValue(.gearKeyAngle, unit: unit))
         }
-        return try SpurGearParameters(teeth: fields.count(gearTeeth, field: .gearTeeth, unit: unit),
+        return try SpurGearParameters(teeth: fields.count(fields[.gearTeeth], field: .gearTeeth, unit: unit),
                                module: dimensionValue(.gearModule, unit: unit),
                                faceWidth: dimensionValue(.amount, unit: unit),
                                boreDiameter: includeBore && !internalGear ? dimensionValue(.gearBore, unit: unit) : 0,
@@ -1757,7 +1745,7 @@ struct ModelCommand: Equatable {
                                phase: dimensionValue(.gearPhase, unit: unit),
                                rimThickness: internalGear ? dimensionValue(.gearRim, unit: unit) : nil,
                                pressureAngleRadians: dimensionValue(.gearPressure, unit: unit),
-                               profileShift: internalGear ? 0 : fields.evaluate(gearProfileShift, field: .gearProfileShift,
+                               profileShift: internalGear ? 0 : fields.evaluate(fields[.gearProfileShift], field: .gearProfileShift,
                                                                               kind: .number, unit: unit).value,
                                helixAngle: dimensionValue(.gearHelix, unit: unit), herringbone: herringbone,
                                keyway: keyway, hub: hub, spokes: spokes,
@@ -1765,7 +1753,7 @@ struct ModelCommand: Equatable {
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
-        herringbone = parameters?.herringbone ?? false; suggestedHelix = nil; gearTeeth = String(parameters?.teeth ?? 20)
+        herringbone = parameters?.herringbone ?? false; suggestedHelix = nil; fields[.gearTeeth] = String(parameters?.teeth ?? 20)
         fields.load([(.gearModule, parameters?.module ?? 2), (.amount, parameters?.faceWidth ?? 8),
                      (.rackBase, parameters?.baseThickness ?? 6), (.gearThinning, parameters?.toothThinning ?? 0),
                      (.rackTravel, parameters?.travel ?? 0), (.rackLeftExtension, parameters?.leftExtension ?? 0),
@@ -1775,7 +1763,7 @@ struct ModelCommand: Equatable {
     }
 
     func resolvedGearRack(unit: LengthUnit) throws -> GearRackParameters {
-        try GearRackParameters(teeth: fields.count(gearTeeth, field: .gearTeeth, unit: unit),
+        try GearRackParameters(teeth: fields.count(fields[.gearTeeth], field: .gearTeeth, unit: unit),
                                module: dimensionValue(.gearModule, unit: unit),
                                faceWidth: dimensionValue(.amount, unit: unit),
                                baseThickness: dimensionValue(.rackBase, unit: unit),
@@ -1787,16 +1775,6 @@ struct ModelCommand: Equatable {
                                helixAngle: dimensionValue(.gearHelix, unit: unit), herringbone: herringbone)
     }
 
-    var coilDiameter: String { get { fields[.coilDiameter] } set { fields[.coilDiameter] = newValue } }
-    var coilEndDiameter: String { get { fields[.coilEndDiameter] } set { fields[.coilEndDiameter] = newValue } }
-    var coilWire: String { get { fields[.coilWire] } set { fields[.coilWire] = newValue } }
-    var coilWall: String { get { fields[.coilWall] } set { fields[.coilWall] = newValue } }
-    var coilStripThickness: String { get { fields[.coilStripThickness] } set { fields[.coilStripThickness] = newValue } }
-    var coilPitch: String { get { fields[.coilPitch] } set { fields[.coilPitch] = newValue } }
-    var coilEndPitch: String { get { fields[.coilEndPitch] } set { fields[.coilEndPitch] = newValue } }
-    var coilTurns: String { get { fields[.coilTurns] } set { fields[.coilTurns] = newValue } }
-    var coilPhase: String { get { fields[.coilPhase] } set { fields[.coilPhase] = newValue } }
-
     mutating func loadHelicalCoil(_ parameters: HelicalCoilParameters?, unit: LengthUnit) {
         let diameter = parameters?.wireDiameter ?? 3
         coilSection = parameters.map(CoilSection.init) ?? .wire; inactiveCoilSize = nil
@@ -1806,7 +1784,7 @@ struct ModelCommand: Equatable {
         fields.loadOptional(parameters?.endMeanDiameter, for: .coilEndDiameter, unit: unit)
         fields.loadOptional(parameters?.stripThickness, for: .coilStripThickness, unit: unit)
         fields.loadOptional(parameters?.endPitch, for: .coilEndPitch, unit: unit)
-        coilTurns = Self.numberText(parameters?.turns ?? 6); coilHand = parameters?.hand ?? .right
+        fields[.coilTurns] = Self.numberText(parameters?.turns ?? 6); coilHand = parameters?.hand ?? .right
         fields.setLoaded(parameters?.phase ?? 0, for: .coilPhase, ofAngle: true, unit: unit)
     }
 
@@ -1814,7 +1792,7 @@ struct ModelCommand: Equatable {
         guard kind == .helicalCoil, coilSection != .strip, enabled != coilTapered else { return }
         roundCoilTapered = enabled
         // Seed only once. Comparing cylindrical and tapered shapes must preserve an edited end formula.
-        guard enabled, coilEndDiameter.isEmpty else { return }
+        guard enabled, fields[.coilEndDiameter].isEmpty else { return }
         let range = HelicalCoilParameters.meanDiameterRange
         let start = (try? dimensionValue(.coilDiameter, unit: unit)).flatMap { range.contains($0) ? $0 : nil } ?? 24
         let wire = (try? dimensionValue(.coilWire, unit: unit)) ?? 0
@@ -1826,7 +1804,7 @@ struct ModelCommand: Equatable {
     mutating func setCoilVariablePitch(_ enabled: Bool, unit: LengthUnit) {
         guard kind == .helicalCoil, coilSection != .strip, enabled != coilVariablePitch else { return }
         roundCoilVariablePitch = enabled
-        guard enabled, coilEndPitch.isEmpty else { return }
+        guard enabled, fields[.coilEndPitch].isEmpty else { return }
         let range = HelicalCoilParameters.pitchRange
         let start = (try? dimensionValue(.coilPitch, unit: unit)).flatMap { range.contains($0) ? $0 : nil } ?? 6
         // Prefer opening the winding. Try closing it near the rise limit, then keep the
@@ -1867,8 +1845,8 @@ struct ModelCommand: Equatable {
         }
         coilSection = section
         // Keep edits while comparing sections. Only Hollow Tube saves the wall and its formula.
-        guard coilHollow, fields.formula(for: coilWall, field: .coilWall) == nil,
-              Dimensions.isDimensionLiteral(coilWall, kind: .length, unit: unit),
+        guard coilHollow, fields.formula(for: fields[.coilWall], field: .coilWall) == nil,
+              Dimensions.isDimensionLiteral(fields[.coilWall], kind: .length, unit: unit),
               let diameter = try? dimensionValue(.coilWire, unit: unit),
               HelicalCoilParameters.wireDiameterRange.contains(diameter) else { return }
         let range = HelicalCoilParameters.wallThicknessRange(wireDiameter: diameter)
@@ -1878,7 +1856,7 @@ struct ModelCommand: Equatable {
     }
 
     func coilTurnCount(unit: LengthUnit) throws -> Double {
-        try fields.evaluate(coilTurns, field: .coilTurns, kind: .number, unit: unit).value
+        try fields.evaluate(fields[.coilTurns], field: .coilTurns, kind: .number, unit: unit).value
     }
 
     func resolvedHelicalCoil(unit: LengthUnit) throws -> HelicalCoilParameters {
@@ -1945,9 +1923,6 @@ struct ModelCommand: Equatable {
     var endOffset: String { get { fields[.endOffset] } set { fields[.endOffset] = newValue } }
     var reverseDistance: String { get { fields[.reverseDistance] } set { fields[.reverseDistance] = newValue } }
     var reverseAngle: String { get { fields[.reverseAngle] } set { fields[.reverseAngle] = newValue } }
-    var filletEndRadius: String { get { fields[.filletEndRadius] } set { fields[.filletEndRadius] = newValue } }
-    var filletMiddleRadius: String { get { fields[.filletMiddleRadius] } set { fields[.filletMiddleRadius] = newValue } }
-    var filletMiddlePercent: String { get { fields[.filletMiddlePercent] } set { fields[.filletMiddlePercent] = newValue } }
     mutating func loadFilletStations(_ stations: [VariableFilletParameters.Middle], unit: LengthUnit) {
         for index in 0..<filletStationCount { clearFilletStation(at: index) }
         filletStationCount = stations.count
@@ -2015,10 +1990,6 @@ struct ModelCommand: Equatable {
     private mutating func clearFilletStation(at index: Int) {
         fields.clear([.filletRadius(at: index), .filletPercent(at: index)])
     }
-    var otherChamferDistance: String { get { fields[.otherChamferDistance] } set { fields[.otherChamferDistance] = newValue } }
-    var chamferAngle: String { get { fields[.chamferAngle] } set { fields[.chamferAngle] = newValue } }
-    var shellFloorThickness: String { get { fields[.floorThickness] } set { fields[.floorThickness] = newValue } }
-    var shellOutwardThickness: String { get { fields[.outwardThickness] } set { fields[.outwardThickness] = newValue } }
     var patternColumns: String { get { fields[.columns] } set { fields[.columns] = newValue } }
     var patternRows: String { get { fields[.rows] } set { fields[.rows] = newValue } }
     var columnSpacing: String { get { fields[.columnSpacing] } set { fields[.columnSpacing] = newValue } }
@@ -2029,8 +2000,6 @@ struct ModelCommand: Equatable {
     var circularCenterY: String { get { fields[.patternCenterY] } set { fields[.patternCenterY] = newValue } }
     var circularSweep: String { get { fields[.sweep] } set { fields[.sweep] = newValue } }
     var axialStep: String { get { fields[.axialStep] } set { fields[.axialStep] = newValue } }
-    var alignmentGap: String { get { fields[.alignmentGap] } set { fields[.alignmentGap] = newValue } }
-    var alignmentTwist: String { get { fields[.alignmentTwist] } set { fields[.alignmentTwist] = newValue } }
     var rotation: [String] {
         get { (0..<3).map { fields[.rotation($0)] } }
         set { for i in 0..<min(3, newValue.count) { fields[.rotation(i)] = newValue[i] } }
@@ -3255,8 +3224,8 @@ struct ModelCommand: Equatable {
 
     mutating func setChamferMethod(_ method: ChamferMethod, unit: LengthUnit) {
         chamferMethod = method
-        guard method == .twoDistances, otherChamferDistance.isEmpty else { return }
-        otherChamferDistance = exactDimensionText((try? length(unit)) ?? 1, for: .otherChamferDistance, unit: unit)
+        guard method == .twoDistances, fields[.otherChamferDistance].isEmpty else { return }
+        fields[.otherChamferDistance] = exactDimensionText((try? length(unit)) ?? 1, for: .otherChamferDistance, unit: unit)
     }
 
     mutating func setShellDirection(_ direction: ShellDirection, unit: LengthUnit) {
@@ -3274,7 +3243,7 @@ struct ModelCommand: Equatable {
             if direction == .outward { fields.copy(.outwardThickness, to: .amount) }
             if direction == .symmetric {
                 if let split = splitShellFormula, fields.formula(for: amount, field: .amount) == split.half,
-                   fields.formula(for: shellOutwardThickness, field: .outwardThickness) == split.half {
+                   fields.formula(for: fields[.outwardThickness], field: .outwardThickness) == split.half {
                     fields.formulas[.amount] = split.total
                     amount = split.total.localized()
                 } else if hasLiteralLength(.amount, unit: unit), hasLiteralLength(.outwardThickness, unit: unit),
@@ -3302,11 +3271,11 @@ struct ModelCommand: Equatable {
 
     mutating func setIndependentShellFloor(_ enabled: Bool, unit: LengthUnit) {
         hasIndependentShellFloor = enabled
-        guard enabled, shellFloorThickness.isEmpty else { return }
+        guard enabled, fields[.floorThickness].isEmpty else { return }
         if !fields.linksParameter(amount, field: .amount, kind: .length, unit: unit),
            let wall = try? dimensionValue(.amount, unit: unit) {
-            shellFloorThickness = exactDimensionText(wall, for: .floorThickness, unit: unit)
-        } else { shellFloorThickness = amount }
+            fields[.floorThickness] = exactDimensionText(wall, for: .floorThickness, unit: unit)
+        } else { fields[.floorThickness] = amount }
     }
 
     mutating func exactDimensionText(_ value: Double, for field: ModelInputError.Field, unit: LengthUnit) -> String {

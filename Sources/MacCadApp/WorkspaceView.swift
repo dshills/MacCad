@@ -7455,9 +7455,9 @@ private struct ModelingInspectorView: View {
         Picker("Form", selection: liveBinding(style) { cmd, form in
             cmd.bevelMateTeeth = form == "Bevel" ? 32 : nil; cmd.wormStarts = form == "Worm" ? 1 : nil
             if cmd.crossAxisGear {
-                cmd.gearHub = false; cmd.setGearSpokes(false, unit: unit); cmd.gearProfileShift = "0"; cmd.setHerringbone(false, unit: unit)
+                cmd.gearHub = false; cmd.setGearSpokes(false, unit: unit); cmd[.gearProfileShift] = "0"; cmd.setHerringbone(false, unit: unit)
             }
-            if form == "Worm" { cmd.gearHelix = "0" }
+            if form == "Worm" { cmd[.gearHelix] = "0" }
         }) { ForEach(["Cylindrical", "Bevel", "Worm"], id: \.self) { Text($0) } }
         if let mate = command.bevelMateTeeth {
             Stepper("Mate · \(mate) teeth", value: liveBinding(mate) { $0.bevelMateTeeth = $1 }, in: SpurGearParameters.teethRange)

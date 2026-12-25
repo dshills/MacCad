@@ -128,7 +128,7 @@ final class SpurGearTests: XCTestCase {
         defer { doc.cancelOperations() }
         doc.beginCommand(.spurGear)
         await doc.applyCommand {
-            $0.gearBore = "0"
+            $0[.gearBore] = "0"
             $0.gearHub = true
             ModelNumericInput(.gearHubEnd, for: $0, sketchSpace: .datum)?.setText("reach", in: &$0)
         }
@@ -201,7 +201,7 @@ final class SpurGearTests: XCTestCase {
         defer { doc.cancelOperations() }
         doc.beginCommand(.spurGear)
         await doc.applyCommand {
-            $0.gearBore = "12"
+            $0[.gearBore] = "12"
             $0.gearKeyway = true
             ModelNumericInput(.gearKeyWidth, for: $0, sketchSpace: .datum)?.setText("slot_width", in: &$0)
             ModelNumericInput(.gearKeyDepth, for: $0, sketchSpace: .datum)?.setText("2", in: &$0)
@@ -983,24 +983,24 @@ extension SpurGearPartBTests {
         XCTAssertTrue(doc.canBegin(.spurGear))
         doc.beginCommand(.spurGear)
         await doc.previewCommand {
-            $0.gearTeeth = "tooth_count"
-            $0.gearModule = "2"
+            $0[.gearTeeth] = "tooth_count"
+            $0[.gearModule] = "2"
             $0.amount = "gear_width"
-            $0.gearBore = "10"
+            $0[.gearBore] = "10"
         }
         let preview = try doc.firstPreviewBody()
-        await doc.changeAndWait { $0.gearBore = "35" }
+        await doc.changeAndWait { $0[.gearBore] = "35" }
         XCTAssertFalse(doc.canApplyPreview); XCTAssertEqual(doc.inputIssue?.fields, [.gearBore])
         XCTAssertTrue(doc.previewBodies.first?.scene.solid === preview.scene.solid)
-        await doc.changeAndApply { $0.gearBore = "10" }
+        await doc.changeAndApply { $0[.gearBore] = "10" }
         let gear = try XCTUnwrap(doc.selectedRecord), body = try doc.firstBody()
         XCTAssertEqual(InlineSolidDimension.fields(of: gear.parameters).map { $0.0 },
                        [.gearTeeth, .gearModule, .amount, .gearBore, .gearThinning, .gearPhase, .gearPressure, .gearProfileShift, .gearHelix])
         XCTAssertEqual(Set(gear.expressions.map(\.field)), [.gearTeeth, .amount])
         doc.editFeature(gear.id)
-        XCTAssertEqual(doc.command?.gearTeeth, "tooth_count"); XCTAssertEqual(doc.command?.amount, "gear_width")
+        XCTAssertEqual(doc.command?[.gearTeeth], "tooth_count"); XCTAssertEqual(doc.command?.amount, "gear_width")
         XCTAssertEqual(doc.visibleGeometry.map(\.version), [body.version], "Editing the first gear must keep it visible.")
-        await doc.changeAndWait { $0.gearBore = "12" }
+        await doc.changeAndWait { $0[.gearBore] = "12" }
         XCTAssertTrue(doc.canApplyPreview)
         let proposed = try XCTUnwrap(doc.visibleGeometry.first?.scene.properties.volume)
         XCTAssertLessThan(proposed, body.scene.properties.volume)
@@ -1075,30 +1075,30 @@ extension SpurGearPartBTests {
         let doc = try await openDocument(copyOf: history.current.package)
         defer { doc.cancelOperations() }
         doc.beginCommand(.spurGear)
-        doc.changeCommand { $0.gearBore = "ring_stock * 2" }
+        doc.changeCommand { $0[.gearBore] = "ring_stock * 2" }
         doc.setInternalGear(true)
         await doc.previewCommand {
-            $0.gearTeeth = "36"
-            $0.gearModule = "2"
+            $0[.gearTeeth] = "36"
+            $0[.gearModule] = "2"
             $0.amount = "5"
-            $0.gearRim = "ring_stock"
-            $0.gearHelix = "ring_lean"
+            $0[.gearRim] = "ring_stock"
+            $0[.gearHelix] = "ring_lean"
             $0.setHerringbone(true, unit: .mm)
         }
         let original = try doc.firstPreviewBody()
         XCTAssertEqual(original.scene.properties.maximum.x, 42.5, accuracy: 1e-5)
-        await doc.changeAndWait { $0.gearRim = "0" }
+        await doc.changeAndWait { $0[.gearRim] = "0" }
         XCTAssertFalse(doc.canApplyPreview); XCTAssertEqual(doc.inputIssue?.fields, [.gearRim])
         XCTAssertTrue(doc.previewBodies.first?.scene.solid === original.scene.solid)
-        await doc.changeAndApply { $0.gearRim = "ring_stock" }
+        await doc.changeAndApply { $0[.gearRim] = "ring_stock" }
         let ring = try XCTUnwrap(doc.selectedRecord), body = try doc.firstBody()
         XCTAssertEqual(ring.expressions.map(\.field), [.gearRim, .gearHelix])
         let fields = InlineSolidDimension.fields(of: ring.parameters).map { $0.0 }
         XCTAssertTrue(fields.contains(.gearRim)); XCTAssertTrue(fields.contains(.gearHelix))
         XCTAssertFalse(fields.contains(.gearBore)); XCTAssertFalse(fields.contains(.gearProfileShift))
         doc.editFeature(ring.id)
-        XCTAssertEqual(doc.command?.internalGear, true); XCTAssertEqual(doc.command?.gearRim, "ring_stock")
-        XCTAssertEqual(doc.command?.gearHelix, "ring_lean"); XCTAssertEqual(doc.command?.herringbone, true)
+        XCTAssertEqual(doc.command?.internalGear, true); XCTAssertEqual(doc.command?[.gearRim], "ring_stock")
+        XCTAssertEqual(doc.command?[.gearHelix], "ring_lean"); XCTAssertEqual(doc.command?.herringbone, true)
         doc.cancelCommand()
         try await history.reopen(doc.part.package)
         try await setParameters(parameters(7, lean: -20), in: history, checkDownstream: true)

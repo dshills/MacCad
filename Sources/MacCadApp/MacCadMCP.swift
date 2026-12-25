@@ -3145,6 +3145,13 @@ struct MacCadMCP {
             values[name] == nil ? nil : try required(name)
         }
 
+        /// Apply only the numeric overrides present in the request, in declaration order.
+        func update<Settings>(_ settings: inout Settings, _ fields: (String, WritableKeyPath<Settings, Double>)...) throws {
+            for (name, field) in fields where has(name) {
+                settings[keyPath: field] = try required(name)
+            }
+        }
+
         func choice<T: RawRepresentable>(_ name: String, as type: T.Type) throws -> T? where T.RawValue == String {
             guard let value: String = try optional(name) else { return nil }
             guard let option = T(rawValue: value) else { throw MCPFailure("Invalid \(name).") }
@@ -3218,7 +3225,7 @@ struct MacCadMCP {
             }
             if T.self == CADID.self {
                 guard let s = value as? String else { throw badType(T.self) }
-                return try CADID(from: SingleScalarDecoder(value: .string(s))) as! T
+                return try CADID(validating: s) as! T
             }
             if T.self == [String].self {
                 guard let list = value as? [String] else { throw badType(T.self) }
@@ -3234,7 +3241,7 @@ struct MacCadMCP {
             }
             if T.self == [CADID].self {
                 guard let list = value as? [String] else { throw badType(T.self) }
-                return try list.map { try CADID(from: SingleScalarDecoder(value: .string($0))) } as! T
+                return try list.map(CADID.init(validating:)) as! T
             }
             if T.self == [UUID].self {
                 guard let list = value as? [String] else { throw badType(T.self) }

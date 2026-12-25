@@ -99,9 +99,11 @@ extension MacCadMCP {
             let count: Int = try args.optional("samples") ?? 241
             guard (2...601).contains(count) else { throw MCPFailure("Choose 2–601 samples.") }
             if action == "simulate" {
-                let run = try await Self.runDetached { try program.simulate(in:rig,samples:count) }
+                let run = try await Self.runDetached {
+                    try JSONEncoder().encode(program.simulate(in:rig,samples:count))
+                }
                 guard revision == doc.part.package.manifest.revision else { throw MCPFailure("The rig changed. Run again.") }
-                result["run"] = try json(run)
+                result["run"] = MCPServer.EncodedMember(bytes:run)
             } else {
                 let fraction: Double = try args.optional("fraction") ?? session?.fraction ?? 0
                 let mounted: Bool = try args.optional("mounted") ?? session?.mounted ?? false

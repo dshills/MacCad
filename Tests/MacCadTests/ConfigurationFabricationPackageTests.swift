@@ -53,12 +53,7 @@ final class ConfigurationFabricationPackageTests: XCTestCase {
         XCTAssertEqual(proof.drawing.sectionHeightMm, midplane, accuracy: 1e-7)
         for path in stls {
             let bytes = try unzip(["-p", archive.path, path])
-            XCTAssertGreaterThanOrEqual(bytes.count, 84)
-            guard bytes.count >= 84 else { continue }
-            let triangleCount = bytes.withUnsafeBytes {
-                UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 80, as: UInt32.self))
-            }
-            XCTAssertGreaterThan(triangleCount, 0); XCTAssertEqual(bytes.count, 84 + 50 * Int(triangleCount))
+            XCTAssertFalse(try BinarySTL(data: bytes).facets.isEmpty)
         }
 
         _ = try unzip(["-q", archive.path, "-d", folder.path])
@@ -222,18 +217,6 @@ final class ConfigurationFabricationPackageTests: XCTestCase {
             XCTAssertEqual(properties.minimum[axis], minimum[axis], accuracy: 2e-6, file: file, line: line)
             XCTAssertEqual(properties.maximum[axis], maximum[axis], accuracy: 2e-6, file: file, line: line)
         }
-    }
-
-    private func unzip(_ arguments: [String]) throws -> Data {
-        let pipe = Pipe(), process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        process.arguments = arguments
-        process.standardOutput = pipe
-        try process.run()
-        let output = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        XCTAssertEqual(process.terminationStatus, 0, String(decoding: output, as: UTF8.self))
-        return output
     }
 
     private struct ArchiveProof: Decodable {

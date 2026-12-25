@@ -1309,17 +1309,9 @@ final class CutWorkflowTests: XCTestCase {
 
     @MainActor func testSupersededHolePointCannotChangeTheDraftOrPreview() async throws {
         let entered = expectation(description: "Initial Hole point lookup entered OCCT")
-        let release = DispatchSemaphore(value: 0)
-        defer { release.signal() }
-        let hold = OSAllocatedUnfairLock(initialState: false)
-        let service = GeometryService(resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT"),
-                                      didRelease: nil, willRun: {
-            let armed = hold.withLock { value in
-                defer { value = false }
-                return value
-            }
-            if armed { entered.fulfill(); _ = release.wait(timeout: .now() + 10) }
-        })
+        let gate = QualificationGate(onEntry: entered)
+        defer { gate.signal() }
+        let service = gate.geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 8, geometry: service)
         let top = try await stock.topFace(at: 8, geometry: service)
         let side = try await stock.planarFaceFrame(geometry: service) { $0.normal.x < -0.9 }
@@ -1332,7 +1324,7 @@ final class CutWorkflowTests: XCTestCase {
         document.changeCommand { $0.patternKind = .circular }
         let before = try XCTUnwrap(document.command)
         document.toggleHolePatternPick(.center)
-        hold.withLock { $0 = true }
+        gate.arm()
         click(25, 30)
         await fulfillment(of: [entered], timeout: 4)
         XCTAssertTrue(document.isPlacingHolePoint)
@@ -1346,7 +1338,7 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(document.command, before)
         click(31, 16)
         click(42, 22)
-        release.signal()
+        gate.signal()
         try await waitUntil { !document.isPlacingHolePoint }
         let positioned = try XCTUnwrap(document.command)
         guard case .hole(let hole) = try positioned.feature(unit: document.unit).parameters else {
@@ -1599,7 +1591,7 @@ final class CutWorkflowPartBTests: XCTestCase {
         let initial = try XCTUnwrap(doc.viewportPathPatternGuide)
         XCTAssertEqual(try initial.points().map(\.x), [0, 24, 46, 66, 84])
         XCTAssertEqual(try PathPatternMetrics(initial.parameters, in: initial.sketch).remaining, 12)
-        await doc.changeAndApply { $0.pathPitch = "first_gap"; $0.pathEndPitch = "last_gap" }
+        await doc.changeAndApply { $0[.pathDistance] = "first_gap"; $0[.pathEndPitch] = "last_gap" }
         let feature = try XCTUnwrap(doc.selectedRecord)
         let copies = doc.part.bodies.filter { $0.version.featureId == feature.id }
         XCTAssertEqual(copies.map { $0.scene.properties.minimum.x }.sorted(), [20, 54, 68])
@@ -1607,8 +1599,8 @@ final class CutWorkflowPartBTests: XCTestCase {
         XCTAssertEqual(inline.map(\.0), [.instances, .pathDistance, .pathEndPitch])
         doc.editFeature(feature.id)
         var edit = try XCTUnwrap(doc.command)
-        XCTAssertTrue(edit.usesVariablePathPitch); XCTAssertEqual(edit.pathPitch, "first_gap")
-        XCTAssertEqual(edit.pathEndPitch, "last_gap")
+        XCTAssertTrue(edit.usesVariablePathPitch); XCTAssertEqual(edit[.pathDistance], "first_gap")
+        XCTAssertEqual(edit[.pathEndPitch], "last_gap")
         XCTAssertEqual(try XCTUnwrap(doc.viewportPathPatternGuide).points().map(\.x), [0, 20, 38, 54, 68])
         XCTAssertEqual(doc.numericInput(.instances, for: edit)?.bounds(at: 5).lowerBound, 3)
         XCTAssertEqual(doc.numericInput(.pathDistance, for: edit)?.bounds(at: 20).upperBound, 34)
@@ -1662,11 +1654,11 @@ final class CutWorkflowPartBTests: XCTestCase {
         doc.setFixedPathPitch(true)
         await doc.waitUntilIdle()
         XCTAssertEqual(try XCTUnwrap(doc.viewportPathPatternGuide).parameters.pitch, 24)
-        await doc.changeAndWait { $0.pathPitch = "25 mm" }
+        await doc.changeAndWait { $0[.pathDistance] = "25 mm" }
         XCTAssertFalse(doc.canApplyPreview)
-        await doc.changeAndApply { $0.pathPitch = "roller_pitch" }
+        await doc.changeAndApply { $0[.pathDistance] = "roller_pitch" }
         doc.editFeature(feature.id)
-        XCTAssertEqual(doc.command?.fixedPathPitch, true); XCTAssertEqual(doc.command?.pathPitch, "roller_pitch")
+        XCTAssertEqual(doc.command?.fixedPathPitch, true); XCTAssertEqual(doc.command?[.pathDistance], "roller_pitch")
         XCTAssertEqual(try XCTUnwrap(doc.viewportPathPatternGuide).points().map(\.x), [0, 20, 40, 60, 80])
         doc.setFixedPathPitch(false)
         await doc.waitUntilIdle()

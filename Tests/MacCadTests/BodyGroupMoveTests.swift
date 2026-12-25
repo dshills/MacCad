@@ -144,10 +144,7 @@ final class BodyGroupMoveTests: XCTestCase {
         window.sceneDocument = document
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
-        let host = NSHostingView(rootView: WorkspaceView(document: document, openSTEP: {}, exportToFile: { _ in }, openShopDrawing: {},
-            openExplodedDrawing: {}, openPartsList: {}, openModelingWorkflows: {}, chooseImageExport: { _ in },
-            completeSaveOrExport: { _, _ in }, openReusablePart: {}, openPartLibrary: { _ in }, dropLibraryPart: { _, _ in false },
-            chooseConfigurationSTLArchive: { _ in }, chooseConfigurationFabricationPackage: { _ in }))
+        let host = NSHostingView(rootView: WorkspaceView.testing(document))
         window.contentView = host
         window.orderFrontRegardless()
         defer { window.close() }

@@ -434,11 +434,8 @@ extension MacCadMCP {
         case "show","analyze":
             guard !args.hasAny(["reverse","slow"]) else { throw MCPFailure("Use reverse and slow with play.") }
             var settings = doc.initialDriveSettings
-            settings.rpm = try args.optional("rpm") ?? settings.rpm
-            settings.efficiency = try args.optional("efficiency") ?? settings.efficiency
-            settings.dragNM = try args.optional("dragNM") ?? settings.dragNM
-            settings.loadNM = try args.optional("loadNM") ?? settings.loadNM
-            settings.torqueLimitNM = try args.optional("torqueLimitNM") ?? settings.torqueLimitNM
+            try args.update(&settings, ("rpm", \.rpm), ("efficiency", \.efficiency), ("dragNM", \.dragNM),
+                            ("loadNM", \.loadNM), ("torqueLimitNM", \.torqueLimitNM))
             settings.backlashDegrees = try args.optional("backlashDegrees")
             settings.declared = try args.optional("declared") ?? false
             settings.overrides = try args.optional("overrides") ?? []

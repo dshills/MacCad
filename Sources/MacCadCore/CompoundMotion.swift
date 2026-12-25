@@ -295,6 +295,32 @@ extension CompoundMotion {
         public let passed: Bool
     }
 
+    // Attachments need the joint chain and pickup transfers, but just one
+    // representative body per mount. Project once before sampling the path.
+    func measuring(_ a: Int?, _ b: Int? = nil) throws -> Self {
+        let mounts = [a,b].compactMap { $0 }
+        for i in mounts {
+            guard joints.indices.contains(i), !joints[i].bodies.isEmpty else {
+                throw ModelInputError("Select a joint with an attached body or use the fixed frame.")
+            }
+        }
+        // Joint dependencies always precede their consumers.
+        var rig = self
+        rig.joints = Array(joints.prefix((mounts.max() ?? -1) + 1))
+        for i in rig.joints.indices {
+            rig.joints[i].bodies = i == a || i == b ? [joints[i].bodies[0]] : []
+        }
+        return rig
+    }
+
+    func location(_ point: SIMD3<Double>, on joint: Int?, in poses: [CADID:MotorDrive.Motion]) throws -> SIMD3<Double> {
+        guard let joint else { return point }
+        guard let id = joints[joint].bodies.first, let m = poses[id] else {
+            throw ModelInputError("The attachment frame is unavailable.")
+        }
+        return simd_quatd(angle:m.angle, axis:m.axis).act(point - m.pivot) + m.pivot + m.translation
+    }
+
     /// MOD-143. Measure attachment distances, not swept clearances or member stresses.
     public func travel(from: Mount, to: Mount, steps: Int = 72,
                        minMM: Double? = nil, maxMM: Double? = nil,
@@ -307,31 +333,15 @@ extension CompoundMotion {
               maxMM.map({ (0...1e8).contains($0) }) ?? true, minMM ?? 0 <= maxMM ?? 1e8 else {
             throw ModelInputError("Use 4–360 intervals, supported steering and pitch, and ordered nonnegative limits.")
         }
-        func carrier(_ mount: Mount) throws -> CADID? {
-            guard simd_length(mount.pointMM) <= 1e7 else { throw ModelInputError("Check mount coordinates.") }
-            guard let index = mount.joint else { return nil }
-            guard joints.indices.contains(index), let id = joints[index].bodies.first else {
-                throw ModelInputError("Select a joint with an attached body or use the fixed frame.")
-            }
-            return id
-        }
-        let a = try carrier(from), b = try carrier(to)
+        guard simd_length(from.pointMM) <= 1e7, simd_length(to.pointMM) <= 1e7 else { throw ModelInputError("Check mount coordinates.") }
         guard from.joint != to.joint else { throw ModelInputError("Choose mounts on two different frames.") }
-        // Preserve every parent transform while avoiding a full assembly dictionary at every sample.
-        var rig = self
-        for i in joints.indices {
-            rig.joints[i].bodies = joints[i].bodies.filter { $0 == a || $0 == b }
-        }
+        let rig = try measuring(from.joint, to.joint)
         var samples: [TravelStudy.Reading] = []
         for index in 0...steps {
             let phase = 360 * Double(index) / Double(steps)
             let pose = rig.pose([phase,steering,pitch])
-            func position(_ p: SIMD3<Double>, _ id: CADID?) throws -> SIMD3<Double> {
-                guard let id else { return p }
-                guard let m = pose[id] else { throw ModelInputError("The attachment frame is unavailable.") }
-                return simd_quatd(angle:m.angle, axis:m.axis).act(p - m.pivot) + m.pivot + m.translation
-            }
-            let length = try simd_distance(position(from.pointMM,a), position(to.pointMM,b))
+            let length = try simd_distance(rig.location(from.pointMM,on:from.joint,in:pose),
+                                           rig.location(to.pointMM,on:to.joint,in:pose))
             guard length.isFinite else { throw ModelInputError("Invalid motion at \(phase) degrees.") }
             samples.append(.init(angleDegrees:phase, distanceMM:length))
         }

@@ -139,7 +139,7 @@ final class HelicalCoilTests: XCTestCase {
         let values: [String: ParameterValue] = ["opening": .init(kind: .length, value: 6)]
         var draft = ModelCommand(kind: .helicalCoil, amount: "").usingParameters(values)
         draft.loadHelicalCoil(try coil(6), unit: .mm)
-        draft.coilEndPitch = "opening"
+        draft[.coilEndPitch] = "opening"
         let feature = try draft.feature(unit: .mm)
         draft = draft.usingParameters(["opening": .init(kind: .length, value: 18)], expressions: feature.expressions)
         XCTAssertEqual(try draft.resolvedHelicalCoil(unit: .mm).rise, 48)
@@ -205,16 +205,16 @@ final class HelicalCoilTests: XCTestCase {
         let values: [String: ParameterValue] = ["nose": .init(kind: .length, value: 24)]
         var draft = ModelCommand(kind: .helicalCoil, amount: "").usingParameters(values)
         draft.loadHelicalCoil(nil, unit: .mm)
-        draft.coilDiameter = "24"
+        draft[.coilDiameter] = "24"
         draft.setCoilTapered(true, unit: .mm)
-        draft.coilEndDiameter = "nose"
+        draft[.coilEndDiameter] = "nose"
         let feature = try draft.feature(unit: .mm)
         guard case .helicalCoil(let p) = feature.parameters else { return XCTFail("Expected a coil.") }
         XCTAssertEqual(p.endMeanDiameter, p.meanDiameter)
         var edited = ModelCommand(id: feature.id, kind: .helicalCoil, amount: "")
         edited.loadHelicalCoil(p, unit: .inch)
         edited = edited.usingParameters(["nose": .init(kind: .length, value: 16)], expressions: feature.expressions)
-        XCTAssertEqual(edited.coilEndDiameter, "nose")
+        XCTAssertEqual(edited[.coilEndDiameter], "nose")
         let fields = InlineSolidDimension.fields(of: try edited.feature(unit: .inch).parameters)
         XCTAssertEqual(fields.first { $0.0 == .coilEndDiameter }?.2, 16)
         edited.setCoilTapered(false, unit: .inch)
@@ -341,7 +341,7 @@ final class HelicalCoilTests: XCTestCase {
         let values: [String: ParameterValue] = ["wraps": .init(kind: .number, value: 4)]
         var draft = ModelCommand(kind: .helicalCoil, amount: "").usingParameters(values)
         draft.loadHelicalCoil(nil, unit: .mm)
-        draft.coilTurns = "wraps"
+        draft[.coilTurns] = "wraps"
         draft.coilHand = .left
         let turns = try XCTUnwrap(ModelNumericInput(.coilTurns, for: draft, sketchSpace: .datum))
         _ = try turns.scrub(to: 4.25, unit: .mm, gesture: nil, previous: nil, in: &draft)
@@ -368,21 +368,21 @@ final class HelicalCoilTests: XCTestCase {
         XCTAssertTrue(doc.canBegin(.helicalCoil))
         doc.beginCommand(.helicalCoil)
         await doc.previewCommand {
-            $0.coilDiameter = "22"
-            $0.coilWire = "3"
-            $0.coilPitch = "spacing"
-            $0.coilTurns = "4.5"
-            $0.coilPhase = "-45"
+            $0[.coilDiameter] = "22"
+            $0[.coilWire] = "3"
+            $0[.coilPitch] = "spacing"
+            $0[.coilTurns] = "4.5"
+            $0[.coilPhase] = "-45"
             $0.coilHand = .left
         }
         let preview = try doc.firstPreviewBody()
-        await doc.changeAndWait { $0.coilPitch = "3" }
+        await doc.changeAndWait { $0[.coilPitch] = "3" }
         XCTAssertFalse(doc.canApplyPreview)
         XCTAssertTrue(doc.previewBodies.first?.scene.solid === preview.scene.solid)
-        await doc.changeAndApply { $0.coilPitch = "spacing" }
+        await doc.changeAndApply { $0[.coilPitch] = "spacing" }
         let feature = try XCTUnwrap(doc.selectedRecord), body = try doc.firstBody()
         doc.editFeature(feature.id)
-        XCTAssertEqual(doc.command?.coilPitch, "spacing"); XCTAssertEqual(doc.command?.coilHand, .left)
+        XCTAssertEqual(doc.command?[.coilPitch], "spacing"); XCTAssertEqual(doc.command?.coilHand, .left)
         doc.cancelCommand()
         try await history.reopen(doc.part.package)
         try await setParameters(spacing("9 mm"), in: history, checkDownstream: true)
@@ -452,9 +452,9 @@ extension HelicalCoilTests {
                                                  "span": .init(kind: .length, value: 26)]
         var draft = ModelCommand(kind: .helicalCoil, amount: "").usingParameters(values)
         draft.loadHelicalCoil(nil, unit: .mm)
-        draft.coilDiameter = "span"
+        draft[.coilDiameter] = "span"
         draft.setCoilHollow(true, unit: .mm)
-        draft.coilWall = "gauge"
+        draft[.coilWall] = "gauge"
         let feature = try draft.feature(unit: .mm)
         guard case .helicalCoil(let p) = feature.parameters else { return XCTFail("Expected a coil.") }
         XCTAssertEqual(p.tubeInnerDiameter, 2)
@@ -462,7 +462,7 @@ extension HelicalCoilTests {
         var edited = ModelCommand(id: feature.id, kind: .helicalCoil, amount: "")
         edited.loadHelicalCoil(p, unit: .inch)
         edited = edited.usingParameters(values, expressions: feature.expressions)
-        XCTAssertTrue(edited.coilHollow); XCTAssertEqual(edited.coilWall, "gauge")
+        XCTAssertTrue(edited.coilHollow); XCTAssertEqual(edited[.coilWall], "gauge")
         edited.setCoilHollow(false, unit: .inch)
         let wire = try edited.feature(unit: .inch)
         XCTAssertEqual(wire.expressions.map(\.field), [.coilDiameter])
