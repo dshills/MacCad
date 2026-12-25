@@ -12,6 +12,10 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
+## Now
+
+- [ ] [0.47 · From a photograph to a fitted part](specs/proposals/photo-references.md) · Photo references, tracing, registered views, dimension reconciliation, fitted features and verification. Exercise Galileo Ground Glass in the app and over MCP.
+
 ## Open items
 
 - [ ] Validate production fixtures, indexed tool motion and secondary operations before treating the Falco bench studies as machine cycles.

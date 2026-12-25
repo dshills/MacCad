@@ -249,3 +249,17 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-127.** Screen supported feature dimensions, blind hole floors, entry obstructions and clearance-hole hardware coverage. Include the measured scope, relevant feature or seat and corrective guidance. Identify unsupported or unresolved checks separately.
 
 **MOD-128.** Expose engineering review through MCP for current poses, design alternatives and ready plans. Return stable pair identifiers, observed volumes, proposed corrections and bounded before/after evidence, with optional tolerance and manufacturing checks. Keep inspection read-only and guard changes by revision. Exercise battery fit, service, fold and motion checks on an editable Falco Pro II.
+
+## Calibrated photographs
+
+**MOD-129.** Save a calibrated image inside a document. Reopen without the source file. Check rotated two-point scale and a four-corner plane. Provide the operation in the native workspace and through MCP.
+
+**MOD-130.** Select closed profiles and holes. Check edges and fit error, create an editable sketch, then undo. Provide the operation in the native workspace and through MCP.
+
+**MOD-131.** Pick the same point on two or three perpendicular references. Report the reconstructed location and disagreement. Provide the operation in the native workspace and through MCP.
+
+**MOD-132.** Reconcile photographic estimates with known and caliper dimensions. Show uncertainty and disagreements without silently changing geometry. Provide the operation in the native workspace and through MCP.
+
+**MOD-133.** Build a plate, sleeve, enclosure, pocket or adapter from selected geometry. Check offsets and reject collapsed profiles. Provide the operation in the native workspace and through MCP.
+
+**MOD-134.** Compare a projected body to the reference. Show where material is missing or extra, export a scaled template and exercise the workflow through MCP. Provide the operation in the native workspace and through MCP.
