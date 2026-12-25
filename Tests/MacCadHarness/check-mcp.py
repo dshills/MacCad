@@ -5503,7 +5503,7 @@ def check_exploded_view(client, scratch):
         assert not view("model")["shown"]
         s.call("set_view", section={"axis": "y", "offset": 10, "keepPositive": False})
         assert view("show")["shown"]
-        s.call("set_view", orientation="front")
+        s.call("set_view", orientation="Front")
         s.call("set_view", markSectionCentroid=True, error=True)
         s.call("set_view", section=None)
         assert not view("model")["shown"]
