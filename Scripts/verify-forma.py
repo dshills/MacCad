@@ -5,7 +5,7 @@ from math import pi
 import json
 from pathlib import Path
 
-from forma import CASE, MODEL, X, Forma, uid
+from forma import CASE, MODEL, PARAMS, X, Forma, uid
 from maccad_mcp import (DEFAULT_APP, EXAMPLES, DocSession, check_joint_rotation,
                         near, param, temp_client)
 
@@ -18,7 +18,7 @@ def overlaps(doc, members, label):
     assert report['passed'] and report['complete'], (report['overlaps'], report['issues'])
 
 
-def dimensions(doc, ids, thickness, offset):
+def dimensions(doc, ids, thickness, offset, lift=0):
     bodies = {b['id']:b for b in doc.model()['document']['bodies']}
     shoe = bodies[ids['Dock shoe']]
     near(shoe['minimumMM'][2], -8-thickness)
@@ -31,6 +31,10 @@ def dimensions(doc, ids, thickness, offset):
     near(bodies[ids['Grip dovetail']]['minimumMM'][0], 95+offset-27)
     near(bodies[ids['Extension tube']]['maximumMM'][0], 95+offset-27)
     near(bodies[ids['Rosette shoulder']]['minimumMM'][0], 86)
+    near(bodies[ids['Neck']]['minimumMM'][2], 108.5)
+    near(bodies[ids['Neck']]['maximumMM'][2], 134+lift)
+    near(bodies[ids['Handle spine']]['minimumMM'][2], 134+lift)
+    near(bodies[ids['Handle spine']]['maximumMM'][2], 147+lift)
 
 
 def pose(client, tmp, manifest, transforms, members, phase):
@@ -81,8 +85,9 @@ def verify(args):
             for name in ('Forma','Dock','Walnut','Service'):
                 render(name)
             dimensions(doc,ids,6,27)
-            doc.edit('set_parameters',parameters=[param('hood_depth',4.5),param('grip_offset',35),param('shoe_thickness',8)])
-            dimensions(doc,ids,8,35)
+            changed = dict(PARAMS,grip_offset=35,shoe_thickness=8,handle_lift=12)
+            doc.edit('set_parameters',parameters=[param(k,v) for k,v in changed.items()])
+            dimensions(doc,ids,8,35,12)
             overlaps(doc,kit,'Wide grip')
             doc.undo()
             dimensions(doc,ids,6,27)

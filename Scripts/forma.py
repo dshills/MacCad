@@ -14,7 +14,7 @@ from galileo import Galileo
 MODEL = '360 Forma Camera Rig.maccad'
 NS = UUID('3fbc39ab-720c-4769-8c8e-c33b1a1043b9')
 SHOE = [(x, y) for x in (-22, 22) for y in (-12, 12)]
-PARAMS = {'hood_depth': 4.5, 'shoe_thickness': 6, 'grip_offset': 27}
+PARAMS = {'hood_depth': 4.5, 'shoe_thickness': 6, 'grip_offset': 27, 'handle_lift': 0}
 TITAN = 'brushedTitanium'
 EMBER = dict(hex='#EB581A', metallic=.6, roughness=.32, texture='anodized')
 ALLOY = dict(hex='#30363E', metallic=.65, roughness=.35, texture='anodized')
@@ -147,9 +147,12 @@ class Forma(Galileo):
         self.rect('Handle plinth',(0,0),16,30,4,102,107,black,True,.5)
         self.rect('Neck trim',(0,0),14,26,3,107,108.5,EMBER,True)
         # Forged neck, overhanging the lens. Handle axis is parallel to Y.
+        first = len(self.features)
         self.rect('Neck',(0,0),14,24,3,108.5,134,ALLOY,True)
+        self.translate(first,2,'handle_lift',fixed=108.5)
         self.disk('Bridge bush',(0,120),-12.8,5.4,black,3.6,d=.8)
         self.disk('Bridge plug',(0,120),-12.5,3.6,ink,d=.5)
+        first = len(self.features)
         self.rect('Handle spine',(0,2),18,118,6,134,147,ALLOY,True,.7)
         for s in (-1,1):
             for i in range(7):
@@ -163,6 +166,7 @@ class Forma(Galileo):
         for j,y in enumerate([-40,-22,22,40]):
             self.rect(f'Finger pad {j}',(0,y),16,16,4,131.5,134,rubber,True,.48)
         self.screw('Handle nose',(0,140),-57,3.6)
+        self.translate(first,2,'handle_lift')
 
     def power(self):
         self.group_at('Monitor power', (-1,0,0), 42)
@@ -358,10 +362,11 @@ class Forma(Galileo):
         layout = model['explodedView']
         layout['groups'] = [g for g in layout['groups'] if g['name'] != CASE]
         model['documentId'] = str(NS)
-        override = dict(parameterId=uid('grip_offset'),parameterName='grip_offset',bindings={},
-                        formula=dict(text='27 mm',lengthUnit='mm'))
+        overrides = [dict(parameterId=uid(p),parameterName=p,bindings={},
+                          formula=dict(text=f'{PARAMS[p]} mm',lengthUnit='mm'))
+                     for p in ('grip_offset','handle_lift')]
         model['configurations'] = [
-            dict(id=uid('config '+label), name=label, overrides=[override],
+            dict(id=uid('config '+label), name=label, overrides=overrides,
                  options=[dict(kind='component',target=uid('component '+CASE),value=state)])
             for label,state in [('Ready','off'),('Packed','on')]]
         model['components'] = [dict(id=uid('component '+name),name=name) for name in ['Root',*self.groups]]
