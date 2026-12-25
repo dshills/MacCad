@@ -264,6 +264,7 @@ final class SceneDocument: ObservableObject {
     private struct ManifestCache {
         let drawings = AssemblyProjectionCache()
         var photos: PhotoAnalysis?
+        var exportContents: (bodies: [ExportScope.Body], problems: [String])?
         var order: ProcurementList?
         var partsReport: MCPServer.Object?, purchaseReport: MCPServer.Object?
         var hierarchy: ComponentHierarchy?
@@ -3717,23 +3718,42 @@ final class SceneDocument: ObservableObject {
 
     func exportScope() -> ExportScope {
         let selected = Set(picks.map(\.version.bodyId) + focusedBodies.map(\.id))
+        let isolated = showsBodyIsolation ? (bodyIsolation?.bodyIDs ?? []) : []
+        // Freeze metadata and placed solids together. Picks, isolation and the
+        // transient single-solid entry belong to the window, not this revision.
+        let contents = manifestCache.exportContents ?? buildExportContents()
+        if !manifest.features.isEmpty { manifestCache.exportContents = contents }
+        let initial = selected.isEmpty ? selected : selected.intersection(contents.bodies.lazy.map(\.id))
+        return ExportScope(bodies: contents.bodies, initialSelection: initial,
+                           isolatedBodyIDs: isolated, problems: contents.problems)
+    }
+
+    private func buildExportContents() -> (bodies: [ExportScope.Body], problems: [String]) {
         let names = bodyDisplayNames, manifest = part.package.manifest
         let navigator = assemblyNavigator
         let assemblyPaths = navigator.breadcrumbsByBody, imported = navigator.stepGroupsByBody
-        let owners = manifest.componentOwnership.bodies
-        let namesByComponent = Dictionary(uniqueKeysWithValues: manifest.components.map { ($0.id, $0.name) })
-        let isolated = showsBodyIsolation ? (bodyIsolation?.bodyIDs ?? []) : []
+        let owners = componentOwnership.bodies
+        let root = manifest.components.first
+        let tree = componentTree
+        var paths: [CADID: [GeometryService.STEPGroup]] = [:]
+        if let root, manifest.components.count > 1 {
+            let top = [GeometryService.STEPGroup(key: root.id.description, name: root.name)]
+            paths[root.id] = top
+            // Parents precede children in the hierarchy, even when created later.
+            // Keep one excess level so the STEP writer rejects overdeep paths
+            // without quadratic growth for very deeply nested native assemblies.
+            for node in tree.ordered {
+                let component = node.component
+                let path = component.parentID.flatMap { paths[$0] } ?? top
+                paths[component.id] = path.count > 64 ? path :
+                    path + [.init(key: component.id.description, name: component.name)]
+            }
+        }
         let unavailable = part.parameterBlockedBodyVersions
         var bodies = manifest.bodies.compactMap { record -> ExportScope.Body? in
             guard let version = part.active[record.id], !unavailable.contains(version), let body = part.assembledBody(version) else { return nil }
-            let component = owners[record.id] ?? manifest.components.first?.id
-            var groups: [GeometryService.STEPGroup] = []
-            if manifest.components.count > 1, let root = manifest.components.first {
-                groups.append(.init(key:root.id.description,name:root.name))
-                if let component, component != root.id, let title = namesByComponent[component] {
-                    groups.append(.init(key:component.description,name:title))
-                }
-            }
+            let component = owners[record.id] ?? root?.id
+            var groups = component.flatMap { paths[$0] } ?? []
             if let path = imported[record.id] {
                 let prefix = groups.last?.key ?? ""
                 groups += path.map { .init(key:prefix + "/" + $0.key,name:$0.name) }
@@ -3742,23 +3762,23 @@ final class SceneDocument: ObservableObject {
                                     assemblyPath: assemblyPaths[record.id] ?? [], visible: record.visible,
                                     item: .init(solid: body.scene.solid, name: record.name, rgba: body.rgba),
                                     properties: body.scene.properties, componentID: component,
-                                    componentName: component.flatMap { namesByComponent[$0] }, stepGroups: groups, appearance: record.appearance)
+                                    componentName: component.flatMap { tree.records[$0]?.name ?? root?.name }, stepGroups: groups, appearance: record.appearance)
         }
         if bodies.isEmpty, manifest.features.isEmpty, let entry {
             bodies.append(.init(id: CADID(), label: entry.name, assemblyPath: [], visible: true,
                                 item: .init(solid: entry.scene.solid, name: entry.name), properties: entry.scene.properties))
         }
-        return ExportScope(bodies: bodies, initialSelection: selected.intersection(bodies.map(\.id)),
-                           isolatedBodyIDs: isolated, problems: manifest.features.compactMap {
-                               guard let state = part.states[$0.id], state.message != nil else { return nil }
-                               return if part.parameterBlockedFeatures.contains($0.id), let message = state.message {
-                                   "\($0.name) · \(message)"
-                               } else { "\($0.name) · \(state.title)" }
-                           } + assemblyMotionJoints.compactMap { joint in
-                               part.assembly.diagnostics[joint.id].map { "\(joint.name) · \($0)" }
-                           } + assemblyMotionScrewDrives.compactMap { drive in
-                               part.assembly.screwDriveDiagnostics[drive.id].map { "\(drive.name) · \($0)" }
-                           })
+        let problems: [String] = manifest.features.compactMap {
+            guard let state = part.states[$0.id], state.message != nil else { return nil }
+            return if part.parameterBlockedFeatures.contains($0.id), let message = state.message {
+                "\($0.name) · \(message)"
+            } else { "\($0.name) · \(state.title)" }
+        } + assemblyMotionJoints.compactMap { joint in
+            part.assembly.diagnostics[joint.id].map { "\(joint.name) · \($0)" }
+        } + assemblyMotionScrewDrives.compactMap { drive in
+            part.assembly.screwDriveDiagnostics[drive.id].map { "\(drive.name) · \($0)" }
+        }
+        return (bodies, problems)
     }
 
     func chooseExport(_ format: ExchangeFormat, iges: Bool = false) {
