@@ -775,6 +775,26 @@ final class NativeComponentPartBTests: XCTestCase {
         XCTAssertEqual(document.visibleGeometry.map(\.id), [stock.id])
     }
 
+    // MOD-134. Isolation and temporary hiding do not change the document revision.
+    @MainActor func testPhotoProjectionFollowsTemporaryVisibility() async throws {
+        let fixture = try await componentPlacementFixture()
+        let doc = try await openDocument(copyOf: fixture.history.current.package)
+        defer { doc.cancelOperations() }
+        let revision = doc.part.package.manifest.revision
+        XCTAssertEqual(try PhotoVerification.meshes(doc, selection: nil).count, 2)
+        doc.isolateBodies([fixture.bracket.id])
+        let bracket = try PhotoVerification.meshes(doc, selection: [fixture.bracket.id])
+        XCTAssertEqual(try PhotoVerification.meshes(doc, selection: nil).map(\.id), bracket.map(\.id))
+        XCTAssertThrowsError(try PhotoVerification.meshes(doc, selection: [fixture.neighbor.id]))
+        doc.exitBodyIsolation()
+        doc.setComponentVisible(false, for: fixture.component)
+        XCTAssertEqual(doc.photoBodies.map(\.id), [fixture.neighbor.id])
+        XCTAssertThrowsError(try PhotoVerification.meshes(doc, selection: [fixture.bracket.id]))
+        doc.showAllComponents()
+        XCTAssertEqual(try PhotoVerification.meshes(doc, selection: nil).count, 2)
+        XCTAssertEqual(doc.part.package.manifest.revision, revision)
+    }
+
     @MainActor func testVisibleMassPropertiesFollowPlacementVisibilityAndIsolation() async throws {
         let fixture = try await componentPlacementFixture()
         let document = try await openDocument(copyOf: fixture.history.current.package)

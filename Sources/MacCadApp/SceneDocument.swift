@@ -263,6 +263,7 @@ final class SceneDocument: ObservableObject {
     // An in-flight export can only populate the old snapshot's cache.
     private struct ManifestCache {
         let drawings = AssemblyProjectionCache()
+        var photos: PhotoAnalysis?
         var order: ProcurementList?
         var partsReport: MCPServer.Object?, purchaseReport: MCPServer.Object?
         var hierarchy: ComponentHierarchy?
@@ -10395,6 +10396,22 @@ final class SceneDocument: ObservableObject {
             throw SketchError.invalid("Finish the current operation before changing a tolerance study.")
         }
         if try history.saveToleranceStudy(study, named: name) { refresh(retainingVisiblePicks: true) }
+    }
+
+    var photoAnalysis: PhotoAnalysis {
+        if let analysis = manifestCache.photos { return analysis }
+        let analysis = PhotoAnalysis()
+        manifestCache.photos = analysis
+        return analysis
+    }
+
+    /// Match the visible assembly at its committed placement. A hidden or
+    /// isolated-away body must not silently contribute to a printed template.
+    var photoBodies: [EvaluatedBody] {
+        let blocked = part.parameterBlockedBodyVersions
+        return part.visibleAssembledBodies.filter {
+            isCanvasBodyVisible($0.id) && isWithinBodyIsolation($0.id) && !blocked.contains($0.version)
+        }
     }
 
     func savePhotos(_ references: [PhotoReference], _ measurements: [PhotoMeasurement]) throws {

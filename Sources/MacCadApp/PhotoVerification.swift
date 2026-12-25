@@ -15,7 +15,8 @@ struct PhotoVerification: Sendable {
         let maximumEdgeErrorMM, rmsEdgeErrorMM: Double
     }
     struct Stroke: Sendable {
-        let a, b: Point2
+        let a: Point2
+        var b: Point2
         let deviation: Double
     }
     struct Difference: Sendable {
@@ -63,59 +64,41 @@ struct PhotoVerification: Sendable {
         func edge(_ m: [UInt8], _ i: Int) -> Bool {
             m[i] != 0 && (m[i-1] == 0 || m[i+1] == 0 || m[i-w] == 0 || m[i+w] == 0)
         }
+    }
 
-        // Exact Euclidean distances on the sampled grid. First find the nearest
-        // edge within each row. In each column take the lower envelope of
-        // parabolas f(y) = (y - row)² + horizontalDistance[row]². A row boundary
-        // must never connect opposite sides of the image.
-        func distances(_ m: [UInt8]) throws -> [Float] {
-            var d = [Float](repeating: .infinity, count: m.count)
-            var found = false
-            for y in 1..<(h-1) {
-                let row = y*w
-                var left = -1
-                for x in 1..<(w-1) {
-                    let i = row+x
-                    if edge(m,i) { left = x; found = true }
-                    if left >= 0 { d[i] = Float(x-left) }
-                }
-                var right = w
-                for x in (1..<(w-1)).reversed() {
-                    let i = row+x
-                    if d[i] == 0 { right = x }
-                    if right < w { d[i] = min(d[i],Float(right-x)) }
-                }
-            }
-            guard found else { throw SketchError.invalid("A profile is too small at this scale. Increase resolution or check alignment.") }
-            var rows = [Int](repeating: 0, count: h)
-            var starts = [Double](repeating: 0, count: h)
-            var squared = [Double](repeating: 0, count: h)
-            for x in 1..<(w-1) {
-                if x % 64 == 0 { try Task.checkCancellation() }
-                var n = 0
-                for y in 1..<(h-1) {
-                    let dx = Double(d[y*w+x])
-                    guard dx.isFinite else { continue }
-                    squared[y] = dx*dx
-                    var start = -Double.infinity
-                    while n > 0 {
-                        let r = rows[n-1]
-                        start = (squared[y] - squared[r] + Double(y*y-r*r)) / Double(2*(y-r))
-                        if start > starts[n-1] { break }
-                        n -= 1
+    /// A sorted list of edge sites in each row. Only boundary cells ever
+    /// query a distance, so avoid two full floating-point distance fields.
+    /// Search outward until the vertical separation alone rules out a closer site.
+    private struct Boundary {
+        var rows: [[Int]]
+        init(height: Int) { rows = Array(repeating: [], count: height) }
+
+        func distance(x: Int, y: Int) -> Float {
+            var best = Int.max
+            func visit(_ row: Int, _ dy2: Int) {
+                let sites = rows[row]
+                guard let left = sites.first, let right = sites.last else { return }
+                let dx: Int
+                if x <= left { dx = left-x }
+                else if x >= right { dx = x-right }
+                else {
+                    var low = 0, high = sites.count-1
+                    while high-low > 1 {
+                        let mid = (low+high)/2
+                        if sites[mid] <= x { low = mid } else { high = mid }
                     }
-                    rows[n] = y
-                    starts[n] = start
-                    n += 1
+                    dx = min(x-sites[low],sites[high]-x)
                 }
-                var index = 0
-                for y in 1..<(h-1) {
-                    while index+1 < n && starts[index+1] <= Double(y) { index += 1 }
-                    let r = rows[index], dy = y-r
-                    d[y*w+x] = Float(sqrt(squared[r] + Double(dy*dy)))
-                }
+                best = min(best, dx*dx+dy2)
             }
-            return d
+            visit(y,0)
+            var dy = 1
+            while dy < rows.count && dy*dy < best {
+                if y >= dy { visit(y-dy, dy*dy) }
+                if y+dy < rows.count { visit(y+dy, dy*dy) }
+                dy += 1
+            }
+            return Float(sqrt(Double(best)))
         }
     }
 
@@ -154,7 +137,8 @@ struct PhotoVerification: Sendable {
                 }
             }
         }
-        let toTrace = try g.distances(trace), toModel = try g.distances(model)
+        var traced = Boundary(height: g.h), projected = Boundary(height: g.h)
+        var sites: [Int] = []
         var extra = 0, missing = 0, overlap = 0, count = 0
         var sum = 0.0, maximum = 0.0
         func sample(_ distance: Float) {
@@ -167,6 +151,8 @@ struct PhotoVerification: Sendable {
         var differences = [Difference]()
         var start = 0
         for i in g.w..<(model.count-g.w) {
+            if i % 65536 == 0 { try Task.checkCancellation() }
+            if model[i] == 0 && trace[i] == 0 { continue }
             if model[i] != 0 && trace[i] != 0 { overlap += 1 }
             else if model[i] != 0 { extra += 1 }
             else if trace[i] != 0 { missing += 1 }
@@ -181,19 +167,51 @@ struct PhotoVerification: Sendable {
                     start = 0
                 }
             }
-            if g.edge(trace,i) { sample(toModel[i]) }
-            guard g.edge(model,i) else { continue }
-            sample(toTrace[i])
-            let x = i % g.w, y = i / g.w
-            let p = g.low + Point2(Double(x),Double(y))*g.step
-            let u = Point2(g.step,0), v = Point2(0,g.step)
-            func line(_ a:Point2,_ b:Point2) {
-                lines.append(.init(a:a,b:b,deviation:Double(toTrace[i])*g.step))
+            let t = g.edge(trace,i), m = g.edge(model,i)
+            if t || m {
+                let x = i % g.w, y = i / g.w
+                if t { traced.rows[y].append(x) }
+                if m { projected.rows[y].append(x) }
+                sites.append(i)
+                guard sites.count <= 500_000 else {
+                    throw SketchError.invalid("Select fewer contours or reduce the comparison resolution.")
+                }
             }
-            if model[i-1] == 0 { line(p,p+v) }
-            if model[i+1] == 0 { line(p+u,p+u+v) }
-            if model[i-g.w] == 0 { line(p,p+u) }
-            if model[i+g.w] == 0 { line(p+v,p+v+u) }
+        }
+        guard traced.rows.contains(where: { !$0.isEmpty }), projected.rows.contains(where: { !$0.isEmpty }) else {
+            throw SketchError.invalid("A profile is too small at this scale. Increase resolution or check alignment.")
+        }
+        // Contiguous, equally classified cells share one straight edge. This
+        // preserves gaps and tolerance changes and avoids thousands of
+        // overlapping round caps in both Core Graphics and the printed PDF.
+        var runs = Array(repeating: (end: -1, stroke: -1), count: g.w+g.h)
+        func line(x: Int, y: Int, vertical: Bool, deviation: Double) {
+            let key = vertical ? x : g.w + y
+            let start = vertical ? y : x
+            let last = runs[key]
+            let end = g.low + Point2(Double(vertical ? x : x+1),Double(vertical ? y+1 : y))*g.step
+            if last.end == start && lines[last.stroke].deviation == deviation {
+                lines[last.stroke].b = end
+                runs[key].end += 1
+            } else {
+                runs[key] = (start+1, lines.count)
+                let origin = g.low + Point2(Double(x),Double(y))*g.step
+                lines.append(Stroke(a:origin,b:end,deviation:deviation))
+            }
+        }
+        for (offset, i) in sites.enumerated() {
+            if offset % 512 == 0 { try Task.checkCancellation() }
+            let x = i % g.w, y = i / g.w
+            let t = g.edge(trace,i), m = g.edge(model,i)
+            if t { sample(m ? 0 : projected.distance(x:x,y:y)) }
+            guard m else { continue }
+            let deviation: Float = t ? 0 : traced.distance(x:x,y:y)
+            sample(deviation)
+            let mm = Double(deviation)*g.step
+            if model[i-1] == 0 { line(x:x, y:y, vertical:true, deviation:mm) }
+            if model[i+1] == 0 { line(x:x+1, y:y, vertical:true, deviation:mm) }
+            if model[i-g.w] == 0 { line(x:x, y:y, vertical:false, deviation:mm) }
+            if model[i+g.w] == 0 { line(x:x, y:y+1, vertical:false, deviation:mm) }
             guard lines.count <= 250_000 else { throw SketchError.invalid("Isolate fewer bodies to compare the outline.") }
         }
         let area = g.step*g.step
@@ -244,7 +262,11 @@ struct PhotoVerification: Sendable {
         for outside in [false,true] {
             if outside { c.setStrokeColor(red:1,green:0.33,blue:0.04,alpha:1) }
             else { c.setStrokeColor(red:0.04,green:0.32,blue:0.22,alpha:1) }
+            // Bound the complexity of stroking a path of overlapping subpaths.
+            var batch = 0
             for line in strokes where (line.deviation > tolerance) == outside {
+                if batch == 128 { try Task.checkCancellation(); c.strokePath(); batch = 0 }
+                batch += 1
                 c.move(to:try position(line.a)); c.addLine(to:try position(line.b))
             }
             c.strokePath()
@@ -318,7 +340,7 @@ struct PhotoVerification: Sendable {
 
 extension PhotoVerification {
     @MainActor static func meshes(_ doc:SceneDocument, selection:[CADID]?) throws -> [DisplayMesh] {
-        let visible = doc.part.visibleAssembledBodies
+        let visible = doc.photoBodies
         guard let selection else { return visible.map { $0.scene.mesh } }
         let ids = Set(selection)
         let chosen = visible.filter { ids.contains($0.id) }
@@ -326,5 +348,44 @@ extension PhotoVerification {
             throw SketchError.invalid("Choose distinct visible bodies from this assembly.")
         }
         return chosen.map { $0.scene.mesh }
+    }
+}
+
+/// One trace and one comparison per document snapshot. Geometry, metadata
+/// and undo all replace the owning cache. Only keep mesh IDs, never the solids.
+actor PhotoAnalysis {
+    struct Trace: Sendable {
+        let id = UUID()
+        let source: PhotoReference
+        let loops: [PhotoTrace.Loop]
+    }
+    private struct Projection: Equatable {
+        let trace: UUID
+        let indices: Set<Int>
+        let meshes: [UUID]
+        let resolution: Int
+    }
+    private var last: (PhotoTrace.Options, Trace)?
+    private var proof: (Projection, PhotoVerification)?
+
+    func trace(_ ref: PhotoReference, options: PhotoTrace.Options) throws -> Trace {
+        try Task.checkCancellation()
+        if let (settings, result) = last, settings == options, result.source == ref { return result }
+        let result = Trace(source: ref, loops: try PhotoTrace.detect(ref,options:options))
+        last = (options,result)
+        proof = nil
+        return result
+    }
+
+    func compare(_ trace: Trace, indices: Set<Int>,
+                 meshes: [DisplayMesh], resolution: Int) throws -> PhotoVerification {
+        try Task.checkCancellation()
+        let key = Projection(trace: trace.id, indices: indices, meshes: meshes.map(\.id), resolution: resolution)
+        if let (previous, result) = proof, previous == key { return result }
+        let loops = trace.loops.filter { indices.contains($0.index) }
+        guard loops.count == indices.count else { throw SketchError.invalid("Trace the selected profiles again.") }
+        let result = try PhotoVerification.compare(reference:trace.source, loops:loops, meshes:meshes, resolution:resolution)
+        proof = (key,result)
+        return result
     }
 }

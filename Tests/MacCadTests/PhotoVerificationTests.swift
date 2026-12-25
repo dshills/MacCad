@@ -5,6 +5,32 @@ import XCTest
 @testable import MacCad
 
 final class PhotoVerificationTests: XCTestCase {
+    // MOD-130/134. Distinguish crop, calibration, geometric inputs and resolution.
+    @MainActor func testPhotoAnalysisReuseAndInvalidation() async throws {
+        let image = try PhotoImage(contentsOf: examplesDirectory.appendingPathComponent("references/359-galileo-plate.png"))
+        var ref = PhotoReference(name:"Plate",image:image,calibration:.init(points:[[0,0],[1200,0]],widthMM:120))
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        try doc.savePhotos([ref],[])
+        let analysis = doc.photoAnalysis
+        let crop = PhotoTrace.Options(dark:false,minimumPixel:[150,130],maximumPixel:[245,220])
+        let first = try await analysis.trace(ref,options:crop)
+        let repeatTrace = try await analysis.trace(ref,options:crop)
+        XCTAssertEqual(first.id,repeatTrace.id)
+        XCTAssertEqual(first.loops.count,1)
+        let clipped = PhotoTrace.Options(dark:false,minimumPixel:[200,130],maximumPixel:[245,220])
+        let other = try await analysis.trace(ref,options:clipped)
+        XCTAssertTrue(other.loops.isEmpty)
+        ref.calibration.widthMM = 60
+        try doc.savePhotos([ref],[])
+        XCTAssertFalse(analysis === doc.photoAnalysis)
+        let scaled = try await doc.photoAnalysis.trace(ref,options:crop)
+        XCTAssertEqual(scaled.loops.first?.sizeMM.x, first.loops.first.map { $0.sizeMM.x/2 })
+        let after = doc.photoAnalysis
+        doc.undo()
+        XCTAssertFalse(after === doc.photoAnalysis)
+    }
+
     /// MOD-134. An isolated off-axis bore checks position, orientation and the projected
     /// mesh origin. A translated target must lose area on one side and gain it on the other.
     @MainActor func testTranslatedContourAndTiledPrintScale() async throws {
@@ -21,7 +47,11 @@ final class PhotoVerificationTests: XCTestCase {
         let meshes = try PhotoVerification.meshes(doc, selection: [body.id])
         XCTAssertThrowsError(try PhotoVerification.meshes(doc, selection: [body.id, body.id]))
         XCTAssertThrowsError(try PhotoVerification.compare(reference: photo, loops: [hole], meshes: meshes, resolution: 20))
-        let original = try PhotoVerification.compare(reference: photo, loops: [hole], meshes: meshes, resolution: 300)
+        let analysis = doc.photoAnalysis
+        let trace = try await analysis.trace(photo,options:.init())
+        let original = try await analysis.compare(trace, indices: [hole.index], meshes: meshes, resolution: 300)
+        let fine = try await analysis.compare(trace, indices: [hole.index], meshes: meshes, resolution: 600)
+        XCTAssertEqual(fine.summary.stepMM * 2, original.summary.stepMM, accuracy: 1e-8)
         XCTAssertGreaterThan(original.summary.overlapFraction, 0.98)
         XCTAssertLessThan(original.summary.maximumEdgeErrorMM, 0.08)
         photo.calibration.origin.y += 1
@@ -30,7 +60,7 @@ final class PhotoVerificationTests: XCTestCase {
         XCTAssertEqual(moved.center.y, hole.center.y, accuracy: 1e-8)
         // A row-wrap error can make diametrically separated bores look adjacent.
         let opposite = try XCTUnwrap(loops.first { $0.center.x > 30 && $0.center.y > 25 })
-        let far = try PhotoVerification.compare(reference: photo, loops: [opposite], meshes: meshes, resolution: 800)
+        let far = try await analysis.compare(trace, indices: [opposite.index], meshes: meshes, resolution: 600)
         XCTAssertEqual(far.summary.maximumEdgeErrorMM, 80, accuracy: 0.2)
         let result = try PhotoVerification.compare(reference: photo, loops: [moved], meshes: meshes, resolution: 300)
         XCTAssertEqual(result.summary.maximumEdgeErrorMM, 1, accuracy: 0.08)

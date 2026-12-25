@@ -159,11 +159,12 @@ extension MacCadMCP {
             minimumAreaMM2:try a.optional("minimumAreaMM2") ?? 1,toleranceMM:try a.optional("toleranceMM") ?? 0.3,
             smooth:try a.optional("smooth") ?? false,minimumPixel:try a.optional("minimumPixel"),maximumPixel:try a.optional("maximumPixel"))
         let owner = doc.activeComponentID
-        let loops = try await Task.detached(priority:.userInitiated) { try PhotoTrace.detect(reference,options:options) }.value
+        let analysis = doc.photoAnalysis
+        let trace = try await analysis.trace(reference, options: options)
+        let loops = trace.loops
         try Task.checkCancellation()
         try requireRevision(a,in:doc)
-        guard owner == doc.activeComponentID, doc.part.package.manifest.documentId == manifest.documentId,
-              doc.part.package.manifest.photoReferences.contains(reference) else {
+        guard owner == doc.activeComponentID, analysis === doc.photoAnalysis else {
             throw MCPFailure("The document, active component or reference changed.")
         }
         let selected: [Int]? = try a.optional("indices")
@@ -204,20 +205,27 @@ extension MacCadMCP {
         let resolution: Int = try a.optional("resolution") ?? 1200
         let tolerance: Double = try a.optional("edgeToleranceMM") ?? 0.3
         let requested: Bool = try a.optional("includeImage") ?? false
-        let (comparison,png) = try await Task.detached(priority:.userInitiated) { () throws -> (PhotoVerification, Data?) in
-            let value = try PhotoVerification.compare(reference:reference,loops:contours,meshes:meshes,resolution:resolution)
-            let png = requested || action == "overlay" ? try PhotoVerification.png(value.overlay(reference,loops:contours,tolerance:tolerance)) : nil
-            return (value,png)
-        }.value
+        guard tolerance.isFinite, tolerance >= 0 else { throw MCPFailure("Use a nonnegative edge tolerance.") }
+        let comparison = try await analysis.compare(trace, indices:ids, meshes:meshes, resolution:resolution)
+        let png: Data?
+        if requested || action == "overlay" {
+            png = try await Task.detached(priority:.userInitiated) {
+                try PhotoVerification.png(comparison.overlay(reference,loops:contours,tolerance:tolerance))
+            }.value
+        } else { png = nil }
+        @MainActor func checkProjection() throws {
+            guard analysis === doc.photoAnalysis,
+                  try PhotoVerification.meshes(doc,selection:selection).map(\.id) == meshes.map(\.id) else {
+                throw MCPFailure("The model or visible bodies changed. Compare again.")
+            }
+        }
         try requireRevision(a,in:doc)
         try Task.checkCancellation()
-        guard doc.part.package.manifest.documentId == manifest.documentId else { throw MCPFailure("Document changed.") }
+        try checkProjection()
         result["comparison"] = try json(comparison.summary)
         if action != "compare" {
             let url = try a.path(extensions:[action == "template" ? "pdf" : "png"])
-            try await writeExport(to:url,overwrite:a.overwrite(),in:window,beforeWrite:{
-                guard doc.part.package.manifest.documentId == manifest.documentId, doc.part.package.manifest.revision == manifest.revision else { throw MCPFailure("Model changed.") }
-            }) {
+            try await writeExport(to:url,overwrite:a.overwrite(),in:window,beforeWrite:checkProjection) {
                 if action == "overlay", let png { return png }
                 return try await Task.detached { try comparison.template() }.value
             }

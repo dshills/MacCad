@@ -80,7 +80,8 @@ struct PhotoReferencePanel: View {
     @State private var crop = [Point2]()
     @State private var options = PhotoTrace.Options()
     @State private var design = PhotoTrace.Design()
-    @State private var loops = [PhotoTrace.Loop]()
+    @State private var traceResult: PhotoAnalysis.Trace?
+    private var loops: [PhotoTrace.Loop] { traceResult?.loops ?? [] }
     @State private var chosen = Set<Int>()
     @State private var dimension = ""
     @State private var source = PhotoMeasurement.Source.photo
@@ -158,7 +159,15 @@ struct PhotoReferencePanel: View {
         .onAppear { if draft == nil { load(refs.first) } }
         .onChange(of:stage) { _,_ in clearFeedback(); picking = [] }
         .onChange(of:options) { _,_ in resetTrace() }
-        .onChange(of:revision) { _,_ in invalidateComparison() }
+        .onChange(of:revision) { _,_ in
+            invalidateComparison()
+            if let traceResult, traceResult.source != stored { resetTrace() }
+        }
+        .onChange(of:stage == .verify ? document.photoBodies.map(\.id) : []) { _,visible in
+            guard stage == .verify else { return }
+            if let bodyID, !visible.contains(bodyID) { self.bodyID = nil }
+            invalidateComparison()
+        }
         .confirmationDialog("Remove this reference?", isPresented:$removing) {
             Button("Remove Reference",role:.destructive) {
                 perform {
@@ -259,7 +268,7 @@ struct PhotoReferencePanel: View {
 
     private func clearFeedback() { problem = ""; message = "" }
     private func invalidateComparison() { comparison = nil; overlay = nil }
-    private func resetTrace() { loops = []; chosen = []; invalidateComparison() }
+    private func resetTrace() { traceResult = nil; chosen = []; invalidateComparison() }
     private func load(_ ref:PhotoReference?) {
         clearFeedback()
         do {
@@ -380,9 +389,9 @@ struct PhotoReferencePanel: View {
         let snapshot = input
         resetTrace()
         perform {
-            let results = try await Task.detached(priority:.userInitiated) { try PhotoTrace.detect(ref,options:snapshot) }.value
+            let results = try await document.photoAnalysis.trace(ref, options:snapshot)
             guard stored == ref else { throw SketchError.invalid("The reference changed. Trace it again.") }
-            loops = results; chosen = Set(results.map(\.index))
+            traceResult = results; chosen = Set(results.loops.map(\.index))
             message = loops.isEmpty ? "No closed contours. Try reversing the contrast or widening the crop." : "Found \(loops.count) closed contours. Review the inferred dimensions before making geometry."
         }
     }
@@ -567,7 +576,9 @@ struct PhotoReferencePanel: View {
         Text("Check the silhouette").font(.headline)
         Picker("Model",selection:$bodyID) {
             Text("All visible bodies").tag(CADID?.none)
-            ForEach(document.exportScope().visibleBodies,id:\.id) { b in Text(b.label).tag(Optional(b.id)) }
+            ForEach(document.photoBodies,id:\.id) { b in
+                Text(document.bodyDisplayNames.label(for:b.id)).tag(Optional(b.id))
+            }
         }.onChange(of:bodyID) { _,_ in invalidateComparison() }
         number("Edge tolerance (mm)",$tolerance).onChange(of:tolerance) { _,_ in invalidateComparison() }
         if chosen.isEmpty {
@@ -605,16 +616,20 @@ struct PhotoReferencePanel: View {
     }
 
     private func compare() {
-        guard let ref = stored else { return }
+        guard let ref = stored, let traceResult, traceResult.source == ref else { return }
         invalidateComparison()
         perform {
-            let meshes = try PhotoVerification.meshes(document,selection:bodyID.map { [$0] })
-            let input = selected, edge = tolerance, before = revision
-            let (result, bitmap) = try await Task.detached(priority:.userInitiated) {
-                let value = try PhotoVerification.compare(reference:ref,loops:input,meshes:meshes)
-                return (value, try value.overlay(ref,loops:input,tolerance:edge))
+            let selection = bodyID.map { [$0] }
+            let meshes = try PhotoVerification.meshes(document,selection:selection)
+            let input = selected, edge = tolerance, analysis = document.photoAnalysis
+            let result = try await analysis.compare(traceResult, indices:chosen, meshes:meshes, resolution:1200)
+            let bitmap = try await Task.detached(priority:.userInitiated) {
+                try result.overlay(ref,loops:input,tolerance:edge)
             }.value
-            guard revision == before else { throw SketchError.invalid("Model changed. Compare again.") }
+            guard analysis === document.photoAnalysis, self.traceResult?.id == traceResult.id,
+                  try PhotoVerification.meshes(document,selection:selection).map(\.id) == meshes.map(\.id) else {
+                throw SketchError.invalid("The model or visible bodies changed. Compare again.")
+            }
             comparison = result; overlay = bitmap
         }
     }
@@ -627,10 +642,11 @@ struct PhotoReferencePanel: View {
         panel.begin { result in
             guard result == .OK, let url = panel.url else { return }
             perform {
-                try await Task.detached {
-                    let data = try pdf ? comparison.template() : PhotoVerification.png(overlay)
-                    try data.write(to:url,options:.atomic)
+                let data = try await Task.detached {
+                    try pdf ? comparison.template() : PhotoVerification.png(overlay)
                 }.value
+                guard self.overlay === overlay else { throw SketchError.invalid("The comparison changed. Compare again.") }
+                try await Task.detached { try data.write(to:url,options:.atomic) }.value
                 message = "Saved " + url.lastPathComponent
             }
         }
