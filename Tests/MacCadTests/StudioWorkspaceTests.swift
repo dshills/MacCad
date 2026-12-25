@@ -107,13 +107,12 @@ final class StudioWorkspaceTests: XCTestCase {
             if view.completedSamples < 2 { view.draw() }
             return view.completedSamples >= 2
         }
-        try await Task.sleep(for: .milliseconds(300))
-        let paused = view.completedSamples
-        XCTAssertGreaterThanOrEqual(paused, 2)
-        view.needsDisplay = false
+        try await waitUntil(iterations: 100, interval: .milliseconds(20)) { view.refinementPaused }
+        XCTAssertTrue(view.refinementPaused)
         panel.uncovered = true
         NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: panel)
-        XCTAssertTrue(view.needsDisplay || view.completedSamples > paused)
+        // MTKView does not report a pending draw through needsDisplay. Resuming clears the pause and requests one.
+        XCTAssertFalse(view.refinementPaused)
     }
 
     @MainActor func testModelLightingKeepsModelEditingAndStudioIndependent() async throws {

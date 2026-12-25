@@ -241,7 +241,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     var navigationTriangleCount: Int { renderer.navigationTriangleCount }
     private var refinementEpoch: UInt64 = 0
     private(set) var completedSamples = 0
-    private var refinementPaused = false
+    private(set) var refinementPaused = false
     private func interruptRefinement() {
         refinementEpoch &+= 1
         completedSamples = 0

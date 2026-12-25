@@ -187,7 +187,12 @@ public enum RecoveryStore {
 
     public static func claim(_ offer: Offer, in root: URL = defaultRoot) throws -> Claim {
         let directory = root.appendingPathComponent(offer.id.description, isDirectory: true)
-        let lease = try Lease(directory, create: false)
+        let lease: Lease
+        do { lease = try Lease(directory, create: false) }
+        catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
+            // Cleanup removes the folder of a discarded session.
+            throw CocoaError(.fileReadNoSuchFile)
+        }
         let entry = try readEntry(directory)
         guard entry.id == offer.id, entry.item == offer.entry.item else { throw CocoaError(.fileReadCorruptFile) }
         guard try !discardedKeys(in: root).contains(entry.discardKey) else { throw CocoaError(.fileReadNoSuchFile) }
