@@ -92,7 +92,7 @@ extension MacCadMCP {
             let ref = refs[try index(focus)], mapping = try ref.mapping()
             let points: [Point2] = try a.required("points")
             guard points.allSatisfy(ref.image.contains) else { throw MCPFailure("Pick points on the image.") }
-            result["worldMM"] = try json(points.map(mapping.world))
+            result["worldMM"] = try json(points.map(mapping.checkedWorld))
         case "measure":
             let m = PhotoMeasurement(name:try a.required("name"),source:try a.required("source"),
                 valueMM:try a.optional("valueMM"),uncertaintyMM:try a.required("uncertaintyMM"),
@@ -110,7 +110,7 @@ extension MacCadMCP {
             let fits = try stations.map(point)
             let maximum: Double = try a.optional("maximumErrorMM") ?? 0.5
             let preview: Bool = try a.optional("preview") ?? true
-            guard fits.allSatisfy({ $0.maxErrorMM <= maximum }) else { throw MCPFailure("The registered views disagree. Inspect each landmark before creating the wire.") }
+            try PhotoLandmark.validate(fits,maximumErrorMM:maximum)
             let id = try await PhotoWire.create(fits.map(\.point),closed:a.optional("closed") ?? false,
                 in:doc,revision:manifest.revision,preview:preview)
             result["landmarks"] = try json(fits); result["preview"] = preview

@@ -29,6 +29,11 @@ def calibrate(doc):
     doc.edit(PHOTO, action="update", referenceID=xz, visible=False, opacity=0.3)
     point, = doc.call(PHOTO, action="map", referenceID=xz, points=[[200, 180]])["worldMM"]
     near(math.dist(point, [-40, 0, 30]), 0)
+    # A real pixel above the perspective horizon has no position on this plane.
+    doc.edit(PHOTO, action="update", referenceID=xz, widthMM=120, heightMM=96,
+             points=[[500, 480], [700, 480], [1200, 960], [0, 960]])
+    expect_error(lambda: doc.call(PHOTO, action="map", referenceID=xz, points=[[600, 100]]), "horizon")
+    doc.undo()
     return xy, xz
 
 
@@ -113,6 +118,7 @@ def compare_galileo(client, directory, source):
         state = doc.call(PHOTO, action="status")
         assert REFERENCE in {r["id"] for r in state["references"]}
         args = dict(referenceID=REFERENCE, bodyIDs=[ADAPTER], resolution=1200, revision=doc.revision)
+        expect_error(lambda: doc.call(TRACE, action="compare", edgeToleranceMM=-1, **args), "tolerance")
         result = doc.call_with_content(TRACE, action="compare", includeImage=True, **args)
         png = decode_png(result, strict=True)
         summary = result["structuredContent"]["comparison"]

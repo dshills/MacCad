@@ -10,6 +10,15 @@ public struct PhotoLandmark: Equatable, Sendable, Encodable {
     public let maxErrorMM, rmsMM, spreadMM: Double
     public let residualsMM: [Double]
 
+    public static func validate(_ stations: [Self], maximumErrorMM: Double) throws {
+        guard maximumErrorMM.isFinite, maximumErrorMM >= 0 else {
+            throw SketchError.invalid("Use a nonnegative landmark tolerance.")
+        }
+        guard stations.allSatisfy({ $0.maxErrorMM <= maximumErrorMM }) else {
+            throw SketchError.invalid("The registered views disagree. Inspect each landmark before creating the wire.")
+        }
+    }
+
     public static func fit(_ samples: [(reference: PhotoReference, pixel: Point2)]) throws -> Self {
         guard (2...PhotoReference.maximumCount).contains(samples.count),
               Set(samples.map { $0.reference.id }).count == samples.count,
@@ -20,11 +29,10 @@ public struct PhotoLandmark: Equatable, Sendable, Encodable {
         var low = SIMD3<Double>(repeating: .infinity), high = -low
         let positions = try samples.map { ref, pixel in
             let frame = SketchFrame(ref.plane), observed = frame.xDirection + frame.yDirection
-            let planar = try ref.mapping().millimeters(pixel)
-            guard ref.image.contains(pixel), abs(planar.x) <= SketchCoordinateSpace.worldLimit,
-                  abs(planar.y) <= SketchCoordinateSpace.worldLimit else {
+            guard ref.image.contains(pixel) else {
                 throw SketchError.invalid("The landmark must be on the image and project inside the workspace.")
             }
+            let planar = try ref.plane.local(ref.mapping().checkedWorld(pixel))
             let world = ref.plane.world(planar, depth: 0)
             sums += world; counts += observed
             for i in 0..<3 where observed[i] > 0 {
@@ -86,6 +94,7 @@ public struct PhotoMeasurement: Identifiable, Sendable, Codable, Equatable {
               Set(references.map(\.id)).count == references.count else {
             throw SketchError.invalid("Use unique image and measurement IDs and up to 512 readings.")
         }
+        var mappings: [CADID: PhotoMapping] = [:]
         var rows = try measurements.map { measurement -> Result in
             let name = measurement.name.trimmingCharacters(in: .whitespacesAndNewlines)
             let uncertainty = measurement.uncertaintyMM
@@ -100,8 +109,9 @@ public struct PhotoMeasurement: Identifiable, Sendable, Codable, Equatable {
                       measurement.points.allSatisfy(ref.image.contains) else {
                     throw SketchError.invalid("Pick two points on a saved photo with positive uncertainty for “\(name)”.")
                 }
-                let mapping = try ref.mapping()
-                length = simd_distance(mapping.millimeters(measurement.points[0]), mapping.millimeters(measurement.points[1]))
+                let mapping = try mappings[ref.id] ?? ref.mapping()
+                mappings[ref.id] = mapping
+                length = try simd_distance(mapping.checkedWorld(measurement.points[0]), mapping.checkedWorld(measurement.points[1]))
             } else {
                 guard let value = measurement.valueMM, measurement.referenceID == nil, measurement.points.isEmpty else {
                     throw SketchError.invalid("Enter a length for “\(name)” without image picks.")

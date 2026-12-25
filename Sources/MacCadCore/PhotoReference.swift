@@ -72,8 +72,8 @@ public struct PhotoReference: Equatable, Codable, Identifiable, Sendable {
 
     /// Reposition a calibrated image without changing its scale or perspective.
     public mutating func align(pixel: Point2, to world: SIMD3<Double>) throws {
-        let current = try mapping().world(pixel)
         guard image.contains(pixel) else { throw SketchError.invalid("Place the alignment pin on the photograph.") }
+        let current = try mapping().checkedWorld(pixel)
         var candidate = self
         candidate.calibration.origin += world - current
         _ = try candidate.mapping()
@@ -160,6 +160,16 @@ public struct PhotoMapping: Sendable {
         return Point2(value.x,value.y)/value.z
     }
     public func millimeters(_ pixel: Point2) -> Point2 { transform(pixel, by: pixelsToMM) }
+    /// Explicit user picks must have physical coordinates. Raster tracing instead
+    /// discards whole outlines crossing the horizon using the unchecked transform.
+    public func checkedWorld(_ pixel: Point2) throws -> SIMD3<Double> {
+        let p = millimeters(pixel)
+        guard abs(p.x) <= SketchCoordinateSpace.worldLimit, abs(p.y) <= SketchCoordinateSpace.worldLimit else {
+            throw SketchError.invalid("Pick a point inside the modeling workspace on the calibrated side of the perspective horizon.")
+        }
+        return frame.world(p)
+    }
+
     public func pixel(_ millimeters: Point2) -> Point2 { transform(millimeters, by: mmToPixels) }
     public func world(_ pixel: Point2) -> SIMD3<Double> { frame.world(millimeters(pixel)) }
 }

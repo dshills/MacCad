@@ -38,6 +38,12 @@ final class PhotoReferenceTests: XCTestCase {
         for pixel in photo.calibration.points + [[43,57]] {
             XCTAssertEqual(simd_distance(map.pixel(map.millimeters(pixel)), pixel), 0, accuracy: 1e-9)
         }
+        // The rectangle converges above the pins, inside the photo.
+        photo.calibration.points = [[90,80],[110,80],[180,140],[20,140]]
+        let perspective = try photo.mapping()
+        XCTAssertThrowsError(try perspective.checkedWorld([100,10]))
+        XCTAssertThrowsError(try photo.align(pixel:[100,10],to:.zero))
+        XCTAssertEqual(try perspective.checkedWorld([90,80]).y,9)
         photo.calibration.points.swapAt(0,1)
         XCTAssertThrowsError(try photo.mapping())
         photo.calibration = .init(points: [[50,80],[50,80]], widthMM: 12)
@@ -122,6 +128,9 @@ final class PhotoReferenceTests: XCTestCase {
         let side = try reference(.yz)
         let three = try PhotoLandmark.fit([(top,[10,90]), (front,[12,95]), (side,[10,95])])
         XCTAssertEqual(three.maxErrorMM, 0, accuracy: 1e-9)
+        XCTAssertNoThrow(try PhotoLandmark.validate([fit,three],maximumErrorMM:1.01))
+        XCTAssertThrowsError(try PhotoLandmark.validate([fit,three],maximumErrorMM:0.99))
+        XCTAssertThrowsError(try PhotoLandmark.validate([three],maximumErrorMM:.infinity))
         XCTAssertThrowsError(try PhotoLandmark.fit([(top,[10,90]), (try reference(),[11,89])]))
         XCTAssertThrowsError(try PhotoLandmark.fit([(top,[10,90]), (side,[-1,89])]))
     }

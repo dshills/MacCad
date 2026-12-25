@@ -88,7 +88,7 @@ struct PhotoReferencePanel: View {
     @State private var value = 10.0
     @State private var uncertainty = 0.2
     @State private var picks = [CADID:Point2]()
-    @State private var stations = [SIMD3<Double>]()
+    @State private var stations = [PhotoLandmark]()
     @State private var datum = SIMD3<Double>.zero
     @State private var closed = false
     @State private var maximum = 0.5
@@ -159,6 +159,13 @@ struct PhotoReferencePanel: View {
         .onAppear { if draft == nil { load(refs.first) } }
         .onChange(of:stage) { _,_ in clearFeedback(); picking = [] }
         .onChange(of:options) { _,_ in resetTrace() }
+        .onChange(of:refs) { previous, _ in
+            if !stations.isEmpty {
+                stations = []; picks = [:]
+                problem = "The references changed. Mark the 3D path again."
+            }
+            if let draft, previous.contains(draft), draft != stored { load(stored ?? refs.first) }
+        }
         .onChange(of:revision) { _,_ in
             invalidateComparison()
             if let traceResult, traceResult.source != stored { resetTrace() }
@@ -226,8 +233,8 @@ struct PhotoReferencePanel: View {
     private func paths(_ r:PhotoReference) -> [(points:[Point2],selected:Bool)] {
         guard let map = try? r.mapping() else { return [] }
         if stage == .register {
-            return stations.map { p in
-                let v = map.pixel(r.plane.local(p)), d = Point2(5,0)
+            return stations.map { station in
+                let v = map.pixel(r.plane.local(station.point)), d = Point2(5,0)
                 return ([v-d,v+d], true)
             }.filter { $0.0.allSatisfy { abs($0.x)<1e8 && abs($0.y)<1e8 } }
         }
@@ -246,7 +253,11 @@ struct PhotoReferencePanel: View {
         case .register: picks[ref.id] = p
         case .trace:
             guard !loops.isEmpty, let map = try? ref.mapping() else { crop = next(crop); return }
-            let target = map.millimeters(p)
+            guard let world = try? map.checkedWorld(p) else {
+                problem = "Choose a point on the calibrated plane within the workspace."
+                return
+            }
+            let target = ref.plane.local(world)
             func distance(_ l:PhotoTrace.Loop) -> Double {
                 var best = Double.infinity, last = l.points.last ?? .zero
                 for v in l.points {
@@ -475,8 +486,11 @@ struct PhotoReferencePanel: View {
         }.pickerStyle(.segmented).labelsHidden()
         if source != .photo { number("Distance (mm)",$value) }
         else if picking.count == 2, let map = try? ref.mapping() {
-            let d = simd_distance(map.millimeters(picking[0]),map.millimeters(picking[1]))
-            Text(String(format:"≈ %.3f mm",d)).font(.title2.monospacedDigit())
+            if let a = try? map.checkedWorld(picking[0]), let b = try? map.checkedWorld(picking[1]) {
+                Text(String(format:"≈ %.3f mm",simd_distance(a,b))).font(.title2.monospacedDigit())
+            } else {
+                Text("Pick both points on the calibrated plane within the workspace.").foregroundStyle(.orange)
+            }
         }
         number("Uncertainty ± (mm)",$uncertainty)
         Button("Record Reading") {
@@ -539,34 +553,40 @@ struct PhotoReferencePanel: View {
             }.disabled(picks[r.id] == nil || !stations.isEmpty)
         }
         Divider()
+        number("Allowed error (mm)",$maximum)
         if let fit = landmark {
             Text(String(format:"XYZ   %.2f   %.2f   %.2f mm",fit.point.x,fit.point.y,fit.point.z)).monospacedDigit()
             Text(String(format:"Largest residual %.3f mm",fit.maxErrorMM))
                 .foregroundStyle(fit.maxErrorMM > maximum ? Color.orange : Color.secondary)
-            number("Allowed error (mm)",$maximum)
-            Button("Add 3D Point") { stations.append(fit.point); picks = [:] }.disabled(fit.maxErrorMM > maximum)
+            Button("Add 3D Point") { stations.append(fit); picks = [:] }
+                .disabled(!maximum.isFinite || fit.maxErrorMM > maximum || stations.count >= 256)
         }
         if picks.count >= 2 && landmark == nil {
             Text("Use one marked point on each of two or three perpendicular views. Check the calibration of each mark.").foregroundStyle(.orange)
         }
         Text("\(stations.count) points in path").bold()
         ForEach(stations.indices,id:\.self) { i in
-            let p = stations[i]
+            let p = stations[i].point
             Text(String(format:"%d    %.2f    %.2f    %.2f",i+1,p.x,p.y,p.z)).monospacedDigit()
         }
         if !stations.isEmpty {
+            let invalid = (try? PhotoLandmark.validate(stations,maximumErrorMM:maximum)) == nil
+            if invalid {
+                Text("A saved point exceeds the allowed error. Check the limit or remove the point.").foregroundStyle(.orange)
+            }
             Button("Remove Last Point") { stations.removeLast() }
             Toggle("Close path",isOn:$closed)
             HStack {
                 Button("Check") { wire(true) }
                 Button("Create 3D Sketch") { wire(false) }.buttonStyle(.borderedProminent)
-            }.disabled(stations.count < (closed ? 3 : 2))
+            }.disabled(invalid || stations.count < (closed ? 3 : 2))
         }
     }
 
     private func wire(_ preview:Bool) {
         perform {
-            _ = try await PhotoWire.create(stations,closed:closed,in:document,revision:revision,preview:preview)
+            try PhotoLandmark.validate(stations,maximumErrorMM:maximum)
+            _ = try await PhotoWire.create(stations.map(\.point),closed:closed,in:document,revision:revision,preview:preview)
             message = preview ? "Path checked. The document is unchanged." : "Created an editable 3D sketch."
             if !preview { stations = []; picks = [:] }
         }
