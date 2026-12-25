@@ -14,11 +14,13 @@ Dates follow the local release tags. The backfill starts with 0.38.0 and covers 
 
 ### Improved
 
+- **Move Bodies** prepares the checklist in one pass through an isolated assembly. A move inside a placed component retains the shared rotation pivot in local coordinates when it fits the supported range.
 - The navigator reuses component, finish and visibility matches while searching large assemblies. Repeated viewport updates skip unchanged sketches and body filters. Export preparation reuses the current model while honoring new selections.
 - Photo tracing uses Accelerate for contrast and edge detection. Repeated comparisons reuse the last matching trace and projection. Long straight edges produce smaller 1:1 templates.
 
 ### Fixed
 
+- Inserting a shared component array into another design preserves its station placements and shared geometry. New arrays carry face finishes and count complete purchased groups once per station.
 - **Preserve assembly tree** keeps intermediate components when exporting nested parts to STEP.
 - Component isolation includes nested 3D sketch paths. Hiding the last visible descendant or an isolated component’s parent restores the previous view.
 - Photo proofs respect temporary hiding and isolation. Changing the visible selection invalidates the old proof.

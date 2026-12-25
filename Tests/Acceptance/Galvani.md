@@ -68,3 +68,23 @@ On this Mac, the headless Debug benchmark compared changing queries at `f33eaca5
 | Falco Pro II | 7.12 → 4.79 | 7.66 → 1.64 | 182 | `0fe35686bbabc749` |
 
 An offscreen native probe on Torricelli also timed 11 warm reads of the same document. Median time to collect the visible planar sketches fell from 11.24 to 0.10 ms. Reusing the list of 1,911 exportable bodies took 0.005 ms compared with 52.72 ms to rebuild the list. This measures window preparation only. STEP translation, file verification and disk writes run separately.
+
+## Move Bodies and shared arrays · local 0.47.0
+
+**MOD-64**. Open disposable copies of Galvani, Torricelli and Falco Pro II. In document order, isolate the component of the first active body that belongs to a named component and has no placement restriction. Construct a Move Bodies request and count eligible choices. Repeat after leaving isolation. The native Debug probe warmed each state once and measured the median of three requests. Timings include eligibility checks and labels, excluding drawing the window and geometry preview.
+
+| Model | Eligible in isolation | Before (ms) | After (ms) |
+| --- | ---: | ---: | ---: |
+| Galvani | 86 | 8,116.67 | 10.52 |
+| Torricelli | 6 | 9,929.78 | 13.19 |
+| Falco Pro II | 3 | 1,357.72 | 3.87 |
+
+The isolated and full counts agreed between `efc08504` and the code in `fb85b02c`. The full assemblies offered 1,587, 1,745 and 636 choices respectively. `NativeComponentTests.testGroupMoveAcrossRootAndRotatedComponent` checks world bounds, volume, the saved local pivot and translation, undo, redo and reopen. `BodyGroupMoveTests` rejects stale or newly hidden choices before starting a preview.
+
+**MOD-120**. Run `Scripts/verify-project-regression.py` through the scratch wrapper with a development app path. Price the seed at $12.50, preview a six-position ring and resize the plate. Preview and insert the saved array in a new model. The six positions must match the preview. Undo, redo and reopen. Check five shared occurrences, six ordered parts and a $75 subtotal. The hosted two-solid test also checks a hidden member, a partial purchase, a face finish and independent family IDs.
+
+**Native insertion timing.** On a disposable First Plate, build a 10 × 10 array with 83 × 55 mm pitches. Time `prepareNativeInsertion` into an empty history, including verification. Compare each assembled minimum XYZ with its source in document order and check 99 shared occurrences. Before the repair, replay failed on Grid 2. The first working version (`58149820`) took 347.57 ms. Batched replay (`f7fe8fec`) took 79.23 ms. Both are medians of three Debug runs after one warm-up. A 40 × 25 array took 589.29 ms across three runs including the first. All positions agreed and 999 occurrences shared one definition. Timings exclude initial source creation, saving and viewport rendering.
+
+**UI-34 and MOD-120.** On a copy of 03 Steel Bolt-Circle Flange, set the body to anodized blue and its upper planar face to brass. Use six rotary stations around (−86, 0, 0) mm. Insert the saved array into a new document, save and reopen. The native Realism viewport and MCP manifest confirmed all six brass tops and blue sides. The hosted test resolves each saved key through the same aliases the viewport uses and checks it against the top plane.
+
+The full local Xcode suite ran in the background with 10 workers. It passed 2,265 tests with 7 opt-in checks skipped and no failures. The Metal compiler was unavailable, so the runs used the existing compiled library for the unchanged viewport shader.
