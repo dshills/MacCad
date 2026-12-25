@@ -9703,8 +9703,8 @@
         "Studio"
       ],
       "exercise": "Recall Monitor and play Compound Motion. The rear display tilts 90° and folds back. Set shade_depth to 8.4 mm to extend the lens shade by 6 mm without moving the glass.",
-      "bodyCount": 634,
-      "featureCount": 1280,
+      "bodyCount": 812,
+      "featureCount": 1635,
       "linkedIDs": [],
       "collection": "products",
       "image": "screenshots/358-argento-ii.webp",
@@ -9714,6 +9714,8 @@
       "media": [
         "screenshots/358-argento-ii.webp",
         "screenshots/358-monitor.webp",
+        "screenshots/358-dials.webp",
+        "screenshots/358-fifty.webp",
         "screenshots/358-palm-rest.webp",
         "screenshots/358-exchange.webp",
         "screenshots/358-battery.webp"
@@ -9721,6 +9723,7 @@
       "keywords": [
         "camera",
         "mirrorless",
+        "rangefinder",
         "MacPoly",
         "tilt display",
         "lens",

@@ -401,8 +401,9 @@ Recall **Signature** to inspect the raised lettering and compass rose, then **He
 **Advanced** · [Model package](../358%20Argento%20II.maccad) · [Live Link with MacPoly](../../docs/macpoly.md)
 
 1. Recall [Monitor](../screenshots/358-monitor.webp). Return to Model, choose **Model → Compound Motion…** and press **Play**. The screen tips up for a waist-level shot, pauses at 90° and folds back. The hinge pin stays fixed. Stop and reset.
-2. Recall **Argento II**. In **Model → Parameters…**, change `shade_depth` from **2.4 mm** to **8.4 mm**. The front lip and its bronze stripe move 6 mm. The name ring and glass stay in place. Undo.
+2. Recall **Argento II**. In **Model → Parameters…**, change `shade_depth` from **2.4 mm** to **8.4 mm**. The front lip and its steel band move 6 mm. The name ring and glass stay in place. Undo.
 3. Recall [Palm rest](../screenshots/358-palm-rest.webp). In Live Link choose **Palm rest** as the sculpt surface. Shape the middle of the pad in MacPoly, leave the rim fixed and review the fit in MacCad before applying it. The metal casting and lens mount stay put.
 4. Recall [Exchange](../screenshots/358-exchange.webp) to see the mount, four glass elements and eleven iris leaves. [Battery](../screenshots/358-battery.webp) shows the cartridge below the grip.
+5. Recall [Dials](../screenshots/358-dials.webp) to read the shutter speeds, distance scale and aperture stops. Switch to [Fifty](../screenshots/358-fifty.webp) for a close view of the coated front element and name ring.
 
 The display uses a modelled landscape. The optics illustrate the assembly and carry no optical performance claim.

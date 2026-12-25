@@ -1,8 +1,8 @@
 # Sculpt the grip of Argento II
 
-![Argento II, a mirrorless camera with a leather grip and removable 50 mm lens](../Examples/screenshots/358-argento-ii.webp)
+![Argento II, a rangefinder-style mirrorless camera with a leather grip and removable 50 mm lens](../Examples/screenshots/358-argento-ii.webp)
 
-Give the [Argento II](../Examples/collections/products.md#358-argento-ii) palm rest a little more depth, try a teal magnesium deck and watch the screen tilt. Keep the lens mount, controls and panel edges exactly where they belong.
+Explore the [numbered dials](../Examples/screenshots/358-dials.webp) and [50 mm prime](../Examples/screenshots/358-fifty.webp) on this 800-part camera. Give the [Argento II](../Examples/collections/products.md#358-argento-ii) palm rest a little more depth, try a teal magnesium deck and watch the screen tilt. Keep the lens mount, controls and panel edges exactly where they belong.
 
 This development workflow needs **MacCad 0.47** and a **MacPoly build with File → MacCad Live Link**. The two apps share a local file. You can keep working in MacCad while the MacPoly panel watches for updates.
 
@@ -27,7 +27,7 @@ This development workflow needs **MacCad 0.47** and a **MacPoly build with File 
 
 ![MacCad compares the proposed teal deck and grip with the original](screenshots/live-link-review.png)
 
-The preview above shows the uniform 1.5 mm test. Switch to [Palm rest](../Examples/screenshots/358-palm-rest.webp) in the saved views to inspect the panel and mounting edge.
+The preview above shows the four-corner edit. The highest point moved 1.59 mm. Switch to [Palm rest](../Examples/screenshots/358-palm-rest.webp) in the saved views to inspect the panel and mounting edge.
 
 ## What stays editable
 
