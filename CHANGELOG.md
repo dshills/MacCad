@@ -4,6 +4,19 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## Unreleased · 0.49.0
+
+### Added
+
+- [Curvature fairing](docs/professional-surfaces.md#fair-the-crown-of-tempesta) with protected boundaries, directional passes, a displacement limit and a before-and-after report.
+- [Hose and cable cut plans](docs/sketching.md#plan-a-hose-or-cable-cut) with fitting lengths, bend checks, stock, slack, rounding and CSV output.
+- [Stroke measurement](docs/tempesta.md#bank-into-a-turn) with sampled extrema and optional travel limits. All three tools support [MCP](docs/mcp.md#measure-tempesta-through-mcp).
+- [Tempesta](docs/tempesta.md) and [three bench projects](docs/tempesta-workshop.md) with six print plates, a machining sample in STEP and five drawing PDFs.
+
+### Fixed
+
+- Large single-configuration previews have their own mesh budget. Switching Tempesta back to its full bodywork now fits without raising the combined limit for comparing multiple variants.
+
 ## [0.48.0](https://github.com/dshills/MacCad/releases/tag/v0.48.0) · 2026-12-25
 
 ### Added

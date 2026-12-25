@@ -314,6 +314,32 @@ Follow the [camera exercise](argento.md) or [combine checked design alternatives
 - To coat a face, obtain the current persistent reference with `maccad_get_topology`. Add `faceReference` to the body edit with one opaque finish. To restore the body finish, provide the reference and `clearFaceFinish: true` without a finish. Read `faceFinishes` on the matching manifest body. The current revision is required.
 - Custom finishes accept `opacity` from 0.01 to 1 and `reflectivity` from 0 to 1. The additional texture names are `leather`, `rubber`, `ceramic`, `enamel` and `wood`. Wood accepts `grainAngleDegrees` from −180 to 180 and `grainScale` from 0.25 to 8.
 
+## Measure Tempesta through MCP
+
+Use the full tool catalog. Call `maccad_examples` with `{"action":"open","example":366}` to work on a copy of [Tempesta](tempesta.md). Supply the document ID and current revision with each model request below. Refresh the revision after edits. [The runnable exercise](../Scripts/verify-tempesta.py) includes preview, apply, undo and reopen checks.
+
+1. Call `maccad_compound_motion` with `{"action":"inspect"}` in Track trim. Find the zero-based indices of **Chassis lean** and **Swingarm**. The supplied bike uses 0 and 3.
+2. Send the following arguments to the same tool, adding `document` and `revision`. The points are assembled positions in mm. Omit a joint to tie that point to the fixed frame.
+
+```json
+{
+  "action": "checkTravel",
+  "mountA": {"joint": 0, "pointMM": [-143, 0, 749]},
+  "mountB": {"joint": 3, "pointMM": [-315, 0, 450]},
+  "travelSteps": 72,
+  "steeringDegrees": 0,
+  "pitchDegrees": 0,
+  "minMM": 335
+}
+```
+
+3. Read `travel.strokeMM` (about **14.16**), `shortest`, `longest` and `firstOutside`. With a 335 mm minimum, the first failing sample is **334.71 mm at 95°**. Inspect the shortest pose with `{"action":"show","angleDegrees":145}`. Use `{"action":"close"}` before editing. The check samples 4–360 intervals over one drive revolution, including both endpoints, on rigid compound rigs. It excludes flexible motion, machine and score rigs.
+4. Resolve **Tank crown** by name in `maccad_get_model`. Call `maccad_surface` with its `featureID`, `preview:true` and `"fair":{"hold":"G1","direction":"both","iterations":8,"maxDeviationMM":0.5}`. Compare the before and after RMS values in `fairing`, the maximum pole movement and the sampled deviation. Repeat with `preview:false` to apply.
+5. Get **Front brake hose** by feature ID with `maccad_spatial_loft`. Inspect `linePlan` and `linePlanCSV`. Copy `design.lineStock`, change only `stockMM` to 360 and pass it as `lineStock` with `preview:true`. Expect a 365 mm cut and −5 mm remaining. [Route settings and warnings](sketching.md#plan-a-hose-or-cable-cut) explain the rounding.
+6. List variants with `maccad_list_configurations`. Pass a single `configurationID` to `maccad_preview_configuration`, wait for the ready plan and apply it. **Powertrain** has 865 active bodies, **Pit lane** 936 and **Track** 1,008. Use `maccad_saved_view` to recall **Service** in Powertrain, then `maccad_export_image` with `subject:"studio"` to capture it.
+
+For plates, sheet exports, the lever bore change and the adjustable phone mount, follow [the workshop MCP exercise](tempesta-workshop.md#run-the-workshop-through-mcp).
+
 ## Check a folding rotor assembly
 
 Open an editable copy of [338 Falco](../Examples/338%20Falco.maccad) in MacCad 0.39.0 or later. Use the full catalog or `--mcp-tools motion`. Call `maccad_compound_motion` with the document ID and its current revision.

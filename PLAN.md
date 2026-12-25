@@ -14,9 +14,9 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now · [v0.49.0 Tempesta](specs/proposals/v0.49.0-tempesta.md)
 
-- [ ] Fair a NURBS panel with fixed borders and a measured deviation budget.
-- [ ] Route flexible lines, plan stock and measure suspension travel through a motion cycle.
-- [ ] Rebuild the electric superbike and three bench projects. Verify the native tools and MCP workflows.
+- [x] Fair a NURBS panel with fixed borders and a measured deviation budget.
+- [x] Route flexible lines, plan stock and measure suspension travel through a motion cycle.
+- [x] Rebuild the electric superbike and three bench projects. [Run hosted and MCP checks](Tests/Acceptance/Tempesta.md).
 
 ## Open items
 

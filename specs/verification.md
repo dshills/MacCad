@@ -10,6 +10,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 
 | Workflow | Verification |
 | --- | --- |
+| [Tempesta and the bench projects](../Tests/Acceptance/Tempesta.md) (MOD-141–143, MOD-38) | Fair a crown, check hose stock, sample suspension travel, switch bodywork and verify print plates and machining exports. |
 | [Scan Studio, Bronica ETR and Forma](../Tests/Acceptance/Scan-Studio.md) (MOD-135–140) | Align a scan, recover native geometry, preview measurement changes, inspect contact and export a corrected coupon. [Plan](history/v0.48.0-scan-studio.md) |
 | [Photo references and Galileo](../Tests/Acceptance/Photo-References.md) (MOD-129–134) | Register images, trace editable profiles, compare measurements, build fitted features and check silhouette and print scale. [Plan](history/v0.47.0-photo-references.md) |
 | [Engineering Review and Falco Pro II](../Tests/Acceptance/Engineering-Review.md) (MOD-123–128) | Compare the battery width in preview and MCP, check service access, motion, process variation and machining limits. [Plan](history/v0.46.0-engineering-review.md) |

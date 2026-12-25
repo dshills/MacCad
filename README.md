@@ -16,7 +16,7 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">361 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">365 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0480">What’s new in 0.48.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
@@ -25,6 +25,8 @@
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
 
 **New in 0.48 · Scan Studio** · Open the [Bronica ETR from the film](Examples/collections/products.md#362-bronica-etr), built from photographs and ten caliper readings. Extend the lens hood, then restore its measured depth in [Scan Studio](docs/scan-studio.md#measure-a-bronica-etr). Try the same tools on [Forma’s mounting shoe](Examples/collections/products.md#361-forma-fit-study).
+
+**In development · 0.49** · [Take Tempesta apart](docs/tempesta.md), reshape its metallic bodywork and measure the suspension in motion. [Build a desktop suspension, lever sample or phone mount](docs/tempesta-workshop.md).
 
 ## From a photograph to a fitted part
 

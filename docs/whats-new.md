@@ -2,6 +2,14 @@
 
 [MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.48.0](#maccad-0480) · [0.47.0](#maccad-0470) · [0.46.0](#maccad-0460) · [0.45.0](#maccad-0450) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Tempesta · 0.49.0 in development
+
+[![Tempesta at the apex](../Examples/screenshots/366-apex.webp)](tempesta.md)
+
+[Open the superbike](tempesta.md), take off the panels and inspect the powertrain. Smooth a NURBS surface with a limit on how far the control points can move. Plan a hose cut with enough room at the fittings. Measure how far two mounts move relative to each other and jump to the shortest pose.
+
+[Build a bench project](tempesta-workshop.md) · [Replay the design checks with MCP](mcp.md#measure-tempesta-through-mcp)
+
 ## MacCad 0.48.0
 
 **Scan Studio and Bronica ETR** · Build 51 · December 2026 · [Print the workshop on pages 249–255](../output/pdf/MacCad-Users-Guide.pdf#page=249)
