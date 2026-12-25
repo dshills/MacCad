@@ -4,6 +4,8 @@
 
 An MCP client can build and edit solids, inspect geometry, change the viewport and export files. Choose whether to work together in the editor, watch a live preview or keep the desktop clear. Each connection launches its own copy of MacCad with its own documents and undo history.
 
+**Preview 0.50.** [Run Officina through MCP](officina.md#run-it-through-mcp) to test motion, check a workshop brief, compare designs and export a manufacturing package.
+
 ## Connect a client
 
 [Install MacCad](getting-started.md#install-maccad) in Applications. The release includes the server. In your MCP client, add a local **stdio** server named `maccad`. Set the command to the executable inside the app and pass `--mcp` for the standard editor. For clients that accept an `mcpServers` configuration, use this entry.

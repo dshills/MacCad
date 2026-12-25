@@ -4,6 +4,8 @@
 
 **Try the 0.49 development build.** [Bank Tempesta into a turn](tempesta.md#bank-into-a-turn), inspect the rear shock or [print a working desktop suspension](tempesta-workshop.md#suspension-demonstrator).
 
+**Preview 0.50.** [Spin the Officina flywheel](officina.md), compare five wheel designs against your workshop limits and print an illustrated [Build Book](build-books.md).
+
 **Restore a measured part.** [Extend the Bronica ETR lens hood](scan-studio.md#measure-a-bronica-etr) by 5 mm, then use the saved caliper readings to bring it back to 42.34 mm. Print [the Scan Studio workshop on pages 249–255](../output/pdf/MacCad-Users-Guide.pdf#page=249).
 
 **Make a socket around a measured part.** [Open the Forma Fit Study](scan-studio.md#try-the-fit-in-two-minutes), compare contact on the shoe and receiver, then [make a test coupon](scan-studio.md#make-and-correct-a-coupon).

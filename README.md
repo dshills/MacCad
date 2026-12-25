@@ -16,7 +16,7 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">365 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">367 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0480">What’s new in 0.48.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
@@ -98,6 +98,7 @@ MacCad’s **Model Context Protocol (MCP)** server runs locally. [Connect your A
 | Task | Start here |
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>**Model** | [Sketching](docs/sketching.md) · [Trace a photograph](docs/photo-references.md) · [Solids and threads](docs/solid-modeling.md) · [Surfaces](docs/professional-surfaces.md) · [Direct editing](docs/solid-modeling.md#edit-a-face-on-the-model) |
+| **Preview 0.50** | [Officina](docs/officina.md) · [Physics Playground](docs/playground.md) · [My Workshop](docs/workshop.md) · [Build Books](docs/build-books.md) |
 | **Build** | [Browse standard parts](docs/engineering-library.md) · [Fit fasteners](docs/solid-modeling.md#place-fasteners-through-plates) · [Price and resize Banco](Examples/collections/hardware.md#356-banco) |
 | <a name="model-inspect-and-exchange"></a>**Engineer** | [Review a battery change](docs/engineering-review.md) · [Mechanical design](docs/mechanical-design.md) · [Gears](docs/advanced-gears.md) · [Joints and motion](docs/assembly-motion.md) · [Structural analysis](docs/inspection-and-exchange.md#solve-a-static-load) |
 | **Make** | [Shop drawings](docs/shop-drawings.md) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) · [3D printing](docs/print-studio.md) · [Inspection and exchange](docs/inspection-and-exchange.md) |
