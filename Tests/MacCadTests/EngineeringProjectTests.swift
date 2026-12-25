@@ -37,6 +37,15 @@ final class EngineeringProjectTests: XCTestCase {
         try destination.commit(await destination.prepareNativeInsertion(grid, selection: .all))
         let reopened = try await roundTrip(destination)
         try verify(reopened)
+        for body in reopened.visibleAssembledBodies {
+            let record = try XCTUnwrap(reopened.package.manifest.bodies.first { $0.id == body.id })
+            let topFace = try await body.topFace(at: 2, geometry: service)
+            // A placed mesh publishes a world-space key and aliases the authored face.
+            XCTAssertEqual(record.faceFinishes.count, 1)
+            let coating = try XCTUnwrap(record.faceFinishes.first)
+            XCTAssertEqual(body.scene.mesh.preferredFaceReference(coating.key), topFace.key)
+            XCTAssertEqual(coating.value, .brass)
+        }
         let families = Set(reopened.package.manifest.features.compactMap(\.instanceFamily))
         XCTAssertEqual(families.count, 1)
         XCTAssertTrue(families.isDisjoint(with: grid.package.manifest.features.compactMap(\.instanceFamily)))
