@@ -262,3 +262,76 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         return result
     }
 }
+
+extension CompoundMotion {
+    /// Assembled coordinates. A nil joint anchors the point to the fixed frame.
+    public struct Mount: Codable, Equatable, Sendable {
+        public var joint: Int?
+        public var pointMM: SIMD3<Double>
+        public init(joint: Int? = nil, pointMM: SIMD3<Double>) {
+            self.joint = joint
+            self.pointMM = pointMM
+        }
+    }
+
+    public struct TravelStudy: Encodable, Sendable {
+        public struct Reading: Encodable, Sendable {
+            public let angleDegrees, distanceMM: Double
+        }
+        public let shortest, longest: Reading
+        public let strokeMM: Double
+        public let samples: [Reading]
+        public let outsideCount: Int
+        public let firstOutside: Reading?
+        public let passed: Bool
+    }
+
+    /// MOD-143. Measure attachment distances, not swept clearances or member stresses.
+    public func travel(from: Mount, to: Mount, steps: Int = 72,
+                       minMM: Double? = nil, maxMM: Double? = nil,
+                       steering: Double = 0, pitch: Double = 0) throws -> TravelStudy {
+        guard machine == nil, flexibleMotion == nil, mechanicalScore == nil else {
+            throw ModelInputError("Use ordinary compound joints for a travel study.")
+        }
+        guard (4...360).contains(steps), (-180...180).contains(steering), (-65...45).contains(pitch),
+              minMM.map({ (0...1e8).contains($0) }) ?? true,
+              maxMM.map({ (0...1e8).contains($0) }) ?? true, minMM ?? 0 <= maxMM ?? 1e8 else {
+            throw ModelInputError("Use 4–360 intervals, supported steering and pitch, and ordered nonnegative limits.")
+        }
+        func carrier(_ mount: Mount) throws -> CADID? {
+            guard simd_length(mount.pointMM) <= 1e7 else { throw ModelInputError("Check mount coordinates.") }
+            guard let index = mount.joint else { return nil }
+            guard joints.indices.contains(index), let id = joints[index].bodies.first else {
+                throw ModelInputError("Select a joint with an attached body or use the fixed frame.")
+            }
+            return id
+        }
+        let a = try carrier(from), b = try carrier(to)
+        guard from.joint != to.joint else { throw ModelInputError("Choose mounts on two different frames.") }
+        // Preserve every parent transform while avoiding a full assembly dictionary at every sample.
+        var rig = self
+        for i in joints.indices {
+            rig.joints[i].bodies = joints[i].bodies.filter { $0 == a || $0 == b }
+        }
+        var samples: [TravelStudy.Reading] = []
+        for index in 0...steps {
+            let phase = 360 * Double(index) / Double(steps)
+            let pose = rig.pose([phase,steering,pitch])
+            func position(_ p: SIMD3<Double>, _ id: CADID?) throws -> SIMD3<Double> {
+                guard let id else { return p }
+                guard let m = pose[id] else { throw ModelInputError("The attachment frame is unavailable.") }
+                return simd_quatd(angle:m.angle, axis:m.axis).act(p - m.pivot) + m.pivot + m.translation
+            }
+            let length = try simd_distance(position(from.pointMM,a), position(to.pointMM,b))
+            guard length.isFinite else { throw ModelInputError("Invalid motion at \(phase) degrees.") }
+            samples.append(.init(angleDegrees:phase, distanceMM:length))
+        }
+        let shortest = samples.min { $0.distanceMM < $1.distanceMM }!
+        let longest = samples.max { $0.distanceMM < $1.distanceMM }!
+        let outside = samples.filter {
+            $0.distanceMM < (minMM ?? 0) - 1e-8 || $0.distanceMM > (maxMM ?? .infinity) + 1e-8
+        }
+        return .init(shortest:shortest, longest:longest, strokeMM:longest.distanceMM-shortest.distanceMM,
+                     samples:samples, outsideCount:outside.count, firstOutside:outside.first, passed:outside.isEmpty)
+    }
+}

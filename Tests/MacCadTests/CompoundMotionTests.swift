@@ -222,3 +222,28 @@ extension CompoundMotionTests {
         }
     }
 }
+
+extension CompoundMotionTests {
+    // MOD-143. Two mounts ride the same rotating parent. Only the fork slide changes length.
+    func testMountStrokeAndLimitsFollowParentFrames() throws {
+        let rig = CompoundMotion(joints: [
+            .init(name:"Head",axis:[0,0,1],pivot:[0,10,0],ratios:[0,1,0],linear:false,bodies:[CADID()]),
+            .init(name:"Leg",parent:0,axis:[1,0,0],pivot:.zero,ratios:[1,0,0],linear:true,bodies:[CADID()],swing:20)
+        ])
+        let a = CompoundMotion.Mount(joint:0,pointMM:[100,0,0])
+        let b = CompoundMotion.Mount(joint:1,pointMM:.zero)
+        let study = try rig.travel(from:a,to:b,steps:4,minMM:81,maxMM:120,steering:45)
+        XCTAssertEqual(study.samples.count,5)
+        XCTAssertEqual(study.strokeMM,40,accuracy:1e-8)
+        XCTAssertEqual(study.shortest.angleDegrees,90)
+        XCTAssertEqual(study.longest.angleDegrees,270)
+        XCTAssertEqual(study.outsideCount,1)
+        XCTAssertEqual(study.firstOutside?.angleDegrees,90)
+        XCTAssertFalse(study.passed)
+        XCTAssertTrue(try rig.travel(from:.init(pointMM:[100,0,0]),to:b,minMM:80,maxMM:120).passed)
+        XCTAssertThrowsError(try rig.travel(from:a,to:a))
+        XCTAssertThrowsError(try rig.travel(from:a,to:b,steps:361))
+        XCTAssertThrowsError(try rig.travel(from:a,to:b,minMM:12,maxMM:10))
+        XCTAssertThrowsError(try rig.travel(from:a,to:.init(joint:2,pointMM:.zero)))
+    }
+}

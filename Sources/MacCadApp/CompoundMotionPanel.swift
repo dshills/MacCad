@@ -93,6 +93,7 @@ struct CompoundMotionPanel: View {
     @State private var divisions = 37
     @State private var showsTravel = false
     @State private var showsSetup = false
+    @State private var showsStroke = false
     @State private var showsRotors = false
     @State private var showsGears = false
     @State private var gearWheels: [CompoundGearCheck.Wheel] = []
@@ -215,6 +216,14 @@ struct CompoundMotionPanel: View {
                             .disabled(current.playing)
                             .popover(isPresented:$showsRotors) {
                                 RotorPanel(document:document,rig:rig)
+                            }
+                    }
+                    if let rig = document.part.package.manifest.compoundMotion,
+                       rig.machine == nil, rig.flexibleMotion == nil, rig.mechanicalScore == nil {
+                        Button("Stroke", systemImage:"ruler") { showsStroke = true }
+                            .disabled(current.playing)
+                            .popover(isPresented:$showsStroke) {
+                                StrokePanel(document:document, rig:rig, controls:current)
                             }
                     }
                     if gearWheels.count > 1 {
@@ -490,5 +499,116 @@ struct GearCheckPanel: View {
                 }
             }
         }.frame(width:406,alignment:.leading).padding()
+    }
+}
+
+private struct StrokePanel: View {
+    private struct Input: Equatable {
+        var a = CompoundMotion.Mount(pointMM:.zero)
+        var b = CompoundMotion.Mount(pointMM:.zero)
+        var low = "", high = ""
+        var steps = 72
+    }
+    let document: SceneDocument
+    let rig: CompoundMotion
+    let controls: CompoundControls
+    @State private var input = Input()
+    @State private var report: CompoundMotion.TravelStudy?
+    @State private var problem: String?
+
+    private func mount(_ name: String, _ point: Binding<CompoundMotion.Mount>) -> some View {
+        HStack {
+            Picker(name, selection:point.joint) {
+                Text("Fixed frame").tag(Int?.none)
+                ForEach(rig.joints.indices, id:\.self) { i in
+                    if !rig.joints[i].bodies.isEmpty {
+                        Text(rig.joints[i].name).tag(Optional(i))
+                    }
+                }
+            }.frame(width:184)
+            ForEach(0..<3, id:\.self) { i in
+                let axis = ["X","Y","Z"][i]
+                TextField(axis, value:Binding(get:{ point.wrappedValue.pointMM[i] },
+                                              set:{ point.wrappedValue.pointMM[i] = $0 }),
+                          format:.number.grouping(.never).precision(.fractionLength(0...5)))
+                    .frame(width:74).accessibilityLabel("\(name) \(axis) in mm")
+            }
+        }
+    }
+
+    private func show(_ point: CompoundMotion.TravelStudy.Reading) {
+        var next = controls
+        next.playing = false
+        next.axes = nil
+        next.angle = point.angleDegrees
+        document.showCompound(next)
+    }
+
+    private func inspect() {
+        func limit(_ text: String) throws -> Double? {
+            if text.trimmingCharacters(in:.whitespaces).isEmpty { return nil }
+            guard let value = try? Double(text, format:.number.grouping(.never), lenient:false) else {
+                throw ModelInputError("Enter lengths in millimeters or leave limits blank.")
+            }
+            return value
+        }
+        do {
+            report = try rig.travel(from:input.a, to:input.b, steps:input.steps,
+                                    minMM:limit(input.low), maxMM:limit(input.high),
+                                    steering:controls.steering, pitch:controls.pitch)
+            problem = nil
+        } catch { report = nil; problem = error.localizedDescription }
+    }
+
+    var body: some View {
+        VStack(alignment:.leading, spacing:10) {
+            Label("Measure stroke",systemImage:"ruler").font(.headline)
+            Text("Choose two frames and enter assembled X, Y, Z coordinates in mm.").font(.callout)
+            mount("A", $input.a)
+            mount("B", $input.b)
+            HStack {
+                TextField("Min mm",text:$input.low)
+                TextField("Max mm",text:$input.high)
+                Stepper("\(input.steps) steps", value:$input.steps,in:4...360).fixedSize()
+                Button("Measure", action:inspect).buttonStyle(.borderedProminent)
+            }
+            if let problem { Text(problem).foregroundStyle(.orange) }
+            if let r = report {
+                Divider()
+                Text(String(format:"Stroke %.3f mm",r.strokeMM)).font(.title3.bold())
+                GeometryReader { bounds in
+                    Path { path in
+                        for (index, sample) in r.samples.enumerated() {
+                            let position = (sample.distanceMM-r.shortest.distanceMM) / max(1e-9,r.strokeMM)
+                            let p = CGPoint(x:sample.angleDegrees/360*bounds.size.width,
+                                            y:(1-position)*bounds.size.height)
+                            if index == 0 { path.move(to:p) } else { path.addLine(to:p) }
+                        }
+                    }.stroke(.tint,lineWidth:2)
+                }.frame(height:60).padding(6).background(.quaternary,in:RoundedRectangle(cornerRadius:6))
+                HStack {
+                    Button(String(format:"Shortest  %.2f mm · %.1f°",r.shortest.distanceMM,r.shortest.angleDegrees)) { show(r.shortest) }
+                    Button(String(format:"Longest  %.2f mm · %.1f°",r.longest.distanceMM,r.longest.angleDegrees)) { show(r.longest) }
+                }
+                if let violation = r.firstOutside {
+                    Button("Show first of \(r.outsideCount) outside limits") { show(violation) }
+                        .foregroundStyle(.orange)
+                } else if !input.low.isEmpty || !input.high.isEmpty {
+                    Label("All samples within limits",systemImage:"checkmark.circle")
+                }
+            }
+            Text("One drive turn at current steering and pitch. Check between samples for missed peaks.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .monospacedDigit().frame(width:448,alignment:.leading).padding()
+        .onChange(of:input) { report = nil; problem = nil }
+        .onAppear {
+            if let i = rig.joints.firstIndex(where:{ $0.linear && !$0.bodies.isEmpty }) ??
+                       rig.joints.firstIndex(where:{ !$0.bodies.isEmpty }) {
+                let j = rig.joints[i]
+                input.b = .init(joint:i, pointMM:j.pivot)
+                input.a.pointMM = j.pivot + 100 * simd_normalize(j.axis)
+            }
+        }
     }
 }

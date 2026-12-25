@@ -5,6 +5,7 @@ import MacCadSketch
 extension MacCadMCP {
     static let compoundMotionTool: Tool = {
         let key = modelingObject(["phase": range(0...360), "value": number], requiring: ["phase", "value"])
+        let mount = modelingObject(["joint": intRange(0...255), "pointMM": coordinates], requiring: ["pointMM"])
         let pickup = modelingObject(["station": integer, "transfer": integer], requiring: ["station", "transfer"])
         let joint = modelingObject(["pickup": pickup, "track": array(key, min: 2, max: 32), "name": string, "parent": integer, "axis": coordinates, "pivot": coordinates, "ratios": coordinates, "linear": boolean, "bodies": strings, "swing": range(0.001...360), "stepDegrees": range(0.001...360), "indicator": choice(CompoundMotion.Indicator.self)],
                                    requiring: ["name", "axis", "pivot", "ratios", "linear", "bodies"])
@@ -23,6 +24,10 @@ extension MacCadMCP {
             Index pauses and moves the drive to station × 360 / divisions. Station is zero-based.
             checkGears compares nominal external spur meshes and the three saved joint rates at rest, without moving
             the preview. Omit gearIDs for nearby overlapping pairs or supply [driver, driven] body IDs for a specific pair.
+            checkTravel samples separation of mountA and mountB over one revolution at fixed steering and pitch
+            (current controls or zero). Each mount has assembled pointMM [x,y,z] and optional zero-based joint index
+            (omit for the fixed frame). travelSteps defaults to 72 intervals. Optional minMM and maxMM check sampled
+            lengths only. Returns travel with samples, shortest, longest, strokeMM and firstOutside when violated.
             checkRotors measures full-turn mesh cylinders for 2–16 parallel, continuously driven leaf shafts.
             rotorIndices are zero-based joint indices, default all driven leaf shafts. Each can ride a single parallel
             steering/pitch hinge. Set clearanceMM (default 0) and growthMM (extra radius per shaft, default 0).
@@ -32,7 +37,9 @@ extension MacCadMCP {
             and fixed bodies at angleDegrees (defaults to current drive or zero). Touching allowed. A single pose only.
             Save and clear accept preview. Show and play set controls. Pause freezes the current preview. Close restores
             assembly. Inspect with detail returns world transforms for the current pose. RPM controls the drive input.
-            """, ["revision": integer, "action": choice(["inspect", "save", "clear", "show", "play", "pause", "close", "index", "checkGears", "checkRotors"]),
+            """, ["revision": integer, "action": choice(["inspect", "save", "clear", "show", "play", "pause", "close", "index", "checkGears", "checkRotors", "checkTravel"]),
+                  "mountA": mount, "mountB": mount, "travelSteps": intRange(4...360),
+                  "minMM": range(0...1e8), "maxMM": range(0...1e8),
                   "checkSolids": boolean, "rotorIndices": array(intRange(0...255), min: 2, max: 16, unique: true),
                   "clearanceMM": range(0...10000), "growthMM": range(0...10000), "endSteeringDegrees":range(-180...180),
                   "gearIDs": array(string, min: 2, max: 2, unique: true),
@@ -46,6 +53,9 @@ extension MacCadMCP {
         guard doc.sequenceDraft == nil, doc.driveStudy == nil, doc.connectedStudy == nil else { throw MCPFailure("Close Connected Drive, Drive Playground or Motion Sequence before controlling the rig.") }
         let revision: UInt64 = try args.required("revision"), action: String = try args.required("action")
         guard revision == doc.part.package.manifest.revision, !doc.saving else { throw MCPFailure("Finish saving and read the current revision.") }
+        guard action == "checkTravel" || !args.hasAny(["mountA","mountB","travelSteps","minMM","maxMM"]) else {
+            throw MCPFailure("Use mount points, travel steps and length limits with checkTravel.")
+        }
         guard action == "checkRotors" || !args.hasAny(["rotorIndices","checkSolids","clearanceMM","growthMM","endSteeringDegrees"]) else {
             throw MCPFailure("Use rotor indices, growth, clearance and end steering with checkRotors.")
         }
@@ -55,7 +65,8 @@ extension MacCadMCP {
         }
         guard !args.has("joints") || action == "save", !args.has("preview") || ["clear", "save"].contains(action),
               ["play", "show"].contains(action) || !args.has("rpm"),
-              ["play", "show", "checkRotors"].contains(action) || !args.hasAny(["angleDegrees","steeringDegrees", "pitchDegrees"]) else {
+              ["play", "show", "checkRotors"].contains(action) || !args.has("angleDegrees"),
+              ["play", "show", "checkRotors", "checkTravel"].contains(action) || !args.hasAny(["steeringDegrees", "pitchDegrees"]) else {
             throw MCPFailure("Use joints with save, preview with save or clear, and controls with show or play.")
         }
         guard doc.toolroomSession == nil || action == "inspect" else {
@@ -63,6 +74,15 @@ extension MacCadMCP {
         }
         var reply: Object = [:]
         switch action {
+        case "checkTravel":
+            guard let rig = doc.part.package.manifest.compoundMotion else { throw MCPFailure("Save a compound drive first.") }
+            let steer: Double = try args.optional("steeringDegrees") ?? doc.compoundState?.steering ?? 0
+            let pitch: Double = try args.optional("pitchDegrees") ?? doc.compoundState?.pitch ?? 0
+            let report = try rig.travel(from: args.required("mountA"), to: args.required("mountB"),
+                                        steps: args.optional("travelSteps") ?? 72,
+                                        minMM: args.optional("minMM"), maxMM: args.optional("maxMM"),
+                                        steering: steer, pitch: pitch)
+            reply["travel"] = try json(report)
         case "checkRotors":
             let part = doc.part
             let indices: [Int]? = try args.optional("rotorIndices")
