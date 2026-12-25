@@ -14,7 +14,7 @@ Explore cameras, lighting, electronics and an espresso machine.
 | [189 Sulafat Lens Mount](#189-sulafat-lens-mount) | [219 Lacerta Optical Stage](#219-lacerta-optical-stage) | [221 Grus Instrument Tray](#221-grus-instrument-tray) |
 | [222 Errai Control Housing](#222-errai-control-housing) | [239 Pyxis Motion Enclosure](#239-pyxis-motion-enclosure) | [240 Mintaka Travel Case](#240-mintaka-travel-case) |
 | [258 Bellini Espresso Machine](#258-bellini-espresso-machine) | [284 Sonora Monitor Baffle](#284-sonora-monitor-baffle) | [286 Galileo Reflector](#286-galileo-reflector) |
-| [296 Argento Rangefinder](#296-argento-rangefinder) | [359 Galileo Ground Glass](#359-galileo-ground-glass) |
+| [296 Argento Rangefinder](#296-argento-rangefinder) | [359 Galileo Ground Glass](#359-galileo-ground-glass) | [360 Forma Camera Rig](#360-forma-camera-rig) |
 
 ### 30 Eclipse Aperture Stack
 
@@ -421,3 +421,20 @@ Galileo is a bench prototype for a removable camera focusing screen. The model i
 Print the [1:1 A4 template](../drawings/359-template.pdf) at actual size. Check the 50 mm scale bar before matching the outline to a physical part.
 
 [Adapter shop drawing](../drawings/359-plate.pdf) · [Assembly, section and parts list](../drawings/359-assembly.pdf) · [Presentation sheet](../drawings/359-service.pdf)
+
+### 360 Forma Camera Rig
+
+[![Forma in Photo Studio](../thumbnails/360.jpg)](../screenshots/360-forma.webp)
+
+**Advanced** · [Model package](../360%20Forma%20Camera%20Rig.maccad) · [Scan Studio](../../docs/scan-studio.md) · [Synthetic dock scan](../references/360-shoe.obj)
+
+Forma builds a removable cage around [Argento](#296-argento-rangefinder). The original film transport, shutter and focusing mechanism stay inside the camera. The rig adds an adjustable walnut grip, a top handle with rubber finger pads, an auxiliary battery and a tilt display. The display shows a fixed drawing of the dock shoe, complete with a highlighted mounting hole.
+
+1. Recall **Dock** to see the four bolts. In **Model → Parameters…**, increase `shoe_thickness` from **6 to 8 mm**. The bottom face of **Dock shoe** drops 2 mm while its mounting face stays at Z = −8 mm. Recall **Walnut** and increase `grip_offset` from **27 to 35 mm**. The extension tube grows and carries the grip 8 mm outboard. Undo both changes.
+2. In **File → Scan Studio…**, open [360-shoe.obj](../references/360-shoe.obj) at **1 mm per unit**. Compare the synthetic side walls with **Dock shoe**. Expect a 60 × 38 mm footprint with R4 corners and four Ø4 mm bores on 44 × 24 mm centers. The scan omits the two planar faces. Use the [scan exercise](../../docs/scan-studio.md) to reconstruct the part in a separate document.
+3. Recall **Forma** and choose **Run Compound Motion**. At **180°**, the display has tipped 22° and the hatch has slid 32 mm to reveal the cell. Return to **0°** and close the motion preview.
+4. In **Product Configurations**, apply **Packed** and recall **In transit**. The stepped foam pockets clear the lens assembly, grip, cable loop and display in the home pose. The lift-off lid is shown beside the tray. Return to **Ready** and recall **Service** to separate the accessories.
+
+[Dock](../screenshots/360-dock.webp) · [Walnut grip](../screenshots/360-walnut.webp) · [Service](../screenshots/360-service.webp) · [In transit](../screenshots/360-in-transit.webp)
+
+The checks cover accessory fit against the camera, the default case fit and two sampled motion positions. They exclude decorative intersections internal to the original camera. The scan and case are design studies. Check real mounting dimensions and latch retention before fabricating.

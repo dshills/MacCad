@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Check the mating geometry of Forma on disposable documents via native MCP."""
+import argparse
+from math import pi
+import json
+from pathlib import Path
+
+from forma import CASE, MODEL, X, Forma, uid
+from maccad_mcp import (DEFAULT_APP, EXAMPLES, DocSession, check_joint_rotation,
+                        near, param, temp_client)
+
+
+def overlaps(doc, members, label):
+    """Check every pair involving a selected part, including against Argento."""
+    report = doc.edit('check_assembly', bodyIDs=members, limit=10)
+    print(label, report['bodyCount'], 'active,', report['scopePairCount'], 'pairs,',
+          report['solidProbes'], 'probes,', report['overlapCount'], 'overlaps')
+    assert report['passed'] and report['complete'], (report['overlaps'], report['issues'])
+
+
+def dimensions(doc, ids, thickness, offset):
+    bodies = {b['id']:b for b in doc.model()['document']['bodies']}
+    shoe = bodies[ids['Dock shoe']]
+    near(shoe['minimumMM'][2], -8-thickness)
+    near(shoe['maximumMM'][2], -8)
+    for axis, size in enumerate((60,38)):
+        near(shoe['minimumMM'][axis], -size/2)
+        near(shoe['maximumMM'][axis], size/2)
+    # 15 chords per quarter circle gives < 0.1 mm² deviation at R4.
+    near(shoe['volumeMM3']/thickness, 60*38 - (4-pi)*4**2 - 4*pi*2**2, tolerance=.1)
+    near(bodies[ids['Grip dovetail']]['minimumMM'][0], 95+offset-27)
+    near(bodies[ids['Extension tube']]['maximumMM'][0], 95+offset-27)
+    near(bodies[ids['Rosette shoulder']]['minimumMM'][0], 86)
+
+
+def pose(client, tmp, manifest, transforms, members, phase):
+    # Freeze the returned MCP world transforms. check_assembly normally evaluates
+    # the authored solids, independent of the current compound motion preview.
+    sources = {o['bodyId']:f for f in manifest['features'] for o in f['outputs']}
+    features = list(manifest['features'])
+    for bid, transform in transforms.items():
+        if not any(abs(x)>1e-9 for x in transform['rotation']+transform['translation']):
+            continue
+        source = sources[bid]
+        features.append(dict(id=uid(f'{phase} '+bid), enabled=True, name='Pose '+str(phase),
+            componentId=source['componentId'], type='transform', parameters=transform,
+            inputs=[dict(kind='body',role='target',bodyId=bid,featureId=source['id'])],
+            outputs=[dict(bodyId=bid,disposition='update',provenanceKey='target/'+bid)]))
+    model = dict(manifest, features=features, documentId=uid('Pose '+str(phase)))
+    model.pop('compoundMotion')
+    target = tmp / f'Pose {phase}.maccad'
+    target.mkdir()
+    (target/'manifest.json').write_text(json.dumps(model))
+    with DocSession.open(client,target,compact=True) as doc:
+        assert not doc.opened['rebuildIssues'], doc.opened['rebuildIssues'][:3]
+        overlaps(doc, members, f'{phase}°')
+
+
+def verify(args):
+    def render(name):
+        if args.renders:
+            args.renders.mkdir(exist_ok=True,parents=True)
+            doc.call('saved_view',action='recall',viewID=uid('view '+name))
+            path = args.renders / ('360-'+name.lower().replace(' ','-')+'.png')
+            doc.call('export_image',subject='studio',resolution='hd',path=str(path),overwrite=True)
+            print('Rendered',path.name)
+
+    rig = Forma()
+    manifest = rig.construct()
+    source = args.model / 'manifest.json'
+    original = source.read_bytes()
+    assert json.loads(original)==json.loads(json.dumps(manifest)), 'Regenerate '+MODEL
+    ids = {b['name']:b['id'] for b in rig.bodies}
+    case = rig.groups[CASE]
+    kit = [b['id'] for b in rig.bodies[rig.camera_count:] if b['id'] not in rig.consumed and b['id'] not in case]
+    with temp_client(args.app, name='Forma',isolate_home=True,timeout=300) as (client,tmp):
+        with DocSession.open_copy(client,args.model,tmp) as doc:
+            assert not doc.opened['rebuildIssues'], doc.opened['rebuildIssues'][:3]
+            print(len(kit),'accessories and',len(case),'case parts')
+            overlaps(doc,kit,'Ready')
+            for name in ('Forma','Dock','Walnut','Service'):
+                render(name)
+            dimensions(doc,ids,6,27)
+            doc.edit('set_parameters',parameters=[param('hood_depth',4.5),param('grip_offset',35),param('shoe_thickness',8)])
+            dimensions(doc,ids,8,35)
+            overlaps(doc,kit,'Wide grip')
+            doc.undo()
+            dimensions(doc,ids,6,27)
+            doc.call('saved_view',action='recall',viewID=uid('view Forma'))
+            poses = {}
+            for phase in (45,180,360):
+                state = doc.edit('compound_motion', action='show',angleDegrees=phase,detail=True)
+                moves = {row['body']:row['transform'] for row in state['transforms']}
+                if phase != 360:
+                    poses[phase] = moves
+                    check_joint_rotation(moves[ids['Tilt stem']]['rotation'],X,-11 if phase==45 else -22)
+                if phase==180:
+                    near(moves[ids['Battery hatch']]['translation'][0],-32)
+            doc.edit('compound_motion',action='close')
+            for label in ('Packed','Ready'):
+                doc.run('preview_configuration',configurationID=uid('config '+label),timeout=240)
+                doc.reopen(compact=True)
+                assert not doc.opened['rebuildIssues'], doc.opened['rebuildIssues'][:3]
+                if label=='Packed':
+                    overlaps(doc,case,label)
+                    render('In transit')
+                else:
+                    overlaps(doc,kit,label)
+        if args.poses:
+            for phase,moves in poses.items():
+                pose(client,tmp,manifest,moves,kit,phase)
+    assert source.read_bytes()==original
+
+
+if __name__=='__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('app',nargs='?',default=DEFAULT_APP)
+    parser.add_argument('--model',type=Path,default=EXAMPLES/MODEL)
+    parser.add_argument('--renders',type=lambda p: Path(p).resolve())
+    parser.add_argument('--poses',action='store_true')
+    verify(parser.parse_args())

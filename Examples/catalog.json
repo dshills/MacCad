@@ -9734,6 +9734,45 @@
         "reverse engineering",
         "photo trace"
       ]
+    },
+    {
+      "id": 360,
+      "title": "Forma Camera Rig",
+      "difficulty": "Advanced",
+      "fileName": "360 Forma Camera Rig.maccad",
+      "tags": [
+        "Scan Studio",
+        "Camera",
+        "Assembly",
+        "Motion",
+        "Configurations"
+      ],
+      "exercise": "Recall Dock and increase shoe_thickness from 6 to 8 mm. The underside of Dock shoe drops 2 mm while its mounting face stays in place. Recall Walnut and change grip_offset from 27 to 35 mm to move the grip outboard.",
+      "bodyCount": 1628,
+      "featureCount": 3291,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/360-forma.webp",
+      "thumbnail": "thumbnails/360.jpg",
+      "anchor": "360-forma-camera-rig",
+      "guide": "collections/products.md#360-forma-camera-rig",
+      "media": [
+        "screenshots/360-forma.webp",
+        "screenshots/360-dock.webp",
+        "screenshots/360-walnut.webp",
+        "screenshots/360-service.webp",
+        "screenshots/360-in-transit.webp",
+        "references/360-shoe.obj"
+      ],
+      "keywords": [
+        "camera cage",
+        "quick release",
+        "rangefinder",
+        "wood grip",
+        "field monitor",
+        "fit case",
+        "mating plate"
+      ]
     }
   ]
 }
