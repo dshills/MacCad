@@ -2668,7 +2668,7 @@ struct MacCadMCP {
         guard !doc.isShowingExplodedView else { throw MCPFailure("Leave Exploded View before navigating bodies.") }
         guard !doc.editing, !doc.commandSearch else { throw MCPFailure("Finish the active operation before navigating bodies.") }
         if action == "isolate" || args.has("revision") { try requireRevision(args, in: doc) }
-        let result = NavigatorBodyResults(doc, filter: filter, activeComponentOnly: activeOnly, byAssembly: byAssembly)
+        let result = doc.navigatorBodies(filter: filter, activeComponentOnly: activeOnly, byAssembly: byAssembly)
         let eligible = doc.isolationCandidates(in: result.matches).ids
         switch action {
         case "search": break

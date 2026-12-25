@@ -34,6 +34,13 @@ final class NativeComponentTests: XCTestCase {
         let bracket = try XCTUnwrap(doc.part.assembledBody(fixture.bracket.version))
         check(bracket, volume: 800, minimum: SIMD3(28, 18, 3), maximum: SIMD3(38, 38, 7))
         // XCHG-04. Preserve ancestors even when exporting only the leaf body.
+        func activeMatches() -> Set<CADID> {
+            doc.navigatorBodies(filter:.init(""),activeComponentOnly:true,byAssembly:false).matches
+        }
+        doc.activateComponent(fixture.component)
+        XCTAssertEqual(activeMatches(),[fixture.bracket.id])
+        doc.activateComponent(nil)
+        XCTAssertEqual(activeMatches(),[fixture.neighbor.id])
         let beforePick = doc.exportScope()
         let product = try XCTUnwrap(beforePick.bodies.first { $0.id == fixture.bracket.id })
         let path = ["Root", "Gantry", "Carriage", "Bracket"]
@@ -55,9 +62,23 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.neighbor.id])
         doc.isolateComponent(base)
         XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.bracket.id])
+        // HIST-15. Hiding the only populated descendant must exit
+        // isolation and restore the remaining project, not an empty view.
+        doc.setComponentVisible(false, for: fixture.component)
+        XCTAssertFalse(doc.showsBodyIsolation)
+        XCTAssertFalse(doc.canIsolateComponent(base))
+        XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.neighbor.id])
+        doc.isolateComponent(fixture.component)
+        XCTAssertTrue(doc.showsBodyIsolation)
+        XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.bracket.id])
+        doc.setComponentVisible(false, for: base)
+        XCTAssertFalse(doc.showsBodyIsolation)
+        XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.neighbor.id])
         doc.showAllComponents()
         doc.undo()
         XCTAssertEqual(doc.part.package.manifest.components, original.components)
+        XCTAssertEqual(doc.exportScope().bodies.first { $0.id == fixture.bracket.id }?.stepGroups.map(\.name), ["Root","Bracket"])
+        XCTAssertEqual(Set(doc.visibleGeometry.map(\.id)),[fixture.bracket.id,fixture.neighbor.id])
     }
 
     @MainActor func testRigidBranchFollowsMateAndUnlocksWithoutLosingComponentIdentities() async throws {

@@ -56,8 +56,9 @@ final class SpatialSketchTests: XCTestCase {
 
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         var package = history.current.package
-        let owner = PartComponent(name: "Feed", placement: .init(translation: [-200, 4, 5]))
-        package.manifest.components = [.init(name: PartComponent.rootName), owner]
+        let drive = PartComponent(name: "Drive")
+        let owner = PartComponent(name: "Feed", placement: .init(translation: [-200, 4, 5]), parentID: drive.id)
+        package.manifest.components = [.init(name: PartComponent.rootName), drive, owner]
         package.manifest.features.append(Feature(.spatial(.path(path)), inputs: [], id: edit.id, componentID: owner.id))
         let solid = try await openDocument(copyOf: package)
         defer { solid.cancelOperations() }
@@ -70,6 +71,16 @@ final class SpatialSketchTests: XCTestCase {
         solid.selectFeature(edit.id)
         XCTAssertEqual(solid.viewportSpatialRoutes.first?.stations.first, [10, 34, 9])
         solid.selectBody(stock.id)
+        XCTAssertTrue(solid.viewportSpatialRoutes.isEmpty)
+        // HIST-15. A nested 3D sketch is the only geometry in this branch.
+        XCTAssertTrue(solid.canIsolateComponent(drive.id))
+        solid.isolateComponent(drive.id)
+        XCTAssertTrue(solid.visibleGeometry.isEmpty)
+        XCTAssertEqual(solid.viewportSpatialRoutes.first?.stations.first, [10, 34, 9])
+        solid.setComponentVisible(false, for: owner.id)
+        XCTAssertFalse(solid.showsBodyIsolation)
+        XCTAssertFalse(solid.canIsolateComponent(drive.id))
+        XCTAssertEqual(solid.visibleGeometry.first?.id,stock.id)
         XCTAssertTrue(solid.viewportSpatialRoutes.isEmpty)
     }
 }

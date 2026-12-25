@@ -197,7 +197,7 @@ struct BodyRenameDraft {
     func submission(for displayed: Target, selected: Target?) -> String? { displayed == selected && displayed == target ? text : nil }
 }
 
-struct NavigatorFilter {
+struct NavigatorFilter: Equatable {
     private let terms: [String]
     init(_ query: String) { terms = query.split(whereSeparator: \.isWhitespace).map(String.init) }
     var isActive: Bool { !terms.isEmpty }
@@ -220,6 +220,13 @@ private enum NavigatorScope: Hashable { case project, activeComponent }
 /// One search definition for the sidebar and MCP. Visibility in a query is
 /// saved visibility. Isolation additionally respects temporary and component hiding.
 @MainActor struct NavigatorBodyResults {
+    struct Query: Equatable {
+        let filter: NavigatorFilter
+        let activeOnly: Bool
+        let owner: CADID?
+        let byAssembly: Bool
+    }
+    let totalBodyCount: Int
     let names: BodyDisplayNames
     let records: [CADID: BodyRecord]
     let scoped: [EvaluatedBody]
@@ -235,6 +242,7 @@ private enum NavigatorScope: Hashable { case project, activeComponent }
         let components = document.componentRows
         let owners = components.count > 1 ? Dictionary(uniqueKeysWithValues: components.map { ($0.id, $0.name) }) : [:]
         let all = part.bodies
+        totalBodyCount = all.count
         let scoped = activeComponentOnly ? all.filter { document.componentOwner(ofBody: $0.id) == document.activeComponentID } : all
         let hierarchy = document.featureInsertion == nil ? document.assemblyNavigator
             : AssemblyNavigator(features: manifest.features, activeBodies: Set(part.active.keys))
@@ -3909,7 +3917,7 @@ private struct NavigatorSidebarView: View {
         let componentNames = hasComponents ? Dictionary(uniqueKeysWithValues: components.map { ($0.id, $0.name) }) : [:]
         let activeComponent = document.activeComponentID
         let scopedHistory = componentScoped ? history.filter { document.componentOwner(ofFeature: $0.id) == activeComponent } : history
-        let result = NavigatorBodyResults(document, filter: filter, activeComponentOnly: componentScoped, byAssembly: groupBodiesByAssembly)
+        let result = document.navigatorBodies(filter: filter, activeComponentOnly: componentScoped, byAssembly: groupBodiesByAssembly)
         let scopedBodies = result.scoped, names = result.names, recordsByID = result.records
         let features = filter.isActive ? scopedHistory.filter { feature in
             var labels = [feature.name, feature.parameters.title, part.states[feature.id]?.title ?? "Pending"]
@@ -3917,13 +3925,13 @@ private struct NavigatorSidebarView: View {
             return filter.matches(labels)
         } : scopedHistory
         let hasAssemblies = result.hasAssemblies, assembly = result.assembly, bodies = result.bodies
-        let bodiesByID = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
+        let showTree = page == .bodies && assembly != nil
+        let bodiesByID = showTree ? Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) }) : [:]
         let matchingBodyIDs = result.matches
-        let visibleBodyIDs = Set(part.bodies.lazy.filter { recordsByID[$0.id]?.visible != false }.map(\.id))
         let groups = page == .assembly ? Dictionary(grouping: bodies) { document.componentOwner(ofBody: $0.id) } : [:]
         let componentRows = filter.isActive ? components.filter { filter.matches($0.name) || groups[$0.id] != nil } : visibleRows(components)
         let assemblyRows = page == .bodies ? assembly?.rows(matching: matchingBodyIDs, collapsed: filter.isActive ? [] : collapsedAssemblies) ?? [] : []
-        let ungrouped = page == .bodies ? bodies.filter { assembly?.labelsByBody[$0.id] == nil } : []
+        let ungrouped = showTree ? bodies.filter { assembly?.labelsByBody[$0.id] == nil } : bodies
         let targets: [NavigatorTarget] = {
             guard searchFocused else { return [] }
             switch page {
@@ -4015,15 +4023,15 @@ private struct NavigatorSidebarView: View {
                     }
                 }
                 if page == .bodies {
-                    if !filter.isActive || !part.bodies.isEmpty {
+                    if !filter.isActive || result.totalBodyCount > 0 {
                         HStack {
                             Text("Bodies").font(.headline).accessibilityAddTraits(.isHeader)
                             Spacer()
                             if hasAssemblies { Toggle("By Assembly", isOn: $groupBodiesByAssembly).toggleStyle(.button).controlSize(.small) }
-                            if !part.bodies.isEmpty {
+                            if result.totalBodyCount > 0 {
                                 bodyFinishMenu(matching: matchingBodyIDs, records: recordsByID, filtered: filter.isActive || componentScoped)
                                 bodyVisibilityMenu(matching: matchingBodyIDs,
-                                                   filtered: (filter.isActive || componentScoped) && matchingBodyIDs.count < part.bodies.count)
+                                                   filtered: (filter.isActive || componentScoped) && matchingBodyIDs.count < result.totalBodyCount)
                             }
                         }
                         if scopedBodies.isEmpty {
@@ -4039,7 +4047,7 @@ private struct NavigatorSidebarView: View {
                                     if let group = assembly.groups[id], let title = row.title {
                                         let groupScope = group.bodies.intersection(matchingBodyIDs)
                                         assemblyGroup(id, title: title, visibilityScope: groupScope,
-                                                      visible: groupScope.intersection(visibleBodyIDs).count, searching: filter.isActive)
+                                                      visible: groupScope.count { recordsByID[$0]?.visible != false }, searching: filter.isActive)
                                     }
                                 case .body(let id):
                                     if let body = bodiesByID[id] {

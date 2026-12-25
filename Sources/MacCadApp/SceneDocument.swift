@@ -268,6 +268,11 @@ final class SceneDocument: ObservableObject {
         var order: ProcurementList?
         var partsReport: MCPServer.Object?, purchaseReport: MCPServer.Object?
         var hierarchy: ComponentHierarchy?
+        var componentRows: [ComponentRow]?
+        var navigation: (key: NavigatorBodyResults.Query, value: NavigatorBodyResults)?
+        var savedSketches: [VisibleSketch]?
+        var isolatable: Set<CADID?>?
+        var filtered: (isolated: Bool, bodies: [EvaluatedBody])?
         var inspection: (bodies: MCPServer.EncodedMember, features: MCPServer.EncodedMember)?
         var parameterResolution: DocumentParameterResolution?, bodyDisplayNames: BodyDisplayNames?, visibleBodyIDs: Set<CADID>?
         var assemblyNavigator: AssemblyNavigator?, screwDrivePairs: [ScrewDrive.Pair]?, canvasBaseFeatures: [CADID: Feature]?
@@ -576,13 +581,24 @@ final class SceneDocument: ObservableObject {
         set { viewportCamera.value = newValue }
     }
     @Published private var bodyIsolation: BodyIsolation? {
-        didSet { if measuresVisibleMass { queueMeasurement() } }
+        didSet {
+            manifestCache.filtered = nil
+            if measuresVisibleMass { queueMeasurement() }
+        }
     }
     @Published private var temporarilyHiddenBodyIDs: Set<CADID> = [] {
-        didSet { if measuresVisibleMass { queueMeasurement() } }
+        didSet {
+            manifestCache.filtered = nil
+            manifestCache.isolatable = nil
+            if measuresVisibleMass { queueMeasurement() }
+        }
     }
     @Published private var hiddenComponentIDs: Set<CADID?> = [] {
-        didSet { if measuresVisibleMass { queueMeasurement() } }
+        didSet {
+            manifestCache.filtered = nil
+            manifestCache.isolatable = nil
+            if measuresVisibleMass { queueMeasurement() }
+        }
     }
     @Published private(set) var componentViewReset = UUID()
     @Published private(set) var sketchFitRequest = SketchFitRequest.all(UUID())
@@ -929,6 +945,18 @@ final class SceneDocument: ObservableObject {
     private var authoringVisibleBodyIDs: Set<CADID> {
         featureInsertion == nil ? visibleBodyIDs : Set(authoringManifest.bodies.filter(\.visible).map(\.id))
     }
+    // Search uses saved visibility. Isolation, picks and temporary hiding
+    // affect what callers can do with a match, never which rows match.
+    func navigatorBodies(filter: NavigatorFilter, activeComponentOnly: Bool, byAssembly: Bool) -> NavigatorBodyResults {
+        let key = NavigatorBodyResults.Query(filter: filter, activeOnly: activeComponentOnly,
+                                             owner: activeComponentOnly ? activeComponentID : nil,
+                                             byAssembly: byAssembly)
+        if featureInsertion == nil, let cached = manifestCache.navigation, cached.key == key { return cached.value }
+        let result = NavigatorBodyResults(self, filter: filter, activeComponentOnly: activeComponentOnly, byAssembly: byAssembly)
+        if featureInsertion == nil { manifestCache.navigation = (key,result) }
+        return result
+    }
+
     var assemblyNavigator: AssemblyNavigator {
         if let cached = manifestCache.assemblyNavigator { return cached }
         let value = AssemblyNavigator(features: manifest.features, activeBodies: Set(part.active.keys))
@@ -1355,13 +1383,16 @@ final class SceneDocument: ObservableObject {
         let tree = manifest.componentHierarchy; manifestCache.hierarchy = tree; return tree
     }
     var componentRows: [ComponentRow] {
+        if let rows = manifestCache.componentRows { return rows }
         let tree = componentTree
-        return [ComponentRow(id: nil, name: manifest.components.first?.name ?? PartComponent.rootName)]
+        let rows = [ComponentRow(id: nil, name: manifest.components.first?.name ?? PartComponent.rootName)]
             + tree.ordered.map { node in
                 let item = node.component
                 return ComponentRow(id: item.id, name: item.name, parentID: item.parentID, depth: node.depth,
                                     hasChildren: tree.children[item.id] != nil, rigid: item.mode == .rigid)
             }
+        manifestCache.componentRows = rows
+        return rows
     }
     @discardableResult
     func nestComponent(_ id: CADID, under parent: CADID?, mode: PartComponent.Mode) -> Task<Void, Never>? {
@@ -1442,7 +1473,7 @@ final class SceneDocument: ObservableObject {
     }
     func canIsolateComponent(_ id: CADID?) -> Bool {
         canManageComponents && !commandSearch && bodyIsolation?.scope != .component(id)
-            && componentRows.contains(where: { $0.id == id }) && componentHasVisibleGeometry(id)
+            && componentHasVisibleGeometry(id)
     }
     func isolateComponent(_ id: CADID?) {
         guard canIsolateComponent(id) else { return }
@@ -1458,10 +1489,29 @@ final class SceneDocument: ObservableObject {
     }
     private func resetComponentView() { updateComponentContext(nil); hiddenComponentIDs.removeAll(); componentViewReset = UUID() }
     private func componentHasVisibleGeometry(_ id: CADID?) -> Bool {
-        let branch = componentTree.branch(id)
-        return part.active.contains { body, version in
-            branch.contains(componentOwner(ofBody: body)) && visibleBodyIDs.contains(body) && !temporarilyHiddenBodyIDs.contains(body) && part.assembledBody(version) != nil
-        } || part.sketches.keys.contains { branch.contains(componentOwner(ofFeature: $0)) && part.sketchVisible($0) }
+        if let cached = manifestCache.isolatable { return cached.contains(id) }
+        // Isolating a component reveals its ancestors, but does not unhide
+        // descendants. Propagate geometry up each branch only to the first
+        // hidden node. That node remains eligible for explicit isolation.
+        let owners = componentOwnership
+        var eligible = Set<CADID?>()
+        for body in part.visibleAssembledBodies where !temporarilyHiddenBodyIDs.contains(body.id) {
+            eligible.insert(owners.bodies[body.id])
+        }
+        for sketch in savedVisibleSketches { eligible.insert(owners.features[sketch.id]) }
+        for feature in manifest.features {
+            if case .spatial(.path) = feature.parameters, part.states[feature.id] == .valid {
+                eligible.insert(owners.features[feature.id])
+            }
+        }
+        for node in componentTree.ordered.reversed() {
+            let child = node.component
+            if let parent = child.parentID, eligible.contains(child.id), !hiddenComponentIDs.contains(child.id) {
+                eligible.insert(parent)
+            }
+        }
+        manifestCache.isolatable = eligible
+        return eligible.contains(id)
     }
     private func isBodyComponentVisible(_ id: CADID) -> Bool { hiddenComponentIDs.isEmpty || componentIsVisible(componentOwner(ofBody: id)) }
     private func sameComponentPose(_ lhs: AssemblyRigidPose, _ rhs: AssemblyRigidPose) -> Bool {
@@ -2266,15 +2316,19 @@ final class SceneDocument: ObservableObject {
         return confirmation != nil || isEditingParameters || inlineSolidDimensionDraft != nil || editingGear != nil
             ? reviewView == .proposed && (confirmation != nil || preview != nil) : preview != nil
     }
-    var displayPart: PartEvaluation {
+    var displayPart: PartEvaluation { alternateDisplayPart ?? part }
+    // An evaluation ID alone cannot distinguish a preview from committed
+    // metadata. Only the committed branch can use the window's snapshot cache.
+    private var alternateDisplayPart: PartEvaluation? {
         if let preview = faceRepair?.preview { return preview.result }
         if let preview = constructionRepair?.preview { return preview.candidate.result }
         if let assemblyMotionCandidate { return assemblyMotionCandidate.result }
         if let candidate = nativeInsertion?.candidate { return candidate.result }
         if let preview = productConfigurationPreview { return preview }
         if showsManufacturingCorrection, let correction = currentManufacturingCorrection { return correction.candidate.result }
-        if let confirmation { return reviewView == .proposed ? confirmation.result : part }
-        return showsUncommittedGeometry ? preview?.result ?? authoringPart : authoringPart
+        if let confirmation { return reviewView == .proposed ? confirmation.result : nil }
+        if showsUncommittedGeometry, let preview { return preview.result }
+        return featureInsertion?.prefix
     }
     // Only the live viewport reads this draft. Saving and exporting use committed finishes.
     @Published var finishPreview: (body: CADID, finish: BodyFinish)?
@@ -2636,7 +2690,7 @@ final class SceneDocument: ObservableObject {
                 ids.contains($0) && visibleBodyIDs.contains($0) && !temporarilyHiddenBodyIDs.contains($0) && isBodyComponentVisible($0)
             }
         case .component(let owner):
-            return componentHasVisibleGeometry(owner)
+            return componentIsVisible(owner) && componentHasVisibleGeometry(owner)
         }
     }
 
@@ -2751,7 +2805,8 @@ final class SceneDocument: ObservableObject {
             }
         default: break
         }
-        let displayed = displayPart
+        let alternate = alternateDisplayPart
+        let displayed = alternate ?? part
         if manufacturingChecksEditorID != nil {
             let highlighted = manufacturingHighlightedBodyIDs
             return displayed.assembledBodies.filter { body in
@@ -2779,10 +2834,20 @@ final class SceneDocument: ObservableObject {
                     && isCanvasBodyVisible($0.id) && isWithinBodyIsolation($0.id)
             }
         }
-        let bodies = componentViewport == nil && featureInsertion == nil && (assemblyMotionEditorID != nil || command == nil && sketch == nil)
-            ? displayed.visibleAssembledBodies : displayed.visibleBodies
+        let assembled = componentViewport == nil && featureInsertion == nil && (assemblyMotionEditorID != nil || command == nil && sketch == nil)
+        if alternate == nil && assembled { return committedCanvasBodies }
+        let bodies = assembled ? displayed.visibleAssembledBodies : displayed.visibleBodies
         guard showsBodyIsolation || !temporarilyHiddenBodyIDs.isEmpty || !hiddenComponentIDs.isEmpty else { return bodies }
         return bodies.filter { isCanvasBodyVisible($0.id) && isWithinBodyIsolation($0.id) }
+    }
+
+    private var committedCanvasBodies: [EvaluatedBody] {
+        let isolated = showsBodyIsolation
+        guard isolated || !temporarilyHiddenBodyIDs.isEmpty || !hiddenComponentIDs.isEmpty else { return part.visibleAssembledBodies }
+        if let cached = manifestCache.filtered, cached.isolated == isolated { return cached.bodies }
+        let bodies = part.visibleAssembledBodies.filter { isCanvasBodyVisible($0.id) && isWithinBodyIsolation($0.id) }
+        manifestCache.filtered = (isolated,bodies)
+        return bodies
     }
 
     private func componentPlacementBodies(in evaluation: PartEvaluation, for owner: CADID?) -> [EvaluatedBody] {
@@ -2947,12 +3012,33 @@ final class SceneDocument: ObservableObject {
     }
     var removedBodyCount: Int { showsUncommittedGeometry ? part.active.keys.count { displayPart.active[$0] == nil } : 0 }
 
-    private var visibleSketches: [(id: CADID, owner: CADID?, sketch: EvaluatedSketch, showingCopy: Bool)] {
-        let displayed = displayPart, inputCommand = showsModelInputs ? command : nil
+    private typealias VisibleSketch = (id: CADID, owner: CADID?, sketch: EvaluatedSketch, showingCopy: Bool)
+    private var savedVisibleSketches: [VisibleSketch] {
+        if let cached = manifestCache.savedSketches { return cached }
+        let sketches = part.sketches
+        let result: [VisibleSketch] = manifest.features.compactMap { feature in
+            guard let sketch = sketches[feature.id], part.sketchVisible(feature.id) else { return nil }
+            return (feature.id, feature.componentID, sketch, false)
+        }
+        manifestCache.savedSketches = result
+        return result
+    }
+
+    private var visibleSketches: [VisibleSketch] {
+        let inputCommand = showsModelInputs ? command : nil
         if faceRepair != nil || (showsBodyIsolation && !showsComponentIsolation && inputCommand?.sketchHandoff == nil) { return [] }
         let diagnosed = visibleInvalidProfile?.sketch, inspectedSection = viewportLoftSectionOutline?.sketch
         let imported = nativeInsertionPreviewSketchIDs
         let filteredComponents = !hiddenComponentIDs.isEmpty || showsComponentIsolation
+        let alternate = alternateDisplayPart
+        if alternate == nil, inputCommand == nil, diagnosed == nil, inspectedSection == nil, pathPlane == nil, imported.isEmpty {
+            guard filteredComponents else { return savedVisibleSketches }
+            return savedVisibleSketches.filter { sketch in
+                let owner = componentOwner(ofFeature: sketch.id)
+                return componentIsVisible(owner) && (!showsComponentIsolation || insideIsolatedComponent(owner))
+            }
+        }
+        let displayed = alternate ?? part
         let displayedOwners = filteredComponents ? displayed.package.manifest.componentOwnership.features : [:]
         return displayed.package.manifest.features.prefix { $0.id != inputCommand?.id }.compactMap { feature in
             let id = feature.id
@@ -2984,13 +3070,13 @@ final class SceneDocument: ObservableObject {
               !isShowingExplodedView, effectiveStudioSettings == nil, faceRepair == nil,
               !showsBodyIsolation || showsComponentIsolation else { return [] }
         let displayed = displayPart, manifest = displayed.package.manifest
-        let standalone = displayed.active.isEmpty
+        let standalone = displayed.active.isEmpty || (showsComponentIsolation && visibleGeometry.isEmpty)
         guard standalone || selectedFeature != nil else { return [] }
         return manifest.features.compactMap { feature in
             let id = feature.id
             guard standalone || id == selectedFeature, case .spatial(.path(let path)) = feature.parameters,
                   displayed.states[id] == .valid, componentIsVisible(feature.componentID),
-                  !showsComponentIsolation || bodyIsolation?.scope == .component(feature.componentID),
+                  !showsComponentIsolation || insideIsolatedComponent(feature.componentID),
                   let samples = try? path.samples(subdivisions: 40),
                   let stations = try? path.solved() else { return nil }
             let pose = manifest.componentPlacement(feature.componentID).rigidPose
@@ -10429,9 +10515,7 @@ final class SceneDocument: ObservableObject {
     /// isolated-away body must not silently contribute to a printed template.
     var photoBodies: [EvaluatedBody] {
         let blocked = part.parameterBlockedBodyVersions
-        return part.visibleAssembledBodies.filter {
-            isCanvasBodyVisible($0.id) && isWithinBodyIsolation($0.id) && !blocked.contains($0.version)
-        }
+        return blocked.isEmpty ? committedCanvasBodies : committedCanvasBodies.filter { !blocked.contains($0.version) }
     }
 
     func savePhotos(_ references: [PhotoReference], _ measurements: [PhotoMeasurement]) throws {
