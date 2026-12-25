@@ -643,13 +643,24 @@ public struct DisplayMesh: Sendable {
 
     /// Follow the kernel's persistent names and aliases to one edge in an earlier body version.
     public func sharedEdgeReference(_ key: String, in earlier: DisplayMesh) -> String? {
-        let current = preferredEdgeReference(key)
-        guard edgeReferences.values.contains(current) else { return nil }
+        Self.sharedReference(key, names: edgeReferences, aliases: legacyEdgeReferences,
+                             target: earlier.edgeReferences, targetAliases: earlier.legacyEdgeReferences)
+    }
+
+    func copiedFaceReference(_ key: String, in copy: DisplayMesh) -> String? {
+        Self.sharedReference(key, names: faceReferences, aliases: legacyFaceReferences,
+                             target: copy.faceReferences, targetAliases: copy.legacyFaceReferences)
+    }
+
+    private static func sharedReference(_ key: String, names: [UInt32: String], aliases: [String: String],
+                                        target: [UInt32: String], targetAliases: [String: String]) -> String? {
+        let current = aliases[key] ?? key
+        guard names.values.contains(current) else { return nil }
         var candidates = Set<String>()
-        let earlierNames = Set(earlier.edgeReferences.values)
-        for name in [current] + legacyEdgeReferences.compactMap({ $0.value == current ? $0.key : nil }) {
-            let prior = earlier.preferredEdgeReference(name)
-            if earlierNames.contains(prior) { candidates.insert(prior) }
+        let valid = Set(target.values)
+        for name in [current] + aliases.compactMap({ $0.value == current ? $0.key : nil }) {
+            let match = targetAliases[name] ?? name
+            if valid.contains(match) { candidates.insert(match) }
         }
         return candidates.count == 1 ? candidates.first : nil
     }

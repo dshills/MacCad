@@ -102,7 +102,7 @@ final class AssemblyBufferTests: XCTestCase {
         document.setBodyVisibility(false, for: [ids[0]])
         let camera = document.camera, revision = document.part.package.manifest.revision
         func matches(_ query: String) -> Set<CADID> {
-            NavigatorBodyResults(document, filter: NavigatorFilter(query), activeComponentOnly: false, byAssembly: false).matches
+            document.navigatorBodies(filter: NavigatorFilter(query), activeComponentOnly: false, byAssembly: false).matches
         }
         let steel = matches("STEEL turned")
         XCTAssertEqual(steel, [ids[0], ids[1]]); XCTAssertEqual(matches("steel hidden"), [ids[0]])
@@ -116,6 +116,13 @@ final class AssemblyBufferTests: XCTestCase {
         XCTAssertEqual(document.camera, camera)
         XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), Set(ids.dropFirst()))
         XCTAssertEqual(document.part.package.manifest.revision, revision)
+
+        // Cached searches must follow metadata-only changes and undo.
+        XCTAssertEqual(matches("STEEL turned"),steel)
+        document.setBodyAppearance(.turnedBrass, for: ids[1])
+        XCTAssertEqual(matches("STEEL turned"),[ids[0]])
+        document.undo()
+        XCTAssertEqual(matches("STEEL turned"),steel)
     }
 
     @MainActor func testTranslatedPatternAndLinkShareBuffersButKeepTheirTopologyAndPresentationPositions() async throws {

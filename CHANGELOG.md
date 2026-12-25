@@ -4,6 +4,28 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## Unreleased · 0.47.0
+
+### Added
+
+- [Photo References](docs/photo-references.md) calibrates embedded images, traces editable profiles, matches landmarks across views and flags conflicting measurements.
+- Create fitted plates, rings, cases, pockets and adapters. Compare the projected solid with the reference and export an annotated PNG or tiled 1:1 PDF. The [MCP walkthrough](docs/mcp.md#trace-and-verify-a-photograph) covers both new tools.
+- [Galileo Ground Glass](Examples/collections/products.md#359-galileo-ground-glass) includes a folding shade, adjustable screen, two calibrated reference images and four printable drawings.
+
+### Improved
+
+- **Move Bodies** prepares the checklist in one pass through an isolated assembly. A move inside a placed component retains the shared rotation pivot in local coordinates when it fits the supported range.
+- The navigator reuses component, finish and visibility matches while searching large assemblies. Repeated viewport updates skip unchanged sketches and body filters. Export preparation reuses the current model while honoring new selections.
+- Photo tracing uses Accelerate for contrast and edge detection. Repeated comparisons reuse the last matching trace and projection. Long straight edges produce smaller 1:1 templates.
+
+### Fixed
+
+- Inserting a shared component array into another design preserves its station placements and shared geometry. New arrays carry face finishes and count complete purchased groups once per station.
+- **Preserve assembly tree** keeps intermediate components when exporting nested parts to STEP.
+- Component isolation includes nested 3D sketch paths. Hiding the last visible descendant or an isolated component’s parent restores the previous view.
+- Photo proofs respect temporary hiding and isolation. Changing the visible selection invalidates the old proof.
+- Perspective picks outside the modeling workspace now explain why they cannot be measured. Tightening the landmark tolerance rechecks the whole 3D path.
+
 ## [0.46.0](https://github.com/dshills/MacCad/releases/tag/v0.46.0) · 2026-12-24
 
 ### Added

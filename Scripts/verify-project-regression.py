@@ -37,6 +37,7 @@ def check_linked(client, folder):
 def check_rotary(client, folder):
     with DocSession.open_copy(client,find_example("01"),folder) as s:
         body = s.manifest()["bodies"][0]["id"]
+        s.edit("set_procurement", firstMember=body, procurement=dict(code="PLATE", source="buy", unitPrice=12.50))
         grid = dict(bodies=[body], name="Plate", columns=6, rows=1, columnMM=0, rowMM=0, centerMM=[-120,0,0])
         plan = s.edit("project",action="array",grid=grid)
         assert plan["ready"]
@@ -48,7 +49,26 @@ def check_rotary(client, folder):
         s.reopen(compact=True)
         costs = s.edit("project",action="performance")["display"]
         assert costs["components"] == 6 and costs["sharedOccurrences"] == 5
+        array_path = s.path
         print("Six placed plates rebuilt from one resized source")
+
+    with DocSession.new(client) as destination:
+        def positions(response):
+            return sorted(tuple(round(x, 6) for x in body["minimumMM"]) for body in response["insertedBodies"])
+
+        preview = destination.edit("insert_reusable_part", path=str(array_path), preview=True)
+        applied = destination.edit("insert_reusable_part", path=str(array_path))
+        assert len(set(positions(applied))) == 6 and positions(applied) == positions(preview)
+        destination.undo()
+        assert not destination.manifest()["bodies"]
+        destination.redo()
+        destination.reopen(folder / "Reused.maccad", compact=True)
+        display = destination.edit("project", action="performance")["display"]
+        assert display["sharedOccurrences"] == 5
+        order = destination.call("procurement")
+        assert order["complete"] and order["unassignedQuantity"] == 0
+        assert order["rows"][0]["quantity"] == 6 and order["pricedSubtotalUSD"] == 75
+        print("Reused six rotary stations, five shared occurrences, $75 order after Undo, Redo and reopen")
 
 
 if __name__ == "__main__":

@@ -507,7 +507,7 @@ struct MacCadMCP {
               "modelLighting": choice(ModelLighting.self), "modelEdges": boolean,
               "adaptiveDetail": boolean, "lookAtSection": boolean, "markSectionCentroid": boolean, "markSectionAxes": boolean, "sectionBody": ["type": ["string", "null"]],
               "section": sectionSelector.merging(["type": ["object", "null"]]) { _, nullable in nullable }]),
-        studioTool, shotTool, shotJobTool, surfaceTool, shapeStudyTool, sculptTool, scanTool, engravingTool, wrapTool, localFaceTool, meshTool,
+        studioTool, shotTool, shotJobTool, surfaceTool, shapeStudyTool, sculptTool, photoReferenceTool, photoTraceTool, scanTool, engravingTool, wrapTool, localFaceTool, meshTool,
         tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
              ["action": choice(["list", "save", "update", "rename", "recall", "delete"]), "viewID": string, "name": string, "revision": integer], requiring: ["action"]),
         tool("export_image", "Export a native PNG. For selectedPart or sketch, optionally pass sourceID (active body ID or solved sketch feature ID) and revision to export without changing selection. Sketch uses native dimensions. Show Studio first for studio.",
@@ -1017,6 +1017,8 @@ struct MacCadMCP {
         case "maccad_sketch_3d": return try await sketch3D(args, in: doc)
         case "maccad_shape_study": return try await shapeStudy(args, in: doc)
         case "maccad_sculpt": return try await sculpt(args, in: doc)
+        case "maccad_photo_reference": return try await photoReference(args, in: doc, pngs: &pngs)
+        case "maccad_photo_trace": return try await photoTrace(args, in: window, pngs: &pngs)
         case "maccad_reverse_engineer": return try await reverseEngineer(args, in: doc)
         case "maccad_surface": return try await surface(args, in: doc)
         case "maccad_edit_face": return try await editFace(args, in: doc)
@@ -2670,7 +2672,7 @@ struct MacCadMCP {
         guard !doc.isShowingExplodedView else { throw MCPFailure("Leave Exploded View before navigating bodies.") }
         guard !doc.editing, !doc.commandSearch else { throw MCPFailure("Finish the active operation before navigating bodies.") }
         if action == "isolate" || args.has("revision") { try requireRevision(args, in: doc) }
-        let result = NavigatorBodyResults(doc, filter: filter, activeComponentOnly: activeOnly, byAssembly: byAssembly)
+        let result = doc.navigatorBodies(filter: filter, activeComponentOnly: activeOnly, byAssembly: byAssembly)
         let eligible = doc.isolationCandidates(in: result.matches).ids
         switch action {
         case "search": break

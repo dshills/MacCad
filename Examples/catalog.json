@@ -9688,6 +9688,52 @@
         "service route",
         "hinge"
       ]
+    },
+    {
+      "id": 359,
+      "title": "Galileo Ground Glass",
+      "difficulty": "Advanced",
+      "fileName": "359 Galileo Ground Glass.maccad",
+      "tags": [
+        "Photo references",
+        "Tracing",
+        "Sketch",
+        "Camera",
+        "Assembly",
+        "Motion"
+      ],
+      "exercise": "Open File → Photo References, choose Trace → Find Contours and check the six profiles. In Verify choose Adapter plate and compare its projected edges with the synthetic target.",
+      "bodyCount": 350,
+      "featureCount": 740,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/359-galileo.webp",
+      "thumbnail": "thumbnails/359.jpg",
+      "anchor": "359-galileo-ground-glass",
+      "guide": "collections/products.md#359-galileo-ground-glass",
+      "media": [
+        "screenshots/359-galileo.webp",
+        "screenshots/359-ground-glass.webp",
+        "screenshots/359-pivot.webp",
+        "screenshots/359-fold.webp",
+        "screenshots/359-datum.webp",
+        "screenshots/359-service.webp",
+        "drawings/359-plate.pdf",
+        "drawings/359-assembly.pdf",
+        "drawings/359-service.pdf",
+        "screenshots/359-overlay.png",
+        "drawings/359-template.pdf",
+        "references/359-galileo-section.png",
+        "references/359-galileo-plate.png"
+      ],
+      "keywords": [
+        "waist level finder",
+        "folding hood",
+        "camera back",
+        "calibration",
+        "reverse engineering",
+        "photo trace"
+      ]
     }
   ]
 }

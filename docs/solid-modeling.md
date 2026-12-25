@@ -37,7 +37,7 @@ Click a component in the navigator to activate it. Selecting one of its sketches
 
 In **Project**, feature and sketch rows show their component names. Enter a component name in the navigator filter to find its features and bodies.
 
-Use the eye beside a component to hide or show its solids and sketch overlays. Select **Isolate** by the model to show and fit just that component. **Exit Isolation** restores the earlier camera, and **Show All Components** clears the temporary component view settings. The eye controls on individual body and sketch rows set saved visibility. STEP and STL use the saved body visibility for **All Visible**.
+Use the eye beside a component to hide or show its solids and sketch overlays. Select **Isolate** by the model to fit that component and its visible descendants. A branch containing only 3D sketch paths can also be isolated. Hidden children stay hidden. Hiding the last visible item in an isolated branch returns you to the previous view. **Exit Isolation** restores the earlier camera, and **Show All Components** clears the temporary component view settings. The eye controls on individual body and sketch rows set saved visibility. STEP and STL use the saved body visibility for **All Visible**.
 
 Profile and stock pickers for ordinary modeling operations show choices from the active component. To cut a plate in another component, activate the plate's component and use a sketch in that component. Boolean tool selection can use solids from across the project. Use the usual Preview and Apply workflow for modeling edits.
 
@@ -1035,6 +1035,8 @@ Press Escape during a drag to restore the previous draft. Orbit to expose an end
 1. Choose **Model → Move Bodies…** or search for **Move Bodies** with Command-K. Check at least two visible solids. The checklist identifies bodies whose placement is controlled by an assembly relationship.
 2. Choose **World Origin** or enter a shared **World Point**. Enter rotations in degrees and signed translations in the document units. MacCad rotates every solid about that point in X, Y, Z order, then applies the same translation.
 3. Choose **Preview**, compare **Current** and **Proposed**, then choose **Apply Move**. MacCad creates one editable Move / Rotate feature for each body. One Undo reverses the entire placement.
+
+If a part belongs to a rotated or translated component, its individual move stores the shared pivot in that component’s coordinates. This keeps the same physical center when you edit the angle later. If the local coordinates exceed the supported range, MacCad combines the rotation offset and translation into one displacement.
 
 ## Place a linked instance
 

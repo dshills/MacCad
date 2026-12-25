@@ -2412,7 +2412,9 @@ struct SketchCanvas: View {
                 context.stroke(directionMark, with: .color(style.linear), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
             }
         }
-        .contentShape(Rectangle()).background(style.paper)
+        .contentShape(Rectangle())
+        .background { PhotoSketchUnderlay(document: document, session: session, paper: plane) }
+        .background(style.paper)
         .gesture(DragGesture(minimumDistance: 3)
             .updating($trackingDrag) { _, tracking, _ in tracking = true }
             .onChanged { value in

@@ -27,6 +27,7 @@ public struct NativePartInsertion: Sendable {
     private let source, destination: PartEvaluation; private let features: [Feature]
     private let joints: [AssemblyJoint]; private let drives: [ScrewDrive]; private let threadedBodies: Set<CADID>
     private let featureIDs, bodyIDs, relationshipIDs, familyIDs: [CADID: CADID]
+    private let featureKeys, bodyKeys: [String: CADID]
     private let destinationComponents: [PartComponent]; private let destinationOwner: CADID?
     private let copiedComponentIDs: [CADID?: CADID]
     private let libraryPlacement: (bodies: [CADID], origin: SIMD3<Double>)?
@@ -108,8 +109,10 @@ public struct NativePartInsertion: Sendable {
         copiedComponentIDs = components.copies
         featureIDs = try Self.freshIDs(Set(features.map(\.id)).union(referencedFeatures), occupied: &occupied)
         bodyIDs = try Self.freshIDs(outputs.union(referencedBodies), occupied: &occupied)
-        relationshipIDs = try Self.freshIDs(Set(joints.map(\.id) + drives.map(\.id)), occupied: &occupied)
         familyIDs = try Self.freshIDs(Set(features.compactMap(\.instanceFamily)), occupied: &occupied)
+        featureKeys = Dictionary(uniqueKeysWithValues: featureIDs.map { ($0.key.description, $0.value) })
+        bodyKeys = Dictionary(uniqueKeysWithValues: bodyIDs.map { ($0.key.description, $0.value) })
+        relationshipIDs = try Self.freshIDs(Set(joints.map(\.id) + drives.map(\.id)), occupied: &occupied)
     }
 
     func copiedBodyID(_ sourceID: CADID) -> CADID? { bodyIDs[sourceID] }
@@ -135,35 +138,45 @@ public struct NativePartInsertion: Sendable {
         }
 
         var previous = destination
-        for original in features {
-            try Task.checkCancellation()
-            var copy = try await copy(original, into: previous, sketches: sketches, resources: resources, using: evaluator)
-            if original.hasProfileBodyOutputs {
-                copy.outputs = try await profileOutputs(of: original, copiedAs: copy, in: package,
-                                                        reusing: previous, using: evaluator)
+        var start = features.startIndex
+        while start < features.endIndex {
+            // An array run uses body IDs only. It needs no intermediate
+            // geometry for matching faces, edges, or sketch profiles.
+            var end = start + 1
+            if let family = features[start].instanceFamily {
+                while end < features.endIndex && features[end].instanceFamily == family { end += 1 }
             }
-            package.manifest.features.append(copy)
+            let offset = package.manifest.features.count
+            for original in features[start..<end] {
+                try Task.checkCancellation()
+                var item = try await copy(original, into: previous, sketches: sketches, resources: resources, using: evaluator)
+                if original.hasProfileBodyOutputs {
+                    item.outputs = try await profileOutputs(of: original, copiedAs: item, in: package,
+                                                            reusing: previous, using: evaluator)
+                }
+                package.manifest.features.append(item)
+            }
             let next = try await evaluator.evaluate(package, reusing: previous, includingAssembly: false)
-            try await verify(original, copiedAs: copy, in: next, sketches: sketches, using: evaluator.geometry)
+            let versions = end - start > 1 ? Dictionary(grouping: next.versions.keys, by: \.featureId) : nil
+            for index in start..<end {
+                try Task.checkCancellation()
+                let item = package.manifest.features[offset + (index - start)]
+                try await verify(features[index], copiedAs: item, in: next, versions: versions,
+                                 sketches: sketches, using: evaluator.geometry)
+            }
             previous = next
             package = next.package
+            start = end
         }
 
+        try await copyFinishes(into: &package.manifest, evaluated: previous, using: evaluator.geometry)
         let copiedJoints = try await copyJoints(into: previous, using: evaluator.geometry)
         let copiedDrives = try copyScrewDrives()
         let existing = destination.package.manifest.assemblyConfiguration
         try package.manifest.setAssemblyConfiguration(.init(joints: existing.joints + copiedJoints, drives: existing.drives + copiedDrives))
         try package.manifest.validateResolved()
-        var candidate = try await evaluator.evaluate(package, reusing: previous)
+        let candidate = try await evaluator.evaluate(package, reusing: previous)
         try await verifyFinal(candidate, copiedJoints: copiedJoints, copiedDrives: copiedDrives, using: evaluator.geometry)
-        for record in source.package.manifest.bodies where !record.faceFinishes.isEmpty {
-            guard let version = source.active[record.id], let old = source.versions[version],
-                  let bodyID = bodyIDs[record.id], let featureID = featureIDs[version.featureId],
-                  let new = candidate.versions[BodyVersion(bodyID, featureID)] else { continue }
-            let finishes = try await IndependentReference.matchingFinishes(record.faceFinishes, from: old.scene, to: new.scene,
-                                                                           using: evaluator.geometry)
-            _ = candidate.setFaceFinishes(finishes, on: bodyID)
-        }
         if let libraryPlacement {
             return try await place(libraryPlacement.bodies, at: libraryPlacement.origin, in: candidate, using: evaluator)
         }
@@ -250,10 +263,10 @@ public struct NativePartInsertion: Sendable {
         var expected = candidate.active
         var moves: [CADID] = []
         for member in bodies where !followers.contains(member.sourceID) {
-            let pose = package.manifest.componentPlacement(forBody: member.before.id).rigidPose
+            let pose = candidate.componentPlacement(for: member.before.version)
             let move = Feature(.transform(.init(translation: pose.inverse.rotation.act(delta))),
                                inputs: [.target(member.before.version)], name: "Place Library Part",
-                               componentID: package.manifest.componentOwner(ofBody: member.before.id))
+                               componentID: candidate.feature(id: member.before.version.featureId)?.componentID)
             package.manifest.features.append(move)
             expected[member.before.id] = BodyVersion(member.before.id, move.id)
             moves.append(move.id)
@@ -437,6 +450,8 @@ public struct NativePartInsertion: Sendable {
         identities.formUnion(manifest.parameterIDsByName.values)
         identities.formUnion(manifest.configurations.map(\.id))
         identities.formUnion(manifest.savedCameraViews.map(\.id))
+        identities.formUnion(manifest.photoReferences.map(\.id))
+        identities.formUnion(manifest.photoMeasurements.map(\.id))
         identities.formUnion(manifest.shopDrawings.map(\.bodyID))
         identities.formUnion(manifest.explodedView?.groups.flatMap(\.bodyIDs) ?? [])
         for joint in manifest.assemblyJoints {
@@ -473,16 +488,14 @@ public struct NativePartInsertion: Sendable {
         let root = source.components.first ?? PartComponent(id: source.documentId, name: PartComponent.rootName)
         let destinationPlacement = manifest.componentPlacement(destination)
         let owners = Set(features.map { source.normalizedComponentOwner($0.componentID) })
-        // A shared instance takes its pose from its own component, even one that coincides with the destination.
-        let shared = Set(features.filter { $0.instanceFamily != nil }.map { source.normalizedComponentOwner($0.componentID) })
         var originals: [PartComponent]
         if case .component(let id) = scope {
             let branch = source.componentHierarchy.branch(id)
             originals = id == root.id ? [root] : source.components.filter { branch.contains($0.id) }
         } else {
+            let stations = Set(features.compactMap { $0.instanceFamily == nil ? nil : $0.componentID })
             originals = source.components.dropFirst().filter {
-                scope == .all || shared.contains($0.id)
-                    || (owners.contains($0.id) && source.componentPlacement($0.id) != destinationPlacement)
+                scope == .all || stations.contains($0.id) || (owners.contains($0.id) && ($0.placement ?? .identity) != destinationPlacement)
             }
             if owners.contains(nil), source.componentPlacement(nil) != destinationPlacement { originals.insert(root, at: 0) }
         }
@@ -526,19 +539,66 @@ public struct NativePartInsertion: Sendable {
         return Dictionary(uniqueKeysWithValues: zip(ids.sorted(), generated.sorted()))
     }
 
+    /// Fresh IDs can change face names. Only transfer an exact kernel match
+    /// or a uniquely verified planar boundary, never a mesh ordinal.
+    private func copyFinishes(into manifest: inout PartManifest, evaluated: PartEvaluation,
+                              using geometry: GeometryService) async throws {
+        struct Face: Hashable {
+            let source, destination: UUID
+            let key: String
+        }
+        var matches = [Face: String?]()
+        let records = source.package.manifest.bodies
+        guard records.contains(where: { !$0.faceFinishes.isEmpty }) else { return }
+        let indices = Dictionary(uniqueKeysWithValues: manifest.bodies.enumerated().map { ($1.id, $0) })
+        for record in records where !record.faceFinishes.isEmpty {
+            try Task.checkCancellation()
+            guard let id = bodyIDs[record.id], let index = indices[id],
+                  let version = source.active[record.id], let old = source.versions[version],
+                  let new = evaluated.versions[mapped(version)] else { continue }
+            var finishes = [String: BodyAppearancePreset]()
+            for (key, finish) in record.faceFinishes {
+                let face = Face(source: old.scene.mesh.id, destination: new.scene.mesh.id, key: key)
+                let replacement: String?
+                if let cached = matches[face] {
+                    replacement = cached
+                } else {
+                    let mesh = old.scene.mesh
+                    if let name = mesh.copiedFaceReference(key, in: new.scene.mesh) {
+                        replacement = name
+                    } else if mesh.planarFaceKeys.contains(where: { mesh.faceReferences[$0] == mesh.preferredFaceReference(key) }) {
+                        replacement = try? await IndependentReference.matching(.face, key: mesh.preferredFaceReference(key),
+                                                                               from: old.scene, to: new.scene, using: geometry)
+                        try Task.checkCancellation()
+                    } else {
+                        replacement = nil
+                    }
+                    matches.updateValue(replacement, forKey: face)
+                }
+                guard let name = replacement else { continue }
+                if let prior = finishes[name], prior != finish {
+                    throw Self.invalid("Two different finishes map to one face on ‘\(record.name)’.")
+                }
+                finishes[name] = finish
+            }
+            manifest.bodies[index].faceFinishes = finishes
+        }
+    }
+
     private func copiedBodyRecords() -> [BodyRecord] {
         let selectedBodies = Set(features.flatMap { $0.outputs.map(\.bodyId) })
         var names = Set(destination.package.manifest.bodies.map(\.name))
-        var groups = [String:String]()
+        var groups = [String:String](), nextSuffix = [String:Int]()
         return source.package.manifest.bodies.compactMap { original in
             guard selectedBodies.contains(original.id), let id = bodyIDs[original.id] else { return nil }
             var name = original.name
-            var copy = 2
+            var copy = nextSuffix[original.name] ?? 2
             while !names.insert(name).inserted {
                 let suffix = " \(copy)"
                 name = String(original.name.unicodeScalars.prefix(128 - suffix.unicodeScalars.count)) + suffix
                 copy += 1
             }
+            nextSuffix[original.name] = copy
             return BodyRecord(id: id, name: name, visible: original.visible, appearance: original.appearance,
                               densityKgM3: original.densityKgM3, procurement: original.procurement?.copied(remapping: &groups))
         }
@@ -573,8 +633,8 @@ public struct NativePartInsertion: Sendable {
         let componentID = copiedComponentIDs[owner] ?? destinationOwner
         var result = Feature(parameters, inputs: inputs, name: original.name, id: id,
                              enabled: original.enabled, outputs: outputs, expressions: expressions, componentID: componentID)
-        result.copyTangentEdgeBehavior(from: original)
         result.instanceFamily = original.instanceFamily.flatMap { familyIDs[$0] }
+        result.copyTangentEdgeBehavior(from: original)
         return result
     }
 
@@ -669,8 +729,8 @@ public struct NativePartInsertion: Sendable {
         let replacement: CADID?
         switch segments[0] {
         case "loft", "sweep", "fit", "sheet-metal", "spur-gear", "gear-rack", "spatial", "helical-coil", "socket-head-fastener", "lead-screw", "matching-nut":
-            replacement = featureIDs.first { $0.key.description == identity }?.value
-        case "target", "instance", "mirror", "split", "pattern": replacement = bodyIDs.first { $0.key.description == identity }?.value
+            replacement = featureKeys[identity]
+        case "target", "instance", "mirror", "split", "pattern": replacement = bodyKeys[identity]
         default: return key
         }
         guard let replacement else { return key }
@@ -794,7 +854,7 @@ public struct NativePartInsertion: Sendable {
     }
 
     private func verify(_ original: Feature, copiedAs copy: Feature, in current: PartEvaluation,
-                        sketches: NativeInsertionSketches, using geometry: GeometryService) async throws {
+                        versions: [CADID: [BodyVersion]]?, sketches: NativeInsertionSketches, using geometry: GeometryService) async throws {
         guard let oldState = source.states[original.id], let newState = current.states[copy.id],
               oldState.title == newState.title else {
             throw cannotReplay(original, current.states[copy.id]?.message ?? "The copied feature changed evaluation state.")
@@ -820,12 +880,23 @@ public struct NativePartInsertion: Sendable {
             let version = BodyVersion(output.bodyId, original.id)
             return source.versions[version] == nil ? nil : mapped(version)
         })
-        let actual = Set(current.versions.keys.filter { $0.featureId == copy.id })
+        let actual = versions.map { Set($0[copy.id] ?? []) } ?? Set(current.versions.keys.filter { $0.featureId == copy.id })
         guard expected == actual else { throw cannotReplay(original, "The copied feature changed its produced body set.") }
         for output in original.outputs {
             let version = BodyVersion(output.bodyId, original.id)
-            if let old = source.versions[version], let new = current.versions[mapped(version)],
-               try await !Self.sameSolid(old, new, compareBRep: threadedBodies.contains(output.bodyId), using: geometry) {
+            guard let old = source.versions[version], let new = current.versions[mapped(version)] else { continue }
+            // Identity array members reuse the exact OCCT solids of an already
+            // verified source pair. Check both links and the station pose.
+            if original.instanceFamily != nil {
+                guard source.componentPlacement(for: version).matches(current.componentPlacement(for: new.version)) else {
+                    throw cannotReplay(original, "A repeated component changed position.")
+                }
+                if case .target(let seed)? = original.inputs.first,
+                   let oldSeed = source.versions[seed], let newSeed = current.versions[mapped(seed)],
+                   old.scene.solid === oldSeed.scene.solid, new.scene.solid === newSeed.scene.solid,
+                   old.rgba == new.rgba { continue }
+            }
+            if try await !Self.sameSolid(old, new, compareBRep: threadedBodies.contains(output.bodyId), using: geometry) {
                 throw cannotReplay(original, "A copied solid changed its shape or placement.")
             }
         }

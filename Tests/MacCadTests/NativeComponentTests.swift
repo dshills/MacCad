@@ -8,6 +8,39 @@ import XCTest
 @testable import MacCad
 
 final class NativeComponentTests: XCTestCase {
+    // MOD-64. A shared world pivot must survive an owner's rotated coordinate system.
+    @MainActor func testGroupMoveAcrossRootAndRotatedComponent() async throws {
+        let fixture = try await componentPlacementFixture(), history = fixture.history
+        let placement = ComponentPlacement(translation: .init(40, 10, 3), rotation: .init(0, 0, .pi / 2))
+        try history.commit(await history.prepareComponentPlacement(fixture.component, placement: placement))
+        let before = history.current
+        let targets = [fixture.bracket.version, fixture.neighbor.version]
+        let move = RigidTransform(rotation: .init(0, 0, .pi / 2), translation: .init(7, -3, 2),
+                                  pivot: .custom(.init(10, 20, 0)))
+        let candidate = try await history.prepareBodyGroupMove(targets, transform: move)
+        XCTAssertEqual(history.current.active, before.active)
+        func verify(_ part: PartEvaluation) throws {
+            XCTAssertEqual(part.package.manifest.features.suffix(2).map(\.componentID), [fixture.component, nil])
+            guard case .transform(let local)? = part.package.manifest.features.suffix(2).first?.parameters,
+                  case .custom(let pivot)? = local.pivot else { return XCTFail("The editable pivot was lost") }
+            XCTAssertLessThan(simd_distance(pivot, .init(10, 30, -3)), 1e-9)
+            XCTAssertLessThan(simd_distance(local.translation, .init(-3, -7, 2)), 1e-9)
+            func moved(_ body: EvaluatedBody) throws -> EvaluatedBody {
+                let version = try XCTUnwrap(part.active[body.id])
+                return try XCTUnwrap(part.assembledBody(version))
+            }
+            check(try moved(fixture.bracket), volume: 800, minimum: .init(4, 35, 5), maximum: .init(24, 45, 9))
+            check(try moved(fixture.neighbor), volume: 576, minimum: .init(13, 50, 2), maximum: .init(21, 62, 8))
+        }
+        try verify(candidate.result)
+        try history.commit(candidate)
+        history.undo()
+        XCTAssertEqual(history.current.active, before.active)
+        history.redo()
+        try verify(history.current)
+        try verify(await roundTrip(history))
+    }
+
     @MainActor func testNestedPlanKeepsBranchLocalAndBrowserMatchesUndo() async throws {
         let fixture = try await componentPlacementFixture()
         let doc = try await openDocument(copyOf: fixture.history.current.package)
@@ -33,6 +66,28 @@ final class NativeComponentTests: XCTestCase {
         let base = try XCTUnwrap(doc.componentRows[1].id)
         let bracket = try XCTUnwrap(doc.part.assembledBody(fixture.bracket.version))
         check(bracket, volume: 800, minimum: SIMD3(28, 18, 3), maximum: SIMD3(38, 38, 7))
+        // XCHG-04. Preserve ancestors even when exporting only the leaf body.
+        func activeMatches() -> Set<CADID> {
+            doc.navigatorBodies(filter:.init(""),activeComponentOnly:true,byAssembly:false).matches
+        }
+        doc.activateComponent(fixture.component)
+        XCTAssertEqual(activeMatches(),[fixture.bracket.id])
+        doc.activateComponent(nil)
+        XCTAssertEqual(activeMatches(),[fixture.neighbor.id])
+        let beforePick = doc.exportScope()
+        let product = try XCTUnwrap(beforePick.bodies.first { $0.id == fixture.bracket.id })
+        let path = ["Root", "Gantry", "Carriage", "Bracket"]
+        XCTAssertEqual(product.stepGroups.map(\.name), path)
+        let url = try temporaryFolder().appendingPathComponent("Nested.step")
+        try await doc.geometry.writeVerifiedSTEPExchange([product.assemblyItem],to:url)
+        let read = try await doc.geometry.importSTEP(url)
+        XCTAssertEqual(read.solids.first?.instanceNames, path + [product.item.name])
+        doc.selectBody(fixture.neighbor.id)
+        XCTAssertEqual(doc.exportScope().initialSelection,[fixture.neighbor.id])
+        doc.isolateBodies([fixture.bracket.id])
+        XCTAssertEqual(doc.exportScope().isolatedBodyIDs,[fixture.bracket.id])
+        XCTAssertTrue(beforePick.isolatedBodyIDs.isEmpty)
+        doc.exitBodyIsolation()
         let rows = try XCTUnwrap(mcp.componentList(in: doc.part)["components"] as? [MacCadMCP.Object])
         XCTAssertEqual(rows[1]["depth"] as? Int, 2)
         XCTAssertEqual(rows[3]["parentID"] as? String, base.description)
@@ -40,9 +95,23 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.neighbor.id])
         doc.isolateComponent(base)
         XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.bracket.id])
+        // HIST-15. Hiding the only populated descendant must exit
+        // isolation and restore the remaining project, not an empty view.
+        doc.setComponentVisible(false, for: fixture.component)
+        XCTAssertFalse(doc.showsBodyIsolation)
+        XCTAssertFalse(doc.canIsolateComponent(base))
+        XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.neighbor.id])
+        doc.isolateComponent(fixture.component)
+        XCTAssertTrue(doc.showsBodyIsolation)
+        XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.bracket.id])
+        doc.setComponentVisible(false, for: base)
+        XCTAssertFalse(doc.showsBodyIsolation)
+        XCTAssertEqual(doc.visibleGeometry.map(\.id), [fixture.neighbor.id])
         doc.showAllComponents()
         doc.undo()
         XCTAssertEqual(doc.part.package.manifest.components, original.components)
+        XCTAssertEqual(doc.exportScope().bodies.first { $0.id == fixture.bracket.id }?.stepGroups.map(\.name), ["Root","Bracket"])
+        XCTAssertEqual(Set(doc.visibleGeometry.map(\.id)),[fixture.bracket.id,fixture.neighbor.id])
     }
 
     @MainActor func testRigidBranchFollowsMateAndUnlocksWithoutLosingComponentIdentities() async throws {
@@ -773,6 +842,26 @@ final class NativeComponentPartBTests: XCTestCase {
         XCTAssertEqual(Set(document.viewportSketches.map(\.reference.profile)), [drawing.id, annotation.id])
         document.showAllComponents()
         XCTAssertEqual(document.visibleGeometry.map(\.id), [stock.id])
+    }
+
+    // MOD-134. Isolation and temporary hiding do not change the document revision.
+    @MainActor func testPhotoProjectionFollowsTemporaryVisibility() async throws {
+        let fixture = try await componentPlacementFixture()
+        let doc = try await openDocument(copyOf: fixture.history.current.package)
+        defer { doc.cancelOperations() }
+        let revision = doc.part.package.manifest.revision
+        XCTAssertEqual(try PhotoVerification.meshes(doc, selection: nil).count, 2)
+        doc.isolateBodies([fixture.bracket.id])
+        let bracket = try PhotoVerification.meshes(doc, selection: [fixture.bracket.id])
+        XCTAssertEqual(try PhotoVerification.meshes(doc, selection: nil).map(\.id), bracket.map(\.id))
+        XCTAssertThrowsError(try PhotoVerification.meshes(doc, selection: [fixture.neighbor.id]))
+        doc.exitBodyIsolation()
+        doc.setComponentVisible(false, for: fixture.component)
+        XCTAssertEqual(doc.photoBodies.map(\.id), [fixture.neighbor.id])
+        XCTAssertThrowsError(try PhotoVerification.meshes(doc, selection: [fixture.bracket.id]))
+        doc.showAllComponents()
+        XCTAssertEqual(try PhotoVerification.meshes(doc, selection: nil).count, 2)
+        XCTAssertEqual(doc.part.package.manifest.revision, revision)
     }
 
     @MainActor func testVisibleMassPropertiesFollowPlacementVisibilityAndIsolation() async throws {

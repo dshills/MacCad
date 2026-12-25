@@ -1574,6 +1574,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         cmd("Open STEP or IGES…", to: file) { [weak self] in self?.openSTEP() }
         docCmd("Import STEP or IGES…", to: file, when: { !$0.editing }) { [weak self] doc in self?.chooseSTEP(addingTo: doc) }
+        sheetCmd("Photo References…", to: file, when: \.canStartFeature,
+                 min: NSSize(width: 860, height: 540), pref: NSSize(width: 1100, height: 730)) { doc, close in
+            PhotoReferencePanel(document: doc, close: close)
+        }
         docCmd("Inspect STL Reference…", to: file, noSheet: true, when: { !$0.editing }) { [weak self] _ in self?.inspectSTL() }
         docCmd("Export STEP…", key: "e", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.chooseExport(.step) }
         docCmd("Export IGES…", to: file, noSheet: true, when: \.canChooseExport) { doc in doc.chooseExport(.step, iges: true) }

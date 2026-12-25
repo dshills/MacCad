@@ -646,6 +646,8 @@ Try [Gemini Twin Screws](../Examples/collections/mechanisms.md#24-gemini-twin-sc
 
 The option appears for grouped bodies in a single STEP file. Native component names and imported STEP branches become assembly products. Bodies keep their assembled coordinates. The exported tree contains only selected occurrences and their ancestors. Even when two branches share a title, they keep distinct identities. Changing this option requires a fresh verification.
 
+To check a deeper branch, open [Galvani](../Examples/collections/machine-tools.md#294-galvani-five-axis-machining-center) and export only **Transfer quill** with **Preserve assembly tree** enabled. The imported product path should read **Root → Arm drive → Exchange arm → Transfer quill**. The intermediate components remain even when the file contains a single solid.
+
 Each body remains an independent solid. Design history, component links, joints, motion and the original editable placement transforms stay in the MacCad package. For a flat list, leave the option unchecked. For smaller transfer files or an indexed list of body IDs, use the ZIP workflow below.
 
 [Export the product tree with MCP](mcp.md#preserve-the-step-assembly-tree)

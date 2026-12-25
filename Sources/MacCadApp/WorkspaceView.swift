@@ -197,12 +197,29 @@ struct BodyRenameDraft {
     func submission(for displayed: Target, selected: Target?) -> String? { displayed == selected && displayed == target ? text : nil }
 }
 
-struct NavigatorFilter {
+struct NavigatorFilter: Equatable {
     private let terms: [String]
     init(_ query: String) { terms = query.split(whereSeparator: \.isWhitespace).map(String.init) }
     var isActive: Bool { !terms.isEmpty }
     func matches(_ labels: String...) -> Bool { matches(labels) }
     func matches(_ labels: [String]) -> Bool { terms.allSatisfy { term in labels.contains { $0.localizedStandardContains(term) } } }
+
+    /// Rows often share the same component, state and finish. Find the
+    /// terms left for the unique name once per combination, per search.
+    func rowMatcher() -> (String, [String]) -> Bool {
+        var remaining = [[String]: [String]]()
+        return { name, fields in
+            // Keep the short-circuiting path for long, pasted queries.
+            if terms.count > 16 { return matches([name] + fields) }
+            let needed: [String]
+            if let cached = remaining[fields] { needed = cached }
+            else {
+                needed = terms.filter { term in !fields.contains { $0.localizedStandardContains(term) } }
+                remaining[fields] = needed
+            }
+            return needed.allSatisfy { name.localizedStandardContains($0) }
+        }
+    }
 
     func matchesAssembly(_ names: [String], visibility: String) -> Bool {
         guard isActive else { return true }
@@ -220,6 +237,14 @@ private enum NavigatorScope: Hashable { case project, activeComponent }
 /// One search definition for the sidebar and MCP. Visibility in a query is
 /// saved visibility. Isolation additionally respects temporary and component hiding.
 @MainActor struct NavigatorBodyResults {
+    struct Query: Equatable {
+        let filter: NavigatorFilter
+        let activeOnly: Bool
+        let owner: CADID?
+        let byAssembly: Bool
+    }
+    private let all: [EvaluatedBody]
+    var totalBodyCount: Int { all.count }
     let names: BodyDisplayNames
     let records: [CADID: BodyRecord]
     let scoped: [EvaluatedBody]
@@ -228,13 +253,14 @@ private enum NavigatorScope: Hashable { case project, activeComponent }
     let assembly: AssemblyNavigator?
     let hasAssemblies: Bool
 
-    init(_ document: SceneDocument, filter: NavigatorFilter, activeComponentOnly: Bool, byAssembly: Bool) {
+    init(_ document: SceneDocument, filter: NavigatorFilter, activeComponentOnly: Bool, byAssembly: Bool, previous: Self?) {
         let part = document.authoringPart, manifest = part.package.manifest
         let names = document.featureInsertion == nil ? document.bodyDisplayNames : BodyDisplayNames(manifest.bodies)
-        let records = Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0) })
+        let records = previous?.records ?? Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0) })
         let components = document.componentRows
         let owners = components.count > 1 ? Dictionary(uniqueKeysWithValues: components.map { ($0.id, $0.name) }) : [:]
-        let all = part.bodies
+        let all = previous?.all ?? part.bodies
+        self.all = all
         let scoped = activeComponentOnly ? all.filter { document.componentOwner(ofBody: $0.id) == document.activeComponentID } : all
         let hierarchy = document.featureInsertion == nil ? document.assemblyNavigator
             : AssemblyNavigator(features: manifest.features, activeBodies: Set(part.active.keys))
@@ -242,17 +268,20 @@ private enum NavigatorScope: Hashable { case project, activeComponent }
         let groups = filter.isActive ? Dictionary(uniqueKeysWithValues: (manifest.explodedView?.groups ?? []).flatMap { group in
             group.bodyIDs.map { ($0, group.name) }
         }) : [:]
+        let matchesRow = filter.rowMatcher()
         let bodies = filter.isActive ? scoped.filter { body in
             let record = records[body.id]
             let visibility = record?.visible == false ? "Hidden" : "Visible"
-            var labels = [names.label(for: body.id)]
+            let name = names.label(for: body.id)
+            var labels: [String] = []
             if let owner = owners[document.componentOwner(ofBody: body.id)] { labels.append(owner) }
             if let finish = record?.appearance.displayName { labels.append(finish) }
             if let group = groups[body.id] { labels.append(group) }
             if let branch = assembly?.labelsByBody[body.id] {
-                return filter.matchesAssembly(branch + labels, visibility: visibility)
+                return filter.matchesAssembly(branch + [name] + labels, visibility: visibility)
             }
-            return filter.matches(labels + [visibility])
+            labels.append(visibility)
+            return matchesRow(name, labels)
         } : scoped
         self.names = names
         self.records = records
@@ -3913,21 +3942,22 @@ private struct NavigatorSidebarView: View {
         let componentNames = hasComponents ? Dictionary(uniqueKeysWithValues: components.map { ($0.id, $0.name) }) : [:]
         let activeComponent = document.activeComponentID
         let scopedHistory = componentScoped ? history.filter { document.componentOwner(ofFeature: $0.id) == activeComponent } : history
-        let result = NavigatorBodyResults(document, filter: filter, activeComponentOnly: componentScoped, byAssembly: groupBodiesByAssembly)
+        let result = document.navigatorBodies(filter: filter, activeComponentOnly: componentScoped, byAssembly: groupBodiesByAssembly)
         let scopedBodies = result.scoped, names = result.names, recordsByID = result.records
+        let matchesFeature = filter.rowMatcher()
         let features = filter.isActive ? scopedHistory.filter { feature in
-            var labels = [feature.name, feature.parameters.title, part.states[feature.id]?.title ?? "Pending"]
+            var labels = [feature.parameters.title, part.states[feature.id]?.title ?? "Pending"]
             if hasComponents, let owner = componentNames[document.componentOwner(ofFeature: feature.id)] { labels.append(owner) }
-            return filter.matches(labels)
+            return matchesFeature(feature.name, labels)
         } : scopedHistory
         let hasAssemblies = result.hasAssemblies, assembly = result.assembly, bodies = result.bodies
-        let bodiesByID = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
+        let showTree = page == .bodies && assembly != nil
+        let bodiesByID = showTree ? Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) }) : [:]
         let matchingBodyIDs = result.matches
-        let visibleBodyIDs = Set(part.bodies.lazy.filter { recordsByID[$0.id]?.visible != false }.map(\.id))
         let groups = page == .assembly ? Dictionary(grouping: bodies) { document.componentOwner(ofBody: $0.id) } : [:]
         let componentRows = filter.isActive ? components.filter { filter.matches($0.name) || groups[$0.id] != nil } : visibleRows(components)
         let assemblyRows = page == .bodies ? assembly?.rows(matching: matchingBodyIDs, collapsed: filter.isActive ? [] : collapsedAssemblies) ?? [] : []
-        let ungrouped = page == .bodies ? bodies.filter { assembly?.labelsByBody[$0.id] == nil } : []
+        let ungrouped = showTree ? bodies.filter { assembly?.labelsByBody[$0.id] == nil } : bodies
         let targets: [NavigatorTarget] = {
             guard searchFocused else { return [] }
             switch page {
@@ -4019,15 +4049,15 @@ private struct NavigatorSidebarView: View {
                     }
                 }
                 if page == .bodies {
-                    if !filter.isActive || !part.bodies.isEmpty {
+                    if !filter.isActive || result.totalBodyCount > 0 {
                         HStack {
                             Text("Bodies").font(.headline).accessibilityAddTraits(.isHeader)
                             Spacer()
                             if hasAssemblies { Toggle("By Assembly", isOn: $groupBodiesByAssembly).toggleStyle(.button).controlSize(.small) }
-                            if !part.bodies.isEmpty {
+                            if result.totalBodyCount > 0 {
                                 bodyFinishMenu(matching: matchingBodyIDs, records: recordsByID, filtered: filter.isActive || componentScoped)
                                 bodyVisibilityMenu(matching: matchingBodyIDs,
-                                                   filtered: (filter.isActive || componentScoped) && matchingBodyIDs.count < part.bodies.count)
+                                                   filtered: (filter.isActive || componentScoped) && matchingBodyIDs.count < result.totalBodyCount)
                             }
                         }
                         if scopedBodies.isEmpty {
@@ -4043,7 +4073,7 @@ private struct NavigatorSidebarView: View {
                                     if let group = assembly.groups[id], let title = row.title {
                                         let groupScope = group.bodies.intersection(matchingBodyIDs)
                                         assemblyGroup(id, title: title, visibilityScope: groupScope,
-                                                      visible: groupScope.intersection(visibleBodyIDs).count, searching: filter.isActive)
+                                                      visible: groupScope.count { recordsByID[$0]?.visible != false }, searching: filter.isActive)
                                     }
                                 case .body(let id):
                                     if let body = bodiesByID[id] {

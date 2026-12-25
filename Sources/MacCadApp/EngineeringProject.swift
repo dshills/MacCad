@@ -383,6 +383,11 @@ struct ComponentArray: Codable {
         } else if columns > 1 && abs(columnMM) < 0.001 || rows > 1 && abs(rowMM) < 0.001 {
             throw MCPFailure("Set a nonzero pitch of at least 0.001 mm for each repeated direction.")
         }
+        // A partial selection of a purchased unit is not a second complete unit.
+        let selected = Set(bodies)
+        let partialGroups = Set(records.values.compactMap { body in
+            part.active[body.id] != nil && !selected.contains(body.id) ? body.procurement?.group : nil
+        })
         let family = CADID()
         for index in 1..<(columns * rows) {
             try Task.checkCancellation()
@@ -400,6 +405,7 @@ struct ComponentArray: Codable {
             let label = "\(prefix) \(index + 1)"
             let component = PartComponent(name: try PartComponent.validatedName(label), placement: placement)
             components.append(component)
+            var purchaseGroups = [String: String]()
             for (record, source) in seed {
                 let body = CADID()
                 let output = FeatureOutput(body, .create, Feature.bodyInstanceOutputKey(for: record.id))
@@ -407,8 +413,13 @@ struct ComponentArray: Codable {
                                       outputs: [output], componentID: component.id)
                 feature.instanceFamily = family
                 result.manifest.features.append(feature)
-                result.manifest.bodies.append(.init(id: body, name: record.name, visible: record.visible,
-                                                      appearance: record.appearance, densityKgM3: record.densityKgM3))
+                var occurrence = BodyRecord(id: body, name: record.name, visible: record.visible,
+                                            appearance: record.appearance, densityKgM3: record.densityKgM3)
+                occurrence.faceFinishes = record.faceFinishes
+                if let info = record.procurement, info.group.map(partialGroups.contains) != true {
+                    occurrence.procurement = info.copied(remapping: &purchaseGroups)
+                }
+                result.manifest.bodies.append(occurrence)
             }
         }
         result.manifest.components = components

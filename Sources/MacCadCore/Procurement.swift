@@ -54,7 +54,8 @@ public struct PartProcurement: Hashable, Sendable, Codable {
         try validate()
     }
 
-    func copied(remapping groups: inout [String: String]) -> Self {
+    /// Share this map across the bodies of one new physical assembly.
+    public func copied(remapping groups: inout [String: String]) -> Self {
         guard let group else { return self }
         var copy = self
         let key = groups[group] ?? UUID().uuidString
