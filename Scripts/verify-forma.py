@@ -5,7 +5,7 @@ from math import pi
 import json
 from pathlib import Path
 
-from forma import CASE, MODEL, PARAMS, X, Forma, uid
+from forma import CASE, MODEL, PARAMS, SEAT, X, Forma, uid
 from maccad_mcp import (DEFAULT_APP, EXAMPLES, DocSession, check_joint_rotation,
                         near, param, temp_client)
 
@@ -30,11 +30,33 @@ def dimensions(doc, ids, thickness, offset, lift=0):
     near(shoe['volumeMM3']/thickness, 60*38 - (4-pi)*4**2 - 4*pi*2**2, tolerance=.1)
     near(bodies[ids['Grip dovetail']]['minimumMM'][0], 95+offset-27)
     near(bodies[ids['Extension tube']]['maximumMM'][0], 95+offset-27)
+    near(bodies[ids['Grip bedding plate']]['minimumMM'][0],109+offset-27)
+    near(bodies[ids['Clamp spindle']]['maximumMM'][0],109+offset-27)
     near(bodies[ids['Rosette shoulder']]['minimumMM'][0], 86)
     near(bodies[ids['Neck']]['minimumMM'][2], 108.5)
-    near(bodies[ids['Neck']]['maximumMM'][2], 134+lift)
-    near(bodies[ids['Handle spine']]['minimumMM'][2], 134+lift)
-    near(bodies[ids['Handle spine']]['maximumMM'][2], 147+lift)
+    near(bodies[ids['Neck']]['maximumMM'][2], 136+lift)
+    near(bodies[ids['Handle spine']]['minimumMM'][2], 136+lift)
+    near(bodies[ids['Handle spine']]['maximumMM'][2], 154+lift)
+
+
+def case_alignment(doc, ids, closed):
+    bodies = {b['id']:b for b in doc.model()['document']['bodies']}
+    tray, lid = [bodies[ids[n+' seal']] for n in ('Field tray','Lid')]
+    for axis in (0,2):
+        for edge in ('minimumMM','maximumMM'):
+            near(lid[edge][axis],tray[edge][axis]+(410 if axis==0 and not closed else 0))
+    if closed:
+        near(lid['maximumMM'][1],tray['minimumMM'][1])
+        feet = [bodies[ids[f'{half} foot {sign}']]['minimumMM'][2]
+                for half in ('Lid','Field tray') for sign in (-1,1)]
+        for z in feet:
+            near(z,-61)
+        assert min(b['minimumMM'][2] for b in bodies.values()) >= -61.001
+        pad = max(bodies[bid]['maximumMM'][1] for name,bid in ids.items()
+                  if name.startswith('Lid cushion '))
+        gap = bodies[ids['Hood lip']]['minimumMM'][1] - pad
+        near(gap,6.1)
+        print('Seals seated. Hood lip to cushion envelope',round(gap,2),'mm')
 
 
 def pose(client, tmp, manifest, transforms, members, phase):
@@ -88,11 +110,11 @@ def verify(args):
             assert "scan" not in doc.call("scan_studio",action="status")
             print(len(kit),'accessories and',len(case),'case parts')
             overlaps(doc,kit,'Ready')
-            for name in ('Forma','Dock','Walnut','Service'):
+            for name in ('Forma','Dock','Walnut','Carry','Monitor','Service'):
                 render(name)
             dimensions(doc,ids,6,27)
             changed = dict(PARAMS,grip_offset=35,shoe_thickness=8,handle_lift=12)
-            doc.edit('set_parameters',parameters=[param(k,v) for k,v in changed.items()])
+            doc.edit('set_parameters',parameters=[param(k,v) for k,v in changed.items()]+[param(SEAT,0,'number')])
             dimensions(doc,ids,8,35,12)
             overlaps(doc,kit,'Wide grip')
             doc.undo()
@@ -108,13 +130,14 @@ def verify(args):
                 if phase==180:
                     near(moves[ids['Battery hatch']]['translation'][0],-32)
             doc.edit('compound_motion',action='close')
-            for label in ('Packed','Ready'):
+            for label in ('Packed','Closed','Ready'):
                 doc.run('preview_configuration',configurationID=uid('config '+label),timeout=240)
                 doc.reopen(compact=True)
                 assert not doc.opened['rebuildIssues'], doc.opened['rebuildIssues'][:3]
-                if label=='Packed':
+                if label!='Ready':
+                    case_alignment(doc,ids,label=='Closed')
                     overlaps(doc,case,label)
-                    render('In transit')
+                    render('In transit' if label=='Packed' else 'Closed')
                 else:
                     overlaps(doc,kit,label)
         if args.poses:

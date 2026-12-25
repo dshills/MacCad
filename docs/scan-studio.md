@@ -4,7 +4,7 @@
 
 [![Forma camera rig and adjustable monitor](../Examples/screenshots/360-forma.webp)](../Examples/collections/products.md#360-forma-camera-rig)
 
-The camera slides onto a removable mounting shoe. Start with the shoe’s measured outline, build a socket around it, and print a thin test ring before making the full part. The examples use **synthetic** observations with known dimensions. They let you check each step without owning a scanner.
+Four bolts secure the removable mounting shoe beneath Forma’s cage. Start with the shoe’s measured outline, build a socket around it, and print a thin test ring before making the full part. The examples use **synthetic** observations with known dimensions. They let you check each step without owning a scanner.
 
 ## Try the fit in two minutes
 

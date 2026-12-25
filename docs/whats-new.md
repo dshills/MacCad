@@ -8,7 +8,7 @@
 
 [![Forma packed with the camera and display](../Examples/screenshots/360-in-transit.webp)](../Examples/collections/products.md#360-forma-camera-rig)
 
-1. Open **360 Forma Camera Rig** from the Example Gallery. Recall **Dock** and change `shoe_thickness` from 6 to 8 mm. Reset it before checking against the [reference mesh](../Examples/references/360-shoe.obj).
+1. Open **360 Forma Camera Rig** from the Example Gallery. Recall **Dock** and change `shoe_thickness` from 6 to 8 mm. Reset it before checking against the [reference mesh](../Examples/references/360-shoe.obj). Try the **Packed** and **Closed** configurations to see how the operator display, carry handle and lens fit in the case.
 2. Open **361 Forma Fit Study**. In **File → Scan Studio…**, [compare the insert with the receiver](scan-studio.md#try-the-fit-in-two-minutes). Look for contact under the shoe and clearance along its sides.
 3. [Register two observations](scan-studio.md#align-two-scans), preview a fitted cover and try a small section first. The [MCP workflow](mcp.md#scan-studio) uses the same scans and geometry operations.
 

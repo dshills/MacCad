@@ -429,16 +429,25 @@ Print the [1:1 A4 template](../drawings/359-template.pdf) at actual size. Check 
 
 **Advanced** · [Model package](../360%20Forma%20Camera%20Rig.maccad) · [Scan Studio](../../docs/scan-studio.md) · [Synthetic dock scan](../references/360-shoe.obj)
 
-Forma builds a removable cage around [Argento](#296-argento-rangefinder). The original film transport, shutter and focusing mechanism stay inside the camera. The rig adds an adjustable walnut grip, a top handle with rubber finger pads, an auxiliary battery and a tilt display. The display shows a fixed drawing of the dock shoe, complete with a highlighted mounting hole.
+Lift Forma by the top handle and look down through the open bridge. You can see the controls on [Argento](#296-argento-rangefinder) and reach the shutter without removing the cage. The grip has a flared walnut shoulder, a machined flat for the mounting plate and a lever beside the hub. The removable lid and stepped foam insert fit the complete rig.
+
+| Carry handle | Operator’s view |
+| --- | --- |
+| [![Cross-drilled handle and open bridge](../screenshots/360-carry.webp)](../screenshots/360-carry.webp) | [![Dock layout on the back of the rig](../screenshots/360-monitor.webp)](../screenshots/360-monitor.webp) |
 
 1. Recall **Dock** to see the four bolts. In **Model → Parameters…**, increase `shoe_thickness` from **6 to 8 mm**. The bottom face of **Dock shoe** drops 2 mm while its mounting face stays at Z = −8 mm. Recall **Walnut** and increase `grip_offset` from **27 to 35 mm**. The extension tube grows and carries the grip 8 mm outboard. Recall **Carry** and raise `handle_lift` from **0 to 12 mm**. The neck grows taller while the bridge stays fixed. Undo the changes.
 2. In **File → Scan Studio…**, open [360-shoe.obj](../references/360-shoe.obj) at **1 mm per unit**. Compare the synthetic side walls with **Dock shoe**. Expect a 60 × 38 mm footprint with R4 corners and four Ø4 mm bores on 44 × 24 mm centers. The scan omits the two planar faces. Use the [scan exercise](../../docs/scan-studio.md) to reconstruct the part in a separate document.
-3. Recall **Forma** and choose **Run Compound Motion**. At **180°**, the display has tipped 22° and the hatch has slid 32 mm to reveal the cell. Return to **0°** and close the motion preview.
-4. In **Product Configurations**, apply **Packed** and recall **In transit**. The stepped foam pockets clear the lens assembly, grip, cable loop and display in the home pose. The lift-off lid is shown beside the tray. Return to **Ready** and recall **Service** to separate the accessories.
+3. Recall **Monitor** and choose **Run Compound Motion**. The auxiliary screen faces the photographer and shows a fixed drawing of the shoe. Argento shoots film and supplies no video feed. At **180°**, the display has tipped 22° and the hatch has slid 32 mm to reveal the cell. Return to **0°** and close the motion preview.
+4. In **Product Configurations**, apply **Packed** and recall **In transit**. Look for the grip and monitor finger recesses, the deeper pocket for the handle, and the three film cans. Apply **Closed** and recall **Closed**. Both halves meet on the gasket and the four feet line up. Use the configurations for these two positions. The lid lifts off, so the intermediate values of `lid_seated` have no physical meaning.
+5. Return to **Ready** and recall **Service** to separate the accessories and see how the bolts pass through the floor and bridge into the uprights.
 
-[Dock](../screenshots/360-dock.webp) · [Walnut grip](../screenshots/360-walnut.webp) · [Service](../screenshots/360-service.webp) · [In transit](../screenshots/360-in-transit.webp)
+| Packed | Closed |
+| --- | --- |
+| [![Open travel case](../screenshots/360-in-transit.webp)](../screenshots/360-in-transit.webp) | [![Assembled case on four feet](../screenshots/360-closed.webp)](../screenshots/360-closed.webp) |
 
-The checks cover accessory fit against the camera, the default case fit and two sampled motion positions. They exclude decorative intersections internal to the original camera. The scan and case are design studies. Check real mounting dimensions and latch retention before fabricating.
+[Dock](../screenshots/360-dock.webp) · [Walnut grip](../screenshots/360-walnut.webp) · [Service](../screenshots/360-service.webp)
+
+With the home settings, the hood lip has **6.1 mm** of room to the plane of the nearest foam tips. The checks cover the accessories against the camera, two motion samples and both case positions. They exclude internal camera decoration. Threads, latch retention, foam compression and impact protection need physical validation.
 
 ### 361 Forma Fit Study
 

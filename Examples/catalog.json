@@ -9748,8 +9748,8 @@
         "Configurations"
       ],
       "exercise": "Recall Dock and increase shoe_thickness from 6 to 8 mm. The underside of Dock shoe drops 2 mm while its mounting face stays in place. Recall Walnut and change grip_offset from 27 to 35 mm to move the grip outboard.",
-      "bodyCount": 1628,
-      "featureCount": 3291,
+      "bodyCount": 2025,
+      "featureCount": 4132,
       "linkedIDs": [],
       "collection": "products",
       "image": "screenshots/360-forma.webp",
@@ -9760,8 +9760,11 @@
         "screenshots/360-forma.webp",
         "screenshots/360-dock.webp",
         "screenshots/360-walnut.webp",
+        "screenshots/360-carry.webp",
+        "screenshots/360-monitor.webp",
         "screenshots/360-service.webp",
         "screenshots/360-in-transit.webp",
+        "screenshots/360-closed.webp",
         "references/360-shoe.obj"
       ],
       "keywords": [
@@ -9771,7 +9774,10 @@
         "wood grip",
         "field monitor",
         "fit case",
-        "mating plate"
+        "mating plate",
+        "film camera",
+        "operator display",
+        "travel case"
       ]
     },
     {

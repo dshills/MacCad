@@ -20,6 +20,20 @@ python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-forma.py --poses
 
 ## Flagship
 
-The local catalog contains 360 examples across 22 collections. MCP reads the native thumbnails for 360 and 361. The disposable rig at home and at the wider grip setting each completed 464,386 accessory-related pair checks with zero solid overlaps. The home case configuration completed 72,197 case-related checks with zero overlaps. The display and hatch were sampled separately at 45° and 180° of the drive. Internal decorative camera intersections are excluded. The check is discrete and does not certify continuous clearance.
+The local catalog contains 360 examples across 22 collections. MCP reads the native thumbnails for 360 and 361. Run `verify-forma.py --poses` against a disposable copy. The generator and example manifest must agree before the check starts.
+
+| Configuration or motion sample | Active solids | Candidate pairs | Scope |
+| --- | ---: | ---: | --- |
+| Ready | 1,652 | 632,281 | All pairs involving any of the 442 accessory bodies |
+| Grip at 35 mm, 8 mm shoe and handle raised 12 mm | 1,652 | 632,281 | Same, including the clamp spindle, through bolts and finger pads |
+| Packed | 1,911 | 461,279 | All pairs involving any of the 259 case parts |
+| Closed | 1,911 | 461,279 | Same, with the removable lid seated |
+| 45° and 180° drive samples | 1,652 | 632,281 each | Accessory checks on the frozen motion transforms |
+
+Expect zero solid overlaps in each row. The script also checks the mating seal planes, all four feet at Z = −61 mm, no hardware below them and 6.1 mm from the hood lip to the lid cushion envelope. It returns to Ready and checks the accessory pairs again. These discrete checks exclude intersections within the original camera. They do not certify continuous motion, drop resistance or latch strength.
 
 The observations and trial readings are synthetic. No physical fit was measured. For a workshop check, measure a known shoe with calipers, verify the scan scale against a second independent span, print the sleeve coupon at actual size and record the observed gap. Keep the printer, material and orientation constant. Compare the corrected second print to the target before making the full receiver.
+
+### Design references
+
+The [SmallRig wooden grip](https://www.smallrigreseller.com/smallrig-right-side-wooden-grip-with-nato-mount-2117.html) informed the palm and thumb contours. The [Tilta rig](https://www.pictureline.com/products/tilta-tiltaing-sony-a1-pro-kit-black) and [SmallRig monitor mount](https://www.smallrig.com/smallrig-swivel-and-tilt-adjustable-monitor-mount-with-nato-clamp-mount-2906b.html) informed the cantilevered handle, dial access and operator-facing display. The [Innerspace case insert](https://www.innerspacecases.com/production-support/tiltamax-nucleaus-custom-foam-insert-in-pelican-1500/) shows separate pockets, finger reliefs and convoluted lid foam. Forma uses original geometry sized around Argento. No vendor compatibility or protection rating has been verified.

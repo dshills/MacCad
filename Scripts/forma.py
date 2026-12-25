@@ -20,6 +20,7 @@ EMBER = dict(hex='#EB581A', metallic=.6, roughness=.32, texture='anodized')
 ALLOY = dict(hex='#30363E', metallic=.65, roughness=.35, texture='anodized')
 JADE = dict(hex='#62FDD4', metallic=.07, roughness=.27)
 CASE = 'Fitted travel case'
+SEAT = 'lid_seated'
 HINGE = (-98, 0, 116)
 
 
@@ -67,7 +68,11 @@ class Forma(Galileo):
                       profile='polygon', polygon=[[.96*cos(a),.96*sin(a)] for a in angles(6)])
         self.translate(first, 2, 'shoe_thickness', fixed=-8, sign=-1)
         self.group_at('Cage floor', (0,0,-1), 22)
-        self.plate('Lower rail', (172,38,7), -8,-1, ALLOY, bevel=.48)
+        floor = self.plate('Lower rail', (172,38,7), -8,-1, ALLOY, bevel=.48)
+        self.drill(floor, SHOE, -9, -2, 2)
+        self.rail_bolts(floor,False)
+        for i,(x,y) in enumerate(SHOE):
+            self.ring(f'Dock shank {i}',-8,-2.5,1.85,steel,base=(x,y,0))
         for s in [-1,1]:
             self.rect(f'Cradle pad {s}', (44*s,0), 36,28,4, -1,0,rubber,True)
             self.rect(f'Lap stripe {s}', (53*s,-4.5), 30,1.1,.5,-19.16,-19,EMBER)
@@ -85,21 +90,45 @@ class Forma(Galileo):
         for i in range(4):
             self.rect(f'Latch key {i}', (6+i*1.4,-4.5), .48,3,.2,-24.19,-24,oxide)
 
+    def rail_bolts(self,plate,upper):
+        # M3 clearance holes, a 3 mm deep counterbore and a recessed socket.
+        z = 102 if upper else -8
+        axis = (0,0,-1) if upper else Z
+        tools = len(self.bodies)
+        for s in (-1,1):
+            for y in (-10,10):
+                p = (s*82,y,z)
+                for depth,r in ((8,1.65),(3,2.9)):
+                    self.ring(f'Rail bore {p} depth {depth}',-1,depth,r,steel,axis=axis,base=p)
+        self.join(plate,*range(tools,len(self.bodies)),op='cut')
+        for s in (-1,1):
+            for y in (-10,10):
+                p = (s*82,y,z)
+                self.ring(f'Rail head {p}',.25,3,2.7,steel,axis=axis,base=p)
+                self.ring(f'Rail key {p}',.15,.25,1.35,ink,axis=axis,base=p,
+                          profile='polygon',polygon=[[1.35*cos(a),1.35*sin(a)] for a in angles(6)])
+                self.ring(f'Rail bolt {p}',3,13,1.5,black,axis=axis,base=p)
+
     def cage(self):
         for s in [-1,1]:
             self.group_at(f'Side rail {s}', (s,0,0), 25)
             # A gap around both original strap eyes lets the camera slide in.
             x = s*82
+            rail = len(self.bodies)
             self.rect(f'Return rail {s}', (x,0),8,34,3,-1,95,ALLOY,True,.3)
-            for z in (11,25,39,53,67,81):
-                self.rect(f'Guide {s}.{z}', (x,z),4.5,9,2.2,-17.17,-17,ink)
-                self.disk(f'Guide pin {s}.{z}', (x,z+1.6),-17.35,1.45,steel,d=.18)
-            self.screw(f'Foot {s}', (x,3), -17,1.85)
-            self.screw(f'Cap {s}', (x,90), -17,1.85)
+            for z in (13,27,61,75):
+                self.disk(f'Rail drill {s}.{z}',(x,z),-18,2.45,steel,d=36)
+                self.join(rail,len(self.bodies)-1,op='cut')
+                self.disk(f'Rail rim {s}.{z}',(x,z),-17.25,3.25,black,2.45,d=.25)
+            for z in (7,20,68,83):
+                self.cross_bore(rail,0,z,x-5,x+5,3.1)
+            for start,end in ((-2,6),(88,96)):
+                self.drill(rail,[(x,-10),(x,10)],start,end,1.55)
         self.group_at('Cage crown', Z, 31)
         rail = self.plate('Cold shoe bridge', (172,38,7), 95,102,ALLOY, bevel=.45)
+        self.rail_bolts(rail,True)
         for s in [-1,1]:
-            self.window(rail, (43*s,0), 56,24,6,94,104,True)
+            self.window(rail, (43*s,7), 56,38,6,94,104,True)
             for i in range(4):
                 x = (23+i*13)*s
                 self.disk(f'Stud bush {s}.{i}', (x,98.5),-19.4,2.7,TITAN,1.75,d=.4)
@@ -112,60 +141,106 @@ class Forma(Galileo):
             self.rect(f'Clamp key {s}', (74*s,98.5), 11,2.4,1.1,-19.35,-19,EMBER)
             self.rect(f'Bridge shoe {s}', (10*s,0), 3,27,1.4,102,103,EMBER,True)
 
+    def cross_bore(self, body, y, z, start, end, radius):
+        self.ring(f'Cross bore {len(self.bodies)}',start,end,radius,steel,axis=X,base=(0,y,z))
+        self.join(body,len(self.bodies)-1,op='cut')
+
     def side_grip(self):
         self.group_at('Walnut side grip', X, 68)
-        self.ring('Rosette shoulder',86,90,13,black,axis=X,base=(0,0,44))
-        self.ring('Rosette index',90,91.2,12.5,EMBER,axis=X,base=(0,0,44))
+        pivot = (0,0,44)
+        # A clamp spindle runs through the two halves of the indexing hub.
+        self.ring('Rosette shoulder',86,90,13,black,3.2,X,pivot)
+        self.ring('Rosette index',90,91.2,12.5,TITAN,3.2,X,pivot)
         first = len(self.features)
-        self.ring('Extension tube',91.2,95,11,ALLOY,axis=X,base=(0,0,44))
+        self.ring('Extension tube',91.2,95,11,ALLOY,3.2,X,pivot)
         self.translate(first,0,'grip_offset',fixed=91.2)
         first = len(self.features)
-        self.rect('Grip dovetail', (98,0),6,23,2.5,7,79,ALLOY,True)
-        self.rect('Grip tang', (112,-7),22,42,8,7,12,ALLOY,True)
-        self.rect('Grip head', (112,-7),22,42,8,74,79,ALLOY,True)
-        x, y = 117,-7
-        for i,(a,b,material) in enumerate([(12,13,EMBER),(13,15,rubber),(71,73,rubber),(73,74,EMBER)]):
-            self.ring(f'Side grip band {i}',a,b,20.5,material,base=(x,y,0),
-                      profile='ellipse',height=30,up=Y)
-        # Sculpted front and flatter thumb side. Keep the inboard edge above X=101.
-        controls = [dict(fraction=t,scale=h,heightScale=w,offset=[v,-u],twistDegrees=0)
-                    for t,w,h,u,v in [(.06,1.04,1.06,1,-1),(.22,.96,.92,1,0),
-                                      (.45,1.03,1.13,2,-2.4),(.75,.90,.94,.4,1),
-                                      (.93,1,1,1,-.75)]]
-        self.ring('Walnut palm swell',15,71,20.5,'pianoWalnut',base=(x,y,0),
-                  profile='ellipse',height=30,up=Y,controls=controls)
-        self.ring('Grip trigger rim',79,81.5,7,black,base=(112,-16,0))
-        self.ring('Grip trigger',81.5,83,5.6,EMBER,base=(112,-16,0),endScale=.82)
-        for j in range(6):
-            self.rect(f'Thumb rib {j}',(112,-3+j*2.3),14,1.5,.72,79,80,rubber,True)
-        for i,z in enumerate([10,76]):
-            self.screw(f'Grip stop {i}',(112,z),-28,1.7)
+        self.ring('Clamp spindle',86,109,3,steel,axis=X,base=pivot)
+        self.translate(first,0,'grip_offset',fixed=86)
+        first = len(self.features)
+        self.ring('Grip dovetail',95,100,15,black,3.2,X,pivot)
+        for j,a in enumerate(angles(28)):
+            self.ring(f'Index roll {j}',95.2,99.8,.72,ALLOY,axis=X,
+                      base=(0,15.72*cos(a),44+15.72*sin(a)))
+        self.ring('Clamp witness',100,101,13.5,EMBER,3.2,X,pivot)
+        barrel=len(self.bodies)
+        self.ring('Lock barrel',101,109,12,black,3.2,X,pivot)
+        self.rect('Lock tab',(105,-14),6,9,2.8,41.5,46.5,ALLOY,True)
+        self.join(barrel,barrel+1)
+        self.rect('Clamp lever',(105,34),6,25,2.9,-22,-18.5,black,bevel=.45)
+        self.screw('Clamp stud',(105,44),-22,2.4,EMBER)
+
+        # Flatten the inboard face after lofting. The rear shelf carries the thumb,
+        # the front flare supports the forefinger and the heel tapers into the palm.
+        wood = len(self.bodies)
+        stations = [(.045,1.33,1.42,0,0),(.18,1.51,1.56,-1,0),
+                    (.4,1.66,1.62,-2,1),(.65,1.37,1.46,-1,4),
+                    (.74,1.61,1.6,1,3),(.83,2.22,1.78,6,2),
+                    (.91,2.2,1.72,5,1),(.97,1.92,1.57,3,0)]
+        self.ring('Walnut palm swell',-2,94,16,'walnut',base=(131,-4,0),
+                  profile='ellipse',height=24,up=Y,endScale=1.53,endHeightScale=1.25,
+                  controls=[dict(fraction=t,scale=a,heightScale=b,offset=[y,-x],twistDegrees=0)
+                            for t,a,b,y,x in stations])
+        self.rect('Grip bedding cut',(99,0),32,100,2,-4,96,steel,True)
+        self.join(wood,wood+1,op='cut')
+        pad = len(self.bodies)
+        self.rect('Grip bedding plate',(112,0),6,25,2.75,17,72,ALLOY,True)
+        for z in (23,65):
+            self.cross_bore(pad,0,z,108,116,2.15)
+            self.cross_bore(wood,0,z,114,125,2.15)
+            self.ring(f'Grip fixing {z}',109,124,2,steel,axis=X,base=(0,0,z))
+            self.ring(f'Grip screw {z}',106,109,3.65,black,axis=X,base=(0,0,z))
+        self.rect('Thumb saddle',(131,-4),21,32,10,94,96,black,True,.4)
+        self.ring('Thumb dial',96,98,7,ALLOY,base=(131,-10,0))
+        self.ring('Thumb dial bezel',98,98.6,6.4,TITAN,base=(131,-10,0))
+        self.ring('Thumb dial center',98.6,99,4.8,black,base=(131,-10,0))
+        self.rect('Dial index',(131,-13),.8,2,.36,99,99.12,ivory,True)
+        for j in range(3):
+            self.rect(f'Thumb land {j}',(131,1+j*2.7),12,1.6,.7,96,96.7,rubber,True)
+        self.ring('Heel ferrule',-3,-2,8,black,base=(131,-4,0))
+        self.ring('Heel button',-3.8,-3,5.7,TITAN,base=(131,-4,0))
+        self.rect('Heel drive',(131,-4),8,1,.45,-3.9,-3.8,ink,True)
         self.translate(first,0,'grip_offset')
 
     def handle(self):
         self.group_at('Carry handle', Z, 88)
-        self.rect('Handle plinth',(0,0),16,30,4,102,107,black,True,.5)
-        self.rect('Neck trim',(0,0),14,26,3,107,108.5,EMBER,True)
-        # Forged neck, overhanging the lens. Handle axis is parallel to Y.
+        # A front-mounted cantilever frees the long rear span for all four fingers.
+        self.rect('Handle plinth',(0,-9),16,48,3.5,102,107,black,True,.5)
+        self.rect('Neck trim',(0,-18),14,27,3,107,108.5,EMBER,True)
+        self.ring('Clamp wheel',107,112,7,ALLOY,base=(0,5,0))
+        for j,a in enumerate(angles(20)):
+            self.ring(f'Wheel flute {j}',107.5,111.5,.55,black,base=(7.55*cos(a),5+7.55*sin(a),0))
+        self.ring('Wheel cap',112,112.6,4,steel,base=(0,5,0))
+        self.rect('Wheel slot',(0,5),6.2,1.2,.55,112.6,112.7,ink,True)
         first = len(self.features)
-        self.rect('Neck',(0,0),14,24,3,108.5,134,ALLOY,True)
+        neck = len(self.bodies)
+        self.rect('Neck',(0,-18),14,24,3,108.5,136,ALLOY,True)
         self.translate(first,2,'handle_lift',fixed=108.5)
-        self.disk('Bridge bush',(0,120),-12.8,5.4,black,3.6,d=.8)
-        self.disk('Bridge plug',(0,120),-12.5,3.6,ink,d=.5)
-        first = len(self.features)
-        self.rect('Handle spine',(0,2),18,118,6,134,147,ALLOY,True,.7)
+        self.cross_bore(neck,-18,122, -9,9,7)
         for s in (-1,1):
-            for i in range(7):
-                y=2+(i+1)*7.1*s
-                self.ring(f'Grip bushing {i}.{s}',147,147.31,2.62,TITAN,1.83,base=(0,y,0))
-                self.ring(f'Grip hole {i}.{s}',147,147.18,1.83,ink,base=(0,y,0))
-            self.rect(f'Handle cheek {s}',(s*10.6,2),3.2,108,1.5,134.25,146.5,'walnut',True,.25)
-            for i,y in enumerate((-42,2,46)):
-                self.ring(f'Handle rivet {s}.{i}',12.2,12.7,2.1,steel,axis=(s,0,0),base=(0,y,140))
-                self.ring(f'Rivet drive {s}.{i}',12.7,12.8,1.1,ink,axis=(s,0,0),base=(0,y,140))
-        for j,y in enumerate([-40,-22,22,40]):
-            self.rect(f'Finger pad {j}',(0,y),16,16,4,131.5,134,rubber,True,.48)
-        self.screw('Handle nose',(0,140),-57,3.6)
+            self.ring(f'Bridge bush {s}',7,7.45,8,black,7,axis=(s,0,0),base=(0,-18,122))
+        self.screw('Neck bolt',(0,122),-30,2.7)
+        first = len(self.features)
+        spine = len(self.bodies)
+        self.rect('Handle spine',(0,17),22,120,5,136,154,ALLOY,True,.65)
+        # Accessory bores alternate directions so they never intersect.
+        for i in range(8):
+            y=-32+i*14
+            self.cross_bore(spine,y,145,-13,13,3.25)
+            for s in (-1,1):
+                self.ring(f'Handle seat {i}.{s}',11,11.36,4.32,black,3.25,(s,0,0),(0,y,145))
+        self.drill(spine,[(0,-25+14*i) for i in range(7)],135,155,3.18)
+        for i in range(7):
+            self.ring(f'Spigot seat {i}',154,154.32,4.3,black,3.18,base=(0,-25+14*i,0))
+        for j in range(4):
+            y=4+j*19
+            self.rect(f'Finger pad {j}',(0,y),21,18.9,5,131,136,rubber,True,1)
+        self.rect('Handle heel',(0,74),22,6,2.8,126,136,ALLOY,True,.45)
+        for s in (-1,1):
+            self.ring(f'Heel fastener {s}',11,11.5,2.1,steel,axis=(s,0,0),base=(0,74,131))
+            self.rect(f'Shoe ledge {s}',(8*s,65),6,18,1,154,156,black,True)
+            self.rect(f'Shoe return {s}',(6.5*s,65),9,18,1,156,157,black,True)
+        self.screw('Handle nose',(0,145),-43,4)
         self.translate(first,2,'handle_lift')
 
     def power(self):
@@ -210,6 +285,7 @@ class Forma(Galileo):
         self.ring('Tilt bearing',-108,-88,4.05,steel,axis=X,base=(0,0,116))
         self.join(index,index+1,op='cut')
         self.screw('Stem stud',(-98,125),-7,1.9)
+        panel = len(self.features)
         for i,(w,h,r,a,b,c) in enumerate([
             (113,65,6,8,11,ALLOY),(120,72,8,-3,8,black),(119.5,71.5,7.8,-3.7,-3,EMBER),
             (120,72,8,-7,-3.7,ALLOY),(118,70,7,-8,-7,ink),(107,56,3,-8.45,-8,coating)]):
@@ -220,9 +296,37 @@ class Forma(Galileo):
         self.screw('Menu dial',(-53,137.2),-8,2.5,EMBER)
         for j in range(2):
             self.rect(f'Meter grip {j}',(-124+j*52,2),30,6,2.8,205,206,rubber,True)
-        for i in range(10):
-            self.rect(f'Heat rib {i}',(-98,144+5.5*i),97,2,.9,11,13,oxide)
         self.screen()
+        # Turn the screen toward the photographer. All its panel profiles are
+        # symmetric about their local X origins, including the rectangular cut.
+        for f in self.features[panel:]:
+            path = f['parameters'].get('path')
+            if path:
+                for station in path['_0']['stations']:
+                    x,y,z=station['point']
+                    station['point']=[-196-x,-y,z]
+                if path['_0']['stations'][0]['point'][1] > path['_0']['stations'][-1]['point'][1]:
+                    path['_0']['stations'].reverse()
+        # Outward-facing heat spreader, mounting slots, vents and a captive kick plate.
+        for i in range(2):
+            x=-139+82*i
+            for j in range(15):
+                self.rect(f'Cooling fin {i}.{j}',(x,143.5+3.59*j),21,1.75,.86,-13.6,-11,black)
+            for z in (140,198):
+                self.screw(f'Monitor stud {i}.{z}',(x,z),-11,1.9)
+        plate = len(self.bodies)
+        self.rect('Monitor carrier',(-98,169),53,56,4,-14,-11,oxide,bevel=.38)
+        for s in (-1,1):
+            self.window(plate,(-98+18*s,169),5.5,35,2.7,-15,-10)
+            self.rect(f'Monitor way {s}',(-98+25*s,169),2.8,45,1.3,-16,-14,black)
+            for z in (147,191):
+                self.screw(f'Carrier stud {s}.{z}',(-98+18*s,z),-14,1.65)
+        self.rect('Field computer',(-98,169),26,49,2,-15,-14,black)
+        self.disk('Instrument thread',(-98,181),-15.6,5.6,TITAN,3.2,d=.6)
+        self.disk('Instrument bore',(-98,181),-15.3,3.2,ink,d=.3)
+        for i in range(5):
+            self.rect(f'Panel groove {i}',(-98,150+i*2),19,1,.49,-15.35,-15,ALLOY)
+        self.wordmark(-109,165,-15,.33)
         self.group_at('Cable loom', (-1,0,0), 119)
         # Terminate in the pivot axis so the flex does not need to move with the display.
         self.ring('Elbow collar',-122,-117,3.8,black,axis=X,base=(0,0,116))
@@ -262,51 +366,7 @@ class Forma(Galileo):
         for i in range(6):
             self.disk(f'Status {i}',(-144,154+6*i),-8.67,1.2,JADE if i<4 else ALLOY,d=.22)
 
-    def travel_case(self):
-        # An open case in its own optional component. Lid and tray sidewalls have
-        # equal height so the lid clears the extended lens when latched.
-        self.fixed(CASE)
-        first = len(self.features)
-        center = (-14,96)
-        def tray(title,p,finish,start):
-            body = len(self.bodies)
-            self.rect(title,p,342,270,18,start,80,finish)
-            self.window(body,p,330,258,12,start-1,74)
-            edge = len(self.bodies)
-            self.rect(title+' lip',p,343,271,18.5,start-2,start,black)
-            self.window(edge,p,329,257,11.5,start-3,start+1)
-            rim = len(self.bodies)
-            self.rect(title+' seal',p,340,268,17,start-2.8,start-2,EMBER)
-            self.window(rim,p,332,260,13,start-3,start-1)
-        tray('Field tray', center, ALLOY, 0)
-        foam = dict(hex='#20282D', metallic=.04, roughness=.86, texture='textured')
-        insert = len(self.bodies)
-        self.rect('Fitted insert',center,329,257,11.5,2,74,foam)
-        # Separate depths avoid an unnecessarily deep, loose pocket. Hand
-        # scallops at both ends allow the assembly to lift along the lens axis.
-        pockets = [
-            ((0,47),177,116,5,28), ((0,-11),80,12,2,22),
-            ((0,123),36,59,6,65), ((110,45),54,86,5,26),
-            ((-103,46),47,80,5,24), ((-129,92),57,59,9,12),
-            ((-98,104),58,79,6,14), ((-98,170),128,83,9,20),
-            ((-120,135),35,40,6,51), ((66,-7),30,26,9,23)]
-        for p,w,h,r,d in pockets:
-            self.window(insert,p,w,h,r,0,d)
-        # Lift-off lid, shown face up alongside the tray.
-        tray('Lid', (339,96),ALLOY,0)
-        self.rect('Lid pad',(339,96),329,257,11.5,68,74,foam)
-        for i in range(12):
-            self.rect(f'Foam rib {i}',(192+i*26.6,96),23,242,10,62,68,foam,bevel=1.6)
-        for i,x in enumerate((-123,95,230,448)):
-            for j,z in enumerate((-39,231)):
-                side = -1 if not j else 1
-                self.rect(f'Catch {i}.{j}',(x,24),34,29,4,min(z,z+side*4),max(z,z+side*4),black,True)
-                self.rect(f'Lever {i}.{j}',(x,26),21,23,2,min(z+side*4,z+side*7),max(z+side*4,z+side*7),EMBER,True)
-        for i,x in enumerate((-66,38)):
-            self.rect(f'Lug {i}',(x,31),15,23,5,231,251,black,True)
-        # Set a flush tally in the empty patch between the monitor and grip.
-        self.rect('Case plaque',(86,171),97,26,4,0,2,ALLOY)
-        self.rect('Case signal',(50,171),11,16,2,-.65,0,EMBER)
+    def wordmark(self,left,bottom,face,scale=1,reverse=False):
         glyphs = [
             [(0,0),(0,13),(10,13),(10,11),(2,11),(2,7.6),(8,7.6),(8,5.6),(2,5.6),(2,0)],
             [(4.8,0),(2,0),(0,2),(0,11),(2,13),(8,13),(10,11),(10,2),(8,0),
@@ -315,9 +375,129 @@ class Forma(Galileo):
              (2.6,6),(2.6,8),(7,8),(8,9),(8,10),(7,11),(2,11),(2,0)],
             [(0,0),(0,13),(2,13),(5,6),(8,13),(10,13),(10,0),(8,0),(8,8),(5,2),(2,8),(2,0)],
             [(0,0),(4,13),(6,13),(10,0),(8,0),(7,3),(4.3,3),(4.3,5),(6.4,5),(5,9.8),(2,0)]]
-        for letter,offset,poly in zip('FORMA',range(61,130,14),glyphs):
-            self.poly('Badge '+letter,[(offset+x,164.5+z) for x,z in poly],-.5,0,ivory)
-        self.ring('Carry bar',-58.5,30.5,7.5,rubber,axis=X,base=(0,31,243))
+        for letter,offset,poly in zip('FORMA',range(0,69,14),glyphs):
+            sign = -1 if reverse else 1
+            points = [(left+scale*(offset+x),bottom+sign*scale*z) for x,z in poly]
+            self.poly(f'{self.group} badge {letter} {left}',points,*sorted([face-.28*sign,face]),ivory)
+
+    def travel_case(self):
+        self.fixed(CASE)
+        first = len(self.features)
+        foam = dict(hex='#262A30', metallic=.04, roughness=.86, texture='textured')
+        shell = dict(hex='#252C30', metallic=.06, roughness=.48, texture='textured')
+        def tray(title,x,depth):
+            p = (x,96)
+            body = len(self.bodies)
+            self.rect(title,p,376,270,18,0,depth,shell)
+            self.window(body,p,364,258,12,-1,depth-6)
+            for name,w,h,r,a,b,c in [('flange',380,274,20,0,6,oxide),
+                                     ('lip',377,271,18.5,-2,0,black),
+                                     ('seal',373,267,16.5,-2.8,-2,rubber)]:
+                edge = len(self.bodies)
+                self.rect(title+' '+name,p,w,h,r,a,b,c)
+                inner = 376 if a==0 else 365
+                self.window(edge,p,inner,inner-106,(inner-340)/2,a-1,b+1)
+            for s in (-1,1):
+                # External stiffening bands and rubber feet on the shell.
+                for j in range(2):
+                    y = 17+j*(depth-29)
+                    self.rect(f'{title} skid {s}.{j}',(x+s*189.5,y),3,10,1.4,-18,210,shell,True)
+                # The lid turns over for storage. Its feet must finish on the
+                # same floor as the tray, below the 18.5 mm catch projection.
+                base = (x+s*147,36)
+                a,b = (231,248) if x else (-56,-39)
+                self.rect(f'{title} heel {s}',base,36,55,8,a,b,shell,True,1.5)
+                a,b = (248,253) if x else (-61,-56)
+                self.rect(f'{title} foot {s}',base,31,50,7,a,b,rubber,True,.8)
+                for z in (-39,231):
+                    direction = 1 if z>0 else -1
+                    cx = x+105*s
+                    def block(label,y,w,d,r,a,b,material):
+                        bounds = sorted([z+direction*t for t in (a,b)])
+                        self.rect(f'{title} {label} {s}.{z}',(cx,y),w,d,r,*bounds,material,True)
+                    block('catch base',25,43,38,4,0,4,oxide)
+                    block('latch',19,30,32,3,4,10,black)
+                    block('release',24,22,8,2,10,12,EMBER if x==0 else ALLOY)
+                    self.ring(f'{title} cross pin {s}.{z}',cx-18,cx+18,2.9,steel,axis=X,
+                              base=(0,9,z+direction*13))
+                    # The latch saddle seats the pin against the lever.
+                    for q in (-1,1):
+                        self.rect(f'{title} ear {s}.{z}.{q}',(cx+q*17,10),4,8,1.8,
+                                  *sorted([z+direction*t for t in (4,10.1)]),oxide,True)
+                    if x==0:
+                        # Closed bail reaches over both mating cross pins.
+                        block('bail',-2.8,24,30,3,15.9,18.5,black)
+        tray('Field tray',0,98)
+        insert = len(self.bodies)
+        self.rect('Fitted insert',(0,96),363,257,11.5,2,92,foam)
+        # Set each pocket depth along Y. Clear the control deck and the projecting
+        # backs of the heel and handle independently of the shallower bridge.
+        for p,w,h,r,d in [
+            ((0,47),177,116,5,23), ((0,-11),80,12,2,22),
+            ((0,130),34,64,6,78), ((131,47),53,111,9,42),
+            ((104,44),37,62,6,20), ((-103,46),47,80,5,18),
+            ((-129,92),57,59,9,12), ((-98,104),58,79,6,14),
+            ((-98,170),128,83,9,13), ((-120,135),35,40,6,51),
+            ((66,-7),30,26,9,23), ((-164,168),23,33,11,25),
+            ((158,44),23,33,11,25)]:
+            self.rect(f'Pocket {len(self.bodies)-insert}',p,w,h,r,0,d,steel)
+        for i,x in enumerate((52,94,136)):
+            self.disk(f'Can recess {i}',(x,140),0,16.7,steel,d=51)
+            self.rect(f'Finger recess {i}',(x,140),16,48,7.9,0,13,steel)
+        # Keep one cut history result for all the nested steps in the insert.
+        self.join(insert,*range(insert+1,len(self.bodies)),op='cut')
+        self.rect('Case plaque',(94,188),105,26,4,0,2,ALLOY)
+        self.rect('Case signal',(52,188),9,14,2,-.65,0,EMBER)
+        self.wordmark(64,181.5,0)
+        # A set of capped 35 mm film cassettes packed end-on. Leave a cutout
+        # behind each rim so it can be pinched and lifted out of the foam.
+        for i,x in enumerate((52,94,136)):
+            p=(x,140)
+            for j,(y,d,r,c) in enumerate([(0,51,15.4,oxide),(-4,4,16,black),(-4.3,.3,13,ivory),
+                                         (-4.55,.25,11.8,[EMBER,'turnedBrass','brushedTitanium'][i])]):
+                self.disk(f'Film can {i}.{j}',p,y,r,c,d=d)
+            self.rect(f'Film code {i}',p,19,7,1,-4.7,-4.55,black)
+            for j in range(i+1):
+                self.rect(f'Speed {i}.{j}',(x+(j-i/2)*4,140),2.2,4,.4,-4.85,-4.7,ivory)
+        for s in (-1,1):
+            self.rect(f'Lug {s}',(s*56,31),16,25,5,231,254,black,True)
+            self.screw(f'Strap pivot {s}',(s*56,245),18.5,3)
+        self.ring('Carry bar',-48,48,8.6,rubber,axis=X,base=(0,31,245))
+        for j in range(6):
+            self.ring(f'Handle land {j}',-42+15*j,-33+15*j,9.4,oxide,8.6,X,(0,31,245))
+        lid_start = len(self.features)
+        tray('Lid',410,80)
+        self.rect('Lid pad',(410,96),363,257,11.5,70,74,foam)
+        # Stackable runners protect a recessed identification panel when set down.
+        for s in (-1,1):
+            for j in range(2):
+                self.rect(f'Lid runner {s}.{j}',(410+s*(131+j*24),96),14,245,6,80,86,shell,bevel=1)
+            self.rect(f'Stacking rail {s}',(410,96+s*110),231,18,8,80,86,shell,bevel=1)
+        self.rect('Lid escutcheon',(410,96),188,53,7,80,82,oxide,bevel=.6)
+        # The outside of the open lid faces +Y with its top toward the floor.
+        self.wordmark(344,109,82,2,reverse=True)
+        for i in range(14):
+            x=410+(i-6.5)*25
+            for j in range(9):
+                z=96+(j-4)*27+(i%2-.5)*9
+                self.disk(f'Lid cushion {i}.{j}',(x,z),63,6,foam,d=7,endScale=2,
+                          profile='polygon',up=X,ruled=True,
+                          polygon=[[6*cos(a),6*sin(a)] for a in angles(16)])
+        # Two discrete placements of the same stock. Translate the lid by
+        # -410 X and half-turn about X through (Y=-2.8,Z=96). All nonround
+        # profiles use X up, so flipping the path also turns the inscription.
+        for feature in self.features[lid_start:]:
+            path=feature['parameters'].get('path')
+            if not path:
+                continue
+            terms=[]
+            for i,station in enumerate(path['_0']['stations']):
+                x,y,z=station['point']
+                for axis,(v,w) in enumerate(zip((x,y,z),(x-410,-5.6-y,192-z))):
+                    terms.append(dict(field=dict(stationCoordinate={'_0':i+1,'_1':axis}),
+                        formula=dict(text=f'{v:.8f} mm + ({w-v:.8f} mm) * {SEAT}',
+                                     lengthUnit='mm',parameterBindings={SEAT:uid(SEAT)})))
+            feature['expressions']=terms
         for feature in self.features[first:]:
             feature['enabled'] = False
 
@@ -330,14 +510,15 @@ class Forma(Galileo):
             return dict(name=name,id=uid('view '+name),pose=dict(center=center,radius=238,
                         scale=h/(238*1.14),yaw=radians(yaw),pitch=radians(pitch),projection='perspective',
                         studio={**studio,**options}))
-        return [view('Forma',[-9,-12,95],139,-64,17),
+        return [view('Forma',[-3,0,95],141,-60,18),
                 view('Dock',[0,0,-10],40,-68,-63),
-                view('Walnut',[85,-8,44],60,-36,21),
+                view('Walnut',[100,-5,47],72,-84,19),
                 view('Tilt',[-109,0,125],92,-134,22),
-                view('Carry',[-12,0,113],81,-35,46),
-                view('Monitor',[-96,0,143],76,-81,7),
-                view('In transit',[161,28,102],237,-73,17),
-                view('Service',[-20,0,105],210,-52,26,explodedPercent=100)]
+                view('Carry',[-4,12,118],82,-25,34),
+                view('Monitor',[-83,0,145],78,111,9),
+                view('In transit',[205,31,99],269,-79,20),
+                view('Closed',[0,3,91],237,-57,19),
+                view('Service',[-20,0,114],226,-52,26,explodedPercent=100)]
 
     def construct(self):
         self.housing()
@@ -366,13 +547,17 @@ class Forma(Galileo):
                           formula=dict(text=f'{PARAMS[p]} mm',lengthUnit='mm'))
                      for p in ('grip_offset','handle_lift')]
         model['configurations'] = [
-            dict(id=uid('config '+label), name=label, overrides=overrides,
+            dict(id=uid('config '+label), name=label,
+                 overrides=overrides+[dict(parameterId=uid(SEAT),parameterName=SEAT,bindings={},
+                     formula=dict(text=str(lid),lengthUnit='mm'))],
                  options=[dict(kind='component',target=uid('component '+CASE),value=state)])
-            for label,state in [('Ready','off'),('Packed','on')]]
+            for label,state,lid in [('Ready','off',0),('Packed','on',0),('Closed','on',1)]]
         model['components'] = [dict(id=uid('component '+name),name=name) for name in ['Root',*self.groups]]
         model['parameterIdentities'] = {p:uid(p) for p in PARAMS}
         model['parameters'] = [dict(name=p,kind='length',formula=dict(text=f'{x} mm',lengthUnit='mm'))
                                for p,x in PARAMS.items()]
+        model['parameterIdentities'][SEAT]=uid(SEAT)
+        model['parameters'].append(dict(name=SEAT,kind='number',formula=dict(text='0',lengthUnit='mm')))
         model['shopDrawings'] = [dict(bodyId=ids['Dock shoe'],sectionAxis='x',sectionFraction=.5,
                                    centerMarks=True,isometricView=True,hiddenEdges=True)]
         return model
