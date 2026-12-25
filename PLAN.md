@@ -18,6 +18,12 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 - [x] Route flexible lines, plan stock and measure suspension travel through a motion cycle.
 - [x] Rebuild the electric superbike and three bench projects. [Run hosted and MCP checks](Tests/Acceptance/Tempesta.md).
 
+## Next · [v0.50.0 Officina](specs/proposals/v0.50.0-officina.md)
+
+- Exercise the Physics Playground on a printable flywheel and a miniature machine shop.
+- Check variants against a personal workshop and project requirements. Produce illustrated Build Books and manufacturing packages.
+- Verify the native workflows and their MCP equivalents on disposable copies.
+
 ## Open items
 
 - [ ] Validate production fixtures, indexed tool motion and secondary operations before treating the Falco bench studies as machine cycles.

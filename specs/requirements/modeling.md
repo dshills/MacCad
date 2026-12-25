@@ -285,3 +285,11 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-142.** Calculate flexible line stock from a routed path including tangent bends, end requirements, allowance and stock rounding. Preserve the plan with the model and explain infeasible routes.
 
 **MOD-143.** Sample the separation between two mounting points over a compound drive cycle. Report extrema and their phases, stroke and violations of optional travel limits. Let a designer inspect the limiting poses. Provide the analysis in the app and through MCP.
+
+## Workshop and design exploration
+
+**MOD-144.** Release a saved assembly joint with a speed, load, friction, damping, gravity and optional spring. Show the response in the viewport, support repeatable offscreen tests and report the modeled scope, stops, units and energy. Preserve the authored pose.
+
+**MOD-145.** Store personal workshop profiles locally. Embed the selected capabilities, inventory and design limits in the project. Evaluate the assembled model and candidate revisions against the brief. Distinguish failed, incomplete and satisfied requirements. Report available evidence for cost, material, mass and fabrication estimates.
+
+**MOD-146.** Compare up to five design alternatives against the original with matched lighting and framing. Expose individual estimates, design checks and workshop limits. Preserve the source and prevent staging a failed or stale choice. Recheck a combined choice before applying. Provide the same workflows through MCP.
