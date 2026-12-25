@@ -1,0 +1,7803 @@
+{
+  "schemaVersion": 1,
+  "writtenWithOCCT": "8.0.2",
+  "documentId": "6f35f3fc-83ae-5cf7-a57e-6f3f8804f2ba",
+  "displayLengthUnit": "mm",
+  "revision": 1,
+  "bodies": [
+    {
+      "id": "2b6e5911-ce32-5302-9f4a-8d607b8c27eb",
+      "name": "Deck",
+      "visible": true,
+      "appearance": {
+        "hex": "#1C2939",
+        "metallic": 0.18,
+        "roughness": 0.34
+      }
+    },
+    {
+      "id": "858d2cf9-f8b3-5a89-893b-06f2ec3a71d3",
+      "name": "Tool 1",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "275489f1-babe-5076-bef9-a0a9ac7a74ca",
+      "name": "Tool 2",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "8f1416f5-9caf-5b82-812c-e85e7f5161ca",
+      "name": "Tool 3",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "1e2e2f90-39eb-5d3f-a79b-2476b83b3d38",
+      "name": "Tool 4",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "2bedfad2-8e32-59eb-b4fc-37c85067a8c0",
+      "name": "Tool 5",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "f8c2794d-4142-55b1-a9df-f637af6e9392",
+      "name": "Tool 6",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "a57e8b97-2c6c-50cc-af5c-12e96ef21d27",
+      "name": "Tool 7",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "6131adcb-d074-5c7c-a39f-070ad3cdf9dc",
+      "name": "Tool 8",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "a6dd2ff3-b8c4-532d-9500-fed6fb46e533",
+      "name": "Tool 9",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "68e407e5-320f-51e8-82df-5bd795bd6c29",
+      "name": "Tool 10",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "02c6bf46-1484-5d30-a107-93182d23ba67",
+      "name": "Tool 11",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "677f47eb-c17a-58bb-a454-487d91752e25",
+      "name": "Tool 12",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "31f24cb6-9e19-559e-ba14-c72b8ce5e094",
+      "name": "Tool 13",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "695db27f-a575-562d-94ec-474021cf5401",
+      "name": "Left jaw",
+      "visible": true,
+      "appearance": {
+        "hex": "#E02C31",
+        "metallic": 0.18,
+        "roughness": 0.32
+      }
+    },
+    {
+      "id": "eb78e670-709c-588f-9ed7-65250ed759bd",
+      "name": "Tool 14",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "40911cf5-d982-50fd-80da-7c1ba59e23c3",
+      "name": "Tool 15",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "a44a3b79-47e4-5e75-8d88-4a84c23c0f6e",
+      "name": "Tool 16",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "3bd3d520-d67b-5768-9d6e-c2e92a0d1c88",
+      "name": "Left A screw",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "a6b84371-dc94-5ac5-bc13-b8ed6c846db8",
+      "name": "Tool 17",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "3edf75e1-07f1-5441-a2c9-7b31b6f92b1e",
+      "name": "Tool 18",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "620f2e14-4283-5fc5-8dce-79824dfc6450",
+      "name": "Left A washer 1",
+      "visible": true,
+      "appearance": "turnedAluminum"
+    },
+    {
+      "id": "57773946-b0da-58b4-974b-1f2763f17ef5",
+      "name": "Left A washer 2",
+      "visible": true,
+      "appearance": "turnedAluminum"
+    },
+    {
+      "id": "a4b73427-2db4-578a-87ef-92e121b17d57",
+      "name": "Left A locknut",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "f37bc2f1-3aa1-5c51-ad85-409de3ae7024",
+      "name": "Tool 19",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "174a4d51-b853-555d-bf5f-2898bb0ee381",
+      "name": "Left B screw",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "ef9f5f9b-f3e6-5a86-bd19-74c20bb56ecf",
+      "name": "Tool 20",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "8a2672c2-1334-5ab6-86c9-a94bfb0dd1c7",
+      "name": "Tool 21",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "793d5291-7cbf-5d87-a03e-52ea6abe62b2",
+      "name": "Left B washer 1",
+      "visible": true,
+      "appearance": "turnedAluminum"
+    },
+    {
+      "id": "5d55aed7-a892-5c70-9eb6-dbc024aa5397",
+      "name": "Left B washer 2",
+      "visible": true,
+      "appearance": "turnedAluminum"
+    },
+    {
+      "id": "e29b16dd-06bf-5f6f-a886-8e7d7fb15669",
+      "name": "Left B locknut",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "c2f518b6-c43d-536c-aa74-76a1f6aa3e58",
+      "name": "Tool 22",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "540614a6-e907-5ed2-bf18-a44278886b0a",
+      "name": "Right jaw",
+      "visible": true,
+      "appearance": {
+        "hex": "#E02C31",
+        "metallic": 0.18,
+        "roughness": 0.32
+      }
+    },
+    {
+      "id": "f4b3fb83-00d3-5464-b518-7811d0cdff94",
+      "name": "Tool 23",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "6a329e88-e16f-5ea1-ae96-36b30f58458b",
+      "name": "Tool 24",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "2f406702-a571-503d-8e51-2ed8710fa19b",
+      "name": "Tool 25",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "5105e31c-36e2-5e71-b3d6-c10ea70f44c6",
+      "name": "Right A screw",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "42f915f6-a122-514d-b1d4-764277eb6f2d",
+      "name": "Tool 26",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "6daf507f-0d73-53c5-9905-26210778627c",
+      "name": "Tool 27",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "548ca7ad-f40e-5b5a-aee6-efd3cf0661f2",
+      "name": "Right A washer 1",
+      "visible": true,
+      "appearance": "turnedAluminum"
+    },
+    {
+      "id": "5f451021-d241-5b7f-beee-6b33e9ad4628",
+      "name": "Right A washer 2",
+      "visible": true,
+      "appearance": "turnedAluminum"
+    },
+    {
+      "id": "54e6e3d2-d0f0-5062-9819-9640cd6e1497",
+      "name": "Right A locknut",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "e3704698-3c25-52fc-ab99-3d8150a1acbd",
+      "name": "Tool 28",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "10505b3f-5586-52f4-aaf1-2ba0b617c66c",
+      "name": "Right B screw",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "9310513e-5c9f-5d2d-b4e6-543a9bab48e0",
+      "name": "Tool 29",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "f7e74c3c-9bc6-5ec9-845a-9627739ac394",
+      "name": "Tool 30",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "652dbe3a-92e7-5253-89ba-a89257db888d",
+      "name": "Right B washer 1",
+      "visible": true,
+      "appearance": "turnedAluminum"
+    },
+    {
+      "id": "0a30dd4c-7f75-596b-9522-7fb2cdca5749",
+      "name": "Right B washer 2",
+      "visible": true,
+      "appearance": "turnedAluminum"
+    },
+    {
+      "id": "61819069-3ffe-55f1-88fc-baa7686da0ac",
+      "name": "Right B locknut",
+      "visible": true,
+      "appearance": "groundSteel"
+    },
+    {
+      "id": "ba75bac0-2467-5804-a842-afc1b4ff6fc1",
+      "name": "Tool 31",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    }
+  ],
+  "features": [
+    {
+      "enabled": true,
+      "id": "1c2efa58-85e4-53f1-9cdd-03ede7545913",
+      "name": "Deck \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  7
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "9e46706d-2b83-528e-a156-70c26dcff1d7",
+      "name": "Deck",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                75.0,
+                59.0
+              ],
+              [
+                74.52296156804695,
+                62.62346663143529
+              ],
+              [
+                73.12435565298215,
+                66.0
+              ],
+              [
+                70.89949493661166,
+                68.89949493661166
+              ],
+              [
+                68.0,
+                71.12435565298215
+              ],
+              [
+                64.62346663143529,
+                72.52296156804695
+              ],
+              [
+                61.0,
+                73.0
+              ],
+              [
+                -61.0,
+                73.0
+              ],
+              [
+                -64.62346663143529,
+                72.52296156804695
+              ],
+              [
+                -68.0,
+                71.12435565298215
+              ],
+              [
+                -70.89949493661166,
+                68.89949493661166
+              ],
+              [
+                -73.12435565298213,
+                66.0
+              ],
+              [
+                -74.52296156804695,
+                62.623466631435285
+              ],
+              [
+                -75.0,
+                59.0
+              ],
+              [
+                -75.0,
+                -59.0
+              ],
+              [
+                -74.52296156804695,
+                -62.623466631435285
+              ],
+              [
+                -73.12435565298215,
+                -66.0
+              ],
+              [
+                -70.89949493661166,
+                -68.89949493661166
+              ],
+              [
+                -68.0,
+                -71.12435565298213
+              ],
+              [
+                -64.62346663143529,
+                -72.52296156804695
+              ],
+              [
+                -61.0,
+                -73.0
+              ],
+              [
+                61.0,
+                -73.0
+              ],
+              [
+                64.62346663143528,
+                -72.52296156804695
+              ],
+              [
+                68.0,
+                -71.12435565298215
+              ],
+              [
+                70.89949493661166,
+                -68.89949493661166
+              ],
+              [
+                73.12435565298213,
+                -66.0
+              ],
+              [
+                74.52296156804695,
+                -62.62346663143529
+              ],
+              [
+                75.0,
+                -59.0
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "1c2efa58-85e4-53f1-9cdd-03ede7545913"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "2b6e5911-ce32-5302-9f4a-8d607b8c27eb",
+          "disposition": "create",
+          "provenanceKey": "spatial/9e46706d-2b83-528e-a156-70c26dcff1d7"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "4998fdec-f4d9-5d1d-9c9b-aaeaeec5352d",
+      "name": "Tool 1 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -63,
+                  -61,
+                  -12
+                ]
+              },
+              {
+                "point": [
+                  -63,
+                  -61,
+                  1
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "60d7d559-98e0-5394-869a-346a26f68a40",
+      "name": "Tool 1",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 14,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "4998fdec-f4d9-5d1d-9c9b-aaeaeec5352d"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "858d2cf9-f8b3-5a89-893b-06f2ec3a71d3",
+          "disposition": "create",
+          "provenanceKey": "spatial/60d7d559-98e0-5394-869a-346a26f68a40"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "41bb74fe-87c6-57de-99c9-50ddd99e253d",
+      "name": "Tool 2 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -63,
+                  61,
+                  -12
+                ]
+              },
+              {
+                "point": [
+                  -63,
+                  61,
+                  1
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "3a20407d-de44-55b0-8d24-80fda6fa9432",
+      "name": "Tool 2",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 14,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "41bb74fe-87c6-57de-99c9-50ddd99e253d"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "275489f1-babe-5076-bef9-a0a9ac7a74ca",
+          "disposition": "create",
+          "provenanceKey": "spatial/3a20407d-de44-55b0-8d24-80fda6fa9432"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "0b856e45-bbc2-5b24-a4f0-f0cd21d6bf08",
+      "name": "Tool 3 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  63,
+                  -61,
+                  -12
+                ]
+              },
+              {
+                "point": [
+                  63,
+                  -61,
+                  1
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "eeb27cc7-450b-5b37-ba97-433c834ac55f",
+      "name": "Tool 3",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 14,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "0b856e45-bbc2-5b24-a4f0-f0cd21d6bf08"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "8f1416f5-9caf-5b82-812c-e85e7f5161ca",
+          "disposition": "create",
+          "provenanceKey": "spatial/eeb27cc7-450b-5b37-ba97-433c834ac55f"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "7999c8d2-42aa-55fd-82c6-ffc990877a77",
+      "name": "Tool 4 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  63,
+                  61,
+                  -12
+                ]
+              },
+              {
+                "point": [
+                  63,
+                  61,
+                  1
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "ef6d0000-6ffd-5d07-aca9-89a4712d924f",
+      "name": "Tool 4",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 14,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "7999c8d2-42aa-55fd-82c6-ffc990877a77"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "1e2e2f90-39eb-5d3f-a79b-2476b83b3d38",
+          "disposition": "create",
+          "provenanceKey": "spatial/ef6d0000-6ffd-5d07-aca9-89a4712d924f"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "5f3dd80e-4bf5-55fb-b6c6-b30e89cd24e0",
+      "name": "Integral feet",
+      "type": "boolean",
+      "parameters": {
+        "operation": "union"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "2b6e5911-ce32-5302-9f4a-8d607b8c27eb",
+          "featureId": "9e46706d-2b83-528e-a156-70c26dcff1d7"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "858d2cf9-f8b3-5a89-893b-06f2ec3a71d3",
+          "featureId": "60d7d559-98e0-5394-869a-346a26f68a40"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "275489f1-babe-5076-bef9-a0a9ac7a74ca",
+          "featureId": "3a20407d-de44-55b0-8d24-80fda6fa9432"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "8f1416f5-9caf-5b82-812c-e85e7f5161ca",
+          "featureId": "eeb27cc7-450b-5b37-ba97-433c834ac55f"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "1e2e2f90-39eb-5d3f-a79b-2476b83b3d38",
+          "featureId": "ef6d0000-6ffd-5d07-aca9-89a4712d924f"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "2b6e5911-ce32-5302-9f4a-8d607b8c27eb",
+          "disposition": "update",
+          "provenanceKey": "target/2b6e5911-ce32-5302-9f4a-8d607b8c27eb"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "5c8f9116-91f4-5497-8681-ebc509d94d58",
+      "name": "Tool 5 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  -1
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "e89fe7ca-9e09-519e-a990-6644f0fb7a6c",
+      "name": "Tool 5",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                -43.0,
+                -32.9
+              ],
+              [
+                -43.07496318216405,
+                -32.33059810077445
+              ],
+              [
+                -43.294744111674234,
+                -31.8
+              ],
+              [
+                -43.644365081389594,
+                -31.344365081389597
+              ],
+              [
+                -44.1,
+                -30.994744111674237
+              ],
+              [
+                -44.630598100774456,
+                -30.77496318216405
+              ],
+              [
+                -45.2,
+                -30.7
+              ],
+              [
+                -58.8,
+                -30.7
+              ],
+              [
+                -59.369401899225544,
+                -30.77496318216405
+              ],
+              [
+                -59.9,
+                -30.994744111674237
+              ],
+              [
+                -60.355634918610406,
+                -31.344365081389597
+              ],
+              [
+                -60.705255888325766,
+                -31.8
+              ],
+              [
+                -60.92503681783595,
+                -32.33059810077445
+              ],
+              [
+                -61.0,
+                -32.9
+              ],
+              [
+                -61.0,
+                -33.1
+              ],
+              [
+                -60.92503681783595,
+                -33.66940189922555
+              ],
+              [
+                -60.705255888325766,
+                -34.2
+              ],
+              [
+                -60.355634918610406,
+                -34.6556349186104
+              ],
+              [
+                -59.9,
+                -35.00525588832576
+              ],
+              [
+                -59.369401899225544,
+                -35.22503681783595
+              ],
+              [
+                -58.8,
+                -35.3
+              ],
+              [
+                -45.2,
+                -35.3
+              ],
+              [
+                -44.630598100774456,
+                -35.22503681783595
+              ],
+              [
+                -44.1,
+                -35.00525588832576
+              ],
+              [
+                -43.644365081389594,
+                -34.6556349186104
+              ],
+              [
+                -43.294744111674234,
+                -34.2
+              ],
+              [
+                -43.07496318216405,
+                -33.66940189922555
+              ],
+              [
+                -43.0,
+                -33.1
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "5c8f9116-91f4-5497-8681-ebc509d94d58"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "2bedfad2-8e32-59eb-b4fc-37c85067a8c0",
+          "disposition": "create",
+          "provenanceKey": "spatial/e89fe7ca-9e09-519e-a990-6644f0fb7a6c"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "66dd3524-0d44-5316-9441-c33956986b63",
+      "name": "Tool 6 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  -1
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "38ac4503-6b86-5b6d-b4e2-da482fc97486",
+      "name": "Tool 6",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                -43.0,
+                33.1
+              ],
+              [
+                -43.07496318216405,
+                33.66940189922555
+              ],
+              [
+                -43.294744111674234,
+                34.2
+              ],
+              [
+                -43.644365081389594,
+                34.6556349186104
+              ],
+              [
+                -44.1,
+                35.00525588832576
+              ],
+              [
+                -44.630598100774456,
+                35.22503681783595
+              ],
+              [
+                -45.2,
+                35.3
+              ],
+              [
+                -58.8,
+                35.3
+              ],
+              [
+                -59.369401899225544,
+                35.22503681783595
+              ],
+              [
+                -59.9,
+                35.00525588832576
+              ],
+              [
+                -60.355634918610406,
+                34.6556349186104
+              ],
+              [
+                -60.705255888325766,
+                34.2
+              ],
+              [
+                -60.92503681783595,
+                33.66940189922555
+              ],
+              [
+                -61.0,
+                33.1
+              ],
+              [
+                -61.0,
+                32.9
+              ],
+              [
+                -60.92503681783595,
+                32.33059810077445
+              ],
+              [
+                -60.705255888325766,
+                31.8
+              ],
+              [
+                -60.355634918610406,
+                31.344365081389597
+              ],
+              [
+                -59.9,
+                30.994744111674237
+              ],
+              [
+                -59.369401899225544,
+                30.77496318216405
+              ],
+              [
+                -58.8,
+                30.7
+              ],
+              [
+                -45.2,
+                30.7
+              ],
+              [
+                -44.630598100774456,
+                30.77496318216405
+              ],
+              [
+                -44.1,
+                30.994744111674237
+              ],
+              [
+                -43.644365081389594,
+                31.344365081389597
+              ],
+              [
+                -43.294744111674234,
+                31.8
+              ],
+              [
+                -43.07496318216405,
+                32.33059810077445
+              ],
+              [
+                -43.0,
+                32.9
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "66dd3524-0d44-5316-9441-c33956986b63"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "f8c2794d-4142-55b1-a9df-f637af6e9392",
+          "disposition": "create",
+          "provenanceKey": "spatial/38ac4503-6b86-5b6d-b4e2-da482fc97486"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "04d3f4b3-e03a-5380-9e4d-4591aae1d586",
+      "name": "Tool 7 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  -1
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "b5415e97-494e-5ba0-9e89-c98c560b6708",
+      "name": "Tool 7",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                61.0,
+                -32.9
+              ],
+              [
+                60.92503681783595,
+                -32.33059810077445
+              ],
+              [
+                60.705255888325766,
+                -31.8
+              ],
+              [
+                60.355634918610406,
+                -31.344365081389597
+              ],
+              [
+                59.9,
+                -30.994744111674237
+              ],
+              [
+                59.369401899225544,
+                -30.77496318216405
+              ],
+              [
+                58.8,
+                -30.7
+              ],
+              [
+                45.2,
+                -30.7
+              ],
+              [
+                44.630598100774456,
+                -30.77496318216405
+              ],
+              [
+                44.1,
+                -30.994744111674237
+              ],
+              [
+                43.644365081389594,
+                -31.344365081389597
+              ],
+              [
+                43.294744111674234,
+                -31.8
+              ],
+              [
+                43.07496318216405,
+                -32.33059810077445
+              ],
+              [
+                43.0,
+                -32.9
+              ],
+              [
+                43.0,
+                -33.1
+              ],
+              [
+                43.07496318216405,
+                -33.66940189922555
+              ],
+              [
+                43.294744111674234,
+                -34.2
+              ],
+              [
+                43.644365081389594,
+                -34.6556349186104
+              ],
+              [
+                44.1,
+                -35.00525588832576
+              ],
+              [
+                44.630598100774456,
+                -35.22503681783595
+              ],
+              [
+                45.2,
+                -35.3
+              ],
+              [
+                58.8,
+                -35.3
+              ],
+              [
+                59.369401899225544,
+                -35.22503681783595
+              ],
+              [
+                59.9,
+                -35.00525588832576
+              ],
+              [
+                60.355634918610406,
+                -34.6556349186104
+              ],
+              [
+                60.705255888325766,
+                -34.2
+              ],
+              [
+                60.92503681783595,
+                -33.66940189922555
+              ],
+              [
+                61.0,
+                -33.1
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "04d3f4b3-e03a-5380-9e4d-4591aae1d586"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "a57e8b97-2c6c-50cc-af5c-12e96ef21d27",
+          "disposition": "create",
+          "provenanceKey": "spatial/b5415e97-494e-5ba0-9e89-c98c560b6708"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "6ee6bc3b-104f-5e06-9194-3f730a669315",
+      "name": "Tool 8 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  -1
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "8f14a5aa-efa4-5ab5-95c1-0421e13f92c2",
+      "name": "Tool 8",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                61.0,
+                33.1
+              ],
+              [
+                60.92503681783595,
+                33.66940189922555
+              ],
+              [
+                60.705255888325766,
+                34.2
+              ],
+              [
+                60.355634918610406,
+                34.6556349186104
+              ],
+              [
+                59.9,
+                35.00525588832576
+              ],
+              [
+                59.369401899225544,
+                35.22503681783595
+              ],
+              [
+                58.8,
+                35.3
+              ],
+              [
+                45.2,
+                35.3
+              ],
+              [
+                44.630598100774456,
+                35.22503681783595
+              ],
+              [
+                44.1,
+                35.00525588832576
+              ],
+              [
+                43.644365081389594,
+                34.6556349186104
+              ],
+              [
+                43.294744111674234,
+                34.2
+              ],
+              [
+                43.07496318216405,
+                33.66940189922555
+              ],
+              [
+                43.0,
+                33.1
+              ],
+              [
+                43.0,
+                32.9
+              ],
+              [
+                43.07496318216405,
+                32.33059810077445
+              ],
+              [
+                43.294744111674234,
+                31.8
+              ],
+              [
+                43.644365081389594,
+                31.344365081389597
+              ],
+              [
+                44.1,
+                30.994744111674237
+              ],
+              [
+                44.630598100774456,
+                30.77496318216405
+              ],
+              [
+                45.2,
+                30.7
+              ],
+              [
+                58.8,
+                30.7
+              ],
+              [
+                59.369401899225544,
+                30.77496318216405
+              ],
+              [
+                59.9,
+                30.994744111674237
+              ],
+              [
+                60.355634918610406,
+                31.344365081389597
+              ],
+              [
+                60.705255888325766,
+                31.8
+              ],
+              [
+                60.92503681783595,
+                32.33059810077445
+              ],
+              [
+                61.0,
+                32.9
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "6ee6bc3b-104f-5e06-9194-3f730a669315"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "6131adcb-d074-5c7c-a39f-070ad3cdf9dc",
+          "disposition": "create",
+          "provenanceKey": "spatial/8f14a5aa-efa4-5ab5-95c1-0421e13f92c2"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "e061db49-4829-517e-aa34-eb6a5d2c41b2",
+      "name": "Four sliding slots",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "2b6e5911-ce32-5302-9f4a-8d607b8c27eb",
+          "featureId": "5f3dd80e-4bf5-55fb-b6c6-b30e89cd24e0"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "2bedfad2-8e32-59eb-b4fc-37c85067a8c0",
+          "featureId": "e89fe7ca-9e09-519e-a990-6644f0fb7a6c"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "f8c2794d-4142-55b1-a9df-f637af6e9392",
+          "featureId": "38ac4503-6b86-5b6d-b4e2-da482fc97486"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "a57e8b97-2c6c-50cc-af5c-12e96ef21d27",
+          "featureId": "b5415e97-494e-5ba0-9e89-c98c560b6708"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "6131adcb-d074-5c7c-a39f-070ad3cdf9dc",
+          "featureId": "8f14a5aa-efa4-5ab5-95c1-0421e13f92c2"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "2b6e5911-ce32-5302-9f4a-8d607b8c27eb",
+          "disposition": "update",
+          "provenanceKey": "target/2b6e5911-ce32-5302-9f4a-8d607b8c27eb"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "d86c1b5d-e064-5a4f-99aa-6137180dca71",
+      "name": "Tool 9 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  -1
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  9
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "96e4f013-245c-5205-9b97-59f2edb07d84",
+      "name": "Tool 9",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                -14.5,
+                37.0
+              ],
+              [
+                -14.67037086855466,
+                38.294095225512606
+              ],
+              [
+                -15.169872981077805,
+                39.5
+              ],
+              [
+                -15.964466094067262,
+                40.53553390593274
+              ],
+              [
+                -17.0,
+                41.33012701892219
+              ],
+              [
+                -18.205904774487397,
+                41.829629131445344
+              ],
+              [
+                -19.5,
+                42.0
+              ],
+              [
+                -20.5,
+                42.0
+              ],
+              [
+                -21.794095225512603,
+                41.829629131445344
+              ],
+              [
+                -23.0,
+                41.33012701892219
+              ],
+              [
+                -24.035533905932738,
+                40.53553390593274
+              ],
+              [
+                -24.83012701892219,
+                39.5
+              ],
+              [
+                -25.32962913144534,
+                38.294095225512606
+              ],
+              [
+                -25.5,
+                37.0
+              ],
+              [
+                -25.5,
+                -37.0
+              ],
+              [
+                -25.329629131445344,
+                -38.2940952255126
+              ],
+              [
+                -24.83012701892219,
+                -39.5
+              ],
+              [
+                -24.035533905932738,
+                -40.53553390593274
+              ],
+              [
+                -23.000000000000004,
+                -41.33012701892219
+              ],
+              [
+                -21.794095225512603,
+                -41.829629131445344
+              ],
+              [
+                -20.5,
+                -42.0
+              ],
+              [
+                -19.5,
+                -42.0
+              ],
+              [
+                -18.205904774487397,
+                -41.829629131445344
+              ],
+              [
+                -17.0,
+                -41.33012701892219
+              ],
+              [
+                -15.964466094067262,
+                -40.53553390593274
+              ],
+              [
+                -15.169872981077809,
+                -39.5
+              ],
+              [
+                -14.67037086855466,
+                -38.294095225512606
+              ],
+              [
+                -14.5,
+                -37.0
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "d86c1b5d-e064-5a4f-99aa-6137180dca71"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "a6dd2ff3-b8c4-532d-9500-fed6fb46e533",
+          "disposition": "create",
+          "provenanceKey": "spatial/96e4f013-245c-5205-9b97-59f2edb07d84"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "28019282-b118-57b9-84d0-47a5942f867e",
+      "name": "Tool 10 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  -1
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  9
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "2f116731-3a47-5bfa-818c-0c97be9d0355",
+      "name": "Tool 10",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                5.5,
+                37.0
+              ],
+              [
+                5.3296291314453415,
+                38.294095225512606
+              ],
+              [
+                4.830127018922194,
+                39.5
+              ],
+              [
+                4.035533905932738,
+                40.53553390593274
+              ],
+              [
+                3.0000000000000004,
+                41.33012701892219
+              ],
+              [
+                1.7940952255126037,
+                41.829629131445344
+              ],
+              [
+                0.5000000000000003,
+                42.0
+              ],
+              [
+                -0.49999999999999967,
+                42.0
+              ],
+              [
+                -1.7940952255126041,
+                41.829629131445344
+              ],
+              [
+                -2.999999999999999,
+                41.33012701892219
+              ],
+              [
+                -4.035533905932738,
+                40.53553390593274
+              ],
+              [
+                -4.830127018922193,
+                39.5
+              ],
+              [
+                -5.3296291314453415,
+                38.294095225512606
+              ],
+              [
+                -5.5,
+                37.0
+              ],
+              [
+                -5.5,
+                -37.0
+              ],
+              [
+                -5.329629131445342,
+                -38.2940952255126
+              ],
+              [
+                -4.830127018922193,
+                -39.5
+              ],
+              [
+                -4.035533905932739,
+                -40.53553390593274
+              ],
+              [
+                -3.000000000000002,
+                -41.33012701892219
+              ],
+              [
+                -1.7940952255126033,
+                -41.829629131445344
+              ],
+              [
+                -0.5000000000000009,
+                -42.0
+              ],
+              [
+                0.49999999999999906,
+                -42.0
+              ],
+              [
+                1.7940952255126015,
+                -41.829629131445344
+              ],
+              [
+                3.0000000000000004,
+                -41.33012701892219
+              ],
+              [
+                4.035533905932737,
+                -40.53553390593274
+              ],
+              [
+                4.830127018922192,
+                -39.5
+              ],
+              [
+                5.3296291314453415,
+                -38.294095225512606
+              ],
+              [
+                5.5,
+                -37.0
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "28019282-b118-57b9-84d0-47a5942f867e"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "68e407e5-320f-51e8-82df-5bd795bd6c29",
+          "disposition": "create",
+          "provenanceKey": "spatial/2f116731-3a47-5bfa-818c-0c97be9d0355"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "8f08fc1d-fb69-5747-9bef-77de1454e684",
+      "name": "Tool 11 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  -1
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  9
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "9439d5c2-6e96-58c2-9067-62ec59b27e0a",
+      "name": "Tool 11",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                25.5,
+                37.0
+              ],
+              [
+                25.32962913144534,
+                38.294095225512606
+              ],
+              [
+                24.830127018922195,
+                39.5
+              ],
+              [
+                24.035533905932738,
+                40.53553390593274
+              ],
+              [
+                23.0,
+                41.33012701892219
+              ],
+              [
+                21.794095225512603,
+                41.829629131445344
+              ],
+              [
+                20.5,
+                42.0
+              ],
+              [
+                19.5,
+                42.0
+              ],
+              [
+                18.205904774487397,
+                41.829629131445344
+              ],
+              [
+                17.0,
+                41.33012701892219
+              ],
+              [
+                15.964466094067262,
+                40.53553390593274
+              ],
+              [
+                15.169872981077807,
+                39.5
+              ],
+              [
+                14.67037086855466,
+                38.294095225512606
+              ],
+              [
+                14.5,
+                37.0
+              ],
+              [
+                14.5,
+                -37.0
+              ],
+              [
+                14.670370868554658,
+                -38.2940952255126
+              ],
+              [
+                15.169872981077807,
+                -39.5
+              ],
+              [
+                15.964466094067262,
+                -40.53553390593274
+              ],
+              [
+                16.999999999999996,
+                -41.33012701892219
+              ],
+              [
+                18.205904774487397,
+                -41.829629131445344
+              ],
+              [
+                19.5,
+                -42.0
+              ],
+              [
+                20.5,
+                -42.0
+              ],
+              [
+                21.794095225512603,
+                -41.829629131445344
+              ],
+              [
+                23.0,
+                -41.33012701892219
+              ],
+              [
+                24.035533905932738,
+                -40.53553390593274
+              ],
+              [
+                24.83012701892219,
+                -39.5
+              ],
+              [
+                25.32962913144534,
+                -38.294095225512606
+              ],
+              [
+                25.5,
+                -37.0
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "8f08fc1d-fb69-5747-9bef-77de1454e684"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "02c6bf46-1484-5d30-a107-93182d23ba67",
+          "disposition": "create",
+          "provenanceKey": "spatial/9439d5c2-6e96-58c2-9067-62ec59b27e0a"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "e7cc2d50-aba2-5213-a6ed-603196d6f56c",
+      "name": "Tool 12 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  -1
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  9
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "342cfd6b-53d1-5db6-8075-40e09e4aca3a",
+      "name": "Tool 12",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                13.0,
+                -64.0
+              ],
+              [
+                12.79555495773441,
+                -62.447085729384874
+              ],
+              [
+                12.196152422706632,
+                -61.0
+              ],
+              [
+                11.242640687119286,
+                -59.757359312880716
+              ],
+              [
+                10.0,
+                -58.80384757729337
+              ],
+              [
+                8.552914270615124,
+                -58.20444504226559
+              ],
+              [
+                7.0,
+                -58.0
+              ],
+              [
+                -7.0,
+                -58.0
+              ],
+              [
+                -8.552914270615124,
+                -58.20444504226559
+              ],
+              [
+                -10.0,
+                -58.80384757729337
+              ],
+              [
+                -11.242640687119284,
+                -59.757359312880716
+              ],
+              [
+                -12.196152422706632,
+                -61.0
+              ],
+              [
+                -12.79555495773441,
+                -62.44708572938488
+              ],
+              [
+                -13.0,
+                -64.0
+              ],
+              [
+                -13.0,
+                -84.0
+              ],
+              [
+                -12.79555495773441,
+                -85.55291427061512
+              ],
+              [
+                -12.196152422706632,
+                -87.0
+              ],
+              [
+                -11.242640687119286,
+                -88.24264068711929
+              ],
+              [
+                -10.000000000000004,
+                -89.19615242270663
+              ],
+              [
+                -8.552914270615124,
+                -89.79555495773441
+              ],
+              [
+                -7.000000000000001,
+                -90.0
+              ],
+              [
+                6.999999999999999,
+                -90.0
+              ],
+              [
+                8.552914270615123,
+                -89.79555495773441
+              ],
+              [
+                10.0,
+                -89.19615242270663
+              ],
+              [
+                11.242640687119284,
+                -88.24264068711929
+              ],
+              [
+                12.19615242270663,
+                -87.0
+              ],
+              [
+                12.79555495773441,
+                -85.55291427061512
+              ],
+              [
+                13.0,
+                -84.0
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "e7cc2d50-aba2-5213-a6ed-603196d6f56c"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "677f47eb-c17a-58bb-a454-487d91752e25",
+          "disposition": "create",
+          "provenanceKey": "spatial/342cfd6b-53d1-5db6-8075-40e09e4aca3a"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "1d145d89-31f6-54b1-8ef1-df61148c128a",
+      "name": "Tool 13 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  -1
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  9
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "49036967-9df1-5f8c-8768-9d75f9139521",
+      "name": "Tool 13",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                13.0,
+                84.0
+              ],
+              [
+                12.79555495773441,
+                85.55291427061512
+              ],
+              [
+                12.196152422706632,
+                87.0
+              ],
+              [
+                11.242640687119286,
+                88.24264068711929
+              ],
+              [
+                10.0,
+                89.19615242270663
+              ],
+              [
+                8.552914270615124,
+                89.79555495773441
+              ],
+              [
+                7.0,
+                90.0
+              ],
+              [
+                -7.0,
+                90.0
+              ],
+              [
+                -8.552914270615124,
+                89.79555495773441
+              ],
+              [
+                -10.0,
+                89.19615242270663
+              ],
+              [
+                -11.242640687119284,
+                88.24264068711929
+              ],
+              [
+                -12.196152422706632,
+                87.0
+              ],
+              [
+                -12.79555495773441,
+                85.55291427061512
+              ],
+              [
+                -13.0,
+                84.0
+              ],
+              [
+                -13.0,
+                64.0
+              ],
+              [
+                -12.79555495773441,
+                62.44708572938488
+              ],
+              [
+                -12.196152422706632,
+                61.0
+              ],
+              [
+                -11.242640687119286,
+                59.757359312880716
+              ],
+              [
+                -10.000000000000004,
+                58.80384757729337
+              ],
+              [
+                -8.552914270615124,
+                58.20444504226559
+              ],
+              [
+                -7.000000000000001,
+                58.0
+              ],
+              [
+                6.999999999999999,
+                58.0
+              ],
+              [
+                8.552914270615123,
+                58.20444504226559
+              ],
+              [
+                10.0,
+                58.80384757729337
+              ],
+              [
+                11.242640687119284,
+                59.757359312880716
+              ],
+              [
+                12.19615242270663,
+                61.0
+              ],
+              [
+                12.79555495773441,
+                62.447085729384874
+              ],
+              [
+                13.0,
+                64.0
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "1d145d89-31f6-54b1-8ef1-df61148c128a"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "31f24cb6-9e19-559e-ba14-c72b8ce5e094",
+          "disposition": "create",
+          "provenanceKey": "spatial/49036967-9df1-5f8c-8768-9d75f9139521"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "713da52e-a545-5c1e-af00-77f720b45242",
+      "name": "Cooling and cable relief",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "2b6e5911-ce32-5302-9f4a-8d607b8c27eb",
+          "featureId": "e061db49-4829-517e-aa34-eb6a5d2c41b2"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "a6dd2ff3-b8c4-532d-9500-fed6fb46e533",
+          "featureId": "96e4f013-245c-5205-9b97-59f2edb07d84"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "68e407e5-320f-51e8-82df-5bd795bd6c29",
+          "featureId": "2f116731-3a47-5bfa-818c-0c97be9d0355"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "02c6bf46-1484-5d30-a107-93182d23ba67",
+          "featureId": "9439d5c2-6e96-58c2-9067-62ec59b27e0a"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "677f47eb-c17a-58bb-a454-487d91752e25",
+          "featureId": "342cfd6b-53d1-5db6-8075-40e09e4aca3a"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "31f24cb6-9e19-559e-ba14-c72b8ce5e094",
+          "featureId": "49036967-9df1-5f8c-8768-9d75f9139521"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "2b6e5911-ce32-5302-9f4a-8d607b8c27eb",
+          "disposition": "update",
+          "provenanceKey": "target/2b6e5911-ce32-5302-9f4a-8d607b8c27eb"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "b7c24783-02ef-5858-87fb-ebd35b8b754a",
+      "name": "Left jaw \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  -53,
+                  0
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  53,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "8f291cad-b7af-5f7e-903d-1e1f921c09ab",
+      "name": "Left jaw",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                -40,
+                -7
+              ],
+              [
+                -61,
+                -7
+              ],
+              [
+                -61,
+                -23
+              ],
+              [
+                -36,
+                -23
+              ],
+              [
+                -36,
+                -20
+              ],
+              [
+                -40,
+                -20
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "b7c24783-02ef-5858-87fb-ebd35b8b754a"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "695db27f-a575-562d-94ec-474021cf5401",
+          "disposition": "create",
+          "provenanceKey": "spatial/8f291cad-b7af-5f7e-903d-1e1f921c09ab"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "9e8808ba-17f2-592e-be43-ce9ace37c27c",
+      "name": "Tool 14 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52,
+                  -33,
+                  5
+                ]
+              },
+              {
+                "point": [
+                  -52,
+                  -33,
+                  26
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "46503403-d6af-5265-bfe6-4925bf7cf81e",
+      "name": "Tool 14",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4.5,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "9e8808ba-17f2-592e-be43-ce9ace37c27c"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "eb78e670-709c-588f-9ed7-65250ed759bd",
+          "disposition": "create",
+          "provenanceKey": "spatial/46503403-d6af-5265-bfe6-4925bf7cf81e"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "77532905-c59c-578e-b9fb-97982288bdf6",
+      "name": "Tool 15 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52,
+                  33,
+                  5
+                ]
+              },
+              {
+                "point": [
+                  -52,
+                  33,
+                  26
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "eda018f2-0d6b-5a43-85b1-7e9a254b85d4",
+      "name": "Tool 15",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4.5,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "77532905-c59c-578e-b9fb-97982288bdf6"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "40911cf5-d982-50fd-80da-7c1ba59e23c3",
+          "disposition": "create",
+          "provenanceKey": "spatial/eda018f2-0d6b-5a43-85b1-7e9a254b85d4"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "a5cdeed2-dc59-566d-9adc-618574bfdfb2",
+      "name": "Left jaw bores",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "695db27f-a575-562d-94ec-474021cf5401",
+          "featureId": "8f291cad-b7af-5f7e-903d-1e1f921c09ab"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "eb78e670-709c-588f-9ed7-65250ed759bd",
+          "featureId": "46503403-d6af-5265-bfe6-4925bf7cf81e"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "40911cf5-d982-50fd-80da-7c1ba59e23c3",
+          "featureId": "eda018f2-0d6b-5a43-85b1-7e9a254b85d4"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "695db27f-a575-562d-94ec-474021cf5401",
+          "disposition": "update",
+          "provenanceKey": "target/695db27f-a575-562d-94ec-474021cf5401"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "166d4ae3-4c7c-5aa7-a649-a80d5b2c0241",
+      "name": "Tool 16 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  6
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  24
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "5129fd53-3430-5a4f-b3bb-35324c4a45e0",
+      "name": "Tool 16",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                -47.0,
+                16.1
+              ],
+              [
+                -47.132889277472636,
+                17.10939427589983
+              ],
+              [
+                -47.52250092524069,
+                18.05
+              ],
+              [
+                -48.142283553372465,
+                18.857716446627535
+              ],
+              [
+                -48.95,
+                19.47749907475931
+              ],
+              [
+                -49.89060572410017,
+                19.867110722527368
+              ],
+              [
+                -50.9,
+                20.0
+              ],
+              [
+                -51.1,
+                20.0
+              ],
+              [
+                -52.10939427589983,
+                19.867110722527368
+              ],
+              [
+                -53.05,
+                19.47749907475931
+              ],
+              [
+                -53.857716446627535,
+                18.85771644662754
+              ],
+              [
+                -54.47749907475931,
+                18.050000000000004
+              ],
+              [
+                -54.867110722527364,
+                17.10939427589983
+              ],
+              [
+                -55.0,
+                16.1
+              ],
+              [
+                -55.0,
+                -16.1
+              ],
+              [
+                -54.867110722527364,
+                -17.10939427589983
+              ],
+              [
+                -54.47749907475931,
+                -18.05
+              ],
+              [
+                -53.857716446627535,
+                -18.857716446627535
+              ],
+              [
+                -53.050000000000004,
+                -19.47749907475931
+              ],
+              [
+                -52.10939427589983,
+                -19.867110722527368
+              ],
+              [
+                -51.1,
+                -20.0
+              ],
+              [
+                -50.9,
+                -20.0
+              ],
+              [
+                -49.89060572410017,
+                -19.867110722527368
+              ],
+              [
+                -48.95,
+                -19.47749907475931
+              ],
+              [
+                -48.142283553372465,
+                -18.85771644662754
+              ],
+              [
+                -47.52250092524069,
+                -18.050000000000004
+              ],
+              [
+                -47.132889277472636,
+                -17.10939427589983
+              ],
+              [
+                -47.0,
+                -16.1
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "166d4ae3-4c7c-5aa7-a649-a80d5b2c0241"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "a44a3b79-47e4-5e75-8d88-4a84c23c0f6e",
+          "disposition": "create",
+          "provenanceKey": "spatial/5129fd53-3430-5a4f-b3bb-35324c4a45e0"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "ca3893a6-5807-583f-8bc4-f57e1ad24e4d",
+      "name": "Left release grip",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "695db27f-a575-562d-94ec-474021cf5401",
+          "featureId": "a5cdeed2-dc59-566d-9adc-618574bfdfb2"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "a44a3b79-47e4-5e75-8d88-4a84c23c0f6e",
+          "featureId": "5129fd53-3430-5a4f-b3bb-35324c4a45e0"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "695db27f-a575-562d-94ec-474021cf5401",
+          "disposition": "update",
+          "provenanceKey": "target/695db27f-a575-562d-94ec-474021cf5401"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "fb31fe96-8ce0-5d38-ba6f-d5f5e87cc4dd",
+      "name": "Left A screw \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52.0,
+                  -33.0,
+                  -1.1
+                ]
+              },
+              {
+                "point": [
+                  -52.0,
+                  -33.0,
+                  29.2
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "449d246f-64e8-5001-9120-6699d617b3e6",
+      "name": "Left A screw",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "fb31fe96-8ce0-5d38-ba6f-d5f5e87cc4dd"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "3bd3d520-d67b-5768-9d6e-c2e92a0d1c88",
+          "disposition": "create",
+          "provenanceKey": "spatial/449d246f-64e8-5001-9120-6699d617b3e6"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "9b3f78bf-61ba-52f4-9e93-388c8d2910e2",
+      "name": "Tool 17 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52.0,
+                  -33.0,
+                  -4.8
+                ]
+              },
+              {
+                "point": [
+                  -52.0,
+                  -33.0,
+                  -0.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "f5539de1-8895-57ca-a4e5-4d1c48c89342",
+      "name": "Tool 17",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 7.0,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "9b3f78bf-61ba-52f4-9e93-388c8d2910e2"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "a6b84371-dc94-5ac5-bc13-b8ed6c846db8",
+          "disposition": "create",
+          "provenanceKey": "spatial/f5539de1-8895-57ca-a4e5-4d1c48c89342"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "6c02ee40-02df-5cb1-b2f2-e74b326a111f",
+      "name": "Left A cap",
+      "type": "boolean",
+      "parameters": {
+        "operation": "union"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "3bd3d520-d67b-5768-9d6e-c2e92a0d1c88",
+          "featureId": "449d246f-64e8-5001-9120-6699d617b3e6"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "a6b84371-dc94-5ac5-bc13-b8ed6c846db8",
+          "featureId": "f5539de1-8895-57ca-a4e5-4d1c48c89342"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "3bd3d520-d67b-5768-9d6e-c2e92a0d1c88",
+          "disposition": "update",
+          "provenanceKey": "target/3bd3d520-d67b-5768-9d6e-c2e92a0d1c88"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "0ab09c68-d00c-505d-91b4-abed436bebb2",
+      "name": "Tool 18 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  -5.8
+                ]
+              },
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  -2.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "e4e7e6b1-f847-5516-84d4-8750723f9d6b",
+      "name": "Tool 18",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                -50.5,
+                -32.13397459621556
+              ],
+              [
+                -52.0,
+                -31.26794919243112
+              ],
+              [
+                -53.5,
+                -32.13397459621556
+              ],
+              [
+                -53.5,
+                -33.86602540378444
+              ],
+              [
+                -52.0,
+                -34.732050807568875
+              ],
+              [
+                -50.5,
+                -33.86602540378444
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "0ab09c68-d00c-505d-91b4-abed436bebb2"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "3edf75e1-07f1-5441-a2c9-7b31b6f92b1e",
+          "disposition": "create",
+          "provenanceKey": "spatial/e4e7e6b1-f847-5516-84d4-8750723f9d6b"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "8c347bdf-6315-5474-a6c9-5f6a1aaee01e",
+      "name": "Left A hex drive",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "3bd3d520-d67b-5768-9d6e-c2e92a0d1c88",
+          "featureId": "6c02ee40-02df-5cb1-b2f2-e74b326a111f"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "3edf75e1-07f1-5441-a2c9-7b31b6f92b1e",
+          "featureId": "e4e7e6b1-f847-5516-84d4-8750723f9d6b"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "3bd3d520-d67b-5768-9d6e-c2e92a0d1c88",
+          "disposition": "update",
+          "provenanceKey": "target/3bd3d520-d67b-5768-9d6e-c2e92a0d1c88"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "f3758572-8df7-54dd-8f0d-aa79d3c5926c",
+      "name": "Left A washer 1 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52.0,
+                  -33.0,
+                  -0.8
+                ]
+              },
+              {
+                "point": [
+                  -52.0,
+                  -33.0,
+                  0.0
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "3de0e997-0468-5b6a-90df-66664ad9a268",
+      "name": "Left A washer 1",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 8,
+            "height": 4,
+            "wall": 1.85,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "f3758572-8df7-54dd-8f0d-aa79d3c5926c"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "620f2e14-4283-5fc5-8dce-79824dfc6450",
+          "disposition": "create",
+          "provenanceKey": "spatial/3de0e997-0468-5b6a-90df-66664ad9a268"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "7fd86e1c-955d-5933-a9d6-a6b4be7771fb",
+      "name": "Left A washer 2 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52,
+                  -33,
+                  23
+                ]
+              },
+              {
+                "point": [
+                  -52.0,
+                  -33.0,
+                  23.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "d391e941-5dd5-591c-8341-39ae854a0c43",
+      "name": "Left A washer 2",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 8,
+            "height": 4,
+            "wall": 1.85,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "7fd86e1c-955d-5933-a9d6-a6b4be7771fb"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "57773946-b0da-58b4-974b-1f2763f17ef5",
+          "disposition": "create",
+          "provenanceKey": "spatial/d391e941-5dd5-591c-8341-39ae854a0c43"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "47f4487f-bd5a-52e5-a4fd-1dfa96561a2a",
+      "name": "Left A locknut \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  23.8
+                ]
+              },
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  28.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "215d94ef-eb22-54c8-bf4a-6f6863ef8227",
+      "name": "Left A locknut",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                -48.5,
+                -30.97927405783631
+              ],
+              [
+                -52.0,
+                -28.95854811567262
+              ],
+              [
+                -55.5,
+                -30.979274057836307
+              ],
+              [
+                -55.5,
+                -35.020725942163686
+              ],
+              [
+                -52.0,
+                -37.04145188432738
+              ],
+              [
+                -48.5,
+                -35.020725942163686
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "47f4487f-bd5a-52e5-a4fd-1dfa96561a2a"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "a4b73427-2db4-578a-87ef-92e121b17d57",
+          "disposition": "create",
+          "provenanceKey": "spatial/215d94ef-eb22-54c8-bf4a-6f6863ef8227"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "68d6e819-2883-509e-8859-212e1f796258",
+      "name": "Tool 19 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52.0,
+                  -33.0,
+                  22.8
+                ]
+              },
+              {
+                "point": [
+                  -52.0,
+                  -33.0,
+                  29.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "18598dcd-5c32-58b3-8eb9-3353435dfdf5",
+      "name": "Tool 19",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4.1,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "68d6e819-2883-509e-8859-212e1f796258"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "f37bc2f1-3aa1-5c51-ad85-409de3ae7024",
+          "disposition": "create",
+          "provenanceKey": "spatial/18598dcd-5c32-58b3-8eb9-3353435dfdf5"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "cbe18bae-d6a7-5d02-a405-72a0f37486be",
+      "name": "Left A nut bore",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "a4b73427-2db4-578a-87ef-92e121b17d57",
+          "featureId": "215d94ef-eb22-54c8-bf4a-6f6863ef8227"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "f37bc2f1-3aa1-5c51-ad85-409de3ae7024",
+          "featureId": "18598dcd-5c32-58b3-8eb9-3353435dfdf5"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "a4b73427-2db4-578a-87ef-92e121b17d57",
+          "disposition": "update",
+          "provenanceKey": "target/a4b73427-2db4-578a-87ef-92e121b17d57"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "a6b87942-201e-5ac9-b1a5-4d6ef4306e98",
+      "name": "Left B screw \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52.0,
+                  33.0,
+                  -1.1
+                ]
+              },
+              {
+                "point": [
+                  -52.0,
+                  33.0,
+                  29.2
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "de7eaa18-1c09-575a-88d7-b0cbae96a81b",
+      "name": "Left B screw",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "a6b87942-201e-5ac9-b1a5-4d6ef4306e98"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "174a4d51-b853-555d-bf5f-2898bb0ee381",
+          "disposition": "create",
+          "provenanceKey": "spatial/de7eaa18-1c09-575a-88d7-b0cbae96a81b"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "8741caf5-857b-5b7e-a028-30c0ad69b11d",
+      "name": "Tool 20 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52.0,
+                  33.0,
+                  -4.8
+                ]
+              },
+              {
+                "point": [
+                  -52.0,
+                  33.0,
+                  -0.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "6719565f-39fd-54aa-a960-2f701e0386f3",
+      "name": "Tool 20",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 7.0,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "8741caf5-857b-5b7e-a028-30c0ad69b11d"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "ef9f5f9b-f3e6-5a86-bd19-74c20bb56ecf",
+          "disposition": "create",
+          "provenanceKey": "spatial/6719565f-39fd-54aa-a960-2f701e0386f3"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "76cdb998-581c-5fed-970d-0ab654c98738",
+      "name": "Left B cap",
+      "type": "boolean",
+      "parameters": {
+        "operation": "union"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "174a4d51-b853-555d-bf5f-2898bb0ee381",
+          "featureId": "de7eaa18-1c09-575a-88d7-b0cbae96a81b"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "ef9f5f9b-f3e6-5a86-bd19-74c20bb56ecf",
+          "featureId": "6719565f-39fd-54aa-a960-2f701e0386f3"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "174a4d51-b853-555d-bf5f-2898bb0ee381",
+          "disposition": "update",
+          "provenanceKey": "target/174a4d51-b853-555d-bf5f-2898bb0ee381"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "f1ce27f1-5033-5481-b410-d6b9bfb18cb5",
+      "name": "Tool 21 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  -5.8
+                ]
+              },
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  -2.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "94a89e03-6db4-5f77-a6a5-8384e7f89aa7",
+      "name": "Tool 21",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                -50.5,
+                33.86602540378444
+              ],
+              [
+                -52.0,
+                34.732050807568875
+              ],
+              [
+                -53.5,
+                33.86602540378444
+              ],
+              [
+                -53.5,
+                32.13397459621556
+              ],
+              [
+                -52.0,
+                31.26794919243112
+              ],
+              [
+                -50.5,
+                32.13397459621556
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "f1ce27f1-5033-5481-b410-d6b9bfb18cb5"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "8a2672c2-1334-5ab6-86c9-a94bfb0dd1c7",
+          "disposition": "create",
+          "provenanceKey": "spatial/94a89e03-6db4-5f77-a6a5-8384e7f89aa7"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "33216dbc-6d4d-5510-b56e-f94a6d420063",
+      "name": "Left B hex drive",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "174a4d51-b853-555d-bf5f-2898bb0ee381",
+          "featureId": "76cdb998-581c-5fed-970d-0ab654c98738"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "8a2672c2-1334-5ab6-86c9-a94bfb0dd1c7",
+          "featureId": "94a89e03-6db4-5f77-a6a5-8384e7f89aa7"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "174a4d51-b853-555d-bf5f-2898bb0ee381",
+          "disposition": "update",
+          "provenanceKey": "target/174a4d51-b853-555d-bf5f-2898bb0ee381"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "7c4cbab7-814a-5c1e-9dcd-0e71ceebb39e",
+      "name": "Left B washer 1 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52.0,
+                  33.0,
+                  -0.8
+                ]
+              },
+              {
+                "point": [
+                  -52.0,
+                  33.0,
+                  0.0
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "abae697d-06db-5333-b74a-da5e35194005",
+      "name": "Left B washer 1",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 8,
+            "height": 4,
+            "wall": 1.85,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "7c4cbab7-814a-5c1e-9dcd-0e71ceebb39e"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "793d5291-7cbf-5d87-a03e-52ea6abe62b2",
+          "disposition": "create",
+          "provenanceKey": "spatial/abae697d-06db-5333-b74a-da5e35194005"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "410c9f95-3374-53dd-8f09-b200c843d311",
+      "name": "Left B washer 2 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52,
+                  33,
+                  23
+                ]
+              },
+              {
+                "point": [
+                  -52.0,
+                  33.0,
+                  23.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "ff521ca9-f690-5934-8510-b7e4a3c6df59",
+      "name": "Left B washer 2",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 8,
+            "height": 4,
+            "wall": 1.85,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "410c9f95-3374-53dd-8f09-b200c843d311"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5d55aed7-a892-5c70-9eb6-dbc024aa5397",
+          "disposition": "create",
+          "provenanceKey": "spatial/ff521ca9-f690-5934-8510-b7e4a3c6df59"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "766921c1-a2c8-5e76-8201-13f08a91acb7",
+      "name": "Left B locknut \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  23.8
+                ]
+              },
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  28.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "40.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "2e0dd15d-17ec-5c98-963b-2919a6a7cf6d",
+      "name": "Left B locknut",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                -48.5,
+                35.02072594216369
+              ],
+              [
+                -52.0,
+                37.04145188432738
+              ],
+              [
+                -55.5,
+                35.02072594216369
+              ],
+              [
+                -55.5,
+                30.97927405783631
+              ],
+              [
+                -52.0,
+                28.95854811567262
+              ],
+              [
+                -48.5,
+                30.97927405783631
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "766921c1-a2c8-5e76-8201-13f08a91acb7"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "e29b16dd-06bf-5f6f-a886-8e7d7fb15669",
+          "disposition": "create",
+          "provenanceKey": "spatial/2e0dd15d-17ec-5c98-963b-2919a6a7cf6d"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "fdc674e6-2b67-547b-b200-dfe27a5b3d5f",
+      "name": "Tool 22 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  -52.0,
+                  33.0,
+                  22.8
+                ]
+              },
+              {
+                "point": [
+                  -52.0,
+                  33.0,
+                  29.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-12.0 mm - jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "d03ff0fc-d4c5-57b3-90e8-d6d944778318",
+      "name": "Tool 22",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4.1,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "fdc674e6-2b67-547b-b200-dfe27a5b3d5f"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "c2f518b6-c43d-536c-aa74-76a1f6aa3e58",
+          "disposition": "create",
+          "provenanceKey": "spatial/d03ff0fc-d4c5-57b3-90e8-d6d944778318"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "1a38889b-0e1c-5488-a6fa-d57b94136cfc",
+      "name": "Left B nut bore",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "e29b16dd-06bf-5f6f-a886-8e7d7fb15669",
+          "featureId": "2e0dd15d-17ec-5c98-963b-2919a6a7cf6d"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "c2f518b6-c43d-536c-aa74-76a1f6aa3e58",
+          "featureId": "d03ff0fc-d4c5-57b3-90e8-d6d944778318"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "e29b16dd-06bf-5f6f-a886-8e7d7fb15669",
+          "disposition": "update",
+          "provenanceKey": "target/e29b16dd-06bf-5f6f-a886-8e7d7fb15669"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "7be3be31-4083-5d78-b04d-e50d631e9ea7",
+      "name": "Right jaw \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  -53,
+                  0
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  53,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "3531ff27-3ef9-5849-84f8-3216ab75a310",
+      "name": "Right jaw",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                40,
+                -7
+              ],
+              [
+                61,
+                -7
+              ],
+              [
+                61,
+                -23
+              ],
+              [
+                36,
+                -23
+              ],
+              [
+                36,
+                -20
+              ],
+              [
+                40,
+                -20
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "7be3be31-4083-5d78-b04d-e50d631e9ea7"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "540614a6-e907-5ed2-bf18-a44278886b0a",
+          "disposition": "create",
+          "provenanceKey": "spatial/3531ff27-3ef9-5849-84f8-3216ab75a310"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "62650e40-42f4-5ef1-9766-50d18b22ed03",
+      "name": "Tool 23 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52,
+                  -33,
+                  5
+                ]
+              },
+              {
+                "point": [
+                  52,
+                  -33,
+                  26
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "c404de01-bcb1-5b48-aa9b-d32ecdee03b7",
+      "name": "Tool 23",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4.5,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "62650e40-42f4-5ef1-9766-50d18b22ed03"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "f4b3fb83-00d3-5464-b518-7811d0cdff94",
+          "disposition": "create",
+          "provenanceKey": "spatial/c404de01-bcb1-5b48-aa9b-d32ecdee03b7"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "999666ba-e79a-5e43-9bde-acc595745c3d",
+      "name": "Tool 24 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52,
+                  33,
+                  5
+                ]
+              },
+              {
+                "point": [
+                  52,
+                  33,
+                  26
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "3942691f-c4a5-5dc9-871c-c08373d55c00",
+      "name": "Tool 24",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4.5,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "999666ba-e79a-5e43-9bde-acc595745c3d"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "6a329e88-e16f-5ea1-ae96-36b30f58458b",
+          "disposition": "create",
+          "provenanceKey": "spatial/3942691f-c4a5-5dc9-871c-c08373d55c00"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "5a9de40a-a08e-559d-a5fc-24ee1f8a70f4",
+      "name": "Right jaw bores",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "540614a6-e907-5ed2-bf18-a44278886b0a",
+          "featureId": "3531ff27-3ef9-5849-84f8-3216ab75a310"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "f4b3fb83-00d3-5464-b518-7811d0cdff94",
+          "featureId": "c404de01-bcb1-5b48-aa9b-d32ecdee03b7"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "6a329e88-e16f-5ea1-ae96-36b30f58458b",
+          "featureId": "3942691f-c4a5-5dc9-871c-c08373d55c00"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "540614a6-e907-5ed2-bf18-a44278886b0a",
+          "disposition": "update",
+          "provenanceKey": "target/540614a6-e907-5ed2-bf18-a44278886b0a"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "832a559c-ad66-5388-a28a-77cff0a8a8da",
+      "name": "Tool 25 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  6
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  24
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "4807fd4a-6de0-5782-9f71-8f0e6b163f92",
+      "name": "Tool 25",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                55.0,
+                16.1
+              ],
+              [
+                54.867110722527364,
+                17.10939427589983
+              ],
+              [
+                54.47749907475931,
+                18.05
+              ],
+              [
+                53.857716446627535,
+                18.857716446627535
+              ],
+              [
+                53.05,
+                19.47749907475931
+              ],
+              [
+                52.10939427589983,
+                19.867110722527368
+              ],
+              [
+                51.1,
+                20.0
+              ],
+              [
+                50.9,
+                20.0
+              ],
+              [
+                49.89060572410017,
+                19.867110722527368
+              ],
+              [
+                48.95,
+                19.47749907475931
+              ],
+              [
+                48.142283553372465,
+                18.85771644662754
+              ],
+              [
+                47.52250092524069,
+                18.050000000000004
+              ],
+              [
+                47.132889277472636,
+                17.10939427589983
+              ],
+              [
+                47.0,
+                16.1
+              ],
+              [
+                47.0,
+                -16.1
+              ],
+              [
+                47.132889277472636,
+                -17.10939427589983
+              ],
+              [
+                47.52250092524069,
+                -18.05
+              ],
+              [
+                48.142283553372465,
+                -18.857716446627535
+              ],
+              [
+                48.949999999999996,
+                -19.47749907475931
+              ],
+              [
+                49.89060572410017,
+                -19.867110722527368
+              ],
+              [
+                50.9,
+                -20.0
+              ],
+              [
+                51.1,
+                -20.0
+              ],
+              [
+                52.10939427589983,
+                -19.867110722527368
+              ],
+              [
+                53.05,
+                -19.47749907475931
+              ],
+              [
+                53.857716446627535,
+                -18.85771644662754
+              ],
+              [
+                54.47749907475931,
+                -18.050000000000004
+              ],
+              [
+                54.867110722527364,
+                -17.10939427589983
+              ],
+              [
+                55.0,
+                -16.1
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "832a559c-ad66-5388-a28a-77cff0a8a8da"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "2f406702-a571-503d-8e51-2ed8710fa19b",
+          "disposition": "create",
+          "provenanceKey": "spatial/4807fd4a-6de0-5782-9f71-8f0e6b163f92"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "fc846738-d7f0-5c59-9023-e311a2d986cd",
+      "name": "Right release grip",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "540614a6-e907-5ed2-bf18-a44278886b0a",
+          "featureId": "5a9de40a-a08e-559d-a5fc-24ee1f8a70f4"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "2f406702-a571-503d-8e51-2ed8710fa19b",
+          "featureId": "4807fd4a-6de0-5782-9f71-8f0e6b163f92"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "540614a6-e907-5ed2-bf18-a44278886b0a",
+          "disposition": "update",
+          "provenanceKey": "target/540614a6-e907-5ed2-bf18-a44278886b0a"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "887a45e3-4503-5969-a6da-3869d52a2281",
+      "name": "Right A screw \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52.0,
+                  -33.0,
+                  -1.1
+                ]
+              },
+              {
+                "point": [
+                  52.0,
+                  -33.0,
+                  29.2
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "e297821c-c589-5ab1-a803-d9df0a94a0cb",
+      "name": "Right A screw",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "887a45e3-4503-5969-a6da-3869d52a2281"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5105e31c-36e2-5e71-b3d6-c10ea70f44c6",
+          "disposition": "create",
+          "provenanceKey": "spatial/e297821c-c589-5ab1-a803-d9df0a94a0cb"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "22b5699f-9562-5dae-b81a-e715e3352122",
+      "name": "Tool 26 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52.0,
+                  -33.0,
+                  -4.8
+                ]
+              },
+              {
+                "point": [
+                  52.0,
+                  -33.0,
+                  -0.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "dbb4ebe0-4381-5f02-b794-79e9298b2379",
+      "name": "Tool 26",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 7.0,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "22b5699f-9562-5dae-b81a-e715e3352122"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "42f915f6-a122-514d-b1d4-764277eb6f2d",
+          "disposition": "create",
+          "provenanceKey": "spatial/dbb4ebe0-4381-5f02-b794-79e9298b2379"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "576ca973-91bf-5bda-b66e-8252c16cc693",
+      "name": "Right A cap",
+      "type": "boolean",
+      "parameters": {
+        "operation": "union"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "5105e31c-36e2-5e71-b3d6-c10ea70f44c6",
+          "featureId": "e297821c-c589-5ab1-a803-d9df0a94a0cb"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "42f915f6-a122-514d-b1d4-764277eb6f2d",
+          "featureId": "dbb4ebe0-4381-5f02-b794-79e9298b2379"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5105e31c-36e2-5e71-b3d6-c10ea70f44c6",
+          "disposition": "update",
+          "provenanceKey": "target/5105e31c-36e2-5e71-b3d6-c10ea70f44c6"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "9c0c97f5-0a88-54e0-9dce-ee7a52aa4dfa",
+      "name": "Tool 27 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  -5.8
+                ]
+              },
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  -2.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "de592cec-062d-56bb-b594-edb0103a5f13",
+      "name": "Tool 27",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                53.5,
+                -32.13397459621556
+              ],
+              [
+                52.0,
+                -31.26794919243112
+              ],
+              [
+                50.5,
+                -32.13397459621556
+              ],
+              [
+                50.5,
+                -33.86602540378444
+              ],
+              [
+                52.0,
+                -34.732050807568875
+              ],
+              [
+                53.5,
+                -33.86602540378444
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "9c0c97f5-0a88-54e0-9dce-ee7a52aa4dfa"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "6daf507f-0d73-53c5-9905-26210778627c",
+          "disposition": "create",
+          "provenanceKey": "spatial/de592cec-062d-56bb-b594-edb0103a5f13"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "e3b925ab-f12d-502d-8908-50858cba6529",
+      "name": "Right A hex drive",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "5105e31c-36e2-5e71-b3d6-c10ea70f44c6",
+          "featureId": "576ca973-91bf-5bda-b66e-8252c16cc693"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "6daf507f-0d73-53c5-9905-26210778627c",
+          "featureId": "de592cec-062d-56bb-b594-edb0103a5f13"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5105e31c-36e2-5e71-b3d6-c10ea70f44c6",
+          "disposition": "update",
+          "provenanceKey": "target/5105e31c-36e2-5e71-b3d6-c10ea70f44c6"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "8d165d73-a8ce-5d09-9c85-bbb68a59dd9c",
+      "name": "Right A washer 1 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52.0,
+                  -33.0,
+                  -0.8
+                ]
+              },
+              {
+                "point": [
+                  52.0,
+                  -33.0,
+                  0.0
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "54a08e13-aeff-56bb-9067-759832239c9b",
+      "name": "Right A washer 1",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 8,
+            "height": 4,
+            "wall": 1.85,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "8d165d73-a8ce-5d09-9c85-bbb68a59dd9c"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "548ca7ad-f40e-5b5a-aee6-efd3cf0661f2",
+          "disposition": "create",
+          "provenanceKey": "spatial/54a08e13-aeff-56bb-9067-759832239c9b"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "f86bb8aa-2a3f-59e9-84f2-ab1fd9a499d8",
+      "name": "Right A washer 2 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52,
+                  -33,
+                  23
+                ]
+              },
+              {
+                "point": [
+                  52.0,
+                  -33.0,
+                  23.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "4ddb4bf6-bed6-54df-99ea-ccdd63ffd9ac",
+      "name": "Right A washer 2",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 8,
+            "height": 4,
+            "wall": 1.85,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "f86bb8aa-2a3f-59e9-84f2-ab1fd9a499d8"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5f451021-d241-5b7f-beee-6b33e9ad4628",
+          "disposition": "create",
+          "provenanceKey": "spatial/4ddb4bf6-bed6-54df-99ea-ccdd63ffd9ac"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "552e482a-946d-5402-ac88-2f1b1db82400",
+      "name": "Right A locknut \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  23.8
+                ]
+              },
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  28.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "4eca654c-ac52-5285-aa14-8f891f5c55a8",
+      "name": "Right A locknut",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                55.5,
+                -30.97927405783631
+              ],
+              [
+                52.0,
+                -28.95854811567262
+              ],
+              [
+                48.5,
+                -30.979274057836307
+              ],
+              [
+                48.5,
+                -35.020725942163686
+              ],
+              [
+                52.0,
+                -37.04145188432738
+              ],
+              [
+                55.5,
+                -35.020725942163686
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "552e482a-946d-5402-ac88-2f1b1db82400"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "54e6e3d2-d0f0-5062-9819-9640cd6e1497",
+          "disposition": "create",
+          "provenanceKey": "spatial/4eca654c-ac52-5285-aa14-8f891f5c55a8"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "0cde4ee9-c37b-5c4c-8209-4bc02533216d",
+      "name": "Tool 28 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52.0,
+                  -33.0,
+                  22.8
+                ]
+              },
+              {
+                "point": [
+                  52.0,
+                  -33.0,
+                  29.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "262e71eb-0347-58d3-92e0-52ea1936aab2",
+      "name": "Tool 28",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4.1,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "0cde4ee9-c37b-5c4c-8209-4bc02533216d"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "e3704698-3c25-52fc-ab99-3d8150a1acbd",
+          "disposition": "create",
+          "provenanceKey": "spatial/262e71eb-0347-58d3-92e0-52ea1936aab2"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "7fa2c24c-5bba-55ef-a24c-e1a3ff994c65",
+      "name": "Right A nut bore",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "54e6e3d2-d0f0-5062-9819-9640cd6e1497",
+          "featureId": "4eca654c-ac52-5285-aa14-8f891f5c55a8"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "e3704698-3c25-52fc-ab99-3d8150a1acbd",
+          "featureId": "262e71eb-0347-58d3-92e0-52ea1936aab2"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "54e6e3d2-d0f0-5062-9819-9640cd6e1497",
+          "disposition": "update",
+          "provenanceKey": "target/54e6e3d2-d0f0-5062-9819-9640cd6e1497"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "46f28ef9-7fe0-597d-8790-c722b62f356e",
+      "name": "Right B screw \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52.0,
+                  33.0,
+                  -1.1
+                ]
+              },
+              {
+                "point": [
+                  52.0,
+                  33.0,
+                  29.2
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "99763e96-4a1c-5389-ada6-804f27a25e6c",
+      "name": "Right B screw",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "46f28ef9-7fe0-597d-8790-c722b62f356e"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "10505b3f-5586-52f4-aaf1-2ba0b617c66c",
+          "disposition": "create",
+          "provenanceKey": "spatial/99763e96-4a1c-5389-ada6-804f27a25e6c"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "90744481-d612-5d21-b9dd-dcb0d656c7cd",
+      "name": "Tool 29 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52.0,
+                  33.0,
+                  -4.8
+                ]
+              },
+              {
+                "point": [
+                  52.0,
+                  33.0,
+                  -0.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "d2480ec4-5830-50f7-8705-edff5fdd12e5",
+      "name": "Tool 29",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 7.0,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "90744481-d612-5d21-b9dd-dcb0d656c7cd"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "9310513e-5c9f-5d2d-b4e6-543a9bab48e0",
+          "disposition": "create",
+          "provenanceKey": "spatial/d2480ec4-5830-50f7-8705-edff5fdd12e5"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "b0043870-b198-56cf-a210-99efeb1000ec",
+      "name": "Right B cap",
+      "type": "boolean",
+      "parameters": {
+        "operation": "union"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "10505b3f-5586-52f4-aaf1-2ba0b617c66c",
+          "featureId": "99763e96-4a1c-5389-ada6-804f27a25e6c"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "9310513e-5c9f-5d2d-b4e6-543a9bab48e0",
+          "featureId": "d2480ec4-5830-50f7-8705-edff5fdd12e5"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "10505b3f-5586-52f4-aaf1-2ba0b617c66c",
+          "disposition": "update",
+          "provenanceKey": "target/10505b3f-5586-52f4-aaf1-2ba0b617c66c"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "da7b91a1-3345-5d64-9ca7-21d199c35f3d",
+      "name": "Tool 30 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  -5.8
+                ]
+              },
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  -2.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "d641512b-a10b-5e24-8455-fb8829c49394",
+      "name": "Tool 30",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                53.5,
+                33.86602540378444
+              ],
+              [
+                52.0,
+                34.732050807568875
+              ],
+              [
+                50.5,
+                33.86602540378444
+              ],
+              [
+                50.5,
+                32.13397459621556
+              ],
+              [
+                52.0,
+                31.26794919243112
+              ],
+              [
+                53.5,
+                32.13397459621556
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "da7b91a1-3345-5d64-9ca7-21d199c35f3d"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "f7e74c3c-9bc6-5ec9-845a-9627739ac394",
+          "disposition": "create",
+          "provenanceKey": "spatial/d641512b-a10b-5e24-8455-fb8829c49394"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "124d8e66-6dff-511d-9192-785a55da732b",
+      "name": "Right B hex drive",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "10505b3f-5586-52f4-aaf1-2ba0b617c66c",
+          "featureId": "b0043870-b198-56cf-a210-99efeb1000ec"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "f7e74c3c-9bc6-5ec9-845a-9627739ac394",
+          "featureId": "d641512b-a10b-5e24-8455-fb8829c49394"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "10505b3f-5586-52f4-aaf1-2ba0b617c66c",
+          "disposition": "update",
+          "provenanceKey": "target/10505b3f-5586-52f4-aaf1-2ba0b617c66c"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "7cdd21d7-267c-50cf-a57c-7c5f21eeee52",
+      "name": "Right B washer 1 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52.0,
+                  33.0,
+                  -0.8
+                ]
+              },
+              {
+                "point": [
+                  52.0,
+                  33.0,
+                  0.0
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "f4c473cc-6c98-59d5-932c-b2471d0d8a5d",
+      "name": "Right B washer 1",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 8,
+            "height": 4,
+            "wall": 1.85,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "7cdd21d7-267c-50cf-a57c-7c5f21eeee52"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "652dbe3a-92e7-5253-89ba-a89257db888d",
+          "disposition": "create",
+          "provenanceKey": "spatial/f4c473cc-6c98-59d5-932c-b2471d0d8a5d"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "5aa68bb9-7fc9-57ef-93f6-7fcbf8e34b13",
+      "name": "Right B washer 2 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52,
+                  33,
+                  23
+                ]
+              },
+              {
+                "point": [
+                  52.0,
+                  33.0,
+                  23.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "28c00574-e4c4-5547-9ac2-3bf60eb7603e",
+      "name": "Right B washer 2",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 8,
+            "height": 4,
+            "wall": 1.85,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "5aa68bb9-7fc9-57ef-93f6-7fcbf8e34b13"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "0a30dd4c-7f75-596b-9522-7fb2cdca5749",
+          "disposition": "create",
+          "provenanceKey": "spatial/28c00574-e4c4-5547-9ac2-3bf60eb7603e"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "2b08fb2a-413a-5841-85b2-27a26bd5d399",
+      "name": "Right B locknut \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  23.8
+                ]
+              },
+              {
+                "point": [
+                  0.0,
+                  0.0,
+                  28.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "-40.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "b297de68-5c21-5a09-a0c7-7d5eb58561da",
+      "name": "Right B locknut",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                55.5,
+                35.02072594216369
+              ],
+              [
+                52.0,
+                37.04145188432738
+              ],
+              [
+                48.5,
+                35.02072594216369
+              ],
+              [
+                48.5,
+                30.97927405783631
+              ],
+              [
+                52.0,
+                28.95854811567262
+              ],
+              [
+                55.5,
+                30.97927405783631
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "2b08fb2a-413a-5841-85b2-27a26bd5d399"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "61819069-3ffe-55f1-88fc-baa7686da0ac",
+          "disposition": "create",
+          "provenanceKey": "spatial/b297de68-5c21-5a09-a0c7-7d5eb58561da"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "42f2a8e8-74a4-5405-b4ee-b46b58ac8518",
+      "name": "Tool 31 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  52.0,
+                  33.0,
+                  22.8
+                ]
+              },
+              {
+                "point": [
+                  52.0,
+                  33.0,
+                  29.8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "expressions": [
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 1,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        },
+        {
+          "field": {
+            "stationCoordinate": {
+              "_0": 2,
+              "_1": 0
+            }
+          },
+          "formula": {
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+            },
+            "text": "12.0 mm + jaw_gap / 2"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "62ef963f-87ab-570e-8f6c-644e67215237",
+      "name": "Tool 31",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 4.1,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "42f2a8e8-74a4-5405-b4ee-b46b58ac8518"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "ba75bac0-2467-5804-a842-afc1b4ff6fc1",
+          "disposition": "create",
+          "provenanceKey": "spatial/62ef963f-87ab-570e-8f6c-644e67215237"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "339feb61-d073-54e1-bbd8-157cc29d1244",
+      "name": "Right B nut bore",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "61819069-3ffe-55f1-88fc-baa7686da0ac",
+          "featureId": "b297de68-5c21-5a09-a0c7-7d5eb58561da"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "ba75bac0-2467-5804-a842-afc1b4ff6fc1",
+          "featureId": "62ef963f-87ab-570e-8f6c-644e67215237"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "61819069-3ffe-55f1-88fc-baa7686da0ac",
+          "disposition": "update",
+          "provenanceKey": "target/61819069-3ffe-55f1-88fc-baa7686da0ac"
+        }
+      ]
+    }
+  ],
+  "payloads": [],
+  "sketchVisibility": {},
+  "savedCameraViews": [
+    {
+      "id": "7de20fde-779e-5e73-864b-b58f24297dbe",
+      "name": "Bench",
+      "pose": {
+        "center": [
+          0,
+          0,
+          7
+        ],
+        "radius": 297,
+        "scale": 0.29239766081871343,
+        "yaw": -1.0122909661567112,
+        "pitch": 0.7330382858376184,
+        "projection": "perspective",
+        "studio": {
+          "aperture": 4,
+          "backdrop": "customGradient",
+          "colorBounce": 20,
+          "depthOfField": false,
+          "draftAnalysis": false,
+          "draftAngle": 3,
+          "draftDirection": "+Z",
+          "environment": "atelier",
+          "environmentIntensity": 95,
+          "environmentRotation": 50,
+          "explodedPercent": 0,
+          "exposure": 0.33,
+          "fillFilter": "#CEE5FF",
+          "fillIntensity": 58,
+          "filmStrength": 80,
+          "finish": "original",
+          "focalLengthMM": 75,
+          "focusOffsetMM": 0,
+          "framesForHD": true,
+          "gradientAngle": 38,
+          "gradientEnd": "#465A6F",
+          "gradientStart": "#08111C",
+          "keyFilter": "#FFF5E0",
+          "keyIntensity": 110,
+          "lightRig": "gallery",
+          "lightRotation": -25,
+          "matchEnvironment": false,
+          "occlusionRadiusMM": 5,
+          "rayTracing": false,
+          "reflectionDepth": 1,
+          "reflectionQuality": "standard",
+          "reflectionShadows": false,
+          "reflections": 99,
+          "rimFilter": "#FFFFFF",
+          "rimIntensity": 165,
+          "shadowQuality": "standard",
+          "shadowSoftness": 73,
+          "showsAmbientOcclusion": true,
+          "showsGroundShadow": true,
+          "showsModelEdges": false,
+          "softboxLift": 0,
+          "softboxShape": "tall",
+          "softboxSize": 140,
+          "transparentPNG": false,
+          "zebraAngle": 0,
+          "zebraCount": 16,
+          "zebraStripes": false
+        }
+      }
+    },
+    {
+      "id": "1f7df483-2231-5f58-b746-630d6b2d9c17",
+      "name": "Reverse",
+      "pose": {
+        "center": [
+          0,
+          0,
+          7
+        ],
+        "radius": 297,
+        "scale": 0.29239766081871343,
+        "yaw": 2.129301687433082,
+        "pitch": 0.7330382858376184,
+        "projection": "perspective",
+        "studio": {
+          "aperture": 4,
+          "backdrop": "customGradient",
+          "colorBounce": 20,
+          "depthOfField": false,
+          "draftAnalysis": false,
+          "draftAngle": 3,
+          "draftDirection": "+Z",
+          "environment": "atelier",
+          "environmentIntensity": 95,
+          "environmentRotation": 50,
+          "explodedPercent": 0,
+          "exposure": 0.33,
+          "fillFilter": "#CEE5FF",
+          "fillIntensity": 58,
+          "filmStrength": 80,
+          "finish": "original",
+          "focalLengthMM": 75,
+          "focusOffsetMM": 0,
+          "framesForHD": true,
+          "gradientAngle": 38,
+          "gradientEnd": "#465A6F",
+          "gradientStart": "#08111C",
+          "keyFilter": "#FFF5E0",
+          "keyIntensity": 110,
+          "lightRig": "gallery",
+          "lightRotation": -25,
+          "matchEnvironment": false,
+          "occlusionRadiusMM": 5,
+          "rayTracing": false,
+          "reflectionDepth": 1,
+          "reflectionQuality": "standard",
+          "reflectionShadows": false,
+          "reflections": 99,
+          "rimFilter": "#FFFFFF",
+          "rimIntensity": 165,
+          "shadowQuality": "standard",
+          "shadowSoftness": 73,
+          "showsAmbientOcclusion": true,
+          "showsGroundShadow": true,
+          "showsModelEdges": false,
+          "softboxLift": 0,
+          "softboxShape": "tall",
+          "softboxSize": 140,
+          "transparentPNG": false,
+          "zebraAngle": 0,
+          "zebraCount": 16,
+          "zebraStripes": false
+        }
+      }
+    },
+    {
+      "id": "66956240-a47b-5b0c-a782-247be5586baa",
+      "name": "Layout",
+      "pose": {
+        "center": [
+          0,
+          0,
+          7
+        ],
+        "radius": 297,
+        "scale": 0.29239766081871343,
+        "yaw": -1.5707963267948966,
+        "pitch": 1.5533430342749532,
+        "projection": "perspective",
+        "studio": {
+          "aperture": 4,
+          "backdrop": "customGradient",
+          "colorBounce": 20,
+          "depthOfField": false,
+          "draftAnalysis": false,
+          "draftAngle": 3,
+          "draftDirection": "+Z",
+          "environment": "atelier",
+          "environmentIntensity": 95,
+          "environmentRotation": 50,
+          "explodedPercent": 0,
+          "exposure": 0.33,
+          "fillFilter": "#CEE5FF",
+          "fillIntensity": 58,
+          "filmStrength": 80,
+          "finish": "original",
+          "focalLengthMM": 75,
+          "focusOffsetMM": 0,
+          "framesForHD": true,
+          "gradientAngle": 38,
+          "gradientEnd": "#465A6F",
+          "gradientStart": "#08111C",
+          "keyFilter": "#FFF5E0",
+          "keyIntensity": 110,
+          "lightRig": "gallery",
+          "lightRotation": -25,
+          "matchEnvironment": false,
+          "occlusionRadiusMM": 5,
+          "rayTracing": false,
+          "reflectionDepth": 1,
+          "reflectionQuality": "standard",
+          "reflectionShadows": false,
+          "reflections": 99,
+          "rimFilter": "#FFFFFF",
+          "rimIntensity": 165,
+          "shadowQuality": "standard",
+          "shadowSoftness": 73,
+          "showsAmbientOcclusion": true,
+          "showsGroundShadow": true,
+          "showsModelEdges": false,
+          "softboxLift": 0,
+          "softboxShape": "tall",
+          "softboxSize": 140,
+          "transparentPNG": false,
+          "zebraAngle": 0,
+          "zebraCount": 16,
+          "zebraStripes": false
+        }
+      }
+    },
+    {
+      "id": "7cab8915-8b86-5929-adab-573067eda088",
+      "name": "Parts",
+      "pose": {
+        "center": [
+          0,
+          0,
+          14
+        ],
+        "radius": 385,
+        "scale": 0.29239766081871343,
+        "yaw": -1.064650843716541,
+        "pitch": 0.47123889803846897,
+        "projection": "perspective",
+        "studio": {
+          "aperture": 4,
+          "backdrop": "customGradient",
+          "colorBounce": 20,
+          "depthOfField": false,
+          "draftAnalysis": false,
+          "draftAngle": 3,
+          "draftDirection": "+Z",
+          "environment": "atelier",
+          "environmentIntensity": 95,
+          "environmentRotation": 50,
+          "explodedPercent": 100,
+          "exposure": 0.33,
+          "fillFilter": "#CEE5FF",
+          "fillIntensity": 58,
+          "filmStrength": 80,
+          "finish": "original",
+          "focalLengthMM": 75,
+          "focusOffsetMM": 0,
+          "framesForHD": true,
+          "gradientAngle": 38,
+          "gradientEnd": "#465A6F",
+          "gradientStart": "#08111C",
+          "keyFilter": "#FFF5E0",
+          "keyIntensity": 110,
+          "lightRig": "gallery",
+          "lightRotation": -25,
+          "matchEnvironment": false,
+          "occlusionRadiusMM": 5,
+          "rayTracing": false,
+          "reflectionDepth": 1,
+          "reflectionQuality": "standard",
+          "reflectionShadows": false,
+          "reflections": 99,
+          "rimFilter": "#FFFFFF",
+          "rimIntensity": 165,
+          "shadowQuality": "standard",
+          "shadowSoftness": 73,
+          "showsAmbientOcclusion": true,
+          "showsGroundShadow": true,
+          "showsModelEdges": false,
+          "softboxLift": 0,
+          "softboxShape": "tall",
+          "softboxSize": 140,
+          "transparentPNG": false,
+          "zebraAngle": 0,
+          "zebraCount": 16,
+          "zebraStripes": false
+        }
+      }
+    }
+  ],
+  "parameters": [
+    {
+      "name": "jaw_gap",
+      "kind": "length",
+      "formula": {
+        "text": "80 mm",
+        "lengthUnit": "mm"
+      }
+    }
+  ],
+  "parameterIdentities": {
+    "jaw_gap": "391b416d-3da9-5e46-916f-a1cde3dd83c6"
+  },
+  "assemblyDrawing": {
+    "title": "Tempesta Phone Mount",
+    "number": "TW-365",
+    "axis": "y",
+    "fraction": 0.5,
+    "stationMM": 0,
+    "organization": "MacCad \u00b7 Bench study",
+    "offsets": {},
+    "drawnBy": "",
+    "checkedBy": "",
+    "revisions": []
+  },
+  "explodedView": {
+    "groups": [
+      {
+        "name": "Deck",
+        "id": "31c1d590-5a23-568f-b30d-f360d2545b5c",
+        "bodyIds": [
+          "2b6e5911-ce32-5302-9f4a-8d607b8c27eb"
+        ],
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "distance": 0
+      },
+      {
+        "name": "Left jaw",
+        "id": "2da4188e-01fe-58bd-9ed1-90bf919bac8c",
+        "bodyIds": [
+          "695db27f-a575-562d-94ec-474021cf5401"
+        ],
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "distance": 28
+      },
+      {
+        "name": "Left A screw",
+        "id": "9b298920-f757-591a-805f-fad5f0bdfba5",
+        "bodyIds": [
+          "3bd3d520-d67b-5768-9d6e-c2e92a0d1c88"
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "distance": 28
+      },
+      {
+        "name": "Left A washer 1",
+        "id": "374e6302-c1e7-5c27-a89b-5847dccab41b",
+        "bodyIds": [
+          "620f2e14-4283-5fc5-8dce-79824dfc6450"
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "distance": 28
+      },
+      {
+        "name": "Left A washer 2",
+        "id": "bde18936-d41a-520c-8970-10b2f6bbd94a",
+        "bodyIds": [
+          "57773946-b0da-58b4-974b-1f2763f17ef5"
+        ],
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "distance": 58
+      },
+      {
+        "name": "Left A locknut",
+        "id": "3a4748dc-00c4-5b3e-bdef-28bec348e51b",
+        "bodyIds": [
+          "a4b73427-2db4-578a-87ef-92e121b17d57"
+        ],
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "distance": 58
+      },
+      {
+        "name": "Left B screw",
+        "id": "041ef434-4cd6-543f-ad4b-3b7d30a5259b",
+        "bodyIds": [
+          "174a4d51-b853-555d-bf5f-2898bb0ee381"
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "distance": 28
+      },
+      {
+        "name": "Left B washer 1",
+        "id": "1fb1d8e5-cc87-562e-ad50-0c0c6c8fc078",
+        "bodyIds": [
+          "793d5291-7cbf-5d87-a03e-52ea6abe62b2"
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "distance": 28
+      },
+      {
+        "name": "Left B washer 2",
+        "id": "786117e0-c6bc-5830-91e5-0f158eb08814",
+        "bodyIds": [
+          "5d55aed7-a892-5c70-9eb6-dbc024aa5397"
+        ],
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "distance": 58
+      },
+      {
+        "name": "Left B locknut",
+        "id": "ccf3dbeb-13b3-5bba-bc13-933db059079c",
+        "bodyIds": [
+          "e29b16dd-06bf-5f6f-a886-8e7d7fb15669"
+        ],
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "distance": 58
+      },
+      {
+        "name": "Right jaw",
+        "id": "5b28493f-f6e1-5d62-8a7c-3787d1b7154b",
+        "bodyIds": [
+          "540614a6-e907-5ed2-bf18-a44278886b0a"
+        ],
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "distance": 28
+      },
+      {
+        "name": "Right A screw",
+        "id": "5be1ffd5-c89a-5451-bb39-4e2f66e9067a",
+        "bodyIds": [
+          "5105e31c-36e2-5e71-b3d6-c10ea70f44c6"
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "distance": 28
+      },
+      {
+        "name": "Right A washer 1",
+        "id": "9b474cb3-8f41-545c-838c-d113da58f91b",
+        "bodyIds": [
+          "548ca7ad-f40e-5b5a-aee6-efd3cf0661f2"
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "distance": 28
+      },
+      {
+        "name": "Right A washer 2",
+        "id": "e4daafc2-4232-55f9-82cf-a9dac931754a",
+        "bodyIds": [
+          "5f451021-d241-5b7f-beee-6b33e9ad4628"
+        ],
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "distance": 58
+      },
+      {
+        "name": "Right A locknut",
+        "id": "031c16e7-a67b-5b77-b90d-63fae828be9d",
+        "bodyIds": [
+          "54e6e3d2-d0f0-5062-9819-9640cd6e1497"
+        ],
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "distance": 58
+      },
+      {
+        "name": "Right B screw",
+        "id": "317d8602-ff15-50d2-b9b1-711381f41882",
+        "bodyIds": [
+          "10505b3f-5586-52f4-aaf1-2ba0b617c66c"
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "distance": 28
+      },
+      {
+        "name": "Right B washer 1",
+        "id": "259bb9d0-3c0a-5f43-8dda-04878bfe29e0",
+        "bodyIds": [
+          "652dbe3a-92e7-5253-89ba-a89257db888d"
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "distance": 28
+      },
+      {
+        "name": "Right B washer 2",
+        "id": "bdc88076-1abf-5163-9246-83a1fe8ec0f0",
+        "bodyIds": [
+          "0a30dd4c-7f75-596b-9522-7fb2cdca5749"
+        ],
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "distance": 58
+      },
+      {
+        "name": "Right B locknut",
+        "id": "7eaba615-dc8f-574b-bcf4-68801a68d470",
+        "bodyIds": [
+          "61819069-3ffe-55f1-88fc-baa7686da0ac"
+        ],
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "distance": 58
+      }
+    ]
+  }
+}

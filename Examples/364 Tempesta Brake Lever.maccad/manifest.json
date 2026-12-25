@@ -1,0 +1,1272 @@
+{
+  "schemaVersion": 1,
+  "writtenWithOCCT": "8.0.2",
+  "documentId": "829666ab-2aa9-5c3f-b0ac-feace56fe969",
+  "displayLengthUnit": "mm",
+  "revision": 1,
+  "bodies": [
+    {
+      "id": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+      "name": "Bench lever",
+      "visible": true,
+      "appearance": {
+        "hex": "#B61220",
+        "metallic": 0.78,
+        "roughness": 0.3,
+        "texture": "anodized"
+      }
+    },
+    {
+      "id": "34573e08-c2d5-5640-8c76-246810ba6389",
+      "name": "Tool 1",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "8365a917-7cae-56f7-9807-63742e3f4b8c",
+      "name": "Tool 2",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    },
+    {
+      "id": "9edc8dd8-0750-5486-a02c-74f9700305c4",
+      "name": "Tool 3",
+      "visible": true,
+      "appearance": {
+        "hex": "#15243C",
+        "metallic": 0.17,
+        "roughness": 0.36
+      }
+    }
+  ],
+  "features": [
+    {
+      "enabled": true,
+      "id": "d043fd7d-7bbd-5218-9d02-3f335973652e",
+      "name": "Bench lever \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  8
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "3b32f6e9-2176-5cce-96a0-fd66cddcab15",
+      "name": "Bench lever",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                9.899494936611665,
+                9.899494936611664
+              ],
+              [
+                7.000000000000002,
+                12.12435565298214
+              ],
+              [
+                3.6234666314352904,
+                13.522961568046956
+              ],
+              [
+                8.572527594031472e-16,
+                14.0
+              ],
+              [
+                -3.623466631435292,
+                13.522961568046956
+              ],
+              [
+                -6.999999999999997,
+                12.124355652982143
+              ],
+              [
+                -9.899494936611664,
+                9.899494936611665
+              ],
+              [
+                -12.124355652982143,
+                6.999999999999999
+              ],
+              [
+                -13.522961568046956,
+                3.6234666314352943
+              ],
+              [
+                -14.0,
+                1.7145055188062944e-15
+              ],
+              [
+                -13.522961568046956,
+                -3.6234666314352912
+              ],
+              [
+                -12.12435565298214,
+                -7.000000000000002
+              ],
+              [
+                -9.899494936611667,
+                -9.899494936611664
+              ],
+              [
+                -7.000000000000006,
+                -12.124355652982137
+              ],
+              [
+                -3.6234666314352886,
+                -13.522961568046956
+              ],
+              [
+                -2.5717582782094417e-15,
+                -14.0
+              ],
+              [
+                3.623466631435284,
+                -13.522961568046957
+              ],
+              [
+                7.000000000000002,
+                -12.12435565298214
+              ],
+              [
+                9.899494936611664,
+                -9.899494936611667
+              ],
+              [
+                15.531731808789905,
+                -7.808731808789907
+              ],
+              [
+                23.58854140754518,
+                -7.284541407545176
+              ],
+              [
+                33.500526763257795,
+                -8.0395267632578
+              ],
+              [
+                44.698290906308124,
+                -9.78629090630812
+              ],
+              [
+                56.612436867076454,
+                -12.237436867076458
+              ],
+              [
+                68.67356767594313,
+                -15.105567675943146
+              ],
+              [
+                80.31228636328851,
+                -18.10328636328851
+              ],
+              [
+                90.95919595949292,
+                -20.943195959492897
+              ],
+              [
+                100.04489949493663,
+                -23.33789949493661
+              ],
+              [
+                107.0,
+                -25.0
+              ],
+              [
+                110.09950000000002,
+                -25.618694228634062
+              ],
+              [
+                112.83600000000004,
+                -26.12155382907249
+              ],
+              [
+                115.26649999999997,
+                -26.54874417311961
+              ],
+              [
+                117.44800000000002,
+                -26.940430632579837
+              ],
+              [
+                119.4375,
+                -27.336778579257494
+              ],
+              [
+                121.292,
+                -27.777953384956945
+              ],
+              [
+                123.0685,
+                -28.304120421482562
+              ],
+              [
+                124.82400000000001,
+                -28.955445060638695
+              ],
+              [
+                126.61550000000001,
+                -29.772092674229704
+              ],
+              [
+                128.5,
+                -30.794228634059948
+              ],
+              [
+                130.6706285940773,
+                -31.693332436601615
+              ],
+              [
+                133.0,
+                -32.0
+              ],
+              [
+                135.3293714059227,
+                -31.693332436601615
+              ],
+              [
+                137.5,
+                -30.794228634059948
+              ],
+              [
+                139.36396103067892,
+                -29.36396103067893
+              ],
+              [
+                140.79422863405995,
+                -27.5
+              ],
+              [
+                141.69333243660162,
+                -25.329371405922686
+              ],
+              [
+                142.0,
+                -23.0
+              ],
+              [
+                141.69333243660162,
+                -20.670628594077314
+              ],
+              [
+                140.79422863405995,
+                -18.5
+              ],
+              [
+                139.36396103067892,
+                -16.63603896932107
+              ],
+              [
+                137.5,
+                -15.205771365940052
+              ],
+              [
+                135.3293714059227,
+                -14.306667563398385
+              ],
+              [
+                133.0,
+                -14.0
+              ],
+              [
+                130.6706285940773,
+                -14.306667563398385
+              ],
+              [
+                128.5,
+                -15.205771365940052
+              ],
+              [
+                121.22639949493666,
+                -16.74510783083369
+              ],
+              [
+                111.95119595949294,
+                -15.86615897986842
+              ],
+              [
+                101.0427863632885,
+                -13.13829321522892
+              ],
+              [
+                88.86956767594314,
+                -9.130878939099905
+              ],
+              [
+                75.79993686707645,
+                -4.413284553666049
+              ],
+              [
+                62.20229090630812,
+                0.4451215388879528
+              ],
+              [
+                48.4450267632578,
+                4.874970936377418
+              ],
+              [
+                34.89654140754517,
+                8.306895236617654
+              ],
+              [
+                21.925231808789903,
+                10.171526037423963
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "d043fd7d-7bbd-5218-9d02-3f335973652e"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "disposition": "create",
+          "provenanceKey": "spatial/3b32f6e9-2176-5cce-96a0-fd66cddcab15"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "d9c65f22-d009-566c-a801-85658c5e7cdf",
+      "name": "Bore centers",
+      "type": "sketch",
+      "parameters": {
+        "planeOffset": 8,
+        "frame": {
+          "xDirection": [
+            1,
+            0,
+            0
+          ],
+          "yDirection": [
+            0,
+            1,
+            0
+          ],
+          "origin": [
+            0,
+            0,
+            0
+          ]
+        },
+        "constraints": [],
+        "entities": [
+          {
+            "kind": "point",
+            "position": [
+              22,
+              1
+            ],
+            "construction": false,
+            "id": "4469fe92-9cac-5468-9abf-5e861b04a644"
+          },
+          {
+            "kind": "point",
+            "position": [
+              39,
+              0
+            ],
+            "construction": false,
+            "id": "61fc656e-a7d9-5c17-9dba-800d429e2adb"
+          },
+          {
+            "kind": "point",
+            "position": [
+              54,
+              -3
+            ],
+            "construction": false,
+            "id": "8133b0fb-35fd-587f-88aa-cdeaad0af119"
+          },
+          {
+            "kind": "point",
+            "position": [
+              133,
+              -23
+            ],
+            "construction": false,
+            "id": "df1e6c1c-df12-5771-b18f-c355cb8e9590"
+          },
+          {
+            "kind": "point",
+            "position": [
+              0,
+              0
+            ],
+            "construction": false,
+            "id": "e0b93df2-2af7-5f3e-8d58-c49fd3fbd209"
+          }
+        ]
+      },
+      "inputs": [
+        {
+          "kind": "datum",
+          "role": "support",
+          "plane": "XY"
+        }
+      ],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "9c6f64e8-9669-536f-8774-9361c566cae3",
+      "name": "Inner relief",
+      "type": "hole",
+      "parameters": {
+        "center": [
+          0,
+          0
+        ],
+        "sketchCenters": [
+          "4469fe92-9cac-5468-9abf-5e861b04a644"
+        ],
+        "diameter": 10,
+        "entrance": "standard",
+        "frame": {
+          "xDirection": [
+            1,
+            0,
+            0
+          ],
+          "yDirection": [
+            0,
+            1,
+            0
+          ],
+          "origin": [
+            0,
+            0,
+            8
+          ]
+        },
+        "depthKind": "throughAll",
+        "sketchDirection": "reverse"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "featureId": "3b32f6e9-2176-5cce-96a0-fd66cddcab15"
+        },
+        {
+          "kind": "feature",
+          "role": "profile",
+          "featureId": "d9c65f22-d009-566c-a801-85658c5e7cdf"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "provenanceKey": "target/5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "disposition": "update"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "654709af-0f12-57b1-a343-e8fef80586bd",
+      "name": "Middle relief",
+      "type": "hole",
+      "parameters": {
+        "center": [
+          0,
+          0
+        ],
+        "sketchCenters": [
+          "61fc656e-a7d9-5c17-9dba-800d429e2adb"
+        ],
+        "diameter": 8.5,
+        "entrance": "standard",
+        "frame": {
+          "xDirection": [
+            1,
+            0,
+            0
+          ],
+          "yDirection": [
+            0,
+            1,
+            0
+          ],
+          "origin": [
+            0,
+            0,
+            8
+          ]
+        },
+        "depthKind": "throughAll",
+        "sketchDirection": "reverse"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "featureId": "9c6f64e8-9669-536f-8774-9361c566cae3"
+        },
+        {
+          "kind": "feature",
+          "role": "profile",
+          "featureId": "d9c65f22-d009-566c-a801-85658c5e7cdf"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "provenanceKey": "target/5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "disposition": "update"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "689d6ebe-f760-51b0-8737-1a94619c5bac",
+      "name": "Outer relief",
+      "type": "hole",
+      "parameters": {
+        "center": [
+          0,
+          0
+        ],
+        "sketchCenters": [
+          "8133b0fb-35fd-587f-88aa-cdeaad0af119"
+        ],
+        "diameter": 7,
+        "entrance": "standard",
+        "frame": {
+          "xDirection": [
+            1,
+            0,
+            0
+          ],
+          "yDirection": [
+            0,
+            1,
+            0
+          ],
+          "origin": [
+            0,
+            0,
+            8
+          ]
+        },
+        "depthKind": "throughAll",
+        "sketchDirection": "reverse"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "featureId": "654709af-0f12-57b1-a343-e8fef80586bd"
+        },
+        {
+          "kind": "feature",
+          "role": "profile",
+          "featureId": "d9c65f22-d009-566c-a801-85658c5e7cdf"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "provenanceKey": "target/5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "disposition": "update"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "43d0c144-f36a-5d07-b288-7b4dc434a8cb",
+      "name": "End eye",
+      "type": "hole",
+      "parameters": {
+        "center": [
+          0,
+          0
+        ],
+        "sketchCenters": [
+          "df1e6c1c-df12-5771-b18f-c355cb8e9590"
+        ],
+        "diameter": 6,
+        "entrance": "standard",
+        "frame": {
+          "xDirection": [
+            1,
+            0,
+            0
+          ],
+          "yDirection": [
+            0,
+            1,
+            0
+          ],
+          "origin": [
+            0,
+            0,
+            8
+          ]
+        },
+        "depthKind": "throughAll",
+        "sketchDirection": "reverse"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "featureId": "689d6ebe-f760-51b0-8737-1a94619c5bac"
+        },
+        {
+          "kind": "feature",
+          "role": "profile",
+          "featureId": "d9c65f22-d009-566c-a801-85658c5e7cdf"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "provenanceKey": "target/5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "disposition": "update"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "b3b124a9-a192-57a0-8edd-56598e719a3d",
+      "name": "Pivot",
+      "type": "hole",
+      "parameters": {
+        "center": [
+          0,
+          0
+        ],
+        "sketchCenters": [
+          "e0b93df2-2af7-5f3e-8d58-c49fd3fbd209"
+        ],
+        "diameter": 6.4,
+        "entrance": "standard",
+        "frame": {
+          "xDirection": [
+            1,
+            0,
+            0
+          ],
+          "yDirection": [
+            0,
+            1,
+            0
+          ],
+          "origin": [
+            0,
+            0,
+            8
+          ]
+        },
+        "depthKind": "throughAll",
+        "sketchDirection": "reverse"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "featureId": "43d0c144-f36a-5d07-b288-7b4dc434a8cb"
+        },
+        {
+          "kind": "feature",
+          "role": "profile",
+          "featureId": "d9c65f22-d009-566c-a801-85658c5e7cdf"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "provenanceKey": "target/5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "disposition": "update"
+        }
+      ],
+      "expressions": [
+        {
+          "field": {
+            "diameter": {}
+          },
+          "formula": {
+            "text": "pivot_bore",
+            "lengthUnit": "mm",
+            "parameterBindings": {
+              "pivot_bore": "ca391cf8-2bb9-51a1-8592-24e49071fe3c"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "86599126-a819-5660-aa75-2627c8c7ab5a",
+      "name": "Tool 1 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  71,
+                  -8.5,
+                  6
+                ]
+              },
+              {
+                "point": [
+                  71,
+                  -8.5,
+                  10
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "e6f83332-1101-5363-8b7d-7a1699fd67e1",
+      "name": "Tool 1",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 5.0,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "86599126-a819-5660-aa75-2627c8c7ab5a"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "34573e08-c2d5-5640-8c76-246810ba6389",
+          "disposition": "create",
+          "provenanceKey": "spatial/e6f83332-1101-5363-8b7d-7a1699fd67e1"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "34008213-9a26-51da-8548-afece1d667ab",
+      "name": "Tool 2 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  0,
+                  0,
+                  6
+                ]
+              },
+              {
+                "point": [
+                  0,
+                  0,
+                  10
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "e945a472-5227-5c13-896c-1184b88e65b4",
+      "name": "Tool 2",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "polygon",
+            "width": 2,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false,
+            "polygon": [
+              [
+                70.18730057872239,
+                -10.864216498262167
+              ],
+              [
+                102.18730057872239,
+                -21.864216498262167
+              ],
+              [
+                103.81269942127761,
+                -17.135783501737833
+              ],
+              [
+                71.81269942127761,
+                -6.1357835017378335
+              ]
+            ],
+            "up": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "34008213-9a26-51da-8548-afece1d667ab"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "8365a917-7cae-56f7-9807-63742e3f4b8c",
+          "disposition": "create",
+          "provenanceKey": "spatial/e945a472-5227-5c13-896c-1184b88e65b4"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "48340266-2502-56f7-b5ab-e2ea47e8d405",
+      "name": "Tool 3 \u00b7 axis",
+      "type": "spatial",
+      "parameters": {
+        "path": {
+          "_0": {
+            "smooth": false,
+            "closed": false,
+            "stations": [
+              {
+                "point": [
+                  103,
+                  -19.5,
+                  6
+                ]
+              },
+              {
+                "point": [
+                  103,
+                  -19.5,
+                  10
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "inputs": [],
+      "outputs": []
+    },
+    {
+      "enabled": true,
+      "id": "c70a80ff-9c3c-5bd5-b9bb-ab895245d5d8",
+      "name": "Tool 3",
+      "type": "spatial",
+      "parameters": {
+        "loft": {
+          "_0": {
+            "profile": "circle",
+            "width": 5.0,
+            "height": 4,
+            "wall": 0,
+            "railCount": 0,
+            "endScale": 1,
+            "twist": 0,
+            "ruled": false
+          }
+        }
+      },
+      "inputs": [
+        {
+          "kind": "feature",
+          "role": "source",
+          "featureId": "48340266-2502-56f7-b5ab-e2ea47e8d405"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "9edc8dd8-0750-5486-a02c-74f9700305c4",
+          "disposition": "create",
+          "provenanceKey": "spatial/c70a80ff-9c3c-5bd5-b9bb-ab895245d5d8"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "7ecce8c9-fbc0-5920-b9a5-3c8fdb088dcc",
+      "name": "Mill path",
+      "type": "boolean",
+      "parameters": {
+        "operation": "union"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "34573e08-c2d5-5640-8c76-246810ba6389",
+          "featureId": "e6f83332-1101-5363-8b7d-7a1699fd67e1"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "8365a917-7cae-56f7-9807-63742e3f4b8c",
+          "featureId": "e945a472-5227-5c13-896c-1184b88e65b4"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "9edc8dd8-0750-5486-a02c-74f9700305c4",
+          "featureId": "c70a80ff-9c3c-5bd5-b9bb-ab895245d5d8"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "34573e08-c2d5-5640-8c76-246810ba6389",
+          "disposition": "update",
+          "provenanceKey": "target/34573e08-c2d5-5640-8c76-246810ba6389"
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "id": "6ebca80d-fd71-53f2-8c08-5139c83a0657",
+      "name": "Finger recess",
+      "type": "boolean",
+      "parameters": {
+        "operation": "cut"
+      },
+      "inputs": [
+        {
+          "kind": "body",
+          "role": "target",
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "featureId": "b3b124a9-a192-57a0-8edd-56598e719a3d"
+        },
+        {
+          "kind": "body",
+          "role": "tool",
+          "bodyId": "34573e08-c2d5-5640-8c76-246810ba6389",
+          "featureId": "7ecce8c9-fbc0-5920-b9a5-3c8fdb088dcc"
+        }
+      ],
+      "outputs": [
+        {
+          "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+          "disposition": "update",
+          "provenanceKey": "target/5aa7c178-ca88-5951-96ab-f8c5696ea43b"
+        }
+      ]
+    }
+  ],
+  "payloads": [],
+  "sketchVisibility": {},
+  "savedCameraViews": [
+    {
+      "id": "c3990c10-8879-5002-b870-2460b1432a55",
+      "name": "Bench",
+      "pose": {
+        "center": [
+          61,
+          -6,
+          4
+        ],
+        "radius": 216,
+        "scale": 0.29239766081871343,
+        "yaw": -1.3264502315156905,
+        "pitch": 0.9773843811168246,
+        "projection": "perspective",
+        "studio": {
+          "aperture": 4,
+          "backdrop": "customGradient",
+          "colorBounce": 20,
+          "depthOfField": false,
+          "draftAnalysis": false,
+          "draftAngle": 3,
+          "draftDirection": "+Z",
+          "environment": "atelier",
+          "environmentIntensity": 95,
+          "environmentRotation": 50,
+          "explodedPercent": 0,
+          "exposure": 0.33,
+          "fillFilter": "#CEE5FF",
+          "fillIntensity": 58,
+          "filmStrength": 80,
+          "finish": "original",
+          "focalLengthMM": 75,
+          "focusOffsetMM": 0,
+          "framesForHD": true,
+          "gradientAngle": 38,
+          "gradientEnd": "#465A6F",
+          "gradientStart": "#08111C",
+          "keyFilter": "#FFF5E0",
+          "keyIntensity": 110,
+          "lightRig": "gallery",
+          "lightRotation": -25,
+          "matchEnvironment": false,
+          "occlusionRadiusMM": 5,
+          "rayTracing": false,
+          "reflectionDepth": 1,
+          "reflectionQuality": "standard",
+          "reflectionShadows": false,
+          "reflections": 99,
+          "rimFilter": "#FFFFFF",
+          "rimIntensity": 165,
+          "shadowQuality": "standard",
+          "shadowSoftness": 73,
+          "showsAmbientOcclusion": true,
+          "showsGroundShadow": true,
+          "showsModelEdges": false,
+          "softboxLift": 0,
+          "softboxShape": "tall",
+          "softboxSize": 140,
+          "transparentPNG": false,
+          "zebraAngle": 0,
+          "zebraCount": 16,
+          "zebraStripes": false
+        }
+      }
+    },
+    {
+      "id": "dd63ea70-a39e-541a-80ab-44a3c7d863b7",
+      "name": "Reverse",
+      "pose": {
+        "center": [
+          61,
+          -6,
+          4
+        ],
+        "radius": 216,
+        "scale": 0.29239766081871343,
+        "yaw": 1.8151424220741028,
+        "pitch": 0.9773843811168246,
+        "projection": "perspective",
+        "studio": {
+          "aperture": 4,
+          "backdrop": "customGradient",
+          "colorBounce": 20,
+          "depthOfField": false,
+          "draftAnalysis": false,
+          "draftAngle": 3,
+          "draftDirection": "+Z",
+          "environment": "atelier",
+          "environmentIntensity": 95,
+          "environmentRotation": 50,
+          "explodedPercent": 0,
+          "exposure": 0.33,
+          "fillFilter": "#CEE5FF",
+          "fillIntensity": 58,
+          "filmStrength": 80,
+          "finish": "original",
+          "focalLengthMM": 75,
+          "focusOffsetMM": 0,
+          "framesForHD": true,
+          "gradientAngle": 38,
+          "gradientEnd": "#465A6F",
+          "gradientStart": "#08111C",
+          "keyFilter": "#FFF5E0",
+          "keyIntensity": 110,
+          "lightRig": "gallery",
+          "lightRotation": -25,
+          "matchEnvironment": false,
+          "occlusionRadiusMM": 5,
+          "rayTracing": false,
+          "reflectionDepth": 1,
+          "reflectionQuality": "standard",
+          "reflectionShadows": false,
+          "reflections": 99,
+          "rimFilter": "#FFFFFF",
+          "rimIntensity": 165,
+          "shadowQuality": "standard",
+          "shadowSoftness": 73,
+          "showsAmbientOcclusion": true,
+          "showsGroundShadow": true,
+          "showsModelEdges": false,
+          "softboxLift": 0,
+          "softboxShape": "tall",
+          "softboxSize": 140,
+          "transparentPNG": false,
+          "zebraAngle": 0,
+          "zebraCount": 16,
+          "zebraStripes": false
+        }
+      }
+    },
+    {
+      "id": "79a0b03e-2ae8-5b53-bcf7-5b1830862fb7",
+      "name": "Layout",
+      "pose": {
+        "center": [
+          61,
+          -6,
+          4
+        ],
+        "radius": 216,
+        "scale": 0.29239766081871343,
+        "yaw": -1.5707963267948966,
+        "pitch": 1.5533430342749532,
+        "projection": "perspective",
+        "studio": {
+          "aperture": 4,
+          "backdrop": "customGradient",
+          "colorBounce": 20,
+          "depthOfField": false,
+          "draftAnalysis": false,
+          "draftAngle": 3,
+          "draftDirection": "+Z",
+          "environment": "atelier",
+          "environmentIntensity": 95,
+          "environmentRotation": 50,
+          "explodedPercent": 0,
+          "exposure": 0.33,
+          "fillFilter": "#CEE5FF",
+          "fillIntensity": 58,
+          "filmStrength": 80,
+          "finish": "original",
+          "focalLengthMM": 75,
+          "focusOffsetMM": 0,
+          "framesForHD": true,
+          "gradientAngle": 38,
+          "gradientEnd": "#465A6F",
+          "gradientStart": "#08111C",
+          "keyFilter": "#FFF5E0",
+          "keyIntensity": 110,
+          "lightRig": "gallery",
+          "lightRotation": -25,
+          "matchEnvironment": false,
+          "occlusionRadiusMM": 5,
+          "rayTracing": false,
+          "reflectionDepth": 1,
+          "reflectionQuality": "standard",
+          "reflectionShadows": false,
+          "reflections": 99,
+          "rimFilter": "#FFFFFF",
+          "rimIntensity": 165,
+          "shadowQuality": "standard",
+          "shadowSoftness": 73,
+          "showsAmbientOcclusion": true,
+          "showsGroundShadow": true,
+          "showsModelEdges": false,
+          "softboxLift": 0,
+          "softboxShape": "tall",
+          "softboxSize": 140,
+          "transparentPNG": false,
+          "zebraAngle": 0,
+          "zebraCount": 16,
+          "zebraStripes": false
+        }
+      }
+    }
+  ],
+  "parameters": [
+    {
+      "name": "pivot_bore",
+      "kind": "length",
+      "formula": {
+        "text": "6.4 mm",
+        "lengthUnit": "mm"
+      }
+    }
+  ],
+  "parameterIdentities": {
+    "pivot_bore": "ca391cf8-2bb9-51a1-8592-24e49071fe3c"
+  },
+  "shopDrawings": [
+    {
+      "bodyId": "5aa7c178-ca88-5951-96ab-f8c5696ea43b",
+      "sectionFraction": 0.5,
+      "centerMarks": true,
+      "hiddenEdges": true,
+      "isometricView": true,
+      "sectionAxis": "z",
+      "holeTable": {
+        "view": "top",
+        "datum": "lowerLeft",
+        "order": "xThenY",
+        "ordinates": "both"
+      }
+    }
+  ]
+}
