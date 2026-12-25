@@ -344,7 +344,7 @@ extension SceneDocument {
     func displayConnected(_ session: ConnectedDrive.Session) {
         guard connectedStudy != nil || canOpenCompound,
               let rig = part.package.manifest.compoundMotion else { return }
-        compoundPose = session.pose(rig)
+        compoundPose = .init(session.pose(rig))
         compoundState = .init(angle:session.frame.reachedDegrees)
         connectedStudy = session
         if !session.playing {

@@ -131,7 +131,7 @@ extension MacCadMCP {
             guard action == "fit" || !comparison else {
                 throw MCPFailure("Finish comparing the proposal before highlighting a part.")
             }
-            guard !doc.isWorking, !doc.showsSketchCanvas, doc.viewportMotion.isEmpty,
+            guard !doc.isWorking, !doc.showsSketchCanvas, doc.viewportFrame.isEmpty,
                   let view = doc.solidViewport, view.bounds.height > 0, view.bounds.width > 0 else {
                 throw MCPFailure("Wait for a stationary model and a ready viewport.")
             }

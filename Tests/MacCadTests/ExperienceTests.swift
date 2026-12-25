@@ -113,6 +113,24 @@ extension ExperienceTests {
         let p = try XCTUnwrap(doc.experienceSession?.program)
         doc.scrubExperience(0.42)
         XCTAssertFalse(doc.compoundPose.isEmpty)
+        let (hostWindow, viewport) = try hostViewport(doc)
+        defer { hostWindow.close() }
+        viewport.update(increasedContrast: false, light: false)
+        let frozen = doc.compoundPose
+        doc.scrubExperience(0.8)
+        func checkSnapshot(_ expected: CompoundMotion.Frame, freeze: Bool) throws {
+            let bodies = try viewport.pngSnapshot(freezePose: freeze).bodies
+            XCTAssertFalse(bodies.isEmpty)
+            for body in bodies {
+                let motion = expected[try XCTUnwrap(body.id)]
+                XCTAssertEqual(body.motion, motion)
+                XCTAssertEqual(body.offset, motion?.translation ?? .zero)
+            }
+        }
+        XCTAssertNotEqual(frozen, doc.compoundPose)
+        try checkSnapshot(frozen, freeze: true)
+        try checkSnapshot(doc.compoundPose, freeze: false)
+        doc.scrubExperience(0.42)
         if let path {
             let controller = makeDocumentWindow(doc,attachWorkspace:true)
             let window = try XCTUnwrap(controller.window)
@@ -134,6 +152,8 @@ extension ExperienceTests {
         XCTAssertEqual(doc.camera.center,center)
         XCTAssertEqual(doc.experienceSession?.run.frames.last?.time,revised.seconds)
         doc.closeCompound()
+        viewport.update(increasedContrast: false, light: false)
+        try checkSnapshot(.init(), freeze: true)
         XCTAssertNil(doc.experienceSession)
         XCTAssertTrue(doc.compoundPose.isEmpty)
         XCTAssertEqual(doc.camera.center,center)

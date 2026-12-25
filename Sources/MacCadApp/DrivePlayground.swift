@@ -380,7 +380,7 @@ extension SceneDocument {
             sequenceBox = false
         }
         showCompound(.init(angle:study.frame.degrees))
-        compoundPose = study.pose(rig)
+        compoundPose = .init(study.pose(rig))
         driveStudy = study
     }
 }

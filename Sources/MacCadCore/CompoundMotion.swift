@@ -1,6 +1,7 @@
 import Foundation
 import MacCadSketch
 import simd
+import os
 
 /// Articulated preview driven by three independent angular inputs. Each joint
 /// is authored in assembly coordinates at rest, before its ancestors move.
@@ -102,7 +103,32 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         }
     }
     public var experience: Experience?
-    public var joints: [Joint]
+    // Share the immutable body layout between frames and value copies. An edit,
+    // including a nested change to a body's joint, detaches only the edited copy.
+    @propertyWrapper public struct IndexedJoints: Codable, Equatable, Sendable {
+        public var wrappedValue: [Joint] {
+            didSet { lookup = .init(initialState: nil) }
+        }
+        private var lookup = OSAllocatedUnfairLock<[CADID:Int]?>(initialState: nil)
+
+        public init(wrappedValue: [Joint]) { self.wrappedValue = wrappedValue }
+        public init(from decoder: Decoder) throws { wrappedValue = try [Joint](from: decoder) }
+        public func encode(to encoder: Encoder) throws { try wrappedValue.encode(to: encoder) }
+        public static func == (lhs: Self, rhs: Self) -> Bool { lhs.wrappedValue == rhs.wrappedValue }
+
+        func slots(capacity: Int) -> [CADID:Int] {
+            lookup.withLock { cache in
+                if let cache { return cache }
+                var slots = [CADID:Int](minimumCapacity: capacity)
+                for (i, joint) in wrappedValue.enumerated() {
+                    for id in joint.bodies { slots[id] = i }
+                }
+                cache = slots
+                return slots
+            }
+        }
+    }
+    @IndexedJoints public var joints: [Joint]
     public var writingBank: WritingBank?
     public var roseEngine: RoseEngine?
     public var flexibleMotion: FlexibleMotion?
@@ -206,13 +232,55 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
     /// Explicit displacements use the same rest frames and parent chain as Compound Motion.
     public func pose(_ input: SIMD3<Double>, axes: FiveAxisMachine.Position? = nil,
                      positions: [Int:Double]) -> [CADID: MotorDrive.Motion] {
+        frame(input, axes: axes, positions: positions).byBody
+    }
+
+    /// Read individual transforms directly, expanding only for dictionary clients.
+    public struct Frame: Sendable, Equatable {
+        private enum Storage: Sendable, Equatable {
+            case grouped([CADID:Int], [MotorDrive.Motion])
+            case individual([CADID:MotorDrive.Motion])
+        }
+        private let storage: Storage
+
+        public init(_ poses: [CADID:MotorDrive.Motion] = [:]) { storage = .individual(poses) }
+        fileprivate init(_ slots: [CADID:Int], _ motions: [MotorDrive.Motion]) { storage = .grouped(slots, motions) }
+
+        public var isEmpty: Bool { count == 0 }
+        public var count: Int {
+            switch storage {
+            case .grouped(let slots, _): slots.count
+            case .individual(let poses): poses.count
+            }
+        }
+        public subscript(_ body: CADID) -> MotorDrive.Motion? {
+            switch storage {
+            case .grouped(let slots, let motions): slots[body].map { motions[$0] }
+            case .individual(let poses): poses[body]
+            }
+        }
+        public var byBody: [CADID:MotorDrive.Motion] {
+            switch storage {
+            case .grouped(let slots, let motions): slots.mapValues { motions[$0] }
+            case .individual(let poses): poses
+            }
+        }
+    }
+
+    public func frame(_ input: SIMD3<Double>, axes: FiveAxisMachine.Position? = nil,
+                      positions: [Int:Double] = [:]) -> Frame {
         var frames: [(rotation: simd_quatd, translation: SIMD3<Double>)] = []
         var result: [CADID: MotorDrive.Motion] = [:]
-        result.reserveCapacity(joints.reduce(0) { $0 + $1.bodies.count })
+        let count = joints.reduce(0) { $0 + $1.bodies.count }
+        // Machine payloads, flexible rigs and scores can override individual bodies.
+        let grouped = count >= 32 && machine == nil && flexibleMotion == nil && mechanicalScore == nil
+        var motions = [MotorDrive.Motion]()
+        if grouped { motions.reserveCapacity(joints.count) }
+        else { result.reserveCapacity(count) }
         // A flexible rig owns every joint and supplies the complete set of poses.
         if let flexibleMotion {
             flexibleMotion.apply(input.x, to:self, poses:&result)
-            return result
+            return Frame(result)
         }
         frames.reserveCapacity(joints.count)
         let calendar = hasAlmanac ? Almanac(input) : nil
@@ -240,7 +308,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             var q = simd_quatd(angle: joint.linear ? 0 : value.remainder(dividingBy: 360) * .pi / 180, axis: axis)
             var t = joint.linear ? axis * value : joint.pivot - q.act(joint.pivot)
             if let parent = joint.parent {
-                guard frames.indices.contains(parent) else { return [:] }
+                guard frames.indices.contains(parent) else { return Frame() }
                 let base = frames[parent]
                 t = base.translation + base.rotation.act(t)
                 q = simd_normalize(base.rotation * q)
@@ -260,6 +328,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             let rotates = simd_length_squared(q.imag) > 1e-28
             let motion = MotorDrive.Motion(pivot: .zero, axis: rotates ? q.axis : .init(1,0,0),
                                            angle: rotates ? q.angle : 0, translation: t, carrierPivot: nil)
+            if grouped { motions.append(motion); continue }
             for id in joint.bodies {
                 if let position, payload.contains(id) {
                     result[id] = .init(pivot: .zero, axis: motion.axis, angle: motion.angle,
@@ -267,8 +336,9 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
                 } else { result[id] = motion }
             }
         }
+        if grouped { return Frame(_joints.slots(capacity: count), motions) }
         mechanicalScore?.apply(input.x, poses:&result)
-        return result
+        return Frame(result)
     }
 }
 

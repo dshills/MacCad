@@ -198,14 +198,14 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var firstClickFace: SceneDocument.Pick?, faceDrag: DirectFaceDrag?, faceDraftID: UUID?, facePreviewTask: Task<Void, Never>?
     private var displayedRefinements: [UUID: UUID] = [:], displayedExplodedView = false
     private var displayedBodyOffsets: [CADID: SIMD3<Double>] = [:], displayedBodyTranslations: [SIMD3<Double>] = []
-    private var displayedMotion: [CADID: MotorDrive.Motion] = [:]
+    private var displayedMotion = CompoundMotion.Frame()
     private var displayedCut: Double?
     private var displayedStock: UUID?
     private var hiddenMachineBodies = Set<CADID>()
     private var machineDrag: (id: CADID, x: CGFloat, wheel: Bool, moved: Bool)?
     private var inkPhase: Double?, displayedInk: StudioDecal?
     private var lastDrawnPose: (generation: UUID?, camera: Camera, offsets: [CADID: SIMD3<Double>],
-                                motions: [CADID: MotorDrive.Motion], ink: StudioDecal?)?
+                                motions: CompoundMotion.Frame, ink: StudioDecal?)?
     private(set) var meshUploadCount = 0
     var highlightedBodyIndices: IndexSet { renderer.bodyAppearance.selectedBodies }
     var displayedFinishes: [Int: BodyAppearancePreset] { renderer.bodyAppearance.presets }
@@ -327,7 +327,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         // loop. In that case the latest uploaded pose is the frame to export.
         let frozen = freezePose && window?.isVisible == true && lastDrawnPose?.generation == displayedGeneration
             ? lastDrawnPose : nil
-        let motions = frozen?.motions ?? (freezePose ? displayedMotion : document.viewportMotion)
+        let motions = frozen?.motions ?? (freezePose ? displayedMotion : document.viewportFrame)
         let offsets = frozen?.offsets ?? displayedBodyOffsets
         if studio?.decal == nil, document.effectiveStudioSettings != nil {
             if let frozen { studio?.decal = frozen.ink }
@@ -358,7 +358,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
               }) else {
             throw SketchError.invalid("Wait for the Blueprint or section preview before exporting.")
         }
-        var bodies = displayedBodies.map { imageBody($0, offset: offsets[$0.id] ?? .zero) }
+        var bodies = displayedBodies.map {
+            imageBody($0, offset: (offsets[$0.id] ?? .zero) + (motions[$0.id]?.translation ?? .zero))
+        }
         if bodies.isEmpty, let mesh = document.legacyViewportScene?.mesh { bodies = [.init(mesh: mesh)] }
         guard !bodies.isEmpty else { throw SketchError.invalid("Show at least one solid before exporting the viewport.") }
         return .init(bodies: bodies, camera: camera, viewportSize: drawableSize, blueprintSplit: split,
@@ -700,8 +702,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 rotation = pendingPlacement.rotation; rotatedBodies = [pendingPlacement.bodyID]
             } else { self.pendingPlacement = nil }
         }
-        let motionByBody = document.viewportMotion
-        displayedMotion = motionByBody
+        let motionByBody = document.viewportFrame
         if let angle = document.compoundState?.angle, let studio = document.effectiveStudioSettings, studio.decal == nil,
            let bank = document.part.package.manifest.compoundMotion?.writingBank {
             let phase = max(-360, min(angle, 360))
@@ -710,18 +711,26 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 inkPhase = phase
             }
         } else { displayedInk = nil; inkPhase = nil }
-        for (id, motion) in motionByBody where motion.translation != .zero { bodyOffsets[id, default: .zero] += motion.translation }
-        if rebuild || bodyOffsets != displayedBodyOffsets {
-            displayedBodyTranslations = bodyOffsets.isEmpty ? [] : displayedBodies.map { bodyOffsets[$0.id] ?? .zero }
-            displayedBodyOffsets = bodyOffsets
-        }
+        // Combine placement and motion directly in draw order. Frozen frames keep
+        // their base offsets separately so PNG export can reconstruct the same pose.
         var bodyRotations: [Int: ViewportRenderer.BodyRotation] = [:]
         if !motionByBody.isEmpty {
+            displayedBodyTranslations.removeAll(keepingCapacity: true)
+            displayedBodyTranslations.reserveCapacity(displayedBodies.count)
             for (index, body) in displayedBodies.enumerated() {
-                guard let pose = motionByBody[body.id], pose.angle != 0 else { continue }
-                bodyRotations[index] = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle)
+                let pose = motionByBody[body.id]
+                let base = bodyOffsets.isEmpty ? .zero : bodyOffsets[body.id] ?? SIMD3<Double>.zero
+                displayedBodyTranslations.append(base + (pose?.translation ?? .zero))
+                if let pose, pose.angle != 0 {
+                    bodyRotations[index] = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle)
+                }
             }
-        } else if let rotation {
+        } else if rebuild || !displayedMotion.isEmpty || bodyOffsets != displayedBodyOffsets {
+            displayedBodyTranslations = bodyOffsets.isEmpty ? [] : displayedBodies.map { bodyOffsets[$0.id] ?? .zero }
+        }
+        displayedMotion = motionByBody
+        displayedBodyOffsets = bodyOffsets
+        if motionByBody.isEmpty, let rotation {
             for (index, body) in displayedBodies.enumerated() where rotatedBodies.contains(body.id) {
                 bodyRotations[index] = rotation
             }
@@ -1068,7 +1077,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
            let session = document.toolroomSession, session.position == nil,
            let rig = document.part.package.manifest.compoundMotion,
            let face = findSolidPick(at: cursor, kind: .face, split: nil, section: nil, surfaces: [],
-                                    radius: 0, motions: document.compoundPose),
+                                    radius: 0, motions: document.compoundPose.byBody),
            let channel = rig.toolroom?.channel(for: face.version.bodyId, joints: rig.joints),
            ToolroomSession.isWheel(channel) || [.gear, .feed, .thread, .lever, .clutch, .halfNut, .engagement].contains(channel) {
             machineDrag = (face.version.bodyId, event.locationInWindow.x, ToolroomSession.isWheel(channel), false)

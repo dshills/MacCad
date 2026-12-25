@@ -132,7 +132,7 @@ extension SceneDocument {
             guard let body = part.assembledBodies.first(where: { $0.id == job.stock }) else { throw MCPFailure("Restore the billet.") }
             try job.verifyStock(body)
         }
-        compoundPose = drive.pose(session.displayed, joints: rig.joints)
+        compoundPose = .init(drive.pose(session.displayed, joints: rig.joints))
         compoundState = .init(angle: session.displayed.spindleTurns * 360, rpm: session.rpm,
                               playing: session.playing, toolroom: session)
         if !session.playing {

@@ -307,7 +307,7 @@ struct MotionMovie {
                                keepPositive: positive)
     }
 
-    private func caps(_ plane: ViewportSection, visible: [EvaluatedBody], translations: [SIMD3<Double>], motions: [CADID: MotorDrive.Motion]) async throws -> ViewportSectionGeometry {
+    private func caps(_ plane: ViewportSection, visible: [EvaluatedBody], translations: [SIMD3<Double>], motions: CompoundMotion.Frame) async throws -> ViewportSectionGeometry {
         var slices: [ViewportSectionGeometry.Slice] = []
         for (index, body) in visible.enumerated() {
             try Task.checkCancellation()
@@ -328,13 +328,13 @@ struct MotionMovie {
         return ViewportSectionGeometry(surfaces: slices)
     }
 
-    func motions(at position: Double) -> [CADID: MotorDrive.Motion] {
+    func motions(at position: Double) -> CompoundMotion.Frame {
         let phase = timeline?.sample(at: position).drive ?? position
         if let experienceRun, let compound, let p = compound.experience {
-            return p.pose(experienceRun.at(position).states,in:compound)
+            return p.frame(experienceRun.at(position).states,in:compound)
         }
-        if let compound { return compound.pose(SIMD3(360 * driveTurns * phase, 0, 0)) }
-        return drive?.pose(at: phase) ?? [:]
+        if let compound { return compound.frame(SIMD3(360 * driveTurns * phase, 0, 0)) }
+        return .init(drive?.pose(at: phase) ?? [:])
     }
 
     func png(at frame: Int) async throws -> Data {

@@ -176,7 +176,8 @@ extension MacCadMCP {
                 reply["almanac"] = try json(CompoundMotion.Almanac(state.channels))
             }
             if try args.optional("detail") == true {
-                reply["transforms"] = try doc.compoundPose.keys.sorted().map { ["body": $0.description, "transform": try json(doc.compoundPose[$0]!.transform)] as Object }
+                let poses = doc.compoundPose.byBody
+                reply["transforms"] = try poses.keys.sorted().map { ["body": $0.description, "transform": try json(poses[$0]!.transform)] as Object }
             }
         }
         return reply

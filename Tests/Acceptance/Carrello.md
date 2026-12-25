@@ -39,3 +39,18 @@ Compared with `e0e573dd` on the same Mac. Decode Carrello’s saved Compound Mot
 Sorted JSON matched byte for byte for every run and a 360-interval travel study. The lead follows one mounted endpoint. Drawing the complete assembly still requires every body transform. Computing all poses for 241 frames took 17.58 / 18.24 ms and 17.41 / 17.14 ms on a second pass with fixed Swift hashing. No consistent gain there.
 
 Through headless Debug MCP, a 241-sample simulation took 107 / 28 ms and five travel trials took 488 / 110 ms. Showing an already computed preview at fraction 0.51 took 251 / 0.91 ms. These are five-call medians after one warmup, including the round trip. All response fingerprints matched. The preview reuses results only for the same evaluation and program. The full hosted suite passed 2,383 tests with five opt-in skips after cleanup.
+
+## MOD-147–148 full assembly poses
+
+Compare with `6a176eb0` using the same Release settings. Simulate 241 Carrello frames once before timing. Use all 1,460 driven bodies in sorted ID order. Alternate four runs per build, each with one warmup and seven measured passes. The table shows the median of the four run medians in milliseconds for the complete sequence.
+
+| CPU work | Baseline | Shared joint frames |
+| --- | ---: | ---: |
+| Produce a frame, read its count and one body | 17.66 | 0.21 |
+| Return a full dictionary through the existing pose API | 17.85 | 4.15 |
+| Produce a frame and read every body's translation and angle | 33.90 | 21.59 |
+| Prepare drawing inputs including offsets and rotations | 110.58 | 33.66 |
+
+The last row exercises the viewport's CPU preparation loops with no extra placement offsets. GPU drawing, video encoding and simulation time are excluded. Large rigid assemblies share a body-to-joint index. Independently animated payloads, flexible rigs and scores retain per-body transforms.
+
+Compared all 834,964 transforms in ID order, including 31 inputs per rig across 56 gallery models and the 241-frame Carrello run. Every component matched bit for bit. Both 288-frame MCP movie exports matched the earlier decoded frames pixel for pixel. The hosted suite passed 2,384 tests with five opt-in skips. Regression tests cover edited copies, serialization, frozen and live PNG snapshots and closing playback.

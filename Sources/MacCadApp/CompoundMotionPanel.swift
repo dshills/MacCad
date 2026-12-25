@@ -54,7 +54,7 @@ extension SceneDocument {
                 } catch {controls.audible=false; report(error)}
             }
         }
-        compoundPose = rig.pose(controls.channels, axes: controls.axes)
+        compoundPose = rig.frame(controls.channels, axes: controls.axes)
         compoundState = controls
         if !controls.playing {
             compoundTask?.cancel()
@@ -86,7 +86,7 @@ extension SceneDocument {
 
     func closeCompound() {
         if let session = experienceSession { camera = session.original; experienceSession = nil }
-        scorePlayer?.stop();scorePlayer=nil;compoundTask?.cancel(); compoundTask = nil; compoundPose = [:]; compoundState = nil; connectedStudy = nil; driveStudy = nil; sequenceDraft = nil; sequenceStudy = nil; sequenceBox = true }
+        scorePlayer?.stop();scorePlayer=nil;compoundTask?.cancel(); compoundTask = nil; compoundPose = .init(); compoundState = nil; connectedStudy = nil; driveStudy = nil; sequenceDraft = nil; sequenceStudy = nil; sequenceBox = true }
 }
 
 struct CompoundMotionPanel: View {

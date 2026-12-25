@@ -529,7 +529,7 @@ final class SceneDocument: ObservableObject {
     @Published var compoundState: CompoundControls?
     var scorePlayer: AVAudioPlayer?
     var compoundTask: Task<Void, Never>?
-    var compoundPose: [CADID: MotorDrive.Motion] = [:]
+    var compoundPose = CompoundMotion.Frame()
     @Published var suspensionOpen = false
     @Published var suspensionShowsTrails = true
     @Published var suspensionSweep: [SuspensionStudy.Sample] = []
@@ -10652,15 +10652,17 @@ final class SceneDocument: ObservableObject {
     }
 
     /// Exact candidates already contain the transforms. Never draw them twice.
-    var viewportMotion: [CADID: MotorDrive.Motion] {
-        if let factorySession { return factorySession.motion }
-        if let robotPlayback { return robotPlayback.motion }
-        if linkageState != nil { return linkagePose }
+    var viewportFrame: CompoundMotion.Frame {
+        if let factorySession { return .init(factorySession.motion) }
+        if let robotPlayback { return .init(robotPlayback.motion) }
+        if linkageState != nil { return .init(linkagePose) }
         if compoundState != nil { return compoundPose }
-        if suspensionOpen { return suspensionPose }
-        if let jointPlayback { return assemblyMotionCandidate == nil ? jointPlayback.pose : [:] }
-        return motorPose
+        if suspensionOpen { return .init(suspensionPose) }
+        if let jointPlayback { return .init(assemblyMotionCandidate == nil ? jointPlayback.pose : [:]) }
+        return .init(motorPose)
     }
+
+    var viewportMotion: [CADID: MotorDrive.Motion] { viewportFrame.byBody }
 
     func beginMovingJoint() { beginMovingJoint(physics: false) }
     func beginPhysicsPlayground() { beginMovingJoint(physics: true) }

@@ -62,7 +62,7 @@ extension SceneDocument {
     }
 
     private func displayExperience(_ s: ExperienceSession, in rig: CompoundMotion) {
-        compoundPose = s.program.pose(s.run.at(s.fraction).states,in:rig)
+        compoundPose = s.program.frame(s.run.at(s.fraction).states,in:rig)
         if s.mounted {
             let lens = part.package.manifest.savedCameraViews.first { $0.name == "Lens" }.map { Camera(savedPose:$0.pose) }
             camera = s.program.mounted(lens ?? s.original,poses:compoundPose,rig:rig)

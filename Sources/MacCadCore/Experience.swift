@@ -176,10 +176,13 @@ extension Experience {
         }
     }
     public func pose(_ states: [State], in rig: CompoundMotion) -> [CADID:MotorDrive.Motion] {
+        frame(states, in: rig).byBody
+    }
+    public func frame(_ states: [State], in rig: CompoundMotion) -> CompoundMotion.Frame {
         var positions = [Int:Double]()
         for s in states { positions[s.joint] = s.position }
         for f in followers ?? [] { positions[f.joint] = (positions[f.driver] ?? 0) * f.gain }
-        return rig.pose(.zero, positions: positions)
+        return rig.frame(.zero, positions: positions)
     }
 
     private struct Moving {

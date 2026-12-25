@@ -6,6 +6,42 @@ import MacCadSketch
 @testable import MacCadCore
 
 final class CompoundMotionTests: XCTestCase {
+    // MOD-147. Copies may be edited while the viewport still holds a previous frame.
+    func testGroupedFramePreservesEveryBodyAcrossEditsAndSerialization() throws {
+        let ids = (0..<64).map { _ in CADID() }
+        let rig = CompoundMotion(joints: [
+            .init(name: "Carrier", axis: [0,0,1], pivot: [2,3,0], ratios: [1,0,0],
+                  linear: false, bodies: Array(ids.prefix(32))),
+            .init(name: "Slide", parent: 0, axis: [1,0,0], pivot: .zero, ratios: [0,1,0],
+                  linear: true, bodies: Array(ids.suffix(32)))
+        ])
+        let input = SIMD3<Double>(90,12,0)
+        var reference = rig
+        for i in reference.joints.indices { reference.joints[i].bodies = [ids[32*i]] }
+        let expected = reference.pose(input)
+        let frozen = rig.frame(input)
+        XCTAssertEqual(frozen.count, ids.count)
+        XCTAssertNil(frozen[CADID()])
+        let expanded = frozen.byBody
+        for (i, id) in ids.enumerated() {
+            XCTAssertEqual(frozen[id], expected[ids[i < 32 ? 0 : 32]])
+            XCTAssertEqual(expanded[id], frozen[id])
+        }
+        var edited = rig
+        let moved = edited.joints[0].bodies.removeFirst()
+        edited.joints[1].bodies.append(moved)
+        XCTAssertEqual(edited.frame(input)[moved], expected[ids[32]])
+        XCTAssertEqual(frozen[moved], expected[ids[0]])
+        XCTAssertEqual(rig.frame(input), frozen)
+        XCTAssertNotEqual(edited.frame(input, positions: [1: -6])[moved], edited.frame(input)[moved])
+        let data = try JSONEncoder().encode(edited)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String:Any])
+        XCTAssertEqual((json["joints"] as? [[String:Any]])?.count, 2)
+        let restored = try JSONDecoder().decode(CompoundMotion.self, from: data)
+        XCTAssertEqual(restored, edited)
+        XCTAssertEqual(restored.frame(input), edited.frame(input))
+    }
+
     func testCalendarRolloversAndReversibleOscillation() throws {
         let bob = CADID(), hand = CADID()
         var rig = CompoundMotion(joints: [

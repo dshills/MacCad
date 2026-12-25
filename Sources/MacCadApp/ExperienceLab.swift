@@ -135,7 +135,7 @@ extension Experience {
         try axes[i].calibrate(label:label,speed:speed,linear:joint.linear,gravity:g)
     }
 
-    func mounted(_ original: Camera, poses: [CADID:MotorDrive.Motion], rig: CompoundMotion) -> Camera {
+    func mounted(_ original: Camera, poses: CompoundMotion.Frame, rig: CompoundMotion) -> Camera {
         guard let cameraJoint, rig.joints.indices.contains(cameraJoint),
               let body = rig.joints[cameraJoint].bodies.first, let p = poses[body] else { return original }
         var camera = original
