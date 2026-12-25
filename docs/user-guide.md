@@ -1,8 +1,8 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.46.0 · [Printable guide for 0.46.0 (PDF, 240 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.47.0 · [Printable guide for 0.47.0 (PDF, 247 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-**Make a part from a photograph in the 0.47 development build.** Open [Galileo Ground Glass](../Examples/collections/products.md#359-galileo-ground-glass), [trace the adapter](photo-references.md) and compare it with a [printable template](../Examples/drawings/359-template.pdf).
+**Make a part from a photograph.** Open [Galileo Ground Glass](../Examples/collections/products.md#359-galileo-ground-glass), [trace the adapter](photo-references.md) and compare it with a [printable template](../Examples/drawings/359-template.pdf). Print [the Galileo workshop on pages 241–247](../output/pdf/MacCad-Users-Guide.pdf#page=241) to follow along at the bench.
 
 **Will a wider battery fit?** Open [357 Falco Pro II](../Examples/collections/transport.md#357-falco-pro-ii) and try a 40 mm case. [See where the rails overlap](engineering-review.md), [test removal and installation](assembly-motion.md#check-a-service-route) and [check the proposed fix through MCP](mcp.md#review-a-battery-change). Print [the engineering exercises on pages 135–139](../output/pdf/MacCad-Users-Guide.pdf#page=135) or [the MCP exercise on pages 236–237](../output/pdf/MacCad-Users-Guide.pdf#page=236).
 

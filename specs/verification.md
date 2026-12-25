@@ -10,7 +10,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 
 | Workflow | Verification |
 | --- | --- |
-| [Photo references and Galileo](../Tests/Acceptance/Photo-References.md) (MOD-129–134) | Register images, trace editable profiles, compare measurements, build fitted features and check silhouette and print scale. |
+| [Photo references and Galileo](../Tests/Acceptance/Photo-References.md) (MOD-129–134) | Register images, trace editable profiles, compare measurements, build fitted features and check silhouette and print scale. [Plan](history/v0.47.0-photo-references.md) |
 | [Engineering Review and Falco Pro II](../Tests/Acceptance/Engineering-Review.md) (MOD-123–128) | Compare the battery width in preview and MCP, check service access, motion, process variation and machining limits. [Plan](history/v0.46.0-engineering-review.md) |
 | [Engineering Library and Banco](../Tests/Acceptance/Engineering-Library.md) (MOD-117–122) | Place catalog hardware, verify group counts and grip, then resize the cabinet and check all three order lists. [Plan](history/v0.45.0-engineering-library.md) |
 | [Falco Pro](../Tests/Acceptance/Digital-Factory.md#falco-pro--mod-111-through-mod-116) (MOD-111–116) | Measure an assembled pivot, check changing stock, compare manufacturing targets and verify four editable hardware inserts through MCP. [Plan](history/v0.44.0-designed-to-be-built.md) |

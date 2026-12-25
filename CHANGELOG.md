@@ -4,7 +4,7 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
-## Unreleased · 0.47.0
+## [0.47.0](https://github.com/dshills/MacCad/releases/tag/v0.47.0) · 2026-12-24
 
 ### Added
 
@@ -25,6 +25,10 @@ Dates follow the local release tags. The backfill starts with 0.38.0 and covers 
 - Component isolation includes nested 3D sketch paths. Hiding the last visible descendant or an isolated component’s parent restores the previous view.
 - Photo proofs respect temporary hiding and isolation. Changing the visible selection invalidates the old proof.
 - Perspective picks outside the modeling workspace now explain why they cannot be measured. Tightening the landmark tolerance rechecks the whole 3D path.
+- Mirrored photo templates preserve orientation. Restoring a snapshot retains its photo records.
+- [Cutter access](docs/precision-inspection.md#plan-a-propeller-setup) distinguishes a ball touching a cylindrical wall from an unresolved mesh overlap. Uncertain samples no longer count toward coverage.
+- Cancelling a queued MCP tool call within a batch prevents that edit while preserving the other replies.
+- An export to a new file preserves a competing writer’s file. On volumes without exclusive rename or hard links, the export fails safely.
 
 ## [0.46.0](https://github.com/dshills/MacCad/releases/tag/v0.46.0) · 2026-12-24
 

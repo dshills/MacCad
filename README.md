@@ -18,21 +18,19 @@
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">358 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0460">What’s new in 0.46.0</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0470">What’s new in 0.47.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
 
-## Will a wider battery fit?
+## From a photograph to a fitted part
 
-[![Falco Pro II with carbon-fiber arms, vented motor bells and a camera gimbal](Examples/screenshots/357-falco-pro-ii.png)](Examples/collections/transport.md#357-falco-pro-ii)
+[![Galileo Ground Glass with its folding shade and focusing screen](Examples/screenshots/359-galileo.webp)](docs/photo-references.md)
 
-**New in 0.46 · [Engineering Review](docs/engineering-review.md)**
+**New in 0.47 · Photo References** lets you design around something you already own. Start with Galileo’s camera back. Trace the adapter plate, find its four mounting holes and turn the opening into an editable ring. Add 0.25 mm of clearance on each side, then print a full-size template to check against the hardware.
 
-Make the battery 2 mm wider. Two rails turn up in the collision report. Pick either one to see exactly where the parts overlap and which dimension controls the fit. Fix it, then [try sliding the pack out](docs/assembly-motion.md#check-a-service-route). The latch catches after just 1.7 mm.
-
-[Open Falco Pro II](Examples/collections/transport.md#357-falco-pro-ii) · [Explore the service drawing](Examples/drawings/357-service.pdf) · [Have your AI check the fit](docs/mcp.md#review-a-battery-change)
+[Try Galileo in two minutes](docs/photo-references.md#try-galileo-in-two-minutes) · [See the plate drawing](Examples/drawings/359-plate.pdf) · [Trace it through MCP](docs/mcp.md#trace-and-verify-a-photograph)
 
 ## Pick a model and make it yours
 
@@ -75,7 +73,7 @@ Make the battery 2 mm wider. Two rails turn up in the collision report. Pick eit
   </tr>
 </table>
 
-All six models come with [MacCad 0.46.0](https://github.com/dshills/MacCad/releases/tag/v0.46.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
+All six models come with [MacCad 0.47.0](https://github.com/dshills/MacCad/releases/tag/v0.47.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
 
 ## Give your AI a CAD workbench
 

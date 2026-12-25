@@ -3296,14 +3296,14 @@ Send `detachProjections` with the same IDs to release the whole outline in one p
 
 ### Trace and verify a photograph
 
-In 0.47.0 use the full catalog or `--mcp --mcp-mode headless --mcp-tools spatial`. Call `maccad_examples` with `{"action":"open","example":359}` for a copy of [Galileo Ground Glass](photo-references.md). Include the open `document` in every document call. Supply the latest numeric `revision` on every trace call and every reference edit, including previews. The examples below show action arguments only.
+Use the full catalog or `--mcp --mcp-mode headless --mcp-tools spatial`. Call `maccad_examples` with `{"action":"open","example":359}` for a copy of [Galileo Ground Glass](photo-references.md). Include the open `document` in every document call. Supply the latest numeric `revision` on every trace call and every reference edit, including previews. The examples below show action arguments only.
 
 1. Call `maccad_photo_reference` with `{"action":"status"}`. Read the XY and XZ reference IDs, the calibration pins and the resolved **Mount pitch** readings. Pass `referenceID` and `includeImage:true` for the oriented bitmap. Prefer status for a compact summary. The full native manifest returned by `maccad_get_model` includes embedded photo data.
 2. Call `maccad_photo_trace` with `{"action":"analyze","referenceID":"XY_ID","includePoints":true}`. The first two loops are rounded rectangles, followed by four bores. Use the returned zero-based indices and repeat the same settings on subsequent calls. Use `threshold` in 0–1 or omit it for automatic contrast. Use `dark:false` for a bright part, `minimumPixel` and `maximumPixel` for a crop, `minimumAreaMM2` to filter noise, `toleranceMM` to change the fit or `smooth:true` for spline fitting.
 3. Preview a fitted ring using the aperture as the opening. Use `maccad_photo_trace` with the arguments below. The response lists the evaluated features. To commit, repeat with `preview:false`. One undo removes the entire operation.
 
 ```json
-{"action":"create","referenceID":"XY_ID","indices":[1],"mode":"ring","clearanceMM":0.25,"wallMM":2,"depthMM":3}
+{"action":"create","preview":true,"referenceID":"XY_ID","indices":[1],"mode":"ring","clearanceMM":0.25,"wallMM":2,"depthMM":3}
 ```
 
 Other modes are `sketch`, `plate`, `caseShell`, `pocket` and `adapter`. Shells and pockets also accept `floorMM`. See [how selection and clearance work](photo-references.md#trace-and-build).

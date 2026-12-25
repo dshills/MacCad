@@ -1,6 +1,21 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.46.0](#maccad-0460) · [0.45.0](#maccad-0450) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.47.0](#maccad-0470) · [0.46.0](#maccad-0460) · [0.45.0](#maccad-0450) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.47.0
+
+**Photo References and Galileo Ground Glass** · Build 50 · December 2026
+
+[![Galileo camera back with the shade opened over the focusing screen](../Examples/screenshots/359-galileo.webp)](../Examples/collections/products.md#359-galileo-ground-glass)
+
+Choose **Help → Example Gallery → 359 Galileo Ground Glass**. Open **File → Photo References…** and choose the adapter silhouette. Click **Trace → Find Contours** to find the plate, its aperture and four holes. Select just the aperture and [make a fitted ring](photo-references.md#trace-and-build). A 0.25 mm clearance on each side takes the opening from 56 × 44 mm to about 56.5 × 44.5 mm.
+
+- [Calibrate a photo](photo-references.md#calibrate-your-own-image) with one known length or the four corners of a rectangle. Match points across two perpendicular views to create an editable 3D sketch.
+- [Compare measurements](photo-references.md#check-a-fit) from images, drawings and calipers. Try recording 81 mm for Galileo’s 80 mm mount pitch and inspect the conflict.
+- Compare a projected solid with the trace. Inspect missing and extra material in the overlay, or [print the template](../Examples/drawings/359-template.pdf) at actual size and check its 50 mm scale bar. Galileo uses synthetic references. Measure a real camera’s mount and focusing plane before making hardware.
+- [Repeat the workflow through MCP](mcp.md#trace-and-verify-a-photograph). Preview the proposed part, check the contours and export the proof on a disposable copy.
+
+Large assemblies respond faster when filtering the navigator and choosing bodies to move. Nested STEP exports retain their parent components. [Cutter access](precision-inspection.md#plan-a-propeller-setup) marks uncertain contacts in violet and excludes them from suggested setups.
 
 ## MacCad 0.46.0
 
