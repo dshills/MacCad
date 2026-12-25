@@ -1,12 +1,12 @@
 {
   "version": 1,
   "featured": [
+    366,
     362,
     339,
     338,
     273,
-    278,
-    294
+    278
   ],
   "collections": [
     {
@@ -9943,6 +9943,43 @@
       ],
       "anchor": "365-tempesta-phone-mount",
       "guide": "collections/printing.md#365-tempesta-phone-mount"
+    },
+    {
+      "id": 366,
+      "title": "Tempesta",
+      "difficulty": "Advanced",
+      "fileName": "366 Tempesta.maccad",
+      "tags": [
+        "Surface design",
+        "Motion",
+        "Hose routing",
+        "Configurations"
+      ],
+      "keywords": [
+        "motorcycle",
+        "electric superbike",
+        "sportbike",
+        "motorbike",
+        "suspension",
+        "fairing"
+      ],
+      "exercise": "Open Compound Motion and pause. Set the drive angle to 90° to compress the fork 48 mm. Set Pitch to −22° and Steer to 3° to bank into a turn.",
+      "bodyCount": 1152,
+      "featureCount": 2222,
+      "linkedIDs": [],
+      "collection": "transport",
+      "image": "screenshots/366-tempesta.png",
+      "thumbnail": "thumbnails/366.jpg",
+      "media": [
+        "screenshots/366-apex.webp",
+        "screenshots/366-bodywork.webp",
+        "screenshots/366-service.webp",
+        "screenshots/366-belt.webp",
+        "screenshots/366-crown.webp",
+        "screenshots/366-caliper.webp"
+      ],
+      "anchor": "366-tempesta",
+      "guide": "collections/transport.md#366-tempesta"
     }
   ]
 }

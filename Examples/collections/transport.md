@@ -13,7 +13,7 @@ Fold a drone, load a suspension and explore a mahogany runabout.
 | [276 Leonardo Ornithopter](#276-leonardo-ornithopter) | [278 Portofino Runabout](#278-portofino-runabout) | [279 Seabird Canopy](#279-seabird-canopy) |
 | [280 Levante Propeller](#280-levante-propeller) | [281 Brezza Fairing](#281-brezza-fairing) | [285 Rivoli Tachometer](#285-rivoli-tachometer) |
 | [290 Lucca Oil Sump](#290-lucca-oil-sump) | [338 Falco](#338-falco) | [355 Falco Pro](#355-falco-pro) |
-| [357 Falco Pro II](#357-falco-pro-ii) | | |
+| [357 Falco Pro II](#357-falco-pro-ii) | [366 Tempesta](#366-tempesta) | |
 
 ### 169 Merak Fairing
 
@@ -284,3 +284,11 @@ Open **Digital Factory** to watch the journal and retaining groove appear. The [
 **What does the check cover?** In the deployed position, [MCP verification](../../Scripts/verify-falco-pro-ii.py) surrounds each shaft, bell, hub and blade set with concentric cylinders. It compares the solids inside with the volumes of all 124 moving parts and checks that no other parts or neighboring envelopes intrude. This bounds a complete turn in the original design, **Glacier** and **Circuit**.
 
 The fold check is sampled. It checks parked rotors every 5° on the original design. With `--poses` it also checks every solid at 15° fold intervals and two deployed drive positions with camera tilt. The study assumes rigid parts. Flight loads, blade flex and manufacturing qualification remain outside its scope.
+
+### 366 Tempesta
+
+[![Red electric superbike with a gold fork, drilled rotors and number 49 on the fairing](../thumbnails/366.jpg)](../screenshots/366-tempesta.png)
+
+**Advanced** · [Model package](../366%20Tempesta.maccad) · [Ride and edit Tempesta](../../docs/tempesta.md) · [Three bench projects](../../docs/tempesta-workshop.md)
+
+Open **Model → Compound Motion…** and pause. Set the drive angle to **90°** to compress the fork **48 mm**. Set **Pitch** to **−22°** and **Steer** to **3°** to bank into a turn. Reset, close motion and recall **Bodywork** to lift the covers.
