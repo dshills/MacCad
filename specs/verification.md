@@ -10,6 +10,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 
 | Workflow | Verification |
 | --- | --- |
+| [Carrello and Corsa](../Tests/Acceptance/Carrello.md) (MOD-147–149) | Compare motor response with ELab, contact, cutoff, live controls, trial constraints, calibration history and mounted camera exports. |
 | [Officina workshop](../Tests/Acceptance/Officina.md) (MOD-144–146, DRAW-23) | Test joint motion, save a workshop brief, compare designs and verify Build Books, print plates and MCP exports. |
 | [Tempesta and the bench projects](../Tests/Acceptance/Tempesta.md) (MOD-141–143, MOD-38) | Fair a crown, check hose stock, sample suspension travel, switch bodywork and verify print plates and machining exports. |
 | [Scan Studio, Bronica ETR and Forma](../Tests/Acceptance/Scan-Studio.md) (MOD-135–140) | Align a scan, recover native geometry, preview measurement changes, inspect contact and export a corrected coupon. [Plan](history/v0.48.0-scan-studio.md) |

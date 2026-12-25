@@ -2,6 +2,8 @@
 
 **Make Beautiful Things** · MacCad 0.50.0 · [Printable guide for 0.50.0 (PDF, 283 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
+**Film a moving mechanism.** In the [Carrello development preview](carrello.md), test a motorized slide and watch the shot from the camera on its head.
+
 **Measure a motorcycle in motion.** [Watch Tempesta in motion](assets/tempesta-film.mp4). [Measure the suspension](tempesta.md#bank-into-a-turn), [edit a 12-second camera move](cinema.md#film-tempesta) or [print the desktop demonstrator](tempesta-workshop.md#suspension-demonstrator).
 
 **Build a desktop mechanism.** [Spin the Officina flywheel](officina.md), compare five wheel designs against your workshop limits and print an illustrated [Build Book](build-books.md).

@@ -14,8 +14,9 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now · [Carrello](specs/proposals/v0.51.0-carrello.md)
 
-- Couple motors, independent motion and controls. Compare the DC motor against ELab.
-- Test experiments, calibration, live playback and camera recording through the native host and MCP.
+- [x] Couple independent drives, paired slide contact and limit controls. Compare the imported motor under load with ELab.
+- [x] Verify experiments, calibration, live playback and both camera exports with [Corsa and Carrello](Tests/Acceptance/Carrello.md).
+- [ ] Before release, review the [Experience guide](docs/carrello.md) and add the new lessons to the printable edition.
 
 ## Open items
 

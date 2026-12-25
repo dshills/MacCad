@@ -4,6 +4,14 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## Unreleased
+
+### Added
+
+- [Experience](docs/carrello.md) runs several axes together with voltage cues, cutoff switches, paired carriage impacts, instrument readings and saved calibration. Compare travel, current, energy and cost through MCP.
+- Import a supported ELab DC motor and return a copy with the mechanical load. Export synchronized external and mounted camera shots from the same saved run.
+- The [Corsa impact bench](Examples/collections/mechanisms.md#369-corsa-impact-bench) and [Carrello camera slider](Examples/collections/products.md#370-carrello) bring the gallery to 369 editable examples.
+
 ## [0.50.0](https://github.com/dshills/MacCad/releases/tag/v0.50.0) · 2026-12-25
 
 This release includes the Tempesta work developed for 0.49 and the Officina workshop.
