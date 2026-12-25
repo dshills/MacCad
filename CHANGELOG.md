@@ -4,6 +4,14 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## Unreleased · 0.47.0
+
+### Added
+
+- [Photo References](docs/photo-references.md) calibrates embedded images, traces editable profiles, matches landmarks across views and flags conflicting measurements.
+- Create fitted plates, rings, cases, pockets and adapters. Compare the projected solid with the reference and export an annotated PNG or tiled 1:1 PDF. The [MCP walkthrough](docs/mcp.md#trace-and-verify-a-photograph) covers both new tools.
+- [Galileo Ground Glass](Examples/collections/products.md#359-galileo-ground-glass) includes a folding shade, adjustable screen, two calibrated reference images and four printable drawings.
+
 ## [0.46.0](https://github.com/dshills/MacCad/releases/tag/v0.46.0) · 2026-12-24
 
 ### Added

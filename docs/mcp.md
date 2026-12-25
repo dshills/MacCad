@@ -51,7 +51,7 @@ Leave `args` as `["--mcp"]` to load the full catalog. For [structural checks and
 
 | Catalog | Use it to |
 | --- | --- |
-| `spatial` | Drive master sketches and frames, route flexible components, sweep, loft, sculpt and analyze surfaces, edit faces, wrap lettering and render the result |
+| `spatial` | [Calibrate photos and trace profiles](#trace-and-verify-a-photograph), drive master sketches and frames, route flexible components, sweep, loft, sculpt and analyze surfaces, edit faces, wrap lettering and render the result |
 | `studies` | Open and review projects, find a driving dimension, run experiments, measure fit, preview edits, review changes, save and export results |
 | `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
 | `studio` | Compare finishes, set lighting and saved views, render images and export motion or interactive 3D |
@@ -3293,6 +3293,51 @@ Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` se
 On [Eclipse](../Examples/collections/products.md#30-eclipse-aperture-stack), use the ID of **Upper linked outline** as `sketch`. Send a `replaceFaceBoundary` edit with all 25 projected IDs in `entities` and the **Base aperture plate** body's `start` cap as `face`. The order of the IDs is immaterial. Check the preview before Apply. Missing curves, extra openings, duplicate links and changes to the projected outline fail before the model changes.
 
 Send `detachProjections` with the same IDs to release the whole outline in one plan. After Apply the guide's [parameter exercise](sketching.md#replace-or-detach-a-linked-boundary) leaves the upper aperture unchanged.
+
+### Trace and verify a photograph
+
+In 0.47.0 use the full catalog or `--mcp --mcp-mode headless --mcp-tools spatial`. Call `maccad_examples` with `{"action":"open","example":359}` for a copy of [Galileo Ground Glass](photo-references.md). Include the open `document` in every document call. Supply the latest numeric `revision` on every trace call and every reference edit, including previews. The examples below show action arguments only.
+
+1. Call `maccad_photo_reference` with `{"action":"status"}`. Read the XY and XZ reference IDs, the calibration pins and the resolved **Mount pitch** readings. Pass `referenceID` and `includeImage:true` for the oriented bitmap. Prefer status for a compact summary. The full native manifest returned by `maccad_get_model` includes embedded photo data.
+2. Call `maccad_photo_trace` with `{"action":"analyze","referenceID":"XY_ID","includePoints":true}`. The first two loops are rounded rectangles, followed by four bores. Use the returned zero-based indices and repeat the same settings on subsequent calls. Use `threshold` in 0–1 or omit it for automatic contrast. Use `dark:false` for a bright part, `minimumPixel` and `maximumPixel` for a crop, `minimumAreaMM2` to filter noise, `toleranceMM` to change the fit or `smooth:true` for spline fitting.
+3. Preview a fitted ring using the aperture as the opening. Use `maccad_photo_trace` with the arguments below. The response lists the evaluated features. To commit, repeat with `preview:false`. One undo removes the entire operation.
+
+```json
+{"action":"create","referenceID":"XY_ID","indices":[1],"mode":"ring","clearanceMM":0.25,"wallMM":2,"depthMM":3}
+```
+
+Other modes are `sketch`, `plate`, `caseShell`, `pocket` and `adapter`. Shells and pockets also accept `floorMM`. See [how selection and clearance work](photo-references.md#trace-and-build).
+
+4. For the original **Adapter plate**, use its body ID from the open model. Call `maccad_photo_trace` with the following arguments. Expect about 0.99966 overlap at 0.08 mm grid spacing. Use `action:"overlay"` and a new absolute PNG `path`, or `action:"template"` and a new absolute PDF `path`. Both exports return the comparison. Omit `bodyIDs` to project every visible body.
+
+```json
+{"action":"compare","referenceID":"XY_ID","bodyIDs":["ADAPTER_BODY_ID"],"resolution":1200,"edgeToleranceMM":0.3,"includeImage":true}
+```
+
+5. Reconstruct one point on the inner wall of the upper-left hole with `maccad_photo_reference`. The result is [−38, 30, 2.5] mm. For `action:"wire"`, pass `stations` as an array of sample arrays. Use the four pixel pairs below, preview the open path and inspect each residual. The default `maximumErrorMM` is 0.5. Repeat with `preview:false` to create the editable 3D sketch. Use `closed:true` for closed paths.
+
+```json
+{"action":"landmark","samples":[{"referenceID":"XY_ID","pixel":[220,180]},{"referenceID":"XZ_ID","pixel":[220,75]}]}
+```
+
+| XY pixel | XZ pixel | Expected world point in mm |
+| --- | --- | --- |
+| 220, 180 | 220, 100 | −38, 30, 0 |
+| 220, 180 | 220, 75 | −38, 30, 2.5 |
+| 980, 180 | 980, 75 | 38, 30, 2.5 |
+| 980, 180 | 980, 100 | 38, 30, 0 |
+
+For a new image use `maccad_photo_reference` with `action:"inspect"` and its absolute `path`. Work in the returned upright pixel size with the origin at the top left. Here is an import for the [synthetic target](../Examples/references/359-galileo-plate.png).
+
+```json
+{"action":"import","path":"/absolute/path/359-galileo-plate.png","name":"Adapter","plane":"XY","points":[[0,0],[1200,0],[1200,960],[0,960]],"widthMM":120,"heightMM":96,"originMM":[-60,48,0]}
+```
+
+For a two-pin scale use only the first two points and omit `heightMM`. Use `update` with `referenceID` to change calibration, `opacity` or `visible`, `map` with `points` to obtain world coordinates, or `align` with `pixel` and `originMM` to move a datum.
+
+Use `measure` with a common `name`, `source:"photo"`, `referenceID`, two pixel `points` and positive `uncertaintyMM`. For a `known` or `caliper` reading supply `valueMM` and `uncertaintyMM` without image picks. Inspect `resolved` for conflicts. Use `removeMeasurement` with `measurementID` before `remove` with the linked `referenceID`.
+
+The [headless exercise](../Scripts/verify-photo-tools.py) covers all six creation modes. The [Galileo exercise](../Scripts/verify-galileo-back.py) checks the paired views, mechanism and exports.
 
 ### Build a spatial sweep
 

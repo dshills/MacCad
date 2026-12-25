@@ -14,7 +14,7 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now
 
-- [ ] [0.47 · From a photograph to a fitted part](specs/proposals/photo-references.md) · Photo references, tracing, registered views, dimension reconciliation, fitted features and verification. Exercise Galileo Ground Glass in the app and over MCP.
+- [x] [0.47 · From a photograph to a fitted part](specs/proposals/photo-references.md) · Implemented locally. [Galileo verification](Tests/Acceptance/Photo-References.md) covers all six milestones and MCP.
 
 ## Open items
 
