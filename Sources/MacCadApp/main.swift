@@ -1574,6 +1574,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         cmd("Open STEP or IGES…", to: file) { [weak self] in self?.openSTEP() }
         docCmd("Import STEP or IGES…", to: file, when: { !$0.editing }) { [weak self] doc in self?.chooseSTEP(addingTo: doc) }
+        sheetCmd("Scan Studio…", to: file, when: \.canStartFeature,
+                 min: NSSize(width: 860, height: 540), pref: NSSize(width: 1100, height: 730)) { doc, close in
+            ScanStudioPanel(document: doc, close: close)
+        }
         sheetCmd("Photo References…", to: file, when: \.canStartFeature,
                  min: NSSize(width: 860, height: 540), pref: NSSize(width: 1100, height: 730)) { doc, close in
             PhotoReferencePanel(document: doc, close: close)

@@ -141,6 +141,15 @@
 		3CFC9B658F89D117E616BA2D /* PhotoWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 461826645AB2F7F194C85DB2 /* PhotoWire.swift */; };
 		570A5BB206F0BD01377A8BCB /* PhotoSketchUnderlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F21E41B99FD36E670A00EF9 /* PhotoSketchUnderlay.swift */; };
 		0C8DC8B4406C03080F2C0A1E /* ScanModeling.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BC221C48564A3846C0BFEB1 /* ScanModeling.swift */; };
+		764579BD67488B3E8F35F31F /* ScanStudioPlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19E26227CC5272DE9386EC7 /* ScanStudioPlot.swift */; };
+		08530910997D69EC478ECE7F /* ScanStudioPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B97B552C8206CF8BE0F3CF5 /* ScanStudioPanel.swift */; };
+		E42E4A3294F5B254ABC5A879 /* ScanStudioMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFF832FC0F30A662654EBD9C /* ScanStudioMCP.swift */; };
+		02EDAD185368649706D88DB8 /* ScanStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24F50184E8CDC2969004A2CB /* ScanStudio.swift */; };
+		1FF7512EB6FA08738CC533D3 /* ScanRecognitionPlate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76806C79E04CBB19703AC973 /* ScanRecognitionPlate.swift */; };
+		269421EA9C3817543736951B /* ScanRecognition.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC37126832D9D48514C1B3CF /* ScanRecognition.swift */; };
+		C24ED082D1E40BEC7BABAF75 /* ScanInputFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D802D632C87479C9C8BE0B /* ScanInputFormats.swift */; };
+		9AF9DBC35315D4E0CE1E524C /* ScanInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66F44C28E50AEFBCC5285154 /* ScanInput.swift */; };
+		85C568E88DDE56C8CFC4DB27 /* ScanFit.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2EB9C132D025FC009336514 /* ScanFit.swift */; };
 		3F2651ABEABFC68D562B18CE /* ScanMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B7A4E6F9D91494684105DC /* ScanMCP.swift */; };
 		C1E3B2A5DC9A8DBA119A5414 /* MCPSculpt.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF3DB50792878AF889905B8C /* MCPSculpt.swift */; };
 		6320F7526AD310C71328E1D3 /* SpatialEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 265D84EDFA11EACDB462119F /* SpatialEditor.swift */; };
@@ -410,6 +419,10 @@
 		71E115BC343FC5503DBD4D41 /* PhotoVerificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41BCA357300430801ED76309 /* PhotoVerificationTests.swift */; };
 		B031151CAD313ED273025233 /* PhotoTraceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 639B45A2B6084E47C968170A /* PhotoTraceTests.swift */; };
 		7E791025F457301266318002 /* PhotoReferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E856D72E6C8C57E5F73AA0CB /* PhotoReferenceTests.swift */; };
+		FA4DE8CC4C1D260322B860E9 /* ScanStudyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A9B5BF453A73A8E655D15CB /* ScanStudyTests.swift */; };
+		DB8867A865F53C956A2C90F7 /* ScanRecognitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51ECD53BF91CCFB5713EEEBC /* ScanRecognitionTests.swift */; };
+		B9C358A9766156458DE51C05 /* ScanInputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCE8B3392428E4A2D1C42017 /* ScanInputTests.swift */; };
+		AF7F1625DAE0131591C7643B /* ScanFitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEFBB15D130D85CC31020880 /* ScanFitTests.swift */; };
 		5DA8FE4AFC14C2C9B302F49E /* LearningHelpTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B790A7A3D918FE81E7DDA6A7 /* LearningHelpTests.swift */; };
 		70427730F93DA07EB0429774 /* LearningCenterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D230F484F8B24C087BEAF241 /* LearningCenterTests.swift */; };
 		878588549127DF7BA1EE2183 /* AdvancedGearTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */; };
@@ -536,6 +549,7 @@
 		F557A64FA0F5383B8C582B17 /* EditingSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2125EB0C36D3283DB9258012 /* EditingSessions.swift */; };
 		F5BEBC5C101CF2A7634FC379 /* PartManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B9694E7E58B3A8598A93090 /* PartManifest.swift */; };
 		A534D99C5266E57AC8AF3EDE /* PhotoReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A3998C69526AA2D206B6C7 /* PhotoReference.swift */; };
+		478FC70AD6D2F6F618EC6138 /* ScanStudy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 907FA0D6DB2B2D2E80C5B142 /* ScanStudy.swift */; };
 		4CE212BCEC51030A44784E13 /* PhotoMeasurement.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9421DD73F155C70FAA896B /* PhotoMeasurement.swift */; };
 		BEF775560101777157AD2AD4 /* PhotoImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 423BED7B385644D580285005 /* PhotoImage.swift */; };
 		FCC2E124EE18574642B97401 /* SketchSolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8BC85E029907FDAB5A5CBCB /* SketchSolver.swift */; };
@@ -820,6 +834,15 @@
 		461826645AB2F7F194C85DB2 /* PhotoWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoWire.swift; sourceTree = "<group>"; };
 		0F21E41B99FD36E670A00EF9 /* PhotoSketchUnderlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoSketchUnderlay.swift; sourceTree = "<group>"; };
 		0BC221C48564A3846C0BFEB1 /* ScanModeling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanModeling.swift; sourceTree = "<group>"; };
+		D19E26227CC5272DE9386EC7 /* ScanStudioPlot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStudioPlot.swift; sourceTree = "<group>"; };
+		7B97B552C8206CF8BE0F3CF5 /* ScanStudioPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStudioPanel.swift; sourceTree = "<group>"; };
+		DFF832FC0F30A662654EBD9C /* ScanStudioMCP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStudioMCP.swift; sourceTree = "<group>"; };
+		24F50184E8CDC2969004A2CB /* ScanStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStudio.swift; sourceTree = "<group>"; };
+		76806C79E04CBB19703AC973 /* ScanRecognitionPlate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanRecognitionPlate.swift; sourceTree = "<group>"; };
+		AC37126832D9D48514C1B3CF /* ScanRecognition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanRecognition.swift; sourceTree = "<group>"; };
+		B7D802D632C87479C9C8BE0B /* ScanInputFormats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanInputFormats.swift; sourceTree = "<group>"; };
+		66F44C28E50AEFBCC5285154 /* ScanInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanInput.swift; sourceTree = "<group>"; };
+		D2EB9C132D025FC009336514 /* ScanFit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanFit.swift; sourceTree = "<group>"; };
 		76B7A4E6F9D91494684105DC /* ScanMCP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanMCP.swift; sourceTree = "<group>"; };
 		AF3DB50792878AF889905B8C /* MCPSculpt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSculpt.swift; sourceTree = "<group>"; };
 		265D84EDFA11EACDB462119F /* SpatialEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialEditor.swift; sourceTree = "<group>"; };
@@ -990,6 +1013,7 @@
 		19EEC064F8C7C909971E87EB /* SketchRectangularPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRectangularPattern.swift; sourceTree = "<group>"; };
 		1B9694E7E58B3A8598A93090 /* PartManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartManifest.swift; sourceTree = "<group>"; };
 		C4A3998C69526AA2D206B6C7 /* PhotoReference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoReference.swift; sourceTree = "<group>"; };
+		907FA0D6DB2B2D2E80C5B142 /* ScanStudy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStudy.swift; sourceTree = "<group>"; };
 		BA9421DD73F155C70FAA896B /* PhotoMeasurement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoMeasurement.swift; sourceTree = "<group>"; };
 		423BED7B385644D580285005 /* PhotoImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoImage.swift; sourceTree = "<group>"; };
 		201C57BAF635C0DA524A0020 /* WorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceView.swift; sourceTree = "<group>"; };
@@ -1136,6 +1160,10 @@
 		41BCA357300430801ED76309 /* PhotoVerificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoVerificationTests.swift; sourceTree = "<group>"; };
 		639B45A2B6084E47C968170A /* PhotoTraceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoTraceTests.swift; sourceTree = "<group>"; };
 		E856D72E6C8C57E5F73AA0CB /* PhotoReferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoReferenceTests.swift; sourceTree = "<group>"; };
+		2A9B5BF453A73A8E655D15CB /* ScanStudyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStudyTests.swift; sourceTree = "<group>"; };
+		51ECD53BF91CCFB5713EEEBC /* ScanRecognitionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanRecognitionTests.swift; sourceTree = "<group>"; };
+		BCE8B3392428E4A2D1C42017 /* ScanInputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanInputTests.swift; sourceTree = "<group>"; };
+		AEFBB15D130D85CC31020880 /* ScanFitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanFitTests.swift; sourceTree = "<group>"; };
 		D230F484F8B24C087BEAF241 /* LearningCenterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningCenterTests.swift; sourceTree = "<group>"; };
 		A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedGearTests.swift; sourceTree = "<group>"; };
 		80EB461802B12F85228BAF7E /* DriveEngineeringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveEngineeringTests.swift; sourceTree = "<group>"; };
@@ -1382,6 +1410,10 @@
 				41BCA357300430801ED76309 /* PhotoVerificationTests.swift */,
 				639B45A2B6084E47C968170A /* PhotoTraceTests.swift */,
 				E856D72E6C8C57E5F73AA0CB /* PhotoReferenceTests.swift */,
+				2A9B5BF453A73A8E655D15CB /* ScanStudyTests.swift */,
+				51ECD53BF91CCFB5713EEEBC /* ScanRecognitionTests.swift */,
+				BCE8B3392428E4A2D1C42017 /* ScanInputTests.swift */,
+				AEFBB15D130D85CC31020880 /* ScanFitTests.swift */,
 				B790A7A3D918FE81E7DDA6A7 /* LearningHelpTests.swift */,
 				3FEA4CC838DEF51D5A158732 /* LearningTourTests.swift */,
 				A3CBF60331030703DA63DD0F /* AdvancedGearTests.swift */,
@@ -1680,6 +1712,7 @@
 				F110A7101C23400000000003 /* FittedPartPlacement.swift */,
 				1B9694E7E58B3A8598A93090 /* PartManifest.swift */,
 				C4A3998C69526AA2D206B6C7 /* PhotoReference.swift */,
+				907FA0D6DB2B2D2E80C5B142 /* ScanStudy.swift */,
 				BA9421DD73F155C70FAA896B /* PhotoMeasurement.swift */,
 				423BED7B385644D580285005 /* PhotoImage.swift */,
 				26C482F17841222BDC3BC358 /* PartModel.swift */,
@@ -1911,6 +1944,15 @@
 				461826645AB2F7F194C85DB2 /* PhotoWire.swift */,
 				0F21E41B99FD36E670A00EF9 /* PhotoSketchUnderlay.swift */,
 				0BC221C48564A3846C0BFEB1 /* ScanModeling.swift */,
+				D19E26227CC5272DE9386EC7 /* ScanStudioPlot.swift */,
+				7B97B552C8206CF8BE0F3CF5 /* ScanStudioPanel.swift */,
+				DFF832FC0F30A662654EBD9C /* ScanStudioMCP.swift */,
+				24F50184E8CDC2969004A2CB /* ScanStudio.swift */,
+				76806C79E04CBB19703AC973 /* ScanRecognitionPlate.swift */,
+				AC37126832D9D48514C1B3CF /* ScanRecognition.swift */,
+				B7D802D632C87479C9C8BE0B /* ScanInputFormats.swift */,
+				66F44C28E50AEFBCC5285154 /* ScanInput.swift */,
+				D2EB9C132D025FC009336514 /* ScanFit.swift */,
 				76B7A4E6F9D91494684105DC /* ScanMCP.swift */,
 				AF3DB50792878AF889905B8C /* MCPSculpt.swift */,
 				265D84EDFA11EACDB462119F /* SpatialEditor.swift */,
@@ -2539,6 +2581,15 @@
 				3CFC9B658F89D117E616BA2D /* PhotoWire.swift in Sources */,
 				570A5BB206F0BD01377A8BCB /* PhotoSketchUnderlay.swift in Sources */,
 				0C8DC8B4406C03080F2C0A1E /* ScanModeling.swift in Sources */,
+				764579BD67488B3E8F35F31F /* ScanStudioPlot.swift in Sources */,
+				08530910997D69EC478ECE7F /* ScanStudioPanel.swift in Sources */,
+				E42E4A3294F5B254ABC5A879 /* ScanStudioMCP.swift in Sources */,
+				02EDAD185368649706D88DB8 /* ScanStudio.swift in Sources */,
+				1FF7512EB6FA08738CC533D3 /* ScanRecognitionPlate.swift in Sources */,
+				269421EA9C3817543736951B /* ScanRecognition.swift in Sources */,
+				C24ED082D1E40BEC7BABAF75 /* ScanInputFormats.swift in Sources */,
+				9AF9DBC35315D4E0CE1E524C /* ScanInput.swift in Sources */,
+				85C568E88DDE56C8CFC4DB27 /* ScanFit.swift in Sources */,
 				3F2651ABEABFC68D562B18CE /* ScanMCP.swift in Sources */,
 				C1E3B2A5DC9A8DBA119A5414 /* MCPSculpt.swift in Sources */,
 				6320F7526AD310C71328E1D3 /* SpatialEditor.swift in Sources */,
@@ -2747,6 +2798,7 @@
 				F110A7101C23400000000004 /* FittedPartPlacement.swift in Sources */,
 				F5BEBC5C101CF2A7634FC379 /* PartManifest.swift in Sources */,
 				A534D99C5266E57AC8AF3EDE /* PhotoReference.swift in Sources */,
+				478FC70AD6D2F6F618EC6138 /* ScanStudy.swift in Sources */,
 				4CE212BCEC51030A44784E13 /* PhotoMeasurement.swift in Sources */,
 				BEF775560101777157AD2AD4 /* PhotoImage.swift in Sources */,
 				0803D7BBD1C0FDFDB87981A1 /* PartModel.swift in Sources */,
@@ -2769,6 +2821,10 @@
 				71E115BC343FC5503DBD4D41 /* PhotoVerificationTests.swift in Sources */,
 				B031151CAD313ED273025233 /* PhotoTraceTests.swift in Sources */,
 				7E791025F457301266318002 /* PhotoReferenceTests.swift in Sources */,
+				FA4DE8CC4C1D260322B860E9 /* ScanStudyTests.swift in Sources */,
+				DB8867A865F53C956A2C90F7 /* ScanRecognitionTests.swift in Sources */,
+				B9C358A9766156458DE51C05 /* ScanInputTests.swift in Sources */,
+				AF7F1625DAE0131591C7643B /* ScanFitTests.swift in Sources */,
 				5DA8FE4AFC14C2C9B302F49E /* LearningHelpTests.swift in Sources */,
 				113D0A8DF8D9B8A2FE769A0A /* LearningTourTests.swift in Sources */,
 				878588549127DF7BA1EE2183 /* AdvancedGearTests.swift in Sources */,
@@ -3066,12 +3122,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 50;
+				CURRENT_PROJECT_VERSION = 51;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.47.0;
+				MARKETING_VERSION = 0.48.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -3196,13 +3252,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 50;
+				CURRENT_PROJECT_VERSION = 51;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.47.0;
+				MARKETING_VERSION = 0.48.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",

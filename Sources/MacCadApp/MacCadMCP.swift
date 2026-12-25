@@ -507,7 +507,7 @@ struct MacCadMCP {
               "modelLighting": choice(ModelLighting.self), "modelEdges": boolean,
               "adaptiveDetail": boolean, "lookAtSection": boolean, "markSectionCentroid": boolean, "markSectionAxes": boolean, "sectionBody": ["type": ["string", "null"]],
               "section": sectionSelector.merging(["type": ["object", "null"]]) { _, nullable in nullable }]),
-        studioTool, shotTool, shotJobTool, surfaceTool, shapeStudyTool, sculptTool, photoReferenceTool, photoTraceTool, scanTool, engravingTool, wrapTool, localFaceTool, meshTool,
+        studioTool, shotTool, shotJobTool, surfaceTool, shapeStudyTool, sculptTool, photoReferenceTool, photoTraceTool, scanStudioTool, scanTool, engravingTool, wrapTool, localFaceTool, meshTool,
         tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
              ["action": choice(["list", "save", "update", "rename", "recall", "delete"]), "viewID": string, "name": string, "revision": integer], requiring: ["action"]),
         tool("export_image", "Export a native PNG. For selectedPart or sketch, optionally pass sourceID (active body ID or solved sketch feature ID) and revision to export without changing selection. Sketch uses native dimensions. Show Studio first for studio.",
@@ -1019,6 +1019,7 @@ struct MacCadMCP {
         case "maccad_sculpt": return try await sculpt(args, in: doc)
         case "maccad_photo_reference": return try await photoReference(args, in: doc, pngs: &pngs)
         case "maccad_photo_trace": return try await photoTrace(args, in: window, pngs: &pngs)
+        case "maccad_scan_studio": return try await scanStudio(args, in:doc, pngs:&pngs)
         case "maccad_reverse_engineer": return try await reverseEngineer(args, in: doc)
         case "maccad_surface": return try await surface(args, in: doc)
         case "maccad_edit_face": return try await editFace(args, in: doc)
