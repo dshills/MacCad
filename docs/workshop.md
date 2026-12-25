@@ -8,7 +8,7 @@ Can you build a flywheel with the hardware in your drawer? A workshop brief pair
 
 ## Find the missing washer
 
-1. Open **Help → Example Gallery → 367 Officina Flywheel**. Choose **Model → My Workshop**. The **Design brief** sets a mass limit of 165 g and a parts budget of USD 5. The modeled parts total USD 3.72 at the example prices.
+1. Open **Help → Example Gallery → 367 Officina Flywheel**. Choose **Model → My Workshop**. The **Design brief** sets a mass limit of 165 g and a parts budget of USD 5. The six bodies weigh about **139.4 g** at the saved solid densities and total **USD 3.72** at the example prices. At 8 mm³/s the two PLA solids represent **3.52 hours** of continuous extrusion.
 2. In **Inventory**, change the quantity beside `M6-W` from **2** to **1**. The **Hardware** check identifies the shortage. Choose **Apply Brief** to keep the change in the document.
 3. With automatic design checks on, open the **Workshop** status in the inspector to see why the design falls outside the limits. Choose **Edit → Undo**. The two washers are available again.
 4. Reopen **My Workshop**. In **Equipment**, set the usable printer volume to **80 × 80 × 80 mm**. The 100 × 88 mm plinth no longer fits in any right-angle orientation. The wheel still fits. Choose **Cancel** to keep the original printer.

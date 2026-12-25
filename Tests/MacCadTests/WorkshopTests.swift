@@ -42,8 +42,9 @@ final class WorkshopTests: XCTestCase {
         buy.group = "pair"; buy.unitPrice = 6
         _ = try history.setProcurement(buy, for: pair)
         XCTAssertEqual(WorkshopReport(part: history.current).state, .pass)
-        buy.group = nil
-        _ = try history.setProcurement(buy, for: pair)
+        // Omitting the group preserves it. Split the hidden occurrence into its own purchase.
+        buy.group = "second"
+        _ = try history.setProcurement(buy, for: [second.id])
         let issues = WorkshopReport(part: history.current).checks.filter { $0.state == .fail }
         XCTAssertEqual(Set(issues.map(\.title)), ["Hardware", "Parts budget"])
         XCTAssertEqual(Set(try XCTUnwrap(issues.first { $0.title == "Hardware" }).bodyIDs), pair)
