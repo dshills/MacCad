@@ -5,6 +5,43 @@ import MacCadPersistence
 @testable import MacCad
 
 final class EngineeringProjectTests: XCTestCase {
+    // MOD-120. Count a purchased multi-solid station once, including its hidden member.
+    @MainActor func testSharedArrayInsertionPreservesStationsAndOrder() async throws {
+        let service = geometry
+        let (history, first, _) = try await makeStockHistory(size: .init(8, 4), thickness: 2, geometry: service)
+        let copy = try await add(.bodyInstance(.init(translation: .init(10, 0, 0))), inputs: [.target(first.version)], to: history)
+        let second = try bodyFor(copy.id, in: history)
+        var buy = PartProcurement(code: "PAIR", source: .buy)
+        buy.group = "pair"; buy.unitPrice = 12.50
+        _ = try history.setProcurement(buy, for: [first.id, second.id])
+        _ = try history.setBodyVisibility(false, for: [second.id])
+        let top = try await first.topFace(at: 2, geometry: service)
+        _ = try history.setFaceFinish(.brass, on: first.id, reference: top.key)
+        var array = ComponentArray(bodies: [first.id, second.id], name: "Pair", columns: 3, rows: 1, columnMM: 30, rowMM: 0)
+        let grid = try await history.prepareOpen(array.package(in: history.current))
+        func verify(_ part: PartEvaluation) throws {
+            let order = ProcurementList(part: part)
+            XCTAssertTrue(order.complete)
+            XCTAssertEqual(order.unassignedQuantity, 0)
+            XCTAssertEqual(order.rows.first?.quantity, 3)
+            XCTAssertEqual(order.pricedSubtotalUSD, 37.50)
+            XCTAssertEqual(try ProjectDisplay(part, minimumSizeMM: 0).sharedOccurrences, 4)
+            XCTAssertEqual(part.visibleAssembledBodies.map { $0.scene.properties.minimum.x.rounded() }.sorted(), [0, 30, 60])
+        }
+        try verify(grid)
+        XCTAssertEqual(grid.package.manifest.bodies.filter { $0.faceFinishes[top.key] == .brass }.count, 3)
+        array.bodies = [first.id]
+        let partial = try await history.prepareOpen(array.package(in: history.current))
+        XCTAssertEqual(ProcurementList(part: partial).unassignedQuantity, 2)
+        let destination = makeHistory(geometry: service)
+        try destination.commit(await destination.prepareNativeInsertion(grid, selection: .all))
+        let reopened = try await roundTrip(destination)
+        try verify(reopened)
+        let families = Set(reopened.package.manifest.features.compactMap(\.instanceFamily))
+        XCTAssertEqual(families.count, 1)
+        XCTAssertTrue(families.isDisjoint(with: grid.package.manifest.features.compactMap(\.instanceFamily)))
+    }
+
     @MainActor func testComponentArraySharesGeometryAndPersists() async throws {
         let dir = try temporaryFolder()
         let app = Application(documentRecoveryRoot: dir.appendingPathComponent("Recovery"))

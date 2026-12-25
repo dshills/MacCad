@@ -26,7 +26,8 @@ public struct NativePartInsertion: Sendable {
 
     private let source, destination: PartEvaluation; private let features: [Feature]
     private let joints: [AssemblyJoint]; private let drives: [ScrewDrive]; private let threadedBodies: Set<CADID>
-    private let featureIDs, bodyIDs, relationshipIDs: [CADID: CADID]
+    private let featureIDs, bodyIDs, relationshipIDs, familyIDs: [CADID: CADID]
+    private let featureKeys, bodyKeys: [String: CADID]
     private let destinationComponents: [PartComponent]; private let destinationOwner: CADID?
     private let copiedComponentIDs: [CADID?: CADID]
     private let libraryPlacement: (bodies: [CADID], origin: SIMD3<Double>)?
@@ -108,6 +109,9 @@ public struct NativePartInsertion: Sendable {
         copiedComponentIDs = components.copies
         featureIDs = try Self.freshIDs(Set(features.map(\.id)).union(referencedFeatures), occupied: &occupied)
         bodyIDs = try Self.freshIDs(outputs.union(referencedBodies), occupied: &occupied)
+        familyIDs = try Self.freshIDs(Set(features.compactMap(\.instanceFamily)), occupied: &occupied)
+        featureKeys = Dictionary(uniqueKeysWithValues: featureIDs.map { ($0.key.description, $0.value) })
+        bodyKeys = Dictionary(uniqueKeysWithValues: bodyIDs.map { ($0.key.description, $0.value) })
         relationshipIDs = try Self.freshIDs(Set(joints.map(\.id) + drives.map(\.id)), occupied: &occupied)
     }
 
@@ -241,10 +245,10 @@ public struct NativePartInsertion: Sendable {
         var expected = candidate.active
         var moves: [CADID] = []
         for member in bodies where !followers.contains(member.sourceID) {
-            let pose = package.manifest.componentPlacement(forBody: member.before.id).rigidPose
+            let pose = candidate.componentPlacement(for: member.before.version)
             let move = Feature(.transform(.init(translation: pose.inverse.rotation.act(delta))),
                                inputs: [.target(member.before.version)], name: "Place Library Part",
-                               componentID: package.manifest.componentOwner(ofBody: member.before.id))
+                               componentID: candidate.feature(id: member.before.version.featureId)?.componentID)
             package.manifest.features.append(move)
             expected[member.before.id] = BodyVersion(member.before.id, move.id)
             moves.append(move.id)
@@ -440,6 +444,7 @@ public struct NativePartInsertion: Sendable {
         }
         for feature in manifest.features {
             identities.insert(feature.id)
+            if let family = feature.instanceFamily { identities.insert(family) }
             identities.formUnion(feature.inputs.compactMap(\.producer))
             identities.formUnion(feature.inputs.compactMap { $0.bodyVersion?.bodyId })
             if case .sketch(let sketch) = feature.parameters {
@@ -470,8 +475,9 @@ public struct NativePartInsertion: Sendable {
             let branch = source.componentHierarchy.branch(id)
             originals = id == root.id ? [root] : source.components.filter { branch.contains($0.id) }
         } else {
+            let stations = Set(features.compactMap { $0.instanceFamily == nil ? nil : $0.componentID })
             originals = source.components.dropFirst().filter {
-                scope == .all || (owners.contains($0.id) && source.componentPlacement($0.id) != destinationPlacement)
+                scope == .all || stations.contains($0.id) || (owners.contains($0.id) && ($0.placement ?? .identity) != destinationPlacement)
             }
             if owners.contains(nil), source.componentPlacement(nil) != destinationPlacement { originals.insert(root, at: 0) }
         }
@@ -518,16 +524,17 @@ public struct NativePartInsertion: Sendable {
     private func copiedBodyRecords() -> [BodyRecord] {
         let selectedBodies = Set(features.flatMap { $0.outputs.map(\.bodyId) })
         var names = Set(destination.package.manifest.bodies.map(\.name))
-        var groups = [String:String]()
+        var groups = [String:String](), nextSuffix = [String:Int]()
         return source.package.manifest.bodies.compactMap { original in
             guard selectedBodies.contains(original.id), let id = bodyIDs[original.id] else { return nil }
             var name = original.name
-            var copy = 2
+            var copy = nextSuffix[original.name] ?? 2
             while !names.insert(name).inserted {
                 let suffix = " \(copy)"
                 name = String(original.name.unicodeScalars.prefix(128 - suffix.unicodeScalars.count)) + suffix
                 copy += 1
             }
+            nextSuffix[original.name] = copy
             return BodyRecord(id: id, name: name, visible: original.visible, appearance: original.appearance,
                               densityKgM3: original.densityKgM3, procurement: original.procurement?.copied(remapping: &groups))
         }
@@ -557,6 +564,7 @@ public struct NativePartInsertion: Sendable {
         let componentID = copiedComponentIDs[owner] ?? destinationOwner
         var result = Feature(parameters, inputs: inputs, name: original.name, id: id,
                              enabled: original.enabled, outputs: outputs, expressions: expressions, componentID: componentID)
+        result.instanceFamily = original.instanceFamily.flatMap { familyIDs[$0] }
         result.copyTangentEdgeBehavior(from: original)
         return result
     }
@@ -652,8 +660,8 @@ public struct NativePartInsertion: Sendable {
         let replacement: CADID?
         switch segments[0] {
         case "loft", "sweep", "fit", "sheet-metal", "spur-gear", "gear-rack", "spatial", "helical-coil", "socket-head-fastener", "lead-screw", "matching-nut":
-            replacement = featureIDs.first { $0.key.description == identity }?.value
-        case "target", "instance", "mirror", "split", "pattern": replacement = bodyIDs.first { $0.key.description == identity }?.value
+            replacement = featureKeys[identity]
+        case "target", "instance", "mirror", "split", "pattern": replacement = bodyKeys[identity]
         default: return key
         }
         guard let replacement else { return key }
