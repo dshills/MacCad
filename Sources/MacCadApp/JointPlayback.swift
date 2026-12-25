@@ -9,7 +9,25 @@ struct JointPlayback {
     let slideOrigin: SIMD3<Double>?
     private(set) var position: Double
     private(set) var pose: [CADID: MotorDrive.Motion] = [:]
+    var physics: PhysicsPlayground?
     var playing = false
+
+    mutating func present(_ run: PhysicsPlayground) {
+        physics = run
+        pendingContact = nil
+        stopAtContact = run.setup.stopAtContact
+        contactBounds = run.stops
+        move(to: run.wrapped(run.position))
+        if run.position == run.limits.lowerBound || run.position == run.limits.upperBound {
+            contact = run.stops[run.position > motion.saved]
+            if contact?.status == .clear { contact = nil }
+        }
+        for rotor in run.rotors {
+            let transform = MotorDrive.Motion.rotation(pivot: rotor.pivot, axis: rotor.axis,
+                angle: (run.position - motion.saved) * rotor.gain)
+            for id in rotor.bodies { pose[id] = transform }
+        }
+    }
     var speed = 1.0
     private var forward = true
     private(set) var camDegrees: Double?
@@ -56,7 +74,13 @@ struct JointPlayback {
 
     var delta: Double { position - motion.saved }
     var shift: Double { motion.axialPosition(position) - motion.axialPosition(motion.saved) }
-    var atStop: Bool { position == motion.limits.lowerBound || position == motion.limits.upperBound }
+    var atStop: Bool {
+        physics?.setup.continuous != true && (position == motion.limits.lowerBound || position == motion.limits.upperBound)
+    }
+    var movingCount: Int {
+        guard let physics, !physics.rotors.isEmpty else { return motion.members.count }
+        return physics.rotors.reduce(0) { $0 + $1.bodies.count }
+    }
 
     mutating func move(to value: Double) {
         let requested = motion.clamped(value)
@@ -139,6 +163,15 @@ struct JointPointerDrag {
     private let size: CGSize
     private let rail: BodyPlacementHandles.ProjectedAxis?
     private var previous: CGPoint
+    private var history: [(time: Double, value: Double)] = []
+    mutating func releaseSpeed(at time: Double) -> Double {
+        history.removeAll { time - $0.time > 0.100 }
+        let prior = history.first
+        history.append((time, value))
+        guard let run = state.physics, let prior, time - prior.time > 0.005 else { return 0 }
+        let cap = run.angular ? 50.0 : 2000.0
+        return min(cap, max(-cap, (value - prior.value) / (time - prior.time)))
+    }
     private var value: Double
 
     init?(state: JointPlayback, cursor: CGPoint, camera: Camera, size: CGSize, picked: () -> CADID?) {
@@ -164,8 +197,8 @@ struct JointPointerDrag {
         self.camera = camera
         self.size = size
         id = state.motion.id
-        startValue = state.position
-        value = state.position
+        startValue = state.physics?.position ?? state.position
+        value = startValue
         previous = cursor
     }
 
@@ -179,7 +212,12 @@ struct JointPointerDrag {
             guard let angle = state.ring()?.angle(from: previous, to: point, camera: camera, size: size) else { return value }
             delta = angle
         }
-        value = state.motion.clamped(value + delta)
+        if let physics = state.physics {
+            let range = physics.limits
+            value = physics.setup.continuous ? value + delta : min(range.upperBound, max(range.lowerBound, value + delta))
+        } else {
+            value = state.motion.clamped(value + delta)
+        }
         return value
     }
 }
@@ -237,6 +275,10 @@ struct JointPlaybackOverlay: View {
                     Image(systemName: playback.playing ? "repeat" : "hand.draw").foregroundStyle(accent)
                     Text(playback.motion.name).lineLimit(1)
                     Text(playback.label(playback.position, unit: document.unit)).monospacedDigit().fontWeight(.semibold)
+                }
+                if let run = playback.physics {
+                    Text(run.velocityLabel + "   ·   " + run.energyLabel)
+                        .monospacedDigit().font(.caption).foregroundStyle(.secondary)
                 }
                 if let contact = playback.contact {
                     Text(contact.status == .unresolved ? "Path unresolved · motion held" : "Contact stop").font(.caption).foregroundStyle(.orange)
@@ -310,7 +352,9 @@ struct JointPlaybackInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Move Joint", systemImage: "hand.draw").font(.headline)
+                if playback.physics != nil {
+                    Label("Playground", systemImage: "waveform.path.ecg").font(.headline)
+                } else { Label("Move Joint", systemImage: "hand.draw").font(.headline) }
                 Spacer()
                 Menu {
                     if motion.angular {
@@ -350,50 +394,63 @@ struct JointPlaybackInspector: View {
                     HStack {
                         Text(motion.kind.rawValue).fontWeight(.medium)
                         Spacer()
-                        Text("\(motion.members.count) moving").foregroundStyle(.secondary)
+                        Text("\(playback.movingCount) moving").foregroundStyle(.secondary)
                     }
                     position
-                    if let cam = motion.cam, let angle = playback.camDegrees {
-                        LabeledContent("Cam follower", value: Dimensions.formatMeasurement(angle, fractionDigits: 1) + "°")
-                            .monospacedDigit()
-                        FollowerTrace(cam: cam, degrees: angle)
+                    if let run = playback.physics {
+                        PhysicsInspector(document: document, run: run, playback: playback)
+                            .id(motion.id.description + (motion.coordinate?.rawValue ?? ""))
+                    } else {
+                        Button("Physics Playground", systemImage: "waveform.path.ecg") {
+                            document.preparePhysics()
+                        }.help("Drag and release this joint with gravity, inertia and spring return")
+                        if let cam = motion.cam, let angle = playback.camDegrees {
+                            LabeledContent("Cam follower", value: Dimensions.formatMeasurement(angle, fractionDigits: 1) + "°")
+                                .monospacedDigit()
+                            FollowerTrace(cam: cam, degrees: angle)
+                        }
+                        if let spring = motion.spring {
+                            LabeledContent("Spring force", value: Dimensions.formatMeasurement(spring.force(at: playback.position), fractionDigits: 3) + " N")
+                                .monospacedDigit()
+                            LabeledContent("Stored energy", value: Dimensions.formatMeasurement(spring.energyJ(at: playback.position), fractionDigits: 5) + " J")
+                                .monospacedDigit()
+                        }
+                        Toggle("Stop at contact", systemImage: "hand.raised", isOn: Binding(
+                            get: { playback.stopAtContact }, set: { document.setJointContact($0) }))
+                            .help("Reset to the saved position and check the path before moving. Hidden bodies are included.")
+                        HStack {
+                            Button(playback.playing ? "Pause" : "Cycle", systemImage: playback.playing ? "pause.fill" : "repeat",
+                                   action: document.toggleJointCycle)
+                                .help("Move back and forth between both limits. Pause to check the current position.")
+                            Picker("Speed", selection: Binding(get: { playback.speed }, set: { document.setJointSpeed($0) })) {
+                                ForEach([0.25, 0.5, 1, 2], id: \.self) { rate in
+                                    Text(rate.formatted() + "×").tag(rate)
+                                }
+                            }.labelsHidden()
+                        }
+                        Text(motion.kind == .screw ? "Turn the ring or drag the nut along the arrow. Orbit by dragging the background." :
+                             motion.angular ? "Drag the ring or a moving part to turn it. Drag the background to orbit." :
+                             "Drag the arrow or a moving part along the joint axis. Drag the background to orbit.")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Divider()
+                        review
                     }
-                    if let spring = motion.spring {
-                        LabeledContent("Spring force", value: Dimensions.formatMeasurement(spring.force(at: playback.position), fractionDigits: 3) + " N")
-                            .monospacedDigit()
-                        LabeledContent("Stored energy", value: Dimensions.formatMeasurement(spring.energyJ(at: playback.position), fractionDigits: 5) + " J")
-                            .monospacedDigit()
-                    }
-                    Toggle("Stop at contact", systemImage: "hand.raised", isOn: Binding(
-                        get: { playback.stopAtContact }, set: { document.setJointContact($0) }))
-                        .help("Reset to the saved position and check the path before moving. Hidden bodies are included.")
-                    HStack {
-                        Button(playback.playing ? "Pause" : "Cycle", systemImage: playback.playing ? "pause.fill" : "repeat",
-                               action: document.toggleJointCycle)
-                            .help("Move back and forth between both limits. Pause to check the current position.")
-                        Picker("Speed", selection: Binding(get: { playback.speed }, set: { document.setJointSpeed($0) })) {
-                            ForEach([0.25, 0.5, 1, 2], id: \.self) { rate in
-                                Text(rate.formatted() + "×").tag(rate)
-                            }
-                        }.labelsHidden()
-                    }
-                    Text(motion.kind == .screw ? "Turn the ring or drag the nut along the arrow. Orbit by dragging the background." :
-                         motion.angular ? "Drag the ring or a moving part to turn it. Drag the background to orbit." :
-                         "Drag the arrow or a moving part along the joint axis. Drag the background to orbit.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Divider()
-                    review
                     if let message = document.error { ErrorBanner(message: message) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 2)
             }
             Divider()
             HStack {
-                Button("Cancel", action: document.cancelAssemblyMotion).keyboardShortcut(.cancelAction)
-                Button("Reset") { target(motion.saved) }.disabled(playback.delta == 0 && !playback.playing)
+                Button(playback.physics == nil ? "Cancel" : "Done", action: document.cancelAssemblyMotion).keyboardShortcut(.cancelAction)
+                Button("Reset") { target(motion.saved) }
+                    .disabled(playback.physics == nil && playback.delta == 0 && !playback.playing)
                 Spacer(minLength: 0)
-                Button("Apply", action: document.applyAssemblyMotion)
-                    .buttonStyle(.borderedProminent).disabled(!document.canApplyJointPosition || editing)
+                if playback.physics == nil {
+                    Button("Apply", action: document.applyAssemblyMotion)
+                        .buttonStyle(.borderedProminent).disabled(!document.canApplyJointPosition || editing)
+                } else {
+                    Button("Move Joint") { document.leavePhysics() }.help("Restore the saved pose and return to Move Joint")
+                }
             }
         }
         .padding(14)

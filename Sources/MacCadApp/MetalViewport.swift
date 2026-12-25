@@ -1086,10 +1086,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 wheelDrag = drag; document.suspensionControls.playing = false; clearMouseTracking(); return
             }
             if !renderingFailed, let state = document.jointPlayback,
-               let drag = JointPointerDrag(state: state, cursor: cursor, camera: document.camera, size: bounds.size,
+               var drag = JointPointerDrag(state: state, cursor: cursor, camera: document.camera, size: bounds.size,
                                            picked: { self.faceAtCursor(cursor)?.version.bodyId }) {
+                _ = drag.releaseSpeed(at: event.timestamp)
                 jointDrag = drag
-                if state.playing { document.scrubJoint(to: state.position) }
+                if state.playing { document.scrubJoint(to: drag.startValue) }
                 clearMouseTracking(); return
             }
             if let crank = document.handCrank, crank.hitTest(cursor, camera: document.camera, size: bounds.size) {
@@ -1141,8 +1142,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard var drag = jointDrag else { return }
         guard let document, drag.matches(document.jointPlayback) else { jointDrag = nil; return }
         let value = drag.update(at: cursor(for: event))
+        let speed = drag.releaseSpeed(at: event.timestamp)
         jointDrag = finishing ? nil : drag
         document.scrubJoint(to: value, finish: finishing)
+        if finishing, document.jointPlayback?.physics != nil {
+            document.playPhysics(velocity: speed)
+        }
     }
 
     private func updateCrank(_ event: NSEvent) {
@@ -1155,7 +1160,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     private func faceAtCursor(_ cursor: CGPoint) -> SceneDocument.Pick? {
         guard let document, displayedGeneration == document.viewportGeneration, section == nil, blueprintSplit == nil else { return nil }
-        return findSolidPick(at: cursor, kind: .face, split: nil, section: nil, surfaces: [], radius: 0, motions: document.suspensionPose)
+        return findSolidPick(at: cursor, kind: .face, split: nil, section: nil, surfaces: [], radius: 0,
+                             motions: document.jointPlayback?.pose ?? document.suspensionPose)
     }
 
     private func updateFaceDrag(_ event: NSEvent, finishing: Bool) {

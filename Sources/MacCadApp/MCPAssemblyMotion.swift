@@ -21,7 +21,7 @@ extension MacCadMCP {
             var playback = JointPlayback(motion, bodies: doc.part.assembledBodies); playback.stopAtContact = contact ?? false
             doc.openJointPlayback(playback, automated: true)
         } else if action != "status" || args.has("sessionID") {
-            guard try doc.automatedJointSession == (args.required("sessionID") as UUID), let playback = doc.jointPlayback else {
+            guard try doc.automatedJointSession == (args.required("sessionID") as UUID), let playback = doc.jointPlayback, playback.physics == nil else {
                 throw MCPFailure("This playback session is no longer active.")
             }
             switch action {
@@ -38,7 +38,7 @@ extension MacCadMCP {
             default: throw MCPFailure("Unknown joint playback action.")
             }
         }
-        guard let playback = doc.jointPlayback else { return ["revision": revision, "active": false] }
+        guard let playback = doc.jointPlayback, playback.physics == nil else { return ["revision": revision, "active": false] }
         let m = playback.motion, limit = playback.contact, report = doc.assemblyMotionInterference
         return Self.compact([
             "revision": revision, "active": true, "sessionID": doc.automatedJointSession?.uuidString.lowercased(),

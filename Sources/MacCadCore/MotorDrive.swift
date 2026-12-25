@@ -196,6 +196,9 @@ public struct MotorDrive: Codable, Equatable, Sendable {
     public struct Motion: Sendable, Equatable {
         public let pivot: SIMD3<Double>, axis: SIMD3<Double>, angle: Double, translation: SIMD3<Double>
         public let carrierPivot: SIMD3<Double>?
+        public static func rotation(pivot: SIMD3<Double>, axis: SIMD3<Double>, angle: Double) -> Self {
+            .init(pivot: pivot, axis: axis, angle: angle, translation: .zero, carrierPivot: nil)
+        }
         public var transform: RigidTransform {
             // The viewport consumes an axis-angle. The kernel and MCP take
             // ordered world X/Y/Z angles, which differ for composite axes.
