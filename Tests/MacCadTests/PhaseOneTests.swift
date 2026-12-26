@@ -554,7 +554,13 @@ final class PhaseOneTests: XCTestCase {
         let boreDiagonal = SIMD3(boreRadial, boreRadial, holeVolume * radius * radius / 2)
         let stockShift = parallelAxis(offset: stockCenter - centroid, volume: stockVolume)
         let boreShift = parallelAxis(offset: holeCenter - centroid, volume: holeVolume)
+        // MOD-156. Calculate the sampled study before the metrology cache is warm.
+        let study = try await geometry.physicalMassProperties(of: [bored], densitiesKgM3: [2700], study: true)
+        XCTAssertEqual(study.mass, volume * 2.7e-6, accuracy: 1e-10)
+        assertDistance(study.centroid, centroid, accuracy: 1e-7)
         let measured = try await geometry.massProperties(of: bored)
+        assertDistance(study.diagonal, measured.inertiaDiagonal * 2.7e-12, accuracy: 1e-11)
+        assertDistance(study.offDiagonal, measured.inertiaOffDiagonal * 2.7e-12, accuracy: 1e-11)
         XCTAssertEqual(measured.volume, volume, accuracy: 1e-7)
         XCTAssertEqual(measured.surfaceArea, surfaceArea, accuracy: 1e-7)
         assertDistance(measured.centroid, centroid, accuracy: 1e-8)

@@ -50,7 +50,7 @@ extension MacCadMCP {
     }()
 
     func compoundMotion(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
-        guard doc.dynamicsSession == nil, doc.experienceSession == nil, doc.sequenceDraft == nil, doc.driveStudy == nil, doc.connectedStudy == nil else { throw MCPFailure("Close Connected Drive, Drive Playground or Motion Sequence before controlling the rig.") }
+        guard !doc.loadingLoads, doc.dynamicsSession == nil, doc.experienceSession == nil, doc.sequenceDraft == nil, doc.driveStudy == nil, doc.connectedStudy == nil else { throw MCPFailure("Close Connected Drive, Drive Playground or Motion Sequence before controlling the rig.") }
         let revision: UInt64 = try args.required("revision"), action: String = try args.required("action")
         guard revision == doc.part.package.manifest.revision, !doc.saving else { throw MCPFailure("Finish saving and read the current revision.") }
         guard action == "checkTravel" || !args.hasAny(["mountA","mountB","travelSteps","minMM","maxMM"]) else {

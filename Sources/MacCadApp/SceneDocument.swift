@@ -525,6 +525,7 @@ final class SceneDocument: ObservableObject {
     @Published var robotSetupOpen = false
     @Published var robotPlayback: RobotPlayback?
     var robotTask: Task<Void, Never>?
+    @Published var loadingLoads = false
     @Published var dynamicsSession: DynamicsSession?
     @Published var experienceSession: ExperienceSession?
     @Published var compoundState: CompoundControls?

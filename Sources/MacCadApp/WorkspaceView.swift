@@ -673,7 +673,15 @@ struct WorkspaceView: View {
             }
             FactoryPanel(document: document)
             if document.part.package.manifest.factory == nil || document.robotPlayback != nil { RobotPanel(document: document) }
-            if let loads = document.dynamicsSession, let rig = document.part.package.manifest.compoundMotion {
+            if document.loadingLoads {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Calculating mass and inertia for \(document.part.assembledBodies.count) bodies…")
+                    Spacer()
+                    Button("Cancel") { document.closeCompound() }
+                }.padding(12)
+                Divider()
+            } else if let loads = document.dynamicsSession, let rig = document.part.package.manifest.compoundMotion {
                 DynamicsPanel(document: document, session: loads, rig: rig)
             } else if let session = document.experienceSession, let rig = document.part.package.manifest.compoundMotion {
                 ExperiencePanel(document: document, session: session, rig: rig)

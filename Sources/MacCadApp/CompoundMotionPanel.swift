@@ -38,7 +38,7 @@ extension SceneDocument {
     }
 
     func showCompound(_ controls: CompoundControls) {
-        guard dynamicsSession == nil, experienceSession == nil, toolroomSession == nil else { return }
+        guard !loadingLoads, dynamicsSession == nil, experienceSession == nil, toolroomSession == nil else { return }
         guard let rig = sequenceDraft ?? part.package.manifest.compoundMotion, compoundState != nil || canOpenCompound else { return }
         var controls=controls
         if let score=rig.mechanicalScore, sequenceDraft==nil {
@@ -85,6 +85,7 @@ extension SceneDocument {
     }
 
     func closeCompound() {
+        loadingLoads = false
         dynamicsSession = nil
         if let session = experienceSession { camera = session.original; experienceSession = nil }
         scorePlayer?.stop();scorePlayer=nil;compoundTask?.cancel(); compoundTask = nil; compoundPose = .init(); compoundState = nil; connectedStudy = nil; driveStudy = nil; sequenceDraft = nil; sequenceStudy = nil; sequenceBox = true }
