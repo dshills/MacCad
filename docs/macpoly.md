@@ -6,7 +6,7 @@ Explore the [numbered dials](../Examples/screenshots/358-dials.webp) and [50 mm 
 
 [Watch the 56-second walkthrough](../Examples/videos/358-argento-ii.mp4) to see the grip, finish and shade changes in both apps.
 
-Use a MacCad build with **File → MacPoly Live Link…** and a MacPoly build with **File → MacCad Live Link…**. This walkthrough was tested with MacPoly 9.6.0. The two apps share a local file. You can keep working in MacCad while the MacPoly panel watches for updates.
+You can open and edit Argento II in **MacCad 0.54.0** alone. To sculpt the grip across apps, install MacPoly separately and check for **File → MacCad Live Link…**. This walkthrough was tested with MacPoly 9.6.0. The two apps share a local file. You can keep working in MacCad while the MacPoly panel watches for updates.
 
 ## Connect the camera
 

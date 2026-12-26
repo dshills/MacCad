@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.53.0](docs/whats-new.md#maccad-0530) · Braccio, Machine Loads and the adaptive workspace, build 56, December 2026.
+**Current release** · [MacCad 0.54.0](docs/whats-new.md#maccad-0540) · MacPoly Live Link, Argento II and agent setup, build 59, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -14,7 +14,7 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now
 
-- [x] [MacPoly Live Link and Argento II](specs/proposals/macpoly-live-link.md). [Local acceptance](Tests/Acceptance/MacPoly.md) covers both MCP servers, the sculpted grip and the animated display with MacPoly 9.6.0. Pending release.
+No active release proposal.
 
 ## Open items
 

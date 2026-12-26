@@ -187,8 +187,14 @@ enum LearningHelp {
         .init("exchange", "Save, import and export a part", "Files & automation", "Keep an editable original and choose an exchange format for the next step.", "16-spindle-cartridge.webp", 16, "save as export step stl 3mf mesh 3d print import open file package", [
                 "Save the .maccad package first. Keep its contents together when moving the file.", "In File → Save or Export, use STEP for solids, STL for a mesh or 3MF for named print objects. Check the body scope.", "Open STEP starts a new design. Import STEP adds solids to the current one."
               ], ["If an example appears as a folder, select the enclosing .maccad package in File → Open."], shortcuts: ["⌘S   Save", "⌘O   Open"]),
-        .init("mcp", "Connect an AI client with MCP", "Files & automation", "Ask your client to inspect a copy of a design before requesting an edit.", "16-spindle-cartridge.webp", 16, "mcp ai automate automation model context protocol server assistant", [
-                "In an MCP client, add a local stdio server. For an installation in Applications, use /Applications/MacCad.app/Contents/MacOS/MacCad with the argument --mcp.", "Reconnect and request a list of open documents. The new session can start empty.", "Give the client a copy of the spindle cartridge. Ask it to preview changing the bolt circle from 88 to 90 mm and compare the fit before saving."
+        .init("macpoly", "Shape the Argento II grip in MacPoly", "Files & automation", "Try a new grip and finish without moving the camera controls.", "live-link-review.png", 358, "macpoly live link camera grip palm rest cadlink cadreturn", [
+                "Open a copy of Argento II. In File → MacPoly Live Link…, select Palm rest, include saved motion and click Create Link.",
+                "In MacPoly, open the link from File → MacCad Live Link…. Raise Palm rest by 1.5 mm, apply the sculpt and choose Save Return for Review.",
+                "Back in MacCad, choose Review Return. Compare Current and Proposed, check the fit error and click Apply Changes. Undo restores the original grip."
+              ], ["MacPoly is a separate app. If the camera changed, refresh the link in MacPoly and save a new return."]),
+        .init("mcp", "Connect an AI client with MCP", "Files & automation", "Ask your client to inspect a copy of a design before requesting an edit.", "16-spindle-cartridge.webp", 16, "mcp ai automate automation model context protocol server assistant headless agents live preview", [
+                "In MacCad → Settings → Agents, choose Live Preview to watch, Review to approve changes, Interactive to edit together or Headless to work offscreen.",
+                "Follow the setup steps for your client, reconnect and use Copy Test Prompt. In a visible window the MCP badge shows the client’s reported name.", "Give the client a copy of the spindle cartridge. Ask it to preview changing the bolt circle from 88 to 90 mm and compare the fit before saving."
               ], ["Check the executable location and client permissions. Only give the client access to designs you intend to share."])
     ]
 

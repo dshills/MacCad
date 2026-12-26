@@ -11,6 +11,7 @@ final class LearningHelpTests: XCTestCase {
             ("shape study", "portofino"), ("G2", "seabird"), ("sculpt", "levante"), ("reverse engineer", "brezza"),
             ("linkage study", "leonardo"), ("ornithopter", "leonardo"),
             ("sketch on face", "pick-face"), ("engrave text", "pick-face"),
+            ("MacPoly Live Link", "macpoly"), ("headless", "mcp"),
             ("shop drawing pdf", "drawing"), ("keyboard shortcuts", "shortcuts")
         ] {
             XCTAssertEqual(LearningHelp.search(query).first?.id, expected, query)

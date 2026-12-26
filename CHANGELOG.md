@@ -4,11 +4,13 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
-## Unreleased
+## [0.54.0](https://github.com/dshills/MacCad/releases/tag/v0.54.0) · 2026-12-26
 
 ### Added
 
 - [MacPoly Live Link](docs/macpoly.md) shares visible parts and saved motion through a local file. Compare a sculpted panel and new finishes with the original, then apply both in one undoable edit. Try [Argento II](Examples/collections/products.md#358-argento-ii) in the apps or [through MCP](docs/mcp.md#link-argento-ii-to-macpoly).
+- [Settings → Agents](docs/mcp.md#connect-a-client) helps configure MCP clients for Headless, Live Preview, Review and Interactive sessions. Connected windows show the client’s reported name.
+- The gallery now includes 382 editable examples in 22 collections. Offline Help covers Live Link and agent setup.
 
 ## [0.53.0](https://github.com/dshills/MacCad/releases/tag/v0.53.0) · 2026-12-26
 

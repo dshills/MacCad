@@ -1,10 +1,12 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.53.0 · [Printable guide (PDF, 322 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.54.0 · [Printable guide (PDF, 326 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 [Print the seven workspace lessons on pages 300–317](../output/pdf/MacCad-Users-Guide.pdf#page=300).
 
-**Shape a camera grip in MacPoly.** [Try Live Link with Argento II](macpoly.md) and compare the proposed grip with the original before applying it in MacCad.
+**Shape a camera grip in MacPoly.** [Try Live Link with Argento II](macpoly.md) and compare the proposed grip with the original before applying it in MacCad. [Print the camera exercise on pages 323–326](../output/pdf/MacCad-Users-Guide.pdf#page=323).
+
+**Choose how your AI works.** [Connect a client](mcp.md#connect-a-client) in Settings → Agents. Run headlessly, watch Live Preview, review proposed changes or work together in the editor.
 
 **Balance a cinema crane.** [Add 6 kg to Braccio](braccio.md), check the motor overload and reposition its existing counterweight. [Print the crane study on pages 318–322](../output/pdf/MacCad-Users-Guide.pdf#page=318).
 

@@ -18,7 +18,7 @@
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">382 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0530">What’s new in 0.53.0</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0540">What’s new in 0.54.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -26,7 +26,15 @@
 
 Open the [Bronica ETR from the film](Examples/collections/products.md#362-bronica-etr), built from photographs and ten caliper readings. Extend the lens hood, then restore its measured depth in [Scan Studio](docs/scan-studio.md#measure-a-bronica-etr). Try the same tools on [Forma’s mounting shoe](Examples/collections/products.md#361-forma-fit-study).
 
-## New in 0.53 · Balance a cinema crane
+## New in 0.54 · Shape the grip. Keep the fit.
+
+[![Argento II with a sculpted palm rest and teal deck, rendered in MacPoly](docs/screenshots/argento-ii-macpoly.png)](Examples/videos/358-argento-ii.mp4)
+
+Sculpt the leather grip in MacPoly while you extend the lens shade in MacCad. The mount stays put. Compare the new grip against the original, check the fit and bring it back as an editable solid.
+
+[Watch the 56-second film](Examples/videos/358-argento-ii.mp4) · [Try Argento II](docs/macpoly.md) · [Connect both apps through MCP](docs/mcp.md#link-argento-ii-to-macpoly)
+
+## Balance a cinema crane
 
 [![Braccio cinema crane carrying Cardano and the Argento camera](Examples/screenshots/382-braccio.png)](docs/braccio.md)
 
@@ -91,9 +99,11 @@ Follow the fork through 48 mm of travel. Watch the fairings lift and the brake d
   </tr>
 </table>
 
-All six models come with [MacCad 0.53.0](https://github.com/dshills/MacCad/releases/tag/v0.53.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
+All six models come with [MacCad 0.54.0](https://github.com/dshills/MacCad/releases/tag/v0.54.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
 
 ## Give your AI a CAD workbench
+
+Open **MacCad → Settings → Agents**. Watch a live preview, review edits before they land or let the agent work headlessly. A badge on connected windows shows which client is driving.
 
 > Can we make Maranello’s rear wing spar lighter? Compare 25 sizes under two separate loads, 500 N down and 250 N sideways. Show me how much each one bends before changing the car.
 
@@ -118,6 +128,6 @@ MacCad’s **Model Context Protocol (MCP)** server runs locally. [Connect your A
 | **Build** | [Browse standard parts](docs/engineering-library.md) · [Fit fasteners](docs/solid-modeling.md#place-fasteners-through-plates) · [Price and resize Banco](Examples/collections/hardware.md#356-banco) |
 | <a name="model-inspect-and-exchange"></a>**Engineer** | [Review a battery change](docs/engineering-review.md) · [Mechanical design](docs/mechanical-design.md) · [Gears](docs/advanced-gears.md) · [Joints and motion](docs/assembly-motion.md) · [Structural analysis](docs/inspection-and-exchange.md#solve-a-static-load) |
 | **Make** | [Shop drawings](docs/shop-drawings.md) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) · [3D printing](docs/print-studio.md) · [Inspection and exchange](docs/inspection-and-exchange.md) |
-| **Present** | [MacPoly Live Link · development](docs/macpoly.md) · [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Cinema Timeline](docs/cinema.md) |
+| **Present** | [MacPoly Live Link](docs/macpoly.md) · [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Cinema Timeline](docs/cinema.md) |
 | **Automate** | [Digital Factory](docs/digital-factory.md) · [Robot Cell](docs/robot-cell.md) · [MCP guide](docs/mcp.md) · [Design studies](docs/mcp.md#design-experiments) · [Check edits before applying](docs/mcp.md#require-a-design-check-before-applying-edits) |
 | <a name="build-and-test"></a><a name="release-qualification"></a>**Develop** | [Build and test](docs/development.md) · [Specification](SPEC.md) · [Roadmap](PLAN.md) · [MIT license](LICENSE) |
