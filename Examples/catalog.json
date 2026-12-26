@@ -9690,6 +9690,49 @@
       ]
     },
     {
+      "id": 358,
+      "title": "Argento II",
+      "difficulty": "Advanced",
+      "fileName": "358 Argento II.maccad",
+      "tags": [
+        "Live Link",
+        "Motion",
+        "Sculpt",
+        "Surface",
+        "Exploded view",
+        "Studio"
+      ],
+      "exercise": "Recall Grip profile to see the curved leather panel. Recall Monitor and play Compound Motion. The rear display tilts 90° and folds back. Set shade_depth to 8.4 mm to extend the lens shade by 6 mm without moving the glass.",
+      "bodyCount": 803,
+      "featureCount": 1615,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/358-argento-ii.webp",
+      "thumbnail": "thumbnails/358.jpg",
+      "anchor": "358-argento-ii",
+      "guide": "collections/products.md#358-argento-ii",
+      "media": [
+        "screenshots/358-argento-ii.webp",
+        "screenshots/358-monitor.webp",
+        "screenshots/358-dials.webp",
+        "screenshots/358-fifty.webp",
+        "screenshots/358-palm-rest.webp",
+        "screenshots/358-grip-profile.webp",
+        "screenshots/358-exchange.webp",
+        "screenshots/358-battery.webp",
+        "videos/358-argento-ii.mp4"
+      ],
+      "keywords": [
+        "camera",
+        "mirrorless",
+        "rangefinder",
+        "MacPoly",
+        "tilt display",
+        "lens",
+        "grip"
+      ]
+    },
+    {
       "id": 359,
       "title": "Galileo Ground Glass",
       "difficulty": "Advanced",

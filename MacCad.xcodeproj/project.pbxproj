@@ -199,6 +199,12 @@
 		16290165A163BF8FB5D0949C /* EngineeringReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BB76B2CAE5B27B48DEB236A /* EngineeringReviewSheet.swift */; };
 		B2134BED086BDD70CD020D92 /* ServiceRouteSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8AED2E6495F22813EE8BEB1 /* ServiceRouteSheet.swift */; };
 		FBD8F92A02B2D0AE0DA57B3E /* EngineeringReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C4DB0A4EA8235EE69B5EFB0 /* EngineeringReview.swift */; };
+		E1141ABD0A58B903BA8D90A4 /* MacPolySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B69821621BF7725186AB2E64 /* MacPolySheet.swift */; };
+		758EC4CFB5460648E1038A93 /* MacPolySculpt.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CAB02713333D5E1153C629 /* MacPolySculpt.swift */; };
+		86219CE8A6987299F51C4BCA /* MacPolyReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0417ED2C4A915FCD63000F /* MacPolyReview.swift */; };
+		7A17C831169D6376A3C9D5C9 /* MacPolyMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0162970BBB4C7FCCC137EC9 /* MacPolyMotion.swift */; };
+		BCB2840F160939BCDAFF5A94 /* MacPolyLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC4998646056079295305163 /* MacPolyLink.swift */; };
+		2A5BC79F2C108AE7AE2E4F25 /* MCPMacPoly.swift in Sources */ = {isa = PBXBuildFile; fileRef = 387FE716B5B1609505B5F506 /* MCPMacPoly.swift */; };
 		17F21E029D5D4522B309CEC2 /* ConfigurationRepairReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */; };
 		E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */; };
 		172685C3427D41638359558B /* PlateLayoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F4005EF737477284557EE9 /* PlateLayoutView.swift */; };
@@ -479,6 +485,9 @@
 		B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */; };
 		5E708B39EA8925933714E2CF /* InterferenceReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 852A961366BA73EE9A46FBDF /* InterferenceReviewTests.swift */; };
 		D74C4BDC73EC36DEAFAD3EEB /* EngineeringReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7FFF4A8DFCCD200E84A5EEF /* EngineeringReviewTests.swift */; };
+		3CE4D7F46E9F10512F1C6982 /* MacPolySculptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9BB604ACC78D0D503CE9EA6 /* MacPolySculptTests.swift */; };
+		CA799219F0A0657084E562A3 /* MacPolyMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD2D068A8D8362A40957E87E /* MacPolyMotionTests.swift */; };
+		6D17976164CC680A806065F0 /* MacPolyLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59AA760B62A4831BECDF373E /* MacPolyLinkTests.swift */; };
 		F110A7101C23400000000006 /* FittedPartTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000005 /* FittedPartTests.swift */; };
 		1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000003 /* LeadScrewTests.swift */; };
 		DE17A1610200000000000004 /* SpurGearTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610200000000000003 /* SpurGearTests.swift */; };
@@ -923,6 +932,12 @@
 		3BB76B2CAE5B27B48DEB236A /* EngineeringReviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringReviewSheet.swift; sourceTree = "<group>"; };
 		E8AED2E6495F22813EE8BEB1 /* ServiceRouteSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceRouteSheet.swift; sourceTree = "<group>"; };
 		4C4DB0A4EA8235EE69B5EFB0 /* EngineeringReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringReview.swift; sourceTree = "<group>"; };
+		B69821621BF7725186AB2E64 /* MacPolySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolySheet.swift; sourceTree = "<group>"; };
+		F1CAB02713333D5E1153C629 /* MacPolySculpt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolySculpt.swift; sourceTree = "<group>"; };
+		0A0417ED2C4A915FCD63000F /* MacPolyReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolyReview.swift; sourceTree = "<group>"; };
+		B0162970BBB4C7FCCC137EC9 /* MacPolyMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolyMotion.swift; sourceTree = "<group>"; };
+		DC4998646056079295305163 /* MacPolyLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolyLink.swift; sourceTree = "<group>"; };
+		387FE716B5B1609505B5F506 /* MCPMacPoly.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMacPoly.swift; sourceTree = "<group>"; };
 		3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationRepairReview.swift; sourceTree = "<group>"; };
 		C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurningRecoverySheet.swift; sourceTree = "<group>"; };
 		C8F4005EF737477284557EE9 /* PlateLayoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlateLayoutView.swift; sourceTree = "<group>"; };
@@ -1252,6 +1267,9 @@
 		B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyMotionTests.swift; sourceTree = "<group>"; };
 		852A961366BA73EE9A46FBDF /* InterferenceReviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterferenceReviewTests.swift; sourceTree = "<group>"; };
 		B7FFF4A8DFCCD200E84A5EEF /* EngineeringReviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringReviewTests.swift; sourceTree = "<group>"; };
+		C9BB604ACC78D0D503CE9EA6 /* MacPolySculptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolySculptTests.swift; sourceTree = "<group>"; };
+		FD2D068A8D8362A40957E87E /* MacPolyMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolyMotionTests.swift; sourceTree = "<group>"; };
+		59AA760B62A4831BECDF373E /* MacPolyLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolyLinkTests.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000005 /* FittedPartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartTests.swift; sourceTree = "<group>"; };
 		1EAD5C4E0010000000000003 /* LeadScrewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewTests.swift; sourceTree = "<group>"; };
 		DE17A1610200000000000003 /* SpurGearTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpurGearTests.swift; sourceTree = "<group>"; };
@@ -1510,6 +1528,9 @@
 				B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */,
 				852A961366BA73EE9A46FBDF /* InterferenceReviewTests.swift */,
 				B7FFF4A8DFCCD200E84A5EEF /* EngineeringReviewTests.swift */,
+				C9BB604ACC78D0D503CE9EA6 /* MacPolySculptTests.swift */,
+				FD2D068A8D8362A40957E87E /* MacPolyMotionTests.swift */,
+				59AA760B62A4831BECDF373E /* MacPolyLinkTests.swift */,
 				F110A7101C23400000000005 /* FittedPartTests.swift */,
 				1EAD5C4E0010000000000003 /* LeadScrewTests.swift */,
 				DE17A1610200000000000003 /* SpurGearTests.swift */,
@@ -1868,6 +1889,12 @@
 				3BB76B2CAE5B27B48DEB236A /* EngineeringReviewSheet.swift */,
 				E8AED2E6495F22813EE8BEB1 /* ServiceRouteSheet.swift */,
 				4C4DB0A4EA8235EE69B5EFB0 /* EngineeringReview.swift */,
+				B69821621BF7725186AB2E64 /* MacPolySheet.swift */,
+				F1CAB02713333D5E1153C629 /* MacPolySculpt.swift */,
+				0A0417ED2C4A915FCD63000F /* MacPolyReview.swift */,
+				B0162970BBB4C7FCCC137EC9 /* MacPolyMotion.swift */,
+				DC4998646056079295305163 /* MacPolyLink.swift */,
+				387FE716B5B1609505B5F506 /* MCPMacPoly.swift */,
 				3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */,
 				C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */,
 				C8F4005EF737477284557EE9 /* PlateLayoutView.swift */,
@@ -2522,6 +2549,12 @@
 				16290165A163BF8FB5D0949C /* EngineeringReviewSheet.swift in Sources */,
 				B2134BED086BDD70CD020D92 /* ServiceRouteSheet.swift in Sources */,
 				FBD8F92A02B2D0AE0DA57B3E /* EngineeringReview.swift in Sources */,
+				E1141ABD0A58B903BA8D90A4 /* MacPolySheet.swift in Sources */,
+				758EC4CFB5460648E1038A93 /* MacPolySculpt.swift in Sources */,
+				86219CE8A6987299F51C4BCA /* MacPolyReview.swift in Sources */,
+				7A17C831169D6376A3C9D5C9 /* MacPolyMotion.swift in Sources */,
+				BCB2840F160939BCDAFF5A94 /* MacPolyLink.swift in Sources */,
+				2A5BC79F2C108AE7AE2E4F25 /* MCPMacPoly.swift in Sources */,
 				17F21E029D5D4522B309CEC2 /* ConfigurationRepairReview.swift in Sources */,
 				E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */,
 				172685C3427D41638359558B /* PlateLayoutView.swift in Sources */,
@@ -2975,6 +3008,9 @@
 				B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */,
 				5E708B39EA8925933714E2CF /* InterferenceReviewTests.swift in Sources */,
 				D74C4BDC73EC36DEAFAD3EEB /* EngineeringReviewTests.swift in Sources */,
+				3CE4D7F46E9F10512F1C6982 /* MacPolySculptTests.swift in Sources */,
+				CA799219F0A0657084E562A3 /* MacPolyMotionTests.swift in Sources */,
+				6D17976164CC680A806065F0 /* MacPolyLinkTests.swift in Sources */,
 				F110A7101C23400000000006 /* FittedPartTests.swift in Sources */,
 				1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */,
 				DE17A1610200000000000004 /* SpurGearTests.swift in Sources */,

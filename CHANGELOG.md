@@ -4,6 +4,12 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## Unreleased
+
+### Added
+
+- [MacPoly Live Link](docs/macpoly.md) shares visible parts and saved motion through a local file. Compare a sculpted panel and new finishes with the original, then apply both in one undoable edit. Try [Argento II](Examples/collections/products.md#358-argento-ii) in the apps or [through MCP](docs/mcp.md#link-argento-ii-to-macpoly).
+
 ## [0.53.0](https://github.com/dshills/MacCad/releases/tag/v0.53.0) · 2026-12-26
 
 ### Added

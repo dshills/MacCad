@@ -549,7 +549,7 @@ struct MacCadMCP {
 
     static let tools: [Tool] = [
         primaryTools, machineLoadTools, experienceTools, workshopTools, buildBookTools,
-        [physicsPlaygroundTool, testDesignTool, alternativesTool(explore: true), exportConfigurationDrawingsTool], designStudyTools, parameterTools,
+        [physicsPlaygroundTool, testDesignTool, alternativesTool(explore: true), exportConfigurationDrawingsTool, macPolyTool], designStudyTools, parameterTools,
         dimensionLinkTools, assemblyLinkTools, projectTools, configurationTools, libraryTools,
         explodedTools, partsListTools, procurementTools, standardPartsTools, motorTools
     ].flatMap { $0 }
@@ -1063,6 +1063,7 @@ struct MacCadMCP {
         case "maccad_export_travel": return try await exportTravel(args, in: window)
         case "maccad_inspect_pull": return withPNGs(try await inspectPull(args, in: doc), into: &pngs)
         case "maccad_plan_removal": return withPNGs(try await planRemoval(args, in: doc), into: &pngs)
+        case "maccad_macpoly": return try await macPoly(args, in: doc)
         case "maccad_engineering_review": return try await engineeringReview(args, in: doc)
         case "maccad_set_interference": return try await setInterference(args, in: doc)
         case "maccad_check_assembly":

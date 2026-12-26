@@ -4,6 +4,8 @@
 
 [Print the seven workspace lessons on pages 300–317](../output/pdf/MacCad-Users-Guide.pdf#page=300).
 
+**Shape a camera grip in MacPoly.** [Try Live Link with Argento II](macpoly.md) and compare the proposed grip with the original before applying it in MacCad.
+
 **Balance a cinema crane.** [Add 6 kg to Braccio](braccio.md), check the motor overload and reposition its existing counterweight. [Print the crane study on pages 318–322](../output/pdf/MacCad-Users-Guide.pdf#page=318).
 
 **Stabilize a handheld camera.** [Ride with Cardano](cardano.md), compare the horizon with feedback off and on, or [build a small bench experiment](cardano-builds.md).

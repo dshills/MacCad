@@ -335,6 +335,27 @@ Compare `study.samples[40].point[2]` with `study.anchor[2]`. At 120° the differ
 
 [Personalize a toy and review an engraved nameplate](toy-workshop.md) · [Make a movie](cinema.md)
 
+## Link Argento II to MacPoly
+
+Use the full MacCad server or the `studio`, `spatial` or `motion` catalog. Start `macpoly mcp --all-tools` separately. Call `scene_new` with `template: "empty"` in that new session. Keep both sessions open. The client directs each step and supplies local absolute paths accessible to both processes.
+
+1. Open a copy of [358 Argento II](../Examples/collections/products.md#358-argento-ii). Call `maccad_macpoly` with `document` and `action: "status"`. Find **Palm rest** in `sculptBodies`. Supply the document handle and current numeric CAD `revision` for each subsequent MacCad action.
+2. Call `maccad_macpoly` with `action: "connect"`, `path` ending in `.cadlink`, `sculptBody` set to that ID and `motion: true`. Expect 793 visible parts and 97 frames. The clip defaults to 24 fps and the saved motor duration or four seconds for a compound drive. Set `seconds` from 0.25 to 60, `fps` to 12, 24 or 30, and `turns` for compound drives only. Use up to 20 turns in either direction.
+3. Call MacPoly’s `cad_link_load` with the same path. Use `cad_link_status` to find IDs by name. Set `cad_link_sculpt` on the palm ID with `amountMM: 1.5`. For an asymmetric grip pass `controlsMM: [0.5, 1, 2, 2.5]` instead of `amountMM`. The four values run from lower left to lower right, then upper left to upper right, in panel coordinates. Set `cad_link_finish` on **Magnesium deck** with `color: [0.14, 0.51, 0.56]`, `metallic: 0.67` and `roughness: 0.32`.
+4. In MacCad, set `shade_depth` to 8.4 mm. Poll the MacCad link status until `current` is true and `linkRevision` changes. The string `linkRevision` identifies a snapshot. It differs from the numeric CAD revision. Check `issue` if publication stops. Use `action: "refresh"` for a manual update. In MacPoly call `cad_link_refresh` with the same path. Confirm both local edits survived.
+5. Call `cad_link_return` with a new absolute `.cadreturn` path. Pass it to `maccad_macpoly` with `action: "review"` and `toleranceMM: 0.25`. Check `changedParts`, `finishCount` and `fit`. If acceptable, call `action: "apply"` with the returned `reviewToken`. Otherwise use `action: "discard"`. The token approves only the reviewed payload.
+6. Wait for the updated link, refresh in MacPoly, then use `action: "disconnect"` in MacCad. Save both projects separately. To reconnect the same document later, use `action: "resume"` with the link path and a fresh choice of sculpt body and motion settings. Use `cad_link_refresh` in the saved MacPoly scene.
+
+To stage the linked camera in MacPoly, call `cad_link_studio` with `view: "hero"`, `"square"` or `"profile"`. Save the scene with `scene_save` and use `render_frame` for the image. Studio lighting stays in the MacPoly project.
+
+[See the native controls and limits](macpoly.md). To reproduce this check from the repository on temporary copies, run the following with the local MacPoly CLI path.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-macpoly.py /Applications/MacPoly.app/Contents/Helpers/macpoly
+```
+
+Add `--evidence /absolute/new/folder` to save the two editable **Teal** projects, a matching link, before and after snapshots, the reviewed return and both native renders. The exercise also checks that a stale return cannot change the CAD document.
+
 ## Build and photograph Argento
 
 Follow the [camera exercise](argento.md) or [combine checked design alternatives](argento-studio.md#recreate-the-comparison-through-mcp). Try [sculpted covers, graduations and knurling](industrial-design.md) on Sestante. Use [Cinema Timeline](cinema.md) to export synchronized shots from either project.

@@ -329,3 +329,17 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-160.** Evaluate a bounded search over counterweight position, point ballast and hinge offsets. Require all sampled limits. Rank by least ballast, then least peak drive effort. Make application explicit.
 
 **MOD-161.** Scrub the corresponding pose and inspect drive, bearing, section and support checks. Show the first failed sample. Support equivalent local MCP actions, cancel without saving, and preserve applied settings and undo.
+
+## MacPoly Live Link
+
+**MOD-162.** Explicitly connect an open document to one local .cadlink snapshot. Publish visible assembled meshes in millimeters with Z up, stable body IDs and a fresh revision per atomic publication. Follow committed edits. Detect competing writers. Stop sharing on disconnect or document close.
+
+**MOD-163.** Protect all geometry by default. Allow one supported sculpt panel. Publish a normal and weights for its front samples, with zero weight for the rim, sides and rear. Reject geometry edits outside that region, lateral moves and displacements above 5 mm.
+
+**MOD-164.** Refit the four interior heights of an independent untrimmed bicubic panel. Preserve its rim, constant axial depth, feature ID and dependencies. Reject unsupported topology or excess fit error. Report front sample count, RMS and maximum error in millimeters and preview the rebuilt solid.
+
+**MOD-165.** Share sRGB body color, metallic response, roughness and opacity. Permit finish changes on locked bodies. Keep material and sculpt edits in one undoable change and acknowledge the reviewed return so a refresh cannot apply the same sculpt twice.
+
+**MOD-166.** Sample a saved motor or compound drive at 12, 24 or 30 fps, including endpoints. Report times in seconds and column-major rigid deltas from the exported assembled world pose. Preserve the live pose.
+
+**MOD-167.** Provide native and MCP connection, refresh, status, review, apply, discard and disconnect. Bind proposals to the source link, snapshot and unchanged CAD evaluation. Verify handoff with the two local MCP servers on a disposable Argento II.

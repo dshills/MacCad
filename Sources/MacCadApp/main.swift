@@ -340,6 +340,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             if key == .dependencyInspector { dependencyBrowser = nil }
             return
         }
+        sceneDocument.macPoly.stop()
         sceneDocument.collaboration?.disconnect()
         agentPreview?.close(); agentPreview = nil
         for panel in panels.values { panel.close() }
@@ -1615,6 +1616,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Export IGES…", to: file, noSheet: true, when: \.canChooseExport) { doc in doc.chooseExport(.step, iges: true) }
         docCmd("Print Studio…", to: file, noSheet: true, when: \.canChooseExport) { $0.printStudioOpen = true }
         docCmd("Export STL or 3MF…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.chooseExport(.stl) }
+        sheetCmd("MacPoly Live Link…", to: file, when: \.canChooseExport,
+                 min: NSSize(width: 760, height: 478), pref: NSSize(width: 910, height: 565)) { doc, close in
+            MacPolySheet(document: doc, link: doc.macPoly) { _ = close() }
+        }
         docCmd("Export GLB…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("glb") }
         docCmd("Export Interactive 3D…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("html") }
         docCmd("Export USDZ…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("usdz") }
