@@ -419,8 +419,24 @@ class Mechanism(Shop):
         self.stage('Yaw stator',24,(0,0,-1))
         self.motor(2,0,-48,Z,26,30,-1)
 
+        tilt=self.remote_head(2)
+        self.joint=None
+        self.chart()
+        self.compose((2,4,-84),218,-57,19,exposure=.65)
+        self.view('Gimbal',(10,9,18),101,-54,19,exposure=.4)
+        self.view('Instruments',(24,2,-134),99,-82,24,exposure=.58)
+        self.view('Lens',(2,-1300,32),tan(pi/10)*1206,90,0,focalLengthMM=37,showsGroundShadow=False)
+        self.view('Suspension',(2,53,0),119,30,32,exposure=.41)
+        axes = [dict(joint=j,lower=-25,upper=25,inertia=mass,damping=.013,travel=360,volts=0,
+                     motor=TORQUER,control=regulator(kp,.44,kd),proximity=3,
+                     disturbance=shaker(5-j,amp,freq))
+                for j,mass,kp,kd,amp,freq in [(3,.016,3.4,.16,12,.48),(4,.0095,2.7,.115,10,.76),(5,.0048,2.2,.077,7,.94)]]
+        m = self.machine(8,axes,cameraJoint=5)
+        return self.include_argento(m,tilt)
+
+    def remote_head(self, parent):
         self.stage('Yaw boom',42,Y)
-        self.drive('Pan',2,Z,PIVOT,(1,0,0))
+        pan=self.drive('Pan',parent,Z,PIVOT,(1,0,0))
         self.disc('Driven plate',2,0,-48,-42,24,black)
         self.pad('Pan slide',2,47,-42,-34,42,132,9,ti)
         for x in (-12,16):
@@ -439,7 +455,7 @@ class Mechanism(Shop):
         self.motor(2,32,79,Y,25,31)
 
         self.stage('Roll bridge',66,X)
-        self.drive('Roll',3,Y,PIVOT,(0,1,0))
+        roll=self.drive('Roll',pan,Y,PIVOT,(0,1,0))
         self.disc('Roll coupling',2,32,74,79,19,black,0,Y)
         bridge=self.pad('Roll slide',46,32,62,74,130,35,9,graphite,Y)
         self.cut(bridge,[self.pad(None,53,32,61,76,63,22,6,axis=Y)],'Bridge lightening pocket')
@@ -457,7 +473,7 @@ class Mechanism(Shop):
             self.disc('Wand collar',99,z,40,42.5,8.5,ORANGE,7.5,Y)
         self.motor(0,32,84,X,26,30)
         self.stage('Tilt tray',58,(0,0,-1))
-        self.drive('Tilt',4,X,PIVOT,(0,0,1))
+        tilt=self.drive('Tilt',roll,X,PIVOT,(0,0,1))
         self.disc('Tilt spindle',0,32,81,84,18,alloy,0,X)
         self.pad('Balance cheek',77,0,-19,46,8,35,3,ti)
         self.pad('Tilt datum',77,-17.5,-10,40,5,1,.45,ORANGE)
@@ -475,21 +491,12 @@ class Mechanism(Shop):
         self.pad('Inertial package',-52,9,-27,-19,17,22,3,JADE)
         self.pad('Gyroscope',-52,9,-29,-27,9,9,1,black)
         self.loft('Flex lead',[(-44,9,-23),(-30,16,-23),(26,16,-23),(57,16,-23),(70,13,-22),(76,12,-17)],3.2,black)
-        self.joint=None
-        self.chart()
-        self.compose((2,4,-84),218,-57,19,exposure=.65)
-        self.view('Gimbal',(10,9,18),101,-54,19,exposure=.4)
-        self.view('Instruments',(24,2,-134),99,-82,24,exposure=.58)
-        self.view('Lens',(2,-1300,32),tan(pi/10)*1206,90,0,focalLengthMM=37,showsGroundShadow=False)
-        self.view('Suspension',(2,53,0),119,30,32,exposure=.41)
-        axes = [dict(joint=j,lower=-25,upper=25,inertia=mass,damping=.013,travel=360,volts=0,
-                     motor=TORQUER,control=regulator(kp,.44,kd),proximity=3,
-                     disturbance=shaker(5-j,amp,freq))
-                for j,mass,kp,kd,amp,freq in [(3,.016,3.4,.16,12,.48),(4,.0095,2.7,.115,10,.76),(5,.0048,2.2,.077,7,.94)]]
-        m = self.machine(8,axes,cameraJoint=5)
+        return tilt
+
+    def include_argento(self, m, tilt):
         a = json.loads((EXAMPLES/'296 Argento Rangefinder.maccad'/'manifest.json').read_text())
         ids = [b['id'] for b in a['bodies']]
-        self.joints[5]['bodies'].extend(ids)
+        self.joints[tilt]['bodies'].extend(ids)
         m['explodedView']['groups'].insert(0,dict(id=uid('Camera'),name='Argento',direction=Z,distance=132,bodyIds=ids))
         for key in ['bodies','features','parameters','components']:
             m[key].extend(a[key])

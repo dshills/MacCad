@@ -17,6 +17,7 @@ Explore cameras, lighting, electronics and an espresso machine.
 | [296 Argento Rangefinder](#296-argento-rangefinder) | [359 Galileo Ground Glass](#359-galileo-ground-glass) | [360 Forma Camera Rig](#360-forma-camera-rig) |
 | [361 Forma Fit Study](#361-forma-fit-study) | [362 Bronica ETR](#362-bronica-etr) | [370 Carrello](#370-carrello) |
 | [373 Mirino Camera Tracker](#373-mirino-camera-tracker) | [376 Cardano](#376-cardano) |  |
+| [379 Vela Monitor Arm](#379-vela-monitor-arm) | [382 Braccio](#382-braccio) |  |
 
 ### 30 Eclipse Aperture Stack
 
@@ -511,3 +512,19 @@ Before 2.7 s, change the first pan target from 12 to 5°/s in Setup. Watch the s
 **Advanced** · [Model package](../376%20Cardano.maccad) · [Experience guide](../../docs/cardano.md) · [Build notes](../../docs/cardano-builds.md)
 
 Recall Cardano and run Experience. Switch to Lens and pause. Compare the rigid and stabilized views at the same time.
+
+### 379 Vela Monitor Arm
+
+[![379 Vela Monitor Arm](../thumbnails/379.jpg)](../screenshots/379-vela.png)
+
+**Advanced** · [Model package](../379%20Vela%20Monitor%20Arm.maccad) · [Machine Loads guide](../../docs/braccio.md) · [Build notes](../../docs/braccio.md#bench-projects)
+
+Set the Shoulder spring rate to 0 in Setup → Motion & loads and calculate again. Compare the increase in peak drive torque.
+
+### 382 Braccio
+
+[![382 Braccio](../thumbnails/382.jpg)](../screenshots/382-braccio.png)
+
+**Advanced** · [Model package](../382%20Braccio.maccad) · [Machine Loads guide](../../docs/braccio.md) · [Build notes](../../docs/braccio.md#bench-projects)
+
+Open Machine Loads. On Tilt add 6 kg, calculate and jump to the first overload. Balance the crane and compare the elevation torque.

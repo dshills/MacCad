@@ -1,9 +1,9 @@
 {
   "version": 1,
   "featured": [
+    382,
     376,
     370,
-    368,
     362,
     339,
     338
@@ -10281,6 +10281,157 @@
       "media": [],
       "anchor": "376-cardano",
       "guide": "collections/products.md#376-cardano"
+    },
+    {
+      "id": 377,
+      "title": "Lampo Desk Lamp",
+      "difficulty": "Intermediate",
+      "fileName": "377 Lampo Desk Lamp.maccad",
+      "tags": [
+        "Machine Loads",
+        "Dynamics",
+        "Counterbalance"
+      ],
+      "keywords": [
+        "lamp",
+        "weight"
+      ],
+      "exercise": "Choose Machine Loads and Balance. Compare the peak tilt torque with the original at the same time.",
+      "bodyCount": 48,
+      "featureCount": 98,
+      "linkedIDs": [],
+      "collection": "mechanisms",
+      "image": "screenshots/377-lampo.png",
+      "thumbnail": "thumbnails/377.jpg",
+      "media": [],
+      "anchor": "377-lampo-desk-lamp",
+      "guide": "collections/mechanisms.md#377-lampo-desk-lamp"
+    },
+    {
+      "id": 378,
+      "title": "Corto Desktop Jib",
+      "difficulty": "Intermediate",
+      "fileName": "378 Corto Desktop Jib.maccad",
+      "tags": [
+        "Machine Loads",
+        "Dynamics",
+        "Camera jib"
+      ],
+      "keywords": [
+        "beam",
+        "ballast"
+      ],
+      "exercise": "Run Balance. Compare the winning slide and pivot position with the original peak torque.",
+      "bodyCount": 55,
+      "featureCount": 114,
+      "linkedIDs": [],
+      "collection": "mechanisms",
+      "image": "screenshots/378-corto.png",
+      "thumbnail": "thumbnails/378.jpg",
+      "media": [],
+      "anchor": "378-corto-desktop-jib",
+      "guide": "collections/mechanisms.md#378-corto-desktop-jib"
+    },
+    {
+      "id": 379,
+      "title": "Vela Monitor Arm",
+      "difficulty": "Advanced",
+      "fileName": "379 Vela Monitor Arm.maccad",
+      "tags": [
+        "Machine Loads",
+        "Dynamics",
+        "Spring assist"
+      ],
+      "keywords": [
+        "monitor",
+        "arm"
+      ],
+      "exercise": "Set the Shoulder spring rate to 0 in Setup → Motion & loads and calculate again. Compare the increase in peak drive torque.",
+      "bodyCount": 111,
+      "featureCount": 223,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/379-vela.png",
+      "thumbnail": "thumbnails/379.jpg",
+      "media": [],
+      "anchor": "379-vela-monitor-arm",
+      "guide": "collections/products.md#379-vela-monitor-arm"
+    },
+    {
+      "id": 380,
+      "title": "Albero Balance Crank",
+      "difficulty": "Intermediate",
+      "fileName": "380 Albero Balance Crank.maccad",
+      "tags": [
+        "Machine Loads",
+        "Dynamics",
+        "Bearing loads"
+      ],
+      "keywords": [
+        "crank",
+        "vibration"
+      ],
+      "exercise": "Choose Balance. Check whether the selected slug position reduces peak bearing force across all four turns.",
+      "bodyCount": 71,
+      "featureCount": 147,
+      "linkedIDs": [],
+      "collection": "mechanisms",
+      "image": "screenshots/380-albero.png",
+      "thumbnail": "thumbnails/380.jpg",
+      "media": [],
+      "anchor": "380-albero-balance-crank",
+      "guide": "collections/mechanisms.md#380-albero-balance-crank"
+    },
+    {
+      "id": 381,
+      "title": "Terna Robot Arm",
+      "difficulty": "Intermediate",
+      "fileName": "381 Terna Robot Arm.maccad",
+      "tags": [
+        "Machine Loads",
+        "Dynamics",
+        "Robot arm"
+      ],
+      "keywords": [
+        "inertia",
+        "overload"
+      ],
+      "exercise": "Jump to First issue. In Setup reduce the Elbow payload from 1 to 0.5 kg, calculate and check the rating again.",
+      "bodyCount": 59,
+      "featureCount": 119,
+      "linkedIDs": [],
+      "collection": "mechanisms",
+      "image": "screenshots/381-terna.png",
+      "thumbnail": "thumbnails/381.jpg",
+      "media": [],
+      "anchor": "381-terna-robot-arm",
+      "guide": "collections/mechanisms.md#381-terna-robot-arm"
+    },
+    {
+      "id": 382,
+      "title": "Braccio",
+      "difficulty": "Advanced",
+      "fileName": "382 Braccio.maccad",
+      "tags": [
+        "Machine Loads",
+        "Dynamics",
+        "Cinema crane"
+      ],
+      "keywords": [
+        "gimbal",
+        "Cardano",
+        "torque"
+      ],
+      "exercise": "Open Machine Loads. On Tilt add 6 kg, calculate and jump to the first overload. Balance the crane and compare the elevation torque.",
+      "bodyCount": 2128,
+      "featureCount": 4272,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/382-braccio.png",
+      "thumbnail": "thumbnails/382.jpg",
+      "media": [],
+      "anchor": "382-braccio",
+      "guide": "collections/products.md#382-braccio"
     }
   ]
 }

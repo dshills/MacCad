@@ -17,6 +17,8 @@ Animate a screw lift, drive a linkage or trace a conveyor.
 | [277 Vinci Rocker](#277-vinci-rocker) | [369 Corsa Impact Bench](#369-corsa-impact-bench) | |
 | [371 Livella Leveling Platform](#371-livella-leveling-platform) | [372 Passo Linear Carriage](#372-passo-linear-carriage) | [374 Bilancia Balancing Arm](#374-bilancia-balancing-arm) |
 | [375 Quiete Isolation Bench](#375-quiete-isolation-bench) |  |  |
+| [377 Lampo Desk Lamp](#377-lampo-desk-lamp) | [378 Corto Desktop Jib](#378-corto-desktop-jib) | [380 Albero Balance Crank](#380-albero-balance-crank) |
+| [381 Terna Robot Arm](#381-terna-robot-arm) |  |  |
 
 ### 18 Meridian Screw Lift
 
@@ -483,3 +485,35 @@ Run the balancing arm. Increase torque from 0.14 to 0.18 N·m in Setup and compa
 **Intermediate** · [Model package](../375%20Quiete%20Isolation%20Bench.maccad) · [Experience guide](../../docs/cardano.md) · [Build notes](../../docs/cardano-builds.md)
 
 Run the isolation bench. Change the base frequency from 8 to 3.6 Hz and compare platform displacement with the moving base.
+
+### 377 Lampo Desk Lamp
+
+[![377 Lampo Desk Lamp](../thumbnails/377.jpg)](../screenshots/377-lampo.png)
+
+**Intermediate** · [Model package](../377%20Lampo%20Desk%20Lamp.maccad) · [Machine Loads guide](../../docs/braccio.md) · [Build notes](../../docs/braccio.md#bench-projects)
+
+Choose Machine Loads and Balance. Compare the peak tilt torque with the original at the same time.
+
+### 378 Corto Desktop Jib
+
+[![378 Corto Desktop Jib](../thumbnails/378.jpg)](../screenshots/378-corto.png)
+
+**Intermediate** · [Model package](../378%20Corto%20Desktop%20Jib.maccad) · [Machine Loads guide](../../docs/braccio.md) · [Build notes](../../docs/braccio.md#bench-projects)
+
+Run Balance. Compare the winning slide and pivot position with the original peak torque.
+
+### 380 Albero Balance Crank
+
+[![380 Albero Balance Crank](../thumbnails/380.jpg)](../screenshots/380-albero.png)
+
+**Intermediate** · [Model package](../380%20Albero%20Balance%20Crank.maccad) · [Machine Loads guide](../../docs/braccio.md) · [Build notes](../../docs/braccio.md#bench-projects)
+
+Choose Balance. Check whether the selected slug position reduces peak bearing force across all four turns.
+
+### 381 Terna Robot Arm
+
+[![381 Terna Robot Arm](../thumbnails/381.jpg)](../screenshots/381-terna.png)
+
+**Intermediate** · [Model package](../381%20Terna%20Robot%20Arm.maccad) · [Machine Loads guide](../../docs/braccio.md) · [Build notes](../../docs/braccio.md#bench-projects)
+
+Jump to First issue. In Setup reduce the Elbow payload from 1 to 0.5 kg, calculate and check the rating again.
