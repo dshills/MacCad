@@ -138,10 +138,10 @@ To see a view track a moving component, use a fresh copy. Choose **Index ring** 
 
 ## Update a bolt circle on a saved sheet
 
-1. [Open a duplicate](getting-started.md#open-an-example) of [16 Spindle Cartridge](../Examples/collections/start.md#trace-the-bolt-circle-on-example-16). Select **Aluminum Bearing Housing** and choose **Views → Shop Drawing…**. Find the mounting circle on the saved A3 sheet.
+1. [Open a duplicate](getting-started.md#open-an-example) of [16 Spindle Cartridge](../Examples/collections/start.md#trace-the-bolt-circle-on-example-16). Select **Aluminum Bearing Housing** and choose **Drawing → Shop Drawing…**. Find the mounting circle on the saved A3 sheet.
 2. In the model window, choose **Model → Parameters…**. Change `mounting_pcd` from **88 to 90 mm**. Choose **Preview**, then **Apply**. Leave `thread_length` at 15 mm.
 3. On the refreshed sheet, check the flange hole callout for **PCD Ø90 mm** and the dimension between opposite hole centers for **90 mm**. If the callout is missing, check the selected body and the **Flange Mounting Bolt Circle** feature.
-4. Choose **Export → PDF…** and save under a new name. Compare it with the [90 mm sheet](assets/spindle-cartridge-shop-drawing-90-mm.pdf). The layout follows the model. An exported PDF records one revision, so export it again after further edits.
+4. Choose **Export PDF…** and save under a new name. Compare it with the [90 mm sheet](assets/spindle-cartridge-shop-drawing-90-mm.pdf). The layout follows the model. An exported PDF records one revision, so export it again after further edits.
 
 To check the spindle fit before and after the change, use [Measure → Interference](inspection-and-exchange.md#measure-and-check-interference) or follow the [same workflow through MCP](mcp.md#spindle-cartridge-walkthrough).
 
@@ -151,11 +151,11 @@ To check the spindle fit before and after the change, use [Measure → Interfere
 
 Use a single setup to locate the two rings of holes in the [Spindle Cartridge](../Examples/collections/start.md#trace-the-bolt-circle-on-example-16). Start with a fresh copy at 88 mm.
 
-1. Select **Aluminum Bearing Housing**. Open **Drawing → Shop Drawing… → Hole Table…**. Choose **Top**, **Bounds center** and **Tag**. The preview counts 14 entries.
+1. Select **Aluminum Bearing Housing**. Open **Drawing → Shop Drawing… → Dimensions → Hole Table…**. Choose **Top**, **Bounds center** and **Tag**. The preview counts 14 entries.
 2. Choose **Add Table**. Use the sheet arrows to open sheet 2. H01 is at X 44, Y 0 mm. Its 6.6 mm bore opens into a 12 mm counterbore, 5 mm deep. H09 is on the inner ring at X 26 mm.
 3. Choose **Save Layout**, save the part and reopen it. [Increase the bolt circle to 90 mm](#update-a-bolt-circle-on-a-saved-sheet). H01 moves to X 45 and H05 moves to X −45. H09 stays at X 26. Sort by bore diameter to put the smaller holes first while keeping their tags.
-4. For a setup located by a pin, choose **Edit Hole Table… → Hole center** and select the first mounting hole. H01 becomes zero and H05 reads X −90 mm. Check the reference with the blue tags before machining.
-5. **Export → PDF…** includes all maps. **Export → Hole Table CSV…** writes the visible entries in millimeters and angles in degrees. The PDF follows the part units. SVG and DXF cover sheet 1.
+4. For a setup located by a pin, choose **Dimensions → Edit Hole Table… → Hole center** and select the first mounting hole. H01 becomes zero and H05 reads X −90 mm. Check the reference with the blue tags before machining.
+5. **Export PDF…** includes all maps. In the export menu beside **Export PDF…**, **Hole Table CSV…** writes the visible entries in millimeters and angles in degrees. The PDF follows the part units. SVG and DXF cover sheet 1.
 
 Each body layout holds one table for Top, Front or Right. X increases rightward and Y upward, including from upper and right corners. Corner origins use projected body bounds. Only verified, end-on entries from Hole features appear. A stacked cut marked **Entry only** has a verified opening but insufficient evidence for local bore size or depth. A missing reference blocks the table until you choose another origin.
 
@@ -163,7 +163,7 @@ Save the layout after adding holes to reserve new tags. Hidden or removed center
 
 ### Dimension aligned holes from a datum
 
-On [14 Blind Counterbore Grid](../Examples/14%20Blind%20Counterbore%20Grid.maccad), choose **Drawing → Shop Drawing… → Hole Table…**. Set **Top**, **Bounds center** and **Ordinate sheets → X and Y**. Choose **Add Table** and go to the last sheet.
+On [14 Blind Counterbore Grid](../Examples/14%20Blind%20Counterbore%20Grid.maccad), choose **Drawing → Shop Drawing… → Dimensions → Hole Table…**. Set **Top**, **Bounds center** and **Ordinate sheets → X and Y**. Choose **Add Table** and go to the last sheet.
 
 Each column shares one X dimension and each row shares one Y dimension. Read X across the top and Y down the left. The origin is marked with a ring. X increases to the right and Y increases upward. On this plate, the two columns sit at X −26 and +26 mm. The center row lies at Y 0 and the outer rows at ±16 mm. Use the tagged map to identify the cut at each location.
 
@@ -173,9 +173,9 @@ Choose only **X** or **Y** for a single setup direction. Use **Save Layout** to 
 
 ### Check a first article against the hole table
 
-Open a fresh copy of [14 Blind Counterbore Grid](../Examples/14%20Blind%20Counterbore%20Grid.maccad). Choose **Drawing → Shop Drawing… → Hole Table…**, select **Top** and **Bounds center**, then **Add Table**. Leave the layout unsaved for this exercise so the revision matches the sample.
+Open a fresh copy of [14 Blind Counterbore Grid](../Examples/14%20Blind%20Counterbore%20Grid.maccad). Choose **Drawing → Shop Drawing… → Dimensions → Hole Table…**, select **Top** and **Bounds center**, then **Add Table**. Leave the layout unsaved for this exercise so the revision matches the sample.
 
-1. Choose **Export → Inspect Holes…**. The blank report lists every visible tag. Choose **Load Readings…** and open the [practice CSV](../Examples/drawings/14-sample-readings.csv). These are simulated measurements.
+1. In the export menu beside **Export PDF…**, choose **Inspect Holes…**. The blank report lists every visible tag. Choose **Load Readings…** and open the [practice CSV](../Examples/drawings/14-sample-readings.csv). These are simulated measurements.
 2. Compare H02 with H04. H02 has the correct opening size, but its center is displaced by +0.04 and +0.05 mm. Twice the radial error gives **0.12806 mm**, outside the **0.10 mm** diameter limit. H04 is centered within the limit, but its **10.06 mm** opening exceeds **10.03 mm**. H06 remains pending.
 3. For practice, change H02’s measured center to **26.02, −15.99** and H04’s measured entry to **10.02** in a copy of the CSV. Reload it. Five rows now fall within limits and H06 still needs measurements. Choose **Export PDF…**.
 
@@ -198,11 +198,11 @@ Keep the original CSV with your report. The PDF shows aligned coordinates. Switc
 
 ## Draw a turning schedule
 
-1. Choose **File → New from Template → Stepped Shaft**. Select the shaft and choose **Views → Shop Drawing…**.
-2. Choose **Turning Schedule → X**. The arrows beside **Sheet 1** open the station sheets. Each blue tag on the side view locates a row in the table. Read the diameter change from Ø40 to Ø34 at X = 40 mm, 88 mm from S1.
+1. Choose **File → New from Template → Stepped Shaft**. Select the shaft and choose **Drawing → Shop Drawing…**.
+2. Open **Turning** and choose **Turning Schedule → X**. The arrows beside **Sheet 1** open the station sheets. Each blue tag on the side view locates a row in the table. Read the diameter change from Ø40 to Ø34 at X = 40 mm, 88 mm from S1.
 3. Choose **Rim Callouts… → Diameter Limits**. For Ø40 at X = 40 mm, enter **0.01** in **Upper (+)** and **0.02** in **Lower (−)**. Choose **Apply** and **Save Layout**. The diameter now reads **Ø40 +0.01/−0.02**. These are illustrative deviations you specify.
 4. In **Model → Parameters…**, change `journal_length` to **53 mm** and `journal_diameter` to **44 mm**. Choose **Preview**, then **Apply**. The same shoulder moves to X = 53 mm, 101 mm from S1. The journal now reads **Ø44 +0.01/−0.02** (43.98 to 44.01 mm). The adjoining diameter changes to Ø38.
-5. Choose **Export → PDF…** for all sheets. **SVG** and **DXF** contain only the first sheet. Save the part to keep the axis selection and tolerances.
+5. Choose **Export PDF…** for all sheets. **SVG** and **DXF** contain only the first sheet. Save the part to keep the axis selection and tolerances.
 
 For a larger example, open a copy of [Riverton](../Examples/collections/machine-tools.md#199-riverton-lathe-spindle), select **Hollow spindle** and choose **X**. Changing `bar_bore` from **36 mm** to **37 mm** updates the bore rims while the bolt-circle holes stay out of the table.
 
@@ -216,11 +216,11 @@ To inspect the dimensions from MCP, call `maccad_shop_drawing` with the active b
 
 ## Dimension a shaft and mark its inspection requirements
 
-Open [Monarch Stepped Shaft](../Examples/collections/lathe.md#201-monarch-stepped-shaft) and choose **Views → Shop Drawing…**. Its [six-sheet PDF](../Examples/drawings/monarch-turning.pdf) combines the views and section, a station table and four dimensioned profile sheets. Use the sheet arrows to find **S10** on sheet 5.
+Open [Monarch Stepped Shaft](../Examples/collections/lathe.md#201-monarch-stepped-shaft) and choose **Drawing → Shop Drawing…**. Its [six-sheet PDF](../Examples/drawings/monarch-turning.pdf) combines the views and section, a station table and four dimensioned profile sheets. Use the sheet arrows to find **S10** on sheet 5.
 
-1. Under **Turning Schedule**, select **X**. Enable **Shaft Dimensions** for every station. With this off, profiles appear only for stations that have datums, geometric controls or finishes.
+1. Open **Turning** and set **Turning Schedule** to **X**. Enable **Shaft Dimensions** for every station. With this off, profiles appear only for stations that have datums, geometric controls or finishes.
 2. Open **Rim Callouts… → Datums, GD&T & Finish**. The Ø40 journal at S10 identifies datum **A**. Its circularity tolerance is **0.01 mm** and its surface finish is **Ra 0.8 µm**. The Ø34 rim at S10 has a **0.02 mm** circular runout tolerance relative to **A**. These are example requirements.
-3. Set the Ø34 rim's **Ra** to **0.4**, choose **Apply** and **Save Layout**, then check the finish mark on sheet 5. Choose **Export → PDF…** for the coordinated pages.
+3. Set the Ø34 rim's **Ra** to **0.4**, choose **Apply** and **Save Layout**, then check the finish mark on sheet 5. Choose **Export PDF…** for the coordinated pages.
 4. Set `journal_diameter` to **44 mm** and `journal_length` to **53 mm**. S10 now shows Ø44 and Ø38 at X = 53 mm, 101 mm from S1. The datum, control frames and finish marks follow the same rims.
 
 Each profile locates the station, dimensions its largest rim, and lists the concentric diameters in decreasing order. The axial dimension runs from S1. The boxed datum letter belongs to the diameter in its row. A circle in a control frame means circularity. A diagonal arrow means circular runout relative to the named datum. Use each letter once. Only runout references another datum. Enter geometric tolerances in document units and Ra in micrometers.
@@ -229,7 +229,7 @@ These rim annotations express design intent. They do not inspect manufactured pa
 
 ## Check a shaft and bore fit
 
-Choose **Check Shaft Fit…** in Shop Drawing. Enter nominal diameters and **signed** lower and upper deviations in document units. Blank deviations mean zero. With a Turning Schedule active, **Use Rim** copies a measured diameter and its current limits into either row. You can edit the copies without changing the drawing.
+In Shop Drawing, choose **Turning → Check Shaft Fit…**. Enter nominal diameters and **signed** lower and upper deviations in document units. Blank deviations mean zero. With a Turning Schedule active, **Use Rim** copies a measured diameter and its current limits into either row. You can edit the copies without changing the drawing.
 
 1. Using the original Stepped Shaft above, copy **S10 Ø40** into the shaft row, or enter **40**, **−0.02**, **+0.01** in mm.
 2. Enter **40**, **0**, **+0.025** for the bore. The range is **−0.01 to +0.045 mm**. This is a transition fit because the parts could interfere or have clearance.
@@ -253,7 +253,9 @@ The nominal gap is **0.10 mm**. The minimum is **0.04 mm**, with the smallest sp
 
 ## Create a shop drawing
 
-The **Body** chooser, **Save Layout** and **Export PDF…** stay visible as you switch tools. The export menu beside the PDF button offers other formats and the parts list.
+![The Spindle Cartridge housing with Dimensions selected and the hole table and center marks above the sheet](screenshots/workspace-shop.png)
+
+The **Body** chooser, **Save Layout** and **Export PDF…** stay visible as you switch tools. The export menu beside the PDF button offers other formats and the parts list. If you see **Review section position…**, click it to return to the unfinished coordinate before exporting.
 
 | Tool | What you can change |
 | --- | --- |
@@ -272,13 +274,13 @@ SVG keeps editable paths and text at the selected physical page size. DXF places
 
 While the drawing window is open, switching bodies keeps each body’s unsaved layout choices. Unsubmitted section text comes back if the section axis and its authoring units still match. Use **Save Layout** and save the part to keep the layout for the next session.
 
-To copy a section you already positioned in Solid, choose **Use Current Section**. It copies the plane, exact world coordinate, and viewing direction into the drawing preview. The plane must be parallel to XY, XZ, or YZ and pass inside the selected body’s bounds. Choose **Save Layout** to keep the copied section.
+To copy a section you already positioned in Solid, choose **Section → Use Current Section**. It copies the plane, exact world coordinate, and viewing direction into the drawing preview. The plane must be parallel to XY, XZ, or YZ and pass inside the selected body’s bounds. Choose **Save Layout** to keep the copied section.
 
 You can visit **Percentage** and return to **World Coordinate** with the exact coordinate or expression intact, even when the slider limits the preview to 1% or 99%. Moving the percentage slider or saving the layout in Percentage mode uses the percentage position instead.
 
 You can save a layout while repairing it. **Save Layout** keeps the dimensions you have repaired, along with any unresolved dimensions or saved section expression. On reopening, continue from the saved layout. **Export** becomes available once the remaining issues are resolved.
 
-Choose **Tolerances…** to set the upper and lower deviations of overall X, Y, or Z. Enter the amounts in the units shown. Equal amounts print as ±. Unequal amounts print as +upper/−lower. One blank gives zero on that side, and clearing both removes the tolerance. Choose **Apply**, then **Save Layout** to keep the tolerances with the body. The drawing uses the current nominal dimensions and converts the saved deviations when display units change.
+Choose **Dimensions → Tolerances…** to set the upper and lower deviations of overall X, Y, or Z. Enter the amounts in the units shown. Equal amounts print as ±. Unequal amounts print as +upper/−lower. One blank gives zero on that side, and clearing both removes the tolerance. Choose **Apply**, then **Save Layout** to keep the tolerances with the body. The drawing uses the current nominal dimensions and converts the saved deviations when display units change.
 
 For a hole location or spacing, set **Upper (+)** and **Lower (−)** while adding, editing, or repairing the dimension. Enter the magnitudes in the units shown and choose **Add Dimension** or **Update Dimension**. The tolerance follows the dimension when you repair its view or reselect a center. Choose **Save Layout** to keep it with the body. The PDF prints the current nominal value and deviations in the dimension notes. When the guide has room, it shows the same value beside its D number.
 
@@ -288,13 +290,13 @@ Hole center menus show the row and column, circular instance, or sketch center f
 
 You can switch to the model while the **Hole Dimensions** editor is open. When the drawing refreshes, the editor keeps your picks and reads them against the updated sheet. If a picked rim is no longer available, select a replacement before adding or updating the dimension.
 
-After rotating a part, open **Hole Dimensions** and choose **Repair** on the affected dimension. When the same verified rims are visible in another view, choose **Use Top View**, **Use Front View**, or **Use Right View**. The draft keeps its hole references as you try views. Check the new measured value and choose **Update Dimension**, then **Save Layout** to keep the view with the part.
+After rotating a part, open **Dimensions → Hole Dimensions…** and choose **Repair** on the affected dimension. When the same verified rims are visible in another view, choose **Use Top View**, **Use Front View**, or **Use Right View**. The draft keeps its hole references as you try views. Check the new measured value and choose **Update Dimension**, then **Save Layout** to keep the view with the part.
 
 When **Center Marks** is on, numbered position badges leave room for the unnumbered crosses on adjacent holes.
 
 A verified Hole or Thread leader can point to an oblique rim when it is visible in exact or sampled drawing linework. Center marks and hole dimensions use end-on views.
 
-Turn on **Hole Dimension Guides** to show dashed dimension spans and matching D numbers directly in the orthographic views. A small ring marks the projected body bound for a location dimension. Axis spacing uses a thinner witness to connect the projected endpoint to the second center. When a view is crowded, the D row remains in the notes even if its guide cannot be labeled. **Save Layout** keeps this option with the selected body.
+In **Dimensions**, turn on **Hole Dimension Guides** to show dashed dimension spans and matching D numbers directly in the orthographic views. A small ring marks the projected body bound for a location dimension. Axis spacing uses a thinner witness to connect the projected endpoint to the second center. When a view is crowded, the D row remains in the notes even if its guide cannot be labeled. **Save Layout** keeps this option with the selected body.
 
 Hole callouts include a nonzero **End Offset** for To Face depth. The signed value is measured perpendicular to the selected end face.
 
@@ -338,13 +340,13 @@ The coordinate field keeps a saved expression’s original units and shows its e
 
 Use **Cancel Export** while MacCad is preparing the PDF. An earlier file stays intact until the new sheet is installed. MacCad reports the destination when the export finishes.
 
-Use **Paper** to choose A3, A4, Letter (11 × 8.5 in), or Tabloid (17 × 11 in) in landscape. Use **Scale** to choose **Automatic** fit or a fixed print ratio. MacCad shows a fit preview and disables export if the selected ratio exceeds the page. Small cut regions retain a hatch stroke at reduced scales, with the hatching clipped to the material. Print at actual size to preserve the PDF ratio.
+On **Sheet**, use **Paper** to choose A3, A4, Letter (11 × 8.5 in), or Tabloid (17 × 11 in) in landscape. Use **Scale** to choose **Automatic** fit or a fixed print ratio. MacCad shows a fit preview and disables export if the selected ratio exceeds the page. Small cut regions retain a hatch stroke at reduced scales, with the hatching clipped to the material. Print at actual size to preserve the PDF ratio.
 
 Use the plus and minus controls beside **Preview zoom** to inspect callouts, then scroll to see more of the enlarged sheet. Choose **Fit Page** to see the whole sheet again. The same body's preview keeps its zoom as the sheet updates. **Scale** still sets the print ratio.
 
-Moving or reversing the cut updates the section while reusing the other views. The previous sheet stays visible with an **Updating drawing** indicator until the new sheet is ready. drawing export uses the refreshed sheet.
+Moving or reversing the cut updates the section while reusing the other views. The previous sheet stays visible with an **Updating drawing** indicator until the new sheet is ready. Export uses the refreshed sheet.
 
-Use **Title Block…** to add the part number, drawing revision, or material. Choose **Apply** to update the sheet and **Save Layout** to keep the entries with that body. The model revision shown in the header continues to track the geometry.
+Use **Sheet → Title Block…** to add the part number, drawing revision, or material. Choose **Apply** to update the sheet and **Save Layout** to keep the entries with that body. The model revision shown in the header continues to track the geometry.
 
 Turn on **Hidden Edges** to show concealed edges as dashed lines in Top, Front, and Right. This can show the floor of a blind hole in a side view. **Save Layout** keeps the setting with the selected body.
 
@@ -352,19 +354,19 @@ Turn on **Isometric View** to add a reference view of the part. The **Isometric 
 
 ### Enlarge part of a view
 
-Choose **Detail View… → Show Detail View**, then pick **Top**, **Front**, or **Right** and select **2×**, **3×**, or **4×**. Move the crop with **Horizontal Center** and **Vertical Center**. The percentages run from the left or bottom of the projected body to its right or top. The B marker shows the region enlarged in **Detail B**. The inset follows the current model and uses the source view’s printed scale multiplied by the chosen enlargement.
+Choose **Sheet → Detail View… → Show Detail View**, then pick **Top**, **Front**, or **Right** and select **2×**, **3×**, or **4×**. Move the crop with **Horizontal Center** and **Vertical Center**. The percentages run from the left or bottom of the projected body to its right or top. The B marker shows the region enlarged in **Detail B**. The inset follows the current model and uses the source view’s printed scale multiplied by the chosen enlargement.
 
 Use **Save Layout** to keep the crop with the selected body, then save the part. If the crop contains no visible outline, move it toward an edge or opening. If the inset and notes do not fit, choose a larger paper size or adjust the optional views. The base drawing stays available while you correct the crop.
 
 ### Dimension a rectangular pocket
 
-For a rectangular sketch on a planar face of the target, use a one-sided **Cut** with **Fixed Depth** and zero taper. In the shop drawing, open **Pocket Dimensions…**. Add **Pocket Width** in a view looking into the recess and pick a highlighted floor edge. Add **Pocket Depth** in a side view and pick the span from the entry plane to the floor. The named target menu helps when two markers overlap.
+For a rectangular sketch on a planar face of the target, use a one-sided **Cut** with **Fixed Depth** and zero taper. In the shop drawing, open **Dimensions → Pocket Dimensions…**. Add **Pocket Width** in a view looking into the recess and pick a highlighted floor edge. Add **Pocket Depth** in a side view and pick the span from the entry plane to the floor. The named target menu helps when two markers overlap.
 
 Enter optional upper and lower tolerance magnitudes, then add the dimension. **Save Layout** keeps the references with the body. The drawing pairs pocket dimensions with their **PD** guides and recalculates their values after model edits.
 
 Width remains available while the full rectangular floor and chosen visible edge survive later operations. Depth requires the intact entry and floor, and follows compatible downstream Hole features. Use **Repair** to choose a new reference, or remove the dimension. An unavailable reference leaves the current preview available and blocks drawing export.
 
-![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](screenshots/bolt-circle-shop-drawing.jpg)
+![Steel Bolt-Circle Flange in Sheet with its six-hole callout, section and isometric view](screenshots/bolt-circle-shop-drawing.jpg)
 
 ## Parts list
 
@@ -376,7 +378,7 @@ Choose **Export CSV…** for a spreadsheet-ready list with quantities, hidden co
 
 On a copy of [Imperial Turret](../Examples/245%20Imperial%20Turret.maccad), [move Cartridge 1 and Cartridge 2 into Service Pair](assembly-motion.md#build-a-subassembly). Open **File → Parts List…**. Each nested part has a dotted number beside its name. Hover over the name to see the branch. Instances of the same design in separate branches now have separate subtotals. Check that the overall quantity and volume are unchanged.
 
-**Export CSV…** adds `assembly_item`, `assembly_path` and `component_id` for nested models. Open **Views → Exploded Assembly Drawing… → Style → Parts List**. Match the balloon to the numeric `item` and the branch label to `assembly_item`. Re-export after regrouping. The numbers reflect the current tree and can change when members move. For automated comparison, use `componentID` and the source design IDs from `maccad_parts_list`. [Reproduce the Imperial check through MCP](../Scripts/verify-hierarchy.py).
+**Export CSV…** adds `assembly_item`, `assembly_path` and `component_id` for nested models. Open **Drawing → Exploded Assembly Drawing… → Style → Parts List**. Match the balloon to the numeric `item` and the branch label to `assembly_item`. Re-export after regrouping. The numbers reflect the current tree and can change when members move. For automated comparison, use `componentID` and the source design IDs from `maccad_parts_list`. [Reproduce the Imperial check through MCP](../Scripts/verify-hierarchy.py).
 
 ### Weigh a parts list
 
@@ -391,7 +393,7 @@ The parts list includes hidden bodies. If a copy lacks a density, its row report
 ## Export an exploded assembly drawing
 
 1. Open **View → Exploded View…**, group the bodies, set each group's direction and distance, and choose **Save Layout**. Save the part to reopen the same layout later.
-2. Choose **Views → Exploded Assembly Drawing…** in Solid or **Drawing…** in the exploded view editor. The A3 landscape sheet uses the saved groups and visible model bodies. Dashed arrows show projected motion and numbered leaders attach to visible group outlines. Unassigned bodies appear in their assembled positions.
+2. Choose **Drawing → Exploded Assembly Drawing…** in Solid or **Drawing…** in the exploded view editor. The A3 landscape sheet uses the saved groups and visible model bodies. Dashed arrows show projected motion and numbered leaders attach to visible group outlines. Unassigned bodies appear in their assembled positions.
 3. Choose **Engineering** for the white vector sheet or **Presentation** for a dark sheet with shaded bodies, colored group highlights, and an **Assembled** inset. Both use one A3 landscape page and the current saved explosion. The inset shows the visible bodies at their assembled positions.
 4. Use **Fit Page** or the zoom controls to inspect the sheet. Choose **Export PDF…** to save the current style. Use **Cancel Export** to stop a pending export.
 
@@ -407,6 +409,6 @@ One sheet supports up to 2,048 visible bodies and 24 group labels. Visible bodie
 
 ### Match balloons to the parts list
 
-Open [Monarch Toolroom Lathe](../Examples/collections/lathe.md#204-monarch-toolroom-lathe), then **Views → Exploded Assembly Drawing… → Style → Parts List**. Compare item numbers against **File → Parts List…** or the exported CSV at the same model revision. Each balloon points to one visible occurrence of its design. Quantities include hidden copies. Items with no visible attachment are listed without a leader.
+Open [Monarch Toolroom Lathe](../Examples/collections/lathe.md#204-monarch-toolroom-lathe), then **Drawing → Exploded Assembly Drawing… → Style → Parts List**. Compare item numbers against **File → Parts List…** or the exported CSV at the same model revision. Each balloon points to one visible occurrence of its design. Quantities include hidden copies. Items with no visible attachment are listed without a leader.
 
 Each A3 page groups up to 16 items and arranges labels by their projected height. Item numbers follow the parts list order across pages. Compare sheet 1 in the [ballooned assembly PDF](../Examples/drawings/monarch-parts-list.pdf) with the preview. On a copy, hide **Cooling louvre** (item 7). Its leader disappears and the label becomes **Item 7 · Qty 1 · Hidden**. The quantity stays at one. Re-export the parts list and PDF together after changes to assembly membership.

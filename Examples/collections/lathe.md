@@ -33,7 +33,7 @@ Recall **Tooling bed**. Ten rectangular patterns each carry 100 pins. Change `li
 
 [Six-sheet PDF](../drawings/monarch-turning.pdf) · [Turning schedules](../../docs/shop-drawings.md#draw-a-turning-schedule)
 
-Before editing, open **Shop Drawing → Check Shaft Fit…**. Use the Ø40 rim at X = 40 mm for the shaft and enter a 40 mm bore with deviations of 0 and +0.025 mm. The [fit check](../../docs/shop-drawings.md#check-a-shaft-and-bore-fit) should report a transition fit with diametral clearance from −0.010 to +0.045 mm.
+Before editing, open **Shop Drawing → Turning → Check Shaft Fit…**. Use the Ø40 rim at X = 40 mm for the shaft and enter a 40 mm bore with deviations of 0 and +0.025 mm. The [fit check](../../docs/shop-drawings.md#check-a-shaft-and-bore-fit) should report a transition fit with diametral clearance from −0.010 to +0.045 mm.
 
 Recall **Journal**. Set `journal_diameter` to **44 mm** and `journal_length` to **53 mm**. Open **Shop Drawing** for **Stepped shaft**. On page 2 the shoulder moves to X = 53 mm, with limits of 43.98 and 44.01 mm. On page 5, find [datum A, circularity and the finish mark](../../docs/shop-drawings.md#dimension-a-shaft-and-mark-its-inspection-requirements) on the resized journal. Try a [standard fit or tolerance stack](../../docs/shop-drawings.md#try-a-standard-fit-or-a-tolerance-stack).
 
@@ -73,7 +73,7 @@ Change `drive_length` from **40 mm** to **56 mm**. The retaining ring and locknu
 [Monarch from the drive end, showing the rear spindle cover and graduated handwheels](../screenshots/204-monarch-drive.webp)
 
 5. Close the exploded view and open **Model → Motor Drive…**. Press **Play**. The spindle turns three times while the carriage advances **24 mm**. Close the preview to restore the starting position.
-6. In **Views → Exploded Assembly Drawing…**, select **Parts List**. [Match a balloon](../../docs/shop-drawings.md#match-balloons-to-the-parts-list) to its row in the [36-page PDF](../drawings/monarch-parts-list.pdf).
+6. In **Drawing → Exploded Assembly Drawing…**, select **Parts List**. [Match a balloon](../../docs/shop-drawings.md#match-balloons-to-the-parts-list) to its row in the [36-page PDF](../drawings/monarch-parts-list.pdf).
 
 **Find parts through MCP**
 
@@ -149,4 +149,4 @@ To reuse these parts, [import the eight-part library](../../docs/solid-modeling.
 
 Recall **Power feed** or **Gear quadrant** in **Saved Views**, then click **Play Drive**. Pause and drag the slider to follow the carriage. At **30 RPM** the idler runs at −20 RPM and the last gear at 15 RPM.
 
-In the [adaptive workspace](../../docs/assembly-motion.md#follow-the-power-feed), switch cameras during playback and try **0.5×**. To change the motor itself, choose **Edit Drive**. In 0.7.0, use the Motor Drive panel. Set **60 RPM** and press **Play**. The same 24 mm of travel now takes three seconds. Choose **Save Drive** to keep the speed.
+In the [adaptive workspace](../../docs/assembly-motion.md#follow-the-power-feed), switch cameras during playback and try **0.5×**. To change the motor itself, choose **Edit Drive**. Set **60 RPM** and press **Play**. The same 24 mm of travel now takes three seconds. Choose **Save Drive** to keep the speed.

@@ -137,7 +137,7 @@ Choose **Done**, then recall **Suspended** from **Saved Views** to separate the 
 | --- | --- |
 | [Front section through the concentric shafts and their pinions](../screenshots/214-saros-section.webp) | [Saros in a split Blueprint view with the central stack exposed](../screenshots/214-saros-blueprint.png) |
 
-To see how the shafts fit together, recall **Anatomy** in Model. Choose **Views → Section**, select **XZ** and set the offset to **0 mm**. Keep the positive Y side. For the split view, start from **Time machine**, make the same cut and move the Blueprint divider just left of the Sun.
+To see how the shafts fit together, recall **Anatomy** in Model. Choose **Inspect → Section**, select **XZ** and set the offset to **0 mm**. Keep the positive Y side. For the split view, start from **Time machine**, make the same cut and move the Blueprint divider just left of the Sun.
 
 ### 215 Saros Crank
 

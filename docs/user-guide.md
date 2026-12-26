@@ -1,6 +1,8 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.52.0 · [Printable guide for 0.52.0 (PDF, 298 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.53 workspace preview · [Printable guide (PDF, 317 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+
+**Using the current release?** The [0.52 guide](https://github.com/dshills/MacCad/blob/v0.52.0/docs/user-guide.md) matches the public download. The lessons below show the local 0.53 workspace. [Print the seven workspace lessons on pages 300–317](../output/pdf/MacCad-Users-Guide.pdf#page=300).
 
 **Balance a cinema crane in the 0.53 preview.** [Add 6 kg to Braccio](braccio.md), check the motor overload and reposition its existing counterweight.
 
@@ -12,15 +14,15 @@
 
 **Build a desktop mechanism.** [Spin the Officina flywheel](officina.md), compare five wheel designs against your workshop limits and print an illustrated [Build Book](build-books.md).
 
-**Restore a measured part.** [Extend the Bronica ETR lens hood](scan-studio.md#measure-a-bronica-etr) by 5 mm, then use the saved caliper readings to bring it back to 42.34 mm. Print [the Scan Studio workshop on pages 251–257](../output/pdf/MacCad-Users-Guide.pdf#page=251).
+**Restore a measured part.** [Extend the Bronica ETR lens hood](scan-studio.md#measure-a-bronica-etr) by 5 mm, then use the saved caliper readings to bring it back to 42.34 mm. Print [the Scan Studio workshop on pages 252–258](../output/pdf/MacCad-Users-Guide.pdf#page=252).
 
 **Make a socket around a measured part.** [Open the Forma Fit Study](scan-studio.md#try-the-fit-in-two-minutes), compare contact on the shoe and receiver, then [make a test coupon](scan-studio.md#make-and-correct-a-coupon).
 
-**Make a part from a photograph.** Open [Galileo Ground Glass](../Examples/collections/products.md#359-galileo-ground-glass), [trace the adapter](photo-references.md) and compare it with a [printable template](../Examples/drawings/359-template.pdf). Print [the Galileo workshop on pages 244–250](../output/pdf/MacCad-Users-Guide.pdf#page=244) to follow along at the bench.
+**Make a part from a photograph.** Open [Galileo Ground Glass](../Examples/collections/products.md#359-galileo-ground-glass), [trace the adapter](photo-references.md) and compare it with a [printable template](../Examples/drawings/359-template.pdf). Print [the Galileo workshop on pages 245–251](../output/pdf/MacCad-Users-Guide.pdf#page=245) to follow along at the bench.
 
-**Will a wider battery fit?** Open [357 Falco Pro II](../Examples/collections/transport.md#357-falco-pro-ii) and try a 40 mm case. [See where the rails overlap](engineering-review.md), [test removal and installation](assembly-motion.md#check-a-service-route) and [check the proposed fix through MCP](mcp.md#review-a-battery-change). Print [the engineering exercises on pages 138–142](../output/pdf/MacCad-Users-Guide.pdf#page=138) or [the MCP exercise on pages 239–240](../output/pdf/MacCad-Users-Guide.pdf#page=239).
+**Will a wider battery fit?** Open [357 Falco Pro II](../Examples/collections/transport.md#357-falco-pro-ii) and try a 40 mm case. [See where the rails overlap](engineering-review.md), [test removal and installation](assembly-motion.md#check-a-service-route) and [check the proposed fix through MCP](mcp.md#review-a-battery-change). Print [the engineering exercises on pages 139–143](../output/pdf/MacCad-Users-Guide.pdf#page=139) or [the MCP exercise on pages 240–241](../output/pdf/MacCad-Users-Guide.pdf#page=240).
 
-**Build a cabinet to fit your space.** [Print the Banco lessons on pages 143–148](../output/pdf/MacCad-Users-Guide.pdf#page=143). [Resize Banco](engineering-library.md#fit-the-bench-to-the-room), compare the rails and drawer slides, then [add a standard component](engineering-library.md#add-a-component-to-your-own-design). [Fit a pair of M6 screws](solid-modeling.md#place-fasteners-through-plates) or [ask your AI to prepare the order](mcp.md#find-and-place-standard-parts).
+**Build a cabinet to fit your space.** [Print the Banco lessons on pages 144–149](../output/pdf/MacCad-Users-Guide.pdf#page=144). [Resize Banco](engineering-library.md#fit-the-bench-to-the-room), compare the rails and drawer slides, then [add a standard component](engineering-library.md#add-a-component-to-your-own-design). [Fit a pair of M6 screws](solid-modeling.md#place-fasteners-through-plates) or [ask your AI to prepare the order](mcp.md#find-and-place-standard-parts).
 
 **Check a folding joint.** [Measure Falco Pro’s pivot](digital-factory.md#check-the-falco-pro-pivot), [find an outdated operation](digital-factory.md#catch-an-outdated-operation) and [compare a proposed change through MCP](mcp.md#review-a-falco-pro-design-change).
 
@@ -42,7 +44,7 @@
 
 [![Argento with its 42 mm lens and raised script](../Examples/screenshots/296-notte.webp)](../Examples/videos/296-cinema.mp4)
 
-Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, open **Help → Example Gallery**, search for **296** and [run the Argento camera](argento.md). The [printable walkthrough starts on page 224](../output/pdf/MacCad-Users-Guide.pdf#page=224).
+Start with a plate and one hole. Widen the plate and the hole follows its center. For a working mechanism, open **Help → Example Gallery**, search for **296** and [run the Argento camera](argento.md). The [printable walkthrough starts on page 225](../output/pdf/MacCad-Users-Guide.pdf#page=225).
 
 - **Print Studio** · [Choose a bed and calibrate fits](print-studio.md) · [Make a part fit](maker-tools.md) · [Print a mechanism](printable-examples.md) · [Assemble Cascata](cascata.md)
 - **New in 0.33.0** · [Light the camera](argento-studio.md) · [Compare finishes](argento-studio.md#explore-alternatives) · [Shape a dial](industrial-design.md) · [Direct a film](cinema.md)
@@ -81,7 +83,7 @@ For a first parameter edit, open **163 Almach Twin Helix** from the gallery. Cho
 
 ## Find your way around
 
-Open **209 Monarch Open Drive**. Click **Three jaw chuck** under **Assembly**. Follow the highlighted edges from the navigator to the model and look for the actions beside the chuck.
+Open **209 Monarch Open Drive**. Click **Three jaw chuck** under **Assembly**. Follow the leader from the chuck to **Isolate**, **Zoom To** and **Measure**.
 
 ![Monarch with the chuck selected and Zoom To, Isolate and Measure beside it](screenshots/workspace-monarch.png)
 
@@ -90,7 +92,7 @@ Open **209 Monarch Open Drive**. Click **Three jaw chuck** under **Assembly**. F
 3. Use **Assembly** for groups, **Bodies** for individual solids and **History** for the operations that built them. **⌘F** searches the navigator. **Find Command** (⌘K) searches tools. Use the arrow keys to choose a command, Return to run it and Esc to close the search.
 4. Use **Model** to edit, **Inspect** to measure or section, **Studio** to light the model and **Drawing** for sheets and parts lists. Look in **Motion** for joints and playback.
 
-**In a narrow window**, select a part and look below the navigator for its inspector. **⌃⌘S** toggles the sidebar. [More navigation controls](inspection-and-exchange.md#navigate-the-viewport)
+**In a narrow window**, switch between **Navigator** and **Inspector** on the left. During an edit, the tool takes priority. **⌃⌘S** toggles the sidebar. [More navigation controls](inspection-and-exchange.md#navigate-the-viewport)
 
 ## Sketch a centered hole
 
@@ -98,7 +100,7 @@ Open a new document with **File → New**. Use millimeters. You will make a 60 �
 
 1. Choose **Top (XY)** on the start page or **Sketch → New Sketch on XY** in the workspace. In the inspector, find **Precision tools → Dimensioned Rectangle**. Choose **Lower left** and enter **0** for both X and Y.
 2. Enter **60 mm** for width and **40 mm** for height. Click **Add Dimensioned Rectangle**. Leave the rectangle as the only profile on screen.
-3. Enter **10 mm** in the diameter field beside **Centered Circle**, then click **Centered Circle**. The command uses the opposite corners of the rectangle to locate the center. Finish the sketch.
+3. Enter **10 mm** in the diameter field beside **Centered Circle**, then click **Centered Circle**. The command uses the opposite corners of the rectangle to locate the center. Choose **Finish Sketch** to keep the profile for the next step.
 
 ![The rectangle and circle with driving dimensions and a construction diagonal](screenshots/driving-sketch.jpg)
 
@@ -110,7 +112,7 @@ If **Centered Circle** is missing, check that you used **Dimensioned Rectangle**
 
 A sketch defines a shape. A feature such as Extrude turns it into a solid. To change the result later, edit the feature that owns the dimension.
 
-1. With the finished sketch selected, choose **Extrude**. Enter **8 mm** and choose **Preview**. Orbit the preview. You should see one plate with an open bore. Choose **Apply**.
+1. With the finished sketch selected, choose **Extrude**. If you chose **Finish & Model**, the extrusion preview is already open. Enter **8 mm** and choose **Preview**. Wait for **Preview ready · Not applied** and orbit the plate. Look for an open bore. Choose **Apply**.
 2. Check the inspector for **one solid** and about **18,572 mm³** of material. Save the document as **Center plate.maccad**.
 3. In **History**, select the sketch and choose **Edit Feature**. Click its width dimension or find it under **Driving dimensions**. Change **60** to **65 mm**, apply the dimension and finish the sketch.
 4. Look through the bore again. Its center is now **32.5 mm** from the left edge. The diameter and thickness are unchanged. Save, close and reopen the document.
@@ -127,16 +129,16 @@ A sketch defines a shape. A feature such as Extrude turns it into a solid. To ch
 
 Keep **Center plate** open. Make a section through the bore and check the overall width. Then test whether the dimensions follow another model edit.
 
-1. Select the solid and choose **Drawing → Shop Drawing…**. Confirm the body name. Locate Top, Front, Right and Section A–A.
-2. Choose **XZ** and **Percentage** at **50%**. The cut passes through the middle of the 40 mm span. Check for a gap between the two hatched regions at the bore.
-3. Choose **Save Layout**, then save the part. Choose **Export → PDF…** and give the sheet a name that includes the width.
+1. Select the solid and choose **Drawing → Shop Drawing…**. Confirm the body name. On **Sheet**, check the paper and scale. Locate Top, Front, Right and Section A–A.
+2. Open **Section** and choose **XZ** and **Percentage** at **50%**. The cut passes through the middle of the 40 mm span. Check for a gap between the two hatched regions at the bore.
+3. Choose **Save Layout**, then save the part. Choose **Export PDF…** and give the sheet a name that includes the width.
 4. Leave the drawing open. In the model, change the sketch width back to **60 mm** and finish the edit. The overall width should change from **65** to **60 mm**. The section still passes through the bore.
 
-**Need hole locations?** Our opening came from a sketch. Automatic hole callouts use verified **Hole** features. Open **02 Counterbored Mounting Plate**, select the plate and open its shop drawing. Turn on **Center Marks**. In **Hole Dimensions… → Add Dimension**, use Top to locate one visible center from the left edge. Choose **Done**.
+**Need hole locations?** Our opening came from a sketch. Automatic hole callouts use verified **Hole** features. Open **02 Counterbored Mounting Plate**, select the plate and open its shop drawing. Under **Dimensions**, turn on **Center Marks**. In **Hole Dimensions… → Add Dimension**, use Top to locate one visible center from the left edge. Choose **Done**.
 
 **The sheet follows the part.** A PDF records one revision. Export a new file after changing the part. For a hole pattern with a saved callout, repeat the exercise on [Spindle Cartridge](shop-drawings.md#update-a-bolt-circle-on-a-saved-sheet).
 
-![Example of a more detailed shop sheet with a bolt circle and a section](screenshots/bolt-circle-shop-drawing.jpg)
+![Spindle Cartridge with Dimensions open above its saved drawing](screenshots/workspace-shop.png)
 
 ## Control what can move
 
@@ -173,6 +175,12 @@ Reopen **Center plate**. Suppose you want to keep its thickness equal to one six
 [Dimensions and parameters](solid-modeling.md#dimensions-and-parameters) · [Trace dependencies](solid-modeling.md#trace-dependencies)
 
 ## Choose a modeling tool
+
+**Try a hole without preselecting a face.** Open a copy of **01 First Plate**, clear the selection, press **⌘K** and run **Hole**. Click a flat face at the drill center. Alternatively, choose **Top · +Z** in the list and press **Use Face**. Set **Diameter** to **5 mm** and **Depth** to **Through All**. Preview, turn the plate over and check the exit. Choose **Cancel** to leave the plate intact.
+
+![A flat face highlighted in the Hole picker](screenshots/workspace-pick-face.png)
+
+**Sketch on Face** and **Engrave Text** use the same picker. **Esc** while browsing restores the previous selection. If you select a suitable face before starting, you go straight to the tool.
 
 Decide which aspect of the shape stays constant. A shaft has a profile that turns about an axis. A tube has a section that follows a path. A transition duct changes section along its length.
 
@@ -251,8 +259,8 @@ Open **20 Solstice R9**. A cut through the cylinders shows the pistons. A second
 
 ![Solstice with the shaded engine on the left and sectioned Blueprint on the right](screenshots/solstice-blueprint-section.png)
 
-1. Recall **11 · Cross section** in **Saved Views**. Choose **Views → Section**, set **XY** at **Z = 0 mm** and keep the negative Z side.
-2. Enable **Views → Blueprint**. Drag the divider to the middle. Line up a piston on the right with the intact cylinder on the left.
+1. Recall **11 · Cross section** in **Saved Views**. Choose **Inspect → Section**, set **XY** at **Z = 0 mm** and keep the negative Z side.
+2. Enable **Inspect → Blueprint**. Drag the divider to the middle. Line up a piston on the right with the intact cylinder on the left.
 3. Turn off both views. In **Model → Parameters…**, change `tube_wall` from **1.4** to **1.8 mm**. Preview and apply.
 4. Make another **XY** section at **Z = −40 mm**. Zoom in on a straight run of tubing. The outside diameter stays at **16 mm**. Subtract the two 1.8 mm walls to get a **12.4 mm** bore.
 
@@ -286,7 +294,7 @@ Open **215 Saros Crank**. A joint relates two parts while allowing specific move
 2. Follow the two highlighted **9 mm** rims. The bore is offset from the middle of the arm. Set **Angle** to **90°** and preview. The grip should swing about that bore.
 3. Inspect the remaining movement and the seat positions. Cancel the trial to leave the original relationship intact.
 
-![Saros with two matching rims and one remaining rotation in the joint inspector](screenshots/saros-smart-joint.png)
+![Crank swing selected in the Saros joint inspector with Suggested joints below the two face selectors](screenshots/saros-smart-joint.png)
 
 **On your own assembly**, choose **Add Joint → Smart Joint**. Choose the **Fixed Body** as a reference, then the **Moving Body**. Under **Automatic**, inspect the suggested anchors. Preview before applying. If an existing relationship already removes a movement, edit it before adding another one.
 
@@ -361,7 +369,7 @@ Open **17 Cyclone Reducer**. An exploded layout records how groups move apart fo
 
 1. Choose **View → Show Exploded View**. Find the housing and the groups that move away from it. Open **Edit Exploded Layout…**.
 2. Select a moving group. Note its direction and distance. Increase the distance and choose **Fit**. Switch between **Assembled** and **Exploded** to check for a clear line of sight.
-3. Choose **Save Layout** and save the document. In Solid, choose **Views → Exploded Assembly Drawing…**. Compare **Engineering** for white vector linework with **Presentation** for a shaded view and an assembled inset.
+3. Choose **Save Layout** and save the document. In Solid, choose **Drawing → Exploded Assembly Drawing…**. Compare **Engineering** for white vector linework with **Presentation** for a shaded view and an assembled inset.
 4. Choose **Export PDF…** for each style, using separate names. Return to **Show Assembled View** before taking measurements.
 
 **For a new layout**, use **Views → Exploded View… → Add Group**. Give the stationary group zero distance. Assign each moving body to one group. Leave bodies ungrouped to keep them in place.
@@ -377,7 +385,7 @@ Open a fresh copy of **217 Capella Bearing Carrier**. Compare the way ink and fo
 1. Recall **Capella • North light**. Choose **Preset → Cinema**. Look at the lettering and the long highlight along the turned surface.
 2. Under **Face Decal**, change **Ink finish** from **Match body** to **Foil**. Lower **Opacity** to **40%** to let the cobalt show through, then set it to **95%**.
 3. Rotate the **Atelier** environment from **25°** to **−35°**. Watch the bright band move. Choose an angle that separates the lettering from the reflection.
-4. Choose **Fill HD Frame** and check the margin around the shadow. In the Studio sidebar, save a new view and save the document. Use **File → Save or Export…** with **Photo Studio** as the image source.
+4. Choose **Fill HD Frame** and check the margin around the shadow. Choose **Saved Views** in the Studio toolbar, or **Views → Saved Views** in a narrow window. Save a new view and the document. Choose **Export Studio PNG…**.
 
 **Keep the look.** A view saved from Studio stores the lighting with the camera. Updating it from Model makes it camera-only. For a body finish that survives other lighting rigs, select the body in Model and use **Appearance**. Enter density separately in Mass Properties.
 
@@ -407,7 +415,7 @@ Use **16 Spindle Cartridge** to answer a specific question. Will enlarging the m
 
 ## Choose the right file
 
-Save the editable document first. In **File → Save or Export…**, choose the output for its recipient. Check the scope of the export, especially if you isolated a part during inspection.
+Save the editable document first. In **File → Save or Export…**, choose the output for its recipient. For **Drawing PDF**, choose a drawing type and click **Review…**. You can also press **⌘K** and type `PDF` to open a drawing editor. Check the scope of the export, especially if you isolated a part during inspection.
 
 | What the recipient needs | What to send |
 | --- | --- |
@@ -426,13 +434,15 @@ Save the editable document first. In **File → Save or Export…**, choose the 
 
 ## Get unstuck
 
+If the toolbar says **Showing last valid preview**, the shape still reflects an earlier value. Click **Edit Distance** or **Go to Field** if offered. Correct the value and wait for **Preview ready** before applying.
+
 | Symptom | First thing to try |
 | --- | --- |
 | The model has disappeared | Exit Isolation, turn off Section, restore hidden bodies and press **⌘0**. Fit Selection with **⇧⌘0**. |
-| A command is unavailable | Use **⌘K**. Check its selection requirements. Finish or cancel the current operation and select the requested sketch, body, face or edge. |
+| A command is unavailable | Finish or cancel the active edit, then press **⌘K**. If you see **Pick a flat face next**, press Return and click the model. |
 | The sketch will not extrude | Check for a gap, overlap or construction edge in the boundary. For a path, consider a sweep or thin wall. |
 | An edit breaks a later feature | Inspect the earliest failing operation in History. Repair the missing reference on the intended face or edge, then check downstream features. |
-| A dimension disappears | In the drawing, check the body and viewing direction. Use **Hole Dimensions…** to repair a missing center. |
+| A dimension disappears | In the drawing, check the body and viewing direction. Open **Dimensions → Hole Dimensions…** to repair a missing center. |
 | The machine stops early | Scrub to the first failure. Check the drive load, time limit and intended contacts separately. |
 | An example opens as a folder | Choose **File → Open** and select the enclosing **.maccad** package. Keep all its contents together. |
 | The AI sees no documents | Check which instance the client launched. Open a duplicate through the client with an absolute path. |

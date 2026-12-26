@@ -2,9 +2,13 @@
 
 [MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.52.0](#maccad-0520) · [0.51.0](#maccad-0510) · [0.50.0](#maccad-0500) · [0.48.0](#maccad-0480) · [0.47.0](#maccad-0470) · [0.46.0](#maccad-0460) · [0.45.0](#maccad-0450) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Workspace preview for 0.53
+
+[Find a command](getting-started.md#navigate-the-adaptive-workspace), [correct a preview](solid-modeling.md#preview-and-apply) or [review a drawing](shop-drawings.md#create-a-shop-drawing). On **First Plate**, press **⌘K** and run **Hole**. Click the surface to place the center, or select **Top · +Z** and press **Use Face**. Try the same picker with **Sketch on Face** and **Engrave Text**.
+
 ## MacCad 0.52.0
 
-**Build 55** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.52.0) · [Cardano guide](cardano.md) · [Five bench projects](cardano-builds.md) · [Print pages 289–298](../output/pdf/MacCad-Users-Guide.pdf#page=289)
+**Build 55** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.52.0) · [Cardano guide](cardano.md) · [Five bench projects](cardano-builds.md) · [Print pages 290–299](../output/pdf/MacCad-Users-Guide.pdf#page=290)
 
 ### Cardano · Hold the horizon
 
@@ -22,7 +26,7 @@ These experiments use simulated sensors and specified drive parameters. The incl
 
 ## MacCad 0.51.0
 
-**Build 54** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.51.0) · [Print the Carrello lesson on pages 284–288](../output/pdf/MacCad-Users-Guide.pdf#page=284)
+**Build 54** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.51.0) · [Print the Carrello lesson on pages 285–289](../output/pdf/MacCad-Users-Guide.pdf#page=285)
 
 ### Carrello · One move, two cameras
 
@@ -41,7 +45,7 @@ On the M4 Pro, the Carrello simulation at 241 samples went from 18.05 ms to 0.50
 
 ## MacCad 0.50.0
 
-**Build 53** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.50.0) · [Print the Tempesta lessons on pages 258–268](../output/pdf/MacCad-Users-Guide.pdf#page=258) · [Print the Officina lessons on pages 269–283](../output/pdf/MacCad-Users-Guide.pdf#page=269)
+**Build 53** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.50.0) · [Print the Tempesta lessons on pages 259–269](../output/pdf/MacCad-Users-Guide.pdf#page=259) · [Print the Officina lessons on pages 270–284](../output/pdf/MacCad-Users-Guide.pdf#page=270)
 
 ### Officina · Spin it, weigh it, build it
 
@@ -69,7 +73,7 @@ Open **368 Officina** in **Help → Example Gallery**. Choose **Model → Physic
 
 ## MacCad 0.48.0
 
-**Scan Studio and Bronica ETR** · Build 51 · December 2026 · [Print the workshop on pages 251–257](../output/pdf/MacCad-Users-Guide.pdf#page=251)
+**Scan Studio and Bronica ETR** · Build 51 · December 2026 · [Print the workshop on pages 252–258](../output/pdf/MacCad-Users-Guide.pdf#page=252)
 
 [![Exploded Bronica ETR with the finder and rubber eyecup separated](../Examples/screenshots/362-system.webp)](../Examples/collections/products.md#362-bronica-etr)
 
@@ -255,7 +259,7 @@ Open **File → Print Studio** to compare bed orientations, highlight risks, ins
 
 ## MacCad 0.33.0
 
-**Build 36** · [Installation](getting-started.md#install-maccad) · [Print guide · Argento, page 224](../output/pdf/MacCad-Users-Guide.pdf#page=224)
+**Build 36** · [Installation](getting-started.md#install-maccad) · [Print guide · Argento, page 225](../output/pdf/MacCad-Users-Guide.pdf#page=225)
 
 [![Argento’s focus scale and hood in the Calibre view](../Examples/screenshots/296-calibre.webp)](../Examples/videos/296-cinema.mp4)
 
@@ -270,13 +274,13 @@ Open **296 Argento** or **297 Sestante** in **Help → Example Gallery**. Both m
 
 ## MacCad 0.32.0
 
-**Build 35** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.32.0) · [Print guide · Live Preview, page 241](../output/pdf/MacCad-Users-Guide.pdf#page=241) · [Try Live Preview on Breguet](mcp.md#live-preview)
+**Build 35** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.32.0) · [Print guide · Live Preview, page 242](../output/pdf/MacCad-Users-Guide.pdf#page=242) · [Try Live Preview on Breguet](mcp.md#live-preview)
 
 Watch your AI build in a read-only window. Ask it to highlight a part, move closer and compare finishes. Choose **Point** to correct a target or request local approval. A circle marks an area for discussion. Only a confirmed pin identifies an edit target. Speak or type in your AI app.
 
 ## MacCad 0.31.0
 
-**Build 34** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.31.0) · [Print guide · Breguet, page 202](../output/pdf/MacCad-Users-Guide.pdf#page=202) · [Watch Breguet](../Examples/videos/295-breguet.mp4) · [Try the editable clock](../Examples/collections/clocks.md#295-breguet-astronomical-clock) · [Follow along with MCP](mcp.md#photograph-and-test-breguet)
+**Build 34** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.31.0) · [Print guide · Breguet, page 203](../output/pdf/MacCad-Users-Guide.pdf#page=203) · [Watch Breguet](../Examples/videos/295-breguet.mp4) · [Try the editable clock](../Examples/collections/clocks.md#295-breguet-astronomical-clock) · [Follow along with MCP](mcp.md#photograph-and-test-breguet)
 
 [![The dial, hands and balance of the astronomical clock under Midnight light](../Examples/screenshots/295-midnight.webp)](../Examples/videos/295-breguet.mp4)
 
@@ -291,7 +295,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.30.0
 
-**Build 33** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.30.0) · [Print guide · face editing, page 16](../output/pdf/MacCad-Users-Guide.pdf#page=16)
+**Build 33** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.30.0) · [Print guide · face editing, page 17](../output/pdf/MacCad-Users-Guide.pdf#page=17)
 
 [![Select the mounting plate’s top face to reveal Edit Depth, Sketch, Hole and Move Face](screenshots/direct-depth.png)](solid-modeling.md#edit-a-face-on-the-model)
 
@@ -303,7 +307,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.29.0
 
-**Build 32** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.29.0) · [Print guide · Galvani, page 171](../output/pdf/MacCad-Users-Guide.pdf#page=171) · [Galvani](../Examples/collections/machine-tools.md#294-galvani-five-axis-machining-center) · [83-sheet drawing set](../Examples/drawings/294-assembly.pdf)
+**Build 32** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.29.0) · [Print guide · Galvani, page 172](../output/pdf/MacCad-Users-Guide.pdf#page=172) · [Galvani](../Examples/collections/machine-tools.md#294-galvani-five-axis-machining-center) · [83-sheet drawing set](../Examples/drawings/294-assembly.pdf)
 
 [![Galvani, with the doors hidden to show the tool changer and five-axis mechanism](../Examples/screenshots/294-galvani.webp)](assembly-motion.md#drive-a-five-axis-machining-center)
 
@@ -316,7 +320,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.28.0
 
-**Build 31** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.28.0) · [Print guide · Stradivari, page 134](../output/pdf/MacCad-Users-Guide.pdf#page=134) · [Run the tool changer](project-engineering.md#run-the-stradivari-tool-changer) · [Open its 70-sheet drawing set](../Examples/drawings/292-stradivari.pdf) · [Control it with MCP](mcp.md#verify-a-tool-change)
+**Build 31** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.28.0) · [Print guide · Stradivari, page 135](../output/pdf/MacCad-Users-Guide.pdf#page=135) · [Run the tool changer](project-engineering.md#run-the-stradivari-tool-changer) · [Open its 70-sheet drawing set](../Examples/drawings/292-stradivari.pdf) · [Control it with MCP](mcp.md#verify-a-tool-change)
 
 [![Stradivari’s 24-pocket rotary magazine](../Examples/screenshots/292-carousel.webp)](../Examples/collections/machine-tools.md#292-stradivari-automatic-tool-changer)
 
@@ -329,7 +333,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.27.0
 
-**Build 30** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.27.0) · [Print guide · Leonardo, page 132](../output/pdf/MacCad-Users-Guide.pdf#page=132) · [Open the Leonardo Precision Tool Grinder](../Examples/collections/machine-tools.md#289-leonardo-precision-tool-grinder) · [Follow the bearing change](project-engineering.md#run-the-leonardo-grinder)
+**Build 30** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.27.0) · [Print guide · Leonardo, page 133](../output/pdf/MacCad-Users-Guide.pdf#page=133) · [Open the Leonardo Precision Tool Grinder](../Examples/collections/machine-tools.md#289-leonardo-precision-tool-grinder) · [Follow the bearing change](project-engineering.md#run-the-leonardo-grinder)
 
 [![The helical cutter, workhead and shielded wheel on Leonardo](../Examples/screenshots/289-leonardo-grinder.webp)](../Examples/drawings/289-leonardo-grinder.pdf)
 
@@ -342,7 +346,7 @@ Large assemblies reuse GPU data when a single part moves. Finish comparisons sha
 
 ## MacCad 0.26.0
 
-**From model to workshop** · [Print guide · frame design, page 45](../output/pdf/MacCad-Users-Guide.pdf#page=45) · [Five workshop projects](../Examples/highlights.md#in-the-workshop--0260) · [Download MacCad](https://github.com/dshills/MacCad/releases/latest)
+**From model to workshop** · [Print guide · frame design, page 46](../output/pdf/MacCad-Users-Guide.pdf#page=46) · [Five workshop projects](../Examples/highlights.md#in-the-workshop--0260) · [Download MacCad](https://github.com/dshills/MacCad/releases/latest)
 
 [![The blue mirror cell and open truss of the Galileo reflector](../Examples/screenshots/286-galileo.webp)](skeleton-frames.md#fit-a-saddle-to-a-round-rail)
 
@@ -357,7 +361,7 @@ In [timed assembly checks](development.md#measure-assembly-and-model-queries), 1
 
 ## MacCad 0.25.0
 
-**Project engineering** · [Print guide · the Universal Dividing Head, page 128](../output/pdf/MacCad-Users-Guide.pdf#page=128) · [Universal Dividing Head](project-engineering.md) · [Project automation](mcp.md#review-a-project-with-mcp)
+**Project engineering** · [Print guide · the Universal Dividing Head, page 129](../output/pdf/MacCad-Users-Guide.pdf#page=129) · [Universal Dividing Head](project-engineering.md) · [Project automation](mcp.md#review-a-project-with-mcp)
 
 [![The dividing head with its worm, spindle and scroll chuck separated](../Examples/screenshots/283-service.png)](project-engineering.md)
 
@@ -370,7 +374,7 @@ In [timed assembly checks](development.md#measure-assembly-and-model-queries), 1
 
 ## MacCad 0.24.0
 
-**Precision engineering** · [Print guide · the Astronomical Regulator, page 199](../output/pdf/MacCad-Users-Guide.pdf#page=199) · [Astronomical Regulator](astronomical-regulator.md) · [Run it through MCP](mcp.md#run-the-astronomical-regulator)
+**Precision engineering** · [Print guide · the Astronomical Regulator, page 200](../output/pdf/MacCad-Users-Guide.pdf#page=200) · [Astronomical Regulator](astronomical-regulator.md) · [Run it through MCP](mcp.md#run-the-astronomical-regulator)
 
 [![The regulator’s chapter ring, hands and registers lifted off the movement](screenshots/regulator-exploded.png)](astronomical-regulator.md)
 
@@ -986,7 +990,7 @@ Edit **Guard sleeve** in **Dubhe Cutaway Motor**. Choose **Show Inputs** to see 
 | --- | --- | --- |
 | [133 Vela](../Examples/collections/hardware.md#133-vela-sleeve-carrier) · [Thicken Face](solid-modeling.md#thicken-a-face) | Edit **Sleeve 1 skin** to 6 mm. Set **Roll outside corners** to 7 mm. | The bore narrows to Ø20 mm. The [rounded tray](solid-modeling.md#round-the-corners-of-an-outward-shell) grows to 134 mm wide around a 120 mm cavity. |
 | [134 Tethys](../Examples/collections/flow.md#134-tethys-vane-wheel) · [Freeform face](solid-modeling.md#thicken-a-freeform-face) | Triple `vane_wall` to 4.8 mm | Inspect **Vane skin** to see how one loft face shapes all 18 vanes. |
-| [135 Oberon](../Examples/collections/hardware.md#135-oberon-spring-fixture) · [Symmetric](solid-modeling.md#center-a-wall-on-a-surface) | Raise `leaf_gauge` from 2 to 5 mm | Cut at X = 0 in **Views → Section**. Select **Centered spring** in **Body areas**. Its centroid stays at Z = 24 mm. |
+| [135 Oberon](../Examples/collections/hardware.md#135-oberon-spring-fixture) · [Symmetric](solid-modeling.md#center-a-wall-on-a-surface) | Raise `leaf_gauge` from 2 to 5 mm | Cut at X = 0 in **Inspect → Section**. Select **Centered spring** in **Body areas**. Its centroid stays at Z = 24 mm. |
 | [136 Callisto](../Examples/collections/hardware.md#136-callisto-seal-cartridge) · [Two Sides](solid-modeling.md#set-independent-wall-distances) | Set `bore_stock` to 7.25 mm, then `rim_stock` to 9.5 mm | The inner gap reaches 0.75 mm first. The second edit reduces the outer gap to 0.50 mm without changing the bore. |
 | [137 Aquila](../Examples/collections/flow.md#137-aquila-spherical-rotor) · [Spherical face](solid-modeling.md#thicken-a-spherical-face) | Raise `band_wall` from 4 to 16 mm | Cut at Y = 0. The retainer grows both ways and the gap to the rotor drops to 2 mm. |
 | [139 Altair](../Examples/collections/surface.md#139-altair-rolled-bellmouth) · [Thin Revolve](solid-modeling.md#revolve-a-thin-wall) | Raise `lip_wall` from 2 to 6 mm | Cut at Y = 0. The throat narrows from Ø46 to Ø42 mm. |
@@ -1002,7 +1006,7 @@ In [138 Lyra](../Examples/collections/surface.md#138-lyra-contour-grip), edit **
 ## Try the 0.5.0 workspace
 
 1. Open **MacCad → Settings… → Workspace** and choose **Open in a new tab**. Open Vega and [132 Carina](../Examples/collections/clocks.md#132-carina-helical-dial). Use Control-Tab to switch between them or **Window → Move Tab to New Window** to compare them side by side.
-2. Under **Appearance**, [try the ten theme previews](getting-started.md#choose-tabs-and-a-theme). The Blueprint theme changes workspace colors. For a drawing alongside the shaded part, choose **Views → Blueprint** in Vega. Zoom in on a hole and pause for the [finer outlines](inspection-and-exchange.md#inspect-small-features-in-blueprint).
+2. Under **Appearance**, [try the ten theme previews](getting-started.md#choose-tabs-and-a-theme). The Blueprint theme changes workspace colors. For a drawing alongside the shaded part, choose **Inspect → Blueprint** in Vega. Zoom in on a hole and pause for the [finer outlines](inspection-and-exchange.md#inspect-small-features-in-blueprint).
 3. Switch to Carina. Under **Model → Assembly Motion…**, choose **Dial lift**, set **Angle** to **180°** and preview. The pointer turns another quarter turn and rises 3 mm. Choose **Adaptive → Check Travel**, then expand **Sampled Positions** to see how a [helical joint](assembly-motion.md#turn-and-lift-the-carina-dial) converts each angle into lift.
 
 | Carina · 90° and 3 mm lift | 180° and 6 mm lift |
@@ -1021,7 +1025,7 @@ In [138 Lyra](../Examples/collections/surface.md#138-lyra-contour-grip), edit **
 | --- | --- |
 | [![Cut through the blue hinge leaf and hollow spindle with a wide opening](../Examples/screenshots/130-calypso-section.webp)](../Examples/screenshots/130-calypso-section.webp) | [![The same cut with the return leg closer to the flat leaf](../Examples/screenshots/130-calypso-wrapped.webp)](../Examples/screenshots/130-calypso-wrapped.webp) |
 
-1. Open [Calypso Hinge](../Examples/130%20Calypso%20Hinge.maccad). Choose **Views → Section** and cut at **Y = 54 mm**.
+1. Open [Calypso Hinge](../Examples/130%20Calypso%20Hinge.maccad). Choose **Inspect → Section** and cut at **Y = 54 mm**.
 2. Change `wrap_angle` from **240° to 300°**. The tail wraps farther around the spindle. Measure **Hinge leaf** against **Hollow spindle**. The radial clearance stays **1.5 mm**.
 3. Edit **Rolled knuckle** and open **Blank Layout…**. Select the bend. The open arc shrinks from **120° to 60°** while the blank grows from **147.832 to 163.540 mm**.
 

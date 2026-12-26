@@ -1969,6 +1969,7 @@ final class PhaseTwoTests: XCTestCase {
         action.run(in: document)
         XCTAssertFalse(document.commandSearch)
         XCTAssertEqual(document.faceStart?.tool, .hole)
+        XCTAssertEqual(LearningHelp.context(document).id, "pick-face")
         XCTAssertFalse(document.canStartFeature)
         XCTAssertFalse(document.canSwitchStudio)
         XCTAssertFalse(document.canFocusViewport)

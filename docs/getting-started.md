@@ -2,6 +2,8 @@
 
 [MacCad README](../README.md) · [User’s guide](user-guide.md) · [Visual tour](whats-new.md) · [Adaptive workspace](#navigate-the-adaptive-workspace) · [Example gallery](../Examples/README.md)
 
+> **Workspace preview for 0.53** · These instructions show the local build. In 0.52, select a flat face before starting Hole, Sketch on Face or Engrave Text.
+
 ## Install MacCad
 
 1. On an Apple Silicon Mac with macOS 15 or later, [download MacCad.zip](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip). The app is signed and notarized. The [release page](https://github.com/dshills/MacCad/releases/latest) includes checksums and release notes.
@@ -83,7 +85,7 @@ If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad
 
 ### Light the twin helix
 
-Choose **Studio** in the title bar or **Views → Photo Studio** in the Solid toolbar, then **Preset → Showcase**. Rotate the light and watch the bright bands travel along the windings. Try an angle where the highlights separate the two tubes as they cross.
+Choose **Studio** in the title bar, then **Preset → Showcase** in the inspector. Rotate the light and watch the bright bands travel along the windings. Try an angle where the highlights separate the two tubes as they cross.
 
 Use **Saved Views** to keep the composition. Choose **File → Export Viewport PNG…** to share the image. [Explore Photo Studio lighting and materials](inspection-and-exchange.md#photo-studio)
 
@@ -93,11 +95,11 @@ Open a copy of [Monarch Open Drive](../Examples/collections/lathe.md#209-monarch
 
 ![Monarch with the three jaw chuck selected in the navigator and Isolate, Zoom To and Measure beside the chuck](screenshots/workspace-monarch.png)
 
-1. In **Assembly**, select **Three jaw chuck**. Its edges light up in the model. Click **Zoom To** to frame the chuck without hiding nearby parts. Click **Isolate** to hide everything else, then **Exit Isolation** to return. Press **⌘0** to fit the whole lathe.
+1. In **Assembly**, select **Three jaw chuck**. A leader connects the chuck to its actions. Click **Zoom To** to frame the chuck without hiding nearby parts. Click **Isolate** to hide everything else, then **Exit Isolation** to return. Press **⌘0** to fit the whole lathe.
 2. Expand the chuck to see its solids. Use **Bodies** to select individual solids across the model or **History** to find the operations that made them. Press **⌘F** to filter the list. **⌘K** searches for commands.
 3. Click **Play Drive**, choose **Power feed** at the upper left and watch the carriage travel **24 mm**. Click **Done** to restore the assembled pose. [Try slow motion or export a movie](assembly-motion.md#run-a-motor-drive).
 
-The title bar keeps four destinations together. The **Views** menu also gives you access to inspection, Studio and drawings.
+The title bar keeps four destinations together. The toolbar below it changes with the task. Finish or cancel a draft to see the modeling tools again.
 
 | Choose | Try it |
 | --- | --- |
@@ -105,6 +107,10 @@ The title bar keeps four destinations together. The **Views** menu also gives yo
 | **Inspect** | Choose **Measure** or combine [Section and Blueprint](inspection-and-exchange.md#blueprint-and-section) to see inside a part. |
 | **Studio** | [Position the lights](inspection-and-exchange.md#photo-studio) and save the camera and lighting together. |
 | **Drawing** | Open a [shop drawing](shop-drawings.md#create-a-shop-drawing), an exploded assembly drawing or a parts list. |
+
+**Try a command before selecting anything.** Open **First Plate** in the gallery. Press **⌘K**, type `hole` and press **Return**. Click the plate where you want to drill, or choose **Top · +Z** in the list and press **Use Face**. Press **Esc** while picking to return to your previous selection. [Check the exit on the underside](solid-modeling.md#drill-a-hole-or-bolt-circle).
+
+![The top face of First Plate highlighted before choosing Use Face](screenshots/workspace-pick-face.png)
 
 **Where is the tool I need?** Open **Modify**. Use **Shape** for cuts and lofts, **Detail** for threads and fillets, **Move & Pattern** for copies, or **Mechanical Parts** for gears and screws. Below those are **Components**, **Assembly & Motion**, **Analysis** and **Manufacturing**. If you know the tool name, press **⌘K** and type it.
 
@@ -117,7 +123,7 @@ Open [Saros Crank](../Examples/collections/clocks.md#215-saros-crank) and narrow
 ![Saros Crank in a 790-point window with Handle foot outlined and the current selection unchanged](screenshots/workspace-compact-search.png)
 
 1. Press **⌘F** to reveal the navigator and type `handle`. Use **↑** and **↓** to move the outline through the matching parts. Press **↓** twice from the search field to highlight **Handle foot**. The model selection stays put until you press **Return**.
-2. **Inspector** opens on the left. Switch back to **Navigator** to resume the same search or click the clear button in the search field. **⌃⌘S** hides or restores the navigator.
+2. After you press **Return**, **Inspector** opens on the left. Switch back to **Navigator** to resume the same search or click the clear button in the search field. **⌃⌘S** hides or restores the navigator.
 3. Choose **Move Joint** in the toolbar to turn the crank. **Motion** gives you the other playback options. **Views** holds saved cameras and projection controls.
 
 **No Assembly tab?** It appears for models with named components. A model like [Denebola](solid-modeling.md#make-a-spoked-gear) opens with **Bodies** and **History**. For an imported STEP assembly, look for **By Assembly** in **Bodies**.
@@ -130,7 +136,7 @@ Open **MacCad → Settings…** (⌘,). **Workspace** controls how models open. 
 
 ### Work with multiple models
 
-Drag the divider to adjust the navigator or Photo Studio sidebar. On wider windows, extra space goes to the model. The Parameters, Product Configurations and Manufacturing Checks editors can use more room for their fields.
+Drag the divider to adjust the navigator or the Photo Studio inspector. On wider windows, extra space goes to the model. The Parameters, Product Configurations and Manufacturing Checks editors can use more room for their fields.
 
 When you quit, MacCad remembers the front model window’s size and position for the first window next time. Closing the last window saves its position too. If you disconnect a display, MacCad fits the window onto an available screen.
 
@@ -156,7 +162,7 @@ Try **File → New from Template → Mounting Plate**, then **File → New Tab**
 
 Select a thumbnail to apply its colors immediately to open workspaces. Try **Titanium** for amber dimensions on charcoal, **Parchment** for warm paper, or **High Contrast** for yellow highlights on black. The picker also offers **Graphite**, **Midnight**, **Carbon**, **Blueprint**, **Nord**, **Copper** and **Alabaster**. Choose **System** to follow macOS, or fix the appearance to **Light** or **Dark**.
 
-The **Blueprint** palette changes workspace colors. To inspect a model in the actual Blueprint view, use **Views → Blueprint**. Workspace themes leave saved material finishes, Studio lighting, drawing sheets and exported images unchanged.
+The **Blueprint** palette changes workspace colors. To inspect a model in the actual Blueprint view, use **Inspect → Blueprint**. Workspace themes leave saved material finishes, Studio lighting, drawing sheets and exported images unchanged.
 
 ## Compare and restore designs
 
@@ -220,7 +226,7 @@ Choose **Help → Start MacCad Tutorial**. MacCad opens a new practice document 
 3. Select the sketch in **History** and choose **Edit Feature**. Click the width dimension on the sketch or edit it under **Driving dimensions**. Set it to 65 mm and apply the dimension. Finish the sketch. The viewport updates and the volume becomes approximately 20,171.681 mm³. Undo and redo switch between the committed widths.
 4. Use **File → Save** and reopen the `.maccad` package. The reopened file still has an editable, dimensioned sketch and the original body identity. If an upstream change removes a selected fillet edge, the inspector offers **Keep Edit** or **Cancel Change** and lets you replace the reference explicitly.
 
-To try a change without keeping it, edit the extrusion in **History** and preview **14 mm**. Enter **−2 mm** for the distance. The last good shape stays on screen, the depth handle disappears and **Apply** is unavailable. Choose **Edit Distance**, enter **12 mm** and wait for the handle to return. Choose **Cancel** to keep the original 8 mm bracket.
+To try a change without keeping it, edit the extrusion in **History** and preview **14 mm**. Enter **−2 mm** for the distance. The toolbar offers **Edit Distance**. The last good shape stays on screen, the depth handle disappears and **Apply** is unavailable. Choose **Edit Distance**, enter **12 mm** and wait for the handle to return. Choose **Cancel** to keep the original 8 mm bracket.
 
 ![Fully constrained bracket sketch with a centered circle, dimension annotations, and editable driving dimensions](screenshots/driving-sketch.jpg)
 
@@ -228,7 +234,7 @@ To try a change without keeping it, edit the extrusion in **History** and previe
 
 Choose a project from the [example gallery by task](../Examples/by-task.md#find-an-example-by-task) and [open a copy](#open-an-example). Each exercise includes a result you can check.
 
-- **Make a change you can measure.** Open [Polaris](../Examples/collections/products.md#124-polaris-sensor-dome). In **Model → Parameters…**, change `skin` from **2 to 5 mm**, then **Preview → Apply**. Open **Views → Section** at **Y = 0 mm**. The inside diameter falls from 68 to 62 mm while the outside stays at 72 mm.
+- **Make a change you can measure.** Open [Polaris](../Examples/collections/products.md#124-polaris-sensor-dome). In **Model → Parameters…**, change `skin` from **2 to 5 mm**, then **Preview → Apply**. Open **Inspect → Section** at **Y = 0 mm**. The inside diameter falls from 68 to 62 mm while the outside stays at 72 mm.
 - **Explore without editing.** Open [Alcyone](../Examples/collections/flow.md#aim-the-camera-on-alcyone) and recall **Low three-quarter** and **Underside** from **Saved Views**. Both show the same twelve ducts from different angles.
 
 Continue with the [visual tour](whats-new.md), [sketching](sketching.md), [solid modeling](solid-modeling.md), or [inspection and file exchange](inspection-and-exchange.md).

@@ -15,6 +15,8 @@ Change a plate, drill a bolt circle and fit a shaft into its bearing.
 
 ### 01 First Plate
 
+**Try the 0.53 face picker.** Open a copy and press **⌘K**. Run **Hole**, click near the middle of the plate and preview a **5 mm** bore with **Depth → Through All**. Turn the plate over to see the exit, then choose **Cancel**. [Choose a face from the list instead](../../docs/solid-modeling.md#drill-a-hole-or-bolt-circle).
+
 [![First Plate in MacCad](../thumbnails/1.jpg)](../screenshots/01-first-plate.png)
 
 **Beginner**
@@ -45,7 +47,7 @@ On [First Plate](../01%20First%20Plate.maccad), pick a top corner and select its
 | --- | --- |
 | [Section with a bore on the left](../screenshots/01-centroid-left.webp) | [Same section with the bore moved to the right](../screenshots/01-centroid-right.webp) |
 
-1. Open a fresh copy of **First Plate**. Choose **Views → Section**, **XY** at **4 mm**. Expand **Area centroid**. The uncut rectangle is centered at **(30, 20, 4) mm**.
+1. Open a fresh copy of **First Plate**. Choose **Inspect → Section**, **XY** at **4 mm**. Expand **Area centroid**. The uncut rectangle is centered at **(30, 20, 4) mm**.
 2. Close Section. Edit **Dimensioned Rectangle**, add an **8 mm radius** circle at **(15, 12) mm** and fix its center. Finish the sketch and repeat the section. Under **Area centroid**, enable **Mark in view and PNG**. The cyan marker at the center of the remaining material shifts away from the opening to **(31.372, 20.731, 4) mm**.
 3. Move the circle’s fixed X coordinate to **45 mm**. The cut keeps the same area and perimeter. Turn the marker back on. The centroid moves to **(28.628, 20.731, 4) mm**. Export a viewport PNG to keep the marker in the image.
 
@@ -99,7 +101,7 @@ Open **File → Shop Drawing…** to see the saved sheet layout with a section, 
 | --- | --- |
 | [Six 4 mm holes through the flange](../screenshots/03-flange-cut-7.webp) | [Six wider openings at the countersunk end](../screenshots/03-flange-cut-13.webp) |
 
-1. Choose **Views → Section**, select **XY**, and enter **7 mm**. Keep the lower half and choose **Look at Section**. The perimeter is **333.009 mm**, including the outer edge, center bore and six bolt holes.
+1. Choose **Inspect → Section**, select **XY**, and enter **7 mm**. Keep the lower half and choose **Look at Section**. The perimeter is **333.009 mm**, including the outer edge, center bore and six bolt holes.
 2. Change the offset to **13 mm**. Each bolt opening grows from Ø4 to Ø6 mm. The cut perimeter rises to **370.708 mm** and the area falls from **2,887.124** to **2,792.876 mm²**.
 
 ### 04 Rounded Aluminum Enclosure

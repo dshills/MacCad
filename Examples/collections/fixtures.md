@@ -411,7 +411,7 @@ Choose **Estimate…** on the [mill setup](../../docs/solid-modeling.md#estimate
 
 Open the **Pitch** saved view. In **Model → Parameters…**, change `pitch_diameter_1` from **78 mm** to **84 mm**. The twelve countersinks move 3 mm outward. Change `phase_1` from **15°** to **12°** to rotate them around the bore. Widen `blank_width` from **180 mm** to **200 mm**. The circle stays centered and the four corner holes keep their 14 mm margins. Switch to **Underside** to see the other six recesses.
 
-On a fresh copy, open **Drawing → Shop Drawing… → Hole Table…**. Choose **Top**, **Bounds center** and **Ordinate sheets → X and Y**, then **Add Table**. On [sheet 5](../drawings/233-ordinates.pdf), follow the two upper-right X labels to their centerlines. The small side hole is at **75 mm** and the corner hole is at **76 mm**. [Dimension holes from a datum](../../docs/shop-drawings.md#dimension-aligned-holes-from-a-datum).
+On a fresh copy, open **Drawing → Shop Drawing… → Dimensions → Hole Table…**. Choose **Top**, **Bounds center** and **Ordinate sheets → X and Y**, then **Add Table**. On [sheet 5](../drawings/233-ordinates.pdf), follow the two upper-right X labels to their centerlines. The small side hole is at **75 mm** and the corner hole is at **76 mm**. [Dimension holes from a datum](../../docs/shop-drawings.md#dimension-aligned-holes-from-a-datum).
 
 [Chertan’s top view with shared X and Y ordinates](../screenshots/233-ordinates.webp) · [View details](../drawings/233-ordinates.pdf)
 

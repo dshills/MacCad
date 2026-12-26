@@ -193,7 +193,7 @@ Set `skin` from **2 to 5 mm** and cut a **Section** at **Y = 0**. The inner sphe
 | --- | --- |
 | [Six thin copper leaves in a blue spring fixture](../screenshots/135-oberon.webp) | [Thicker leaves with smaller gaps in the same fixture](../screenshots/135-oberon-thick.webp) |
 
-1. Choose **Views → Section** and place the **YZ** plane at **X = 0 mm**. Under **Body areas**, select the lowest leaf, **Centered spring**. Its section is **84 mm²**. Expand **Area centroid** to see **Z = 24 mm**.
+1. Choose **Inspect → Section** and place the **YZ** plane at **X = 0 mm**. Under **Body areas**, select the lowest leaf, **Centered spring**. Its section is **84 mm²**. Expand **Area centroid** to see **Z = 24 mm**.
 2. In **Model → Parameters…**, change `leaf_gauge` from **2 mm to 5 mm** and apply. Inspect the same cut. The section grows to **210 mm²** while its centroid stays at **Z = 24 mm**. Each leaf gains 1.5 mm on either side.
 3. Edit **Centered leaf** to see **Thicken Face → Symmetric**. The six leaves repeat at 10 mm intervals. This exercise checks geometry and clearances in the saved pose. It does not simulate spring deflection.
 

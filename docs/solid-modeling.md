@@ -67,6 +67,12 @@ Choosing the destination checks the exact placement and opens **Current** and **
 
 ## Preview and apply
 
+Read the status beside the tool name. **Preview ready · Not applied** means you can inspect the result before committing. **Showing last valid preview** means the shape still reflects an earlier input. Correct the highlighted field and wait for the preview to update before applying.
+
+![An invalid extrusion distance with the previous shape still visible and Edit Distance in the toolbar](screenshots/workspace-correction.png)
+
+**Try it.** While editing a fixed-depth extrusion, enter a negative distance. Click **Edit Distance** in the toolbar, enter a valid depth and preview again. For other numeric errors, look for **Go to Field**. When available, **Show Inputs** returns to the original geometry. **Cancel** discards the edit.
+
 - Use **Model** to revolve a sketch around a construction line, combine active bodies, finish edges, or move and rotate a body. Choose the result mode and target in the inspector, then preview and apply. Drag across a numeric modeling value or its adjacent arrows to scrub it. Click the value to type. Option makes fine steps on dimensions and angles. Shift makes coarse steps on dimensions, angles, and counts. Once a preview is active, later edits update it automatically. Use **Show Inputs** in hole and edge commands to return to picking the original geometry.
 - A feature with several output bodies reports their total volume in Preview and after Apply. Expand **Result bodies** to see each volume. Select a body in the navigator to inspect its dimensions. A command that edits one body asks you to choose a target when the selected feature has several outputs.
 - New and changed bodies appear amber in shaded and Blueprint previews. If a command changes a hidden body, its result appears temporarily in Preview. The inspector reports how many bodies the command removes.
@@ -138,7 +144,7 @@ Through MCP, use `maccad_edit_face` with the document, revision, `operation: "al
 
 ## Engrave a planar face
 
-Put a part number on a plate or sign a dial like [Aurelia](../Examples/collections/clocks.md#218-aurelia-chronograph). Select one planar face with a persistent reference and choose **Model → Engrave Text…**. Enter a short single-line inscription, choose a typeface and set the cap height and cut depth in millimeters. Adjust the horizontal and vertical offsets from the face centroid along the local sketch axes. A positive angle turns the text counterclockwise in that plane.
+Put a part number on a plate or sign a dial like [Aurelia](../Examples/collections/clocks.md#218-aurelia-chronograph). Choose **Model → Engrave Text…**. Click a flat face or choose a row in the inspector and press **Use Face**. You can also select a face with a persistent reference before opening the tool. Enter a short single-line inscription, choose a typeface and set the cap height and cut depth in millimeters. Adjust the horizontal and vertical offsets from the face centroid along the local sketch axes. A positive angle turns the text counterclockwise in that plane.
 
 **Check Fit** evaluates the cut and reports the volume removed. If lettering misses the stock, crosses a hole or breaks through, move it or reduce the size or depth. **Engrave** adds a face-supported **Lettering** sketch and an **Engrave** cut in a single undo step. Select either feature and use **Edit Engraving…** to regenerate the text. The stored contours reopen without a font installation. Choose a replacement if the original font is unavailable when editing.
 
@@ -365,6 +371,8 @@ New **Body Pattern**, **Mirror Body**, **Split Body** and linked instance output
 
 ## Drill a hole or bolt circle
 
+![Choose a flat face from the list or click a drill location directly on the plate](screenshots/workspace-pick-face.png)
+
 **Try the tool first.** Open [First Plate](../Examples/collections/start.md#01-first-plate), clear the selection and press **Command-K**. Type **Hole**, press Return and click the top face where the drill should enter. Set **Diameter** to 5 mm and **Depth** to **Through All**. Choose **Preview** and turn the plate over to see the exit. **Cancel** leaves the plate unchanged.
 
 - To reach a hidden side of a visible part, choose the body in the inspector, select a row such as **Bottom · −Z**, then choose **Use Face**. The row highlights the surface. A hole started this way uses the face centroid when it lies on the face. You can reposition it before previewing.
@@ -403,7 +411,7 @@ After **Preview**, the **Cut positions** count shows how many copies remove mate
 
 ### Drill through stacked stock
 
-1. Select the planar face where the drill enters. Choose **Model → Hole**, set **Depth** to **Blind** or **Through All**, then choose **Hole Scope → Stacked Stock**.
+1. Select the planar face where the drill enters. Choose **Model → Hole**, set **Depth** to **Blind** or **Through All**, then under **Entry & stock** choose **Hole Scope → Stacked Stock**.
 2. Use **Pick Additional Stock** to toggle bodies in the viewport and **Done Picking** to keep the selection. Press Escape during picking to restore the previous list. **Add Body** includes hidden stock by name. A stack can contain the entry body and up to 63 additional bodies.
 3. Set the bore diameter, entrance, and any pattern or sketch-center layout. Depth and entrance geometry start at the one **Entry Face**, even across gaps between plates. With **Sketch Centers**, a center can land outside the entry face if the drill cuts another selected body at that position.
 4. **Preview** lists material removed from each body. Every selected body must be cut, and every active position must cut somewhere in the stack. If a body or position misses, fix it before **Apply**. The last valid preview remains available while you edit. Apply updates all selected bodies in one undoable feature.
@@ -493,7 +501,7 @@ The involute flanks use fitted curves with sharp roots. The default profile has 
 
 ### Cut a bore keyway
 
-The following keyway, hub and spoke tools require MacCad 0.8.0 or later. All three work on external spur, helical and herringbone gears.
+Keyways, hubs and spokes work on external spur, helical and herringbone gears.
 
 Open [Alphard Keyed Gear](../Examples/collections/gears.md#211-alphard-keyed-gear) and recall **Keyway** to see how the slot passes straight through the hub while the teeth reverse direction halfway down the face.
 
@@ -527,7 +535,7 @@ Open [Denebola Spoked Drive](../Examples/collections/gears.md#213-denebola-spoke
 
 Choose **Apply** to keep a fixed count of eight on this wheel. To keep the formula, choose **Cancel**, then **Model → Parameters…**, set `arms` to **8** and choose **Preview → Apply**.
 
-If the inspector says **Showing previous preview**, correct the highlighted field before judging the shape. Try entering **17** spokes to see the validation message, then return to **8**.
+If the toolbar says **Showing last valid preview**, correct the highlighted field before judging the shape. Try entering **17** spokes to see the validation message, then return to **8**.
 
 #### Build a spoked wheel from scratch
 

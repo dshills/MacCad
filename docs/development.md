@@ -251,6 +251,12 @@ Use `--observational` before the app path for displayed-frame timings on a diffe
 
 The distribution path uses the release owner's Developer ID Application identity and notarization profile. Before distribution, retain the OCCT redistribution record with the candidate and complete the reference-hardware and clean-Mac checks. [Phase 4 release evidence](../Tests/Acceptance/Phase-4.md) · [OCCT distribution guidance](https://github.com/Open-Cascade-SAS/OCCT/discussions/1748)
 
+## Refresh the illustrated guide
+
+After changing a workflow, check the same task in the [user’s guide](user-guide.md), the detailed guide, the example collection and the offline help in `LearningHelp.swift`. Check the tutorial and tour steps when they use the same controls. Capture a disposable document in the native app. Add new offline illustrations to `Scripts/embed-help-media.sh` and run `LearningHelpTests` to check the bundled images.
+
+For the 0.53 release, carry the preview’s **Workspace** lessons into the website print selection after Cardano. Include adaptive navigation and compact search, preview correction, Blueprint and Section, Photo Studio, shop drawings, power feed and motion commands, and Save or Export. Keep the Bronica cover. Regenerate the PDF with the release label, then update the printed page references in `user-guide.md` and `whats-new.md` from the final lesson starts. Check the contents links and compare the website PDF checksum with `output/pdf/MacCad-Users-Guide.pdf`.
+
 ## Website gallery handoff
 
 The [public gallery](https://maccad.org/examples/) ships from a separate MacCad-Website snapshot. Publishing the app on GitHub leaves that snapshot unchanged.

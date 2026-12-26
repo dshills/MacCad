@@ -19,12 +19,12 @@ enum TutorialStep: Int, CaseIterable {
 
     var instruction: String {
         switch self {
-        case .sketch: "Choose XY and New Sketch. You’ll draw the flat profile of a mounting plate."
+        case .sketch: "Choose Top (XY) on the start page or Sketch → New Sketch on XY in the workspace."
         case .outline: "Open Precision tools and add a 60 × 40 mm Dimensioned Rectangle."
         case .opening: "Use Centered Circle in Precision tools. Set the diameter to 10 mm. The center follows the rectangle as you resize it."
         case .extrude: "Finish Sketch, then choose Extrude. Set the depth to 8 mm, preview the solid, and apply it."
-        case .blueprint: "Choose Blueprint above the viewport. Orbit the part or drag the divider to compare both views."
-        case .section: "Choose Section to cut through the plate. Move the slice to inspect the opening. You can keep this part with File → Save."
+        case .blueprint: "Choose Inspect → Blueprint. Orbit the part or drag the divider to compare both views."
+        case .section: "In the inspection toolbar, turn on Section to cut through the plate. Move the slice to inspect the opening. You can keep this part with File → Save."
         }
     }
 

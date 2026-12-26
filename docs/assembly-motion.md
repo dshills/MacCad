@@ -12,7 +12,7 @@ For a geared drive, a synchronized chuck and a live stepped cut, [operate Torric
 
 To create motion from a path, start with [Motion Designer](motion-designer.md). For timed lifts, [design a cam](cam-designer.md) or [stage a motion sequence in Fantasia](fantasia.md).
 
-To drive gears, pulleys or a feed together, [set up a motor](#run-a-motor-drive). You can also [export an MP4](#export-a-movie) from Model or Studio. These tools require MacCad 0.7.0 or later.
+To drive gears, pulleys or a feed together, [set up a motor](#run-a-motor-drive). You can also [export an MP4](#export-a-movie) from Model or Studio.
 
 For joints, open **Model → Assembly Motion…**. Each joint moves a body and the parts attached to it. Choose the relationship by how the mechanism moves.
 
@@ -286,7 +286,7 @@ With contact stops off, releasing the mouse checks only the stopped pose. Use [C
 
 Open a copy of [Saros Crank](../Examples/collections/clocks.md#215-saros-crank). Recall **Crank travel** and open **Model → Assembly Motion…**. Choose **Crank swing** and expand **Suggested joints**. The shaft passes through a bore offset from the center of the arm. Change **Angle** to **90°** and preview to see the grip follow the arm around that bore.
 
-[![The Saros crank inspector shows two 9 mm rims, their seat coordinates and the one remaining rotation](screenshots/saros-smart-joint.png)](screenshots/saros-smart-joint.png)
+[![The Saros crank inspector shows the fixed and moving faces, Suggested joints and the hinge angle](screenshots/saros-smart-joint.png)](screenshots/saros-smart-joint.png)
 
 ### Find a joint
 
@@ -378,7 +378,7 @@ To define the relationship, use [joint face selectors](mcp.md#define-and-edit-as
 
 [Atlas](mechanical-design.md#try-the-mechanism) shows the new **Worm wheel** stage. Drive an external gear from a native lead screw on a perpendicular, offset axis. The screw’s hand, starts and the gear’s tooth count determine the signed ratio. The relationship drives motion without validating tooth contact.
 
-Open a copy of [Monarch Open Drive](../Examples/collections/lathe.md#209-monarch-open-drive) and click **Play Drive**. At **30 RPM** the spindle makes three turns in six seconds and the carriage advances **24 mm**. In 0.7.0, use the slider and **Close** in the Motor Drive panel. In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), the model fills the window.
+Open a copy of [Monarch Open Drive](../Examples/collections/lathe.md#209-monarch-open-drive) and click **Play Drive**. At **30 RPM** the spindle makes three turns in six seconds and the carriage advances **24 mm**. In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), the model fills the window.
 
 [Measure clearance during a drive](mcp.md#check-a-running-gear-mesh) through MCP. Choose two bodies and a time range, or check one tooth pitch on a saved gear pair. Use the returned motor position to inspect the closest sampled gap.
 
@@ -462,7 +462,7 @@ Choose a stationary rectangular enclosure to enable **Save Check**. You can meas
 
 ### Follow the power feed
 
-These playback controls require MacCad 0.8.0 or later. For the 0.7.0 controls, see [Find the motion commands](#find-the-motion-commands).
+In **Model**, choose **Play Drive**. The timeline replaces the modeling controls. If you do not see **Play Drive**, [check the current view and saved drive](#find-the-motion-commands).
 
 1. Pause playback and choose **Power feed** from the camera menu at the upper left. Drag the slider to **2.4 s**. The carriage has traveled **9.6 mm** of its **24 mm** stroke.
 2. Switch to **Gear quadrant** to see the same instant at the headstock. Switching cameras during playback uses the saved angle and framing. To recall a view’s Studio lighting too, finish playback and use **Saved Views**.
@@ -492,7 +492,7 @@ For a drive with multiple linear stages, **Travel** shows the first one. Hover o
 | Pull an assembly apart | **Set Up Exploded View** or **Play Exploded View** |
 | Make an MP4 | **Export Animation…** |
 
-[![Motor Drive settings and movie export in MacCad 0.7.0](screenshots/monarch-motor-drive.png)](screenshots/monarch-motor-drive.png)
+To adjust a running motor, choose **Edit Drive** in the playback bar. For an MP4, choose **Export → Motor drive**.
 
 On Monarch the 20-tooth input drives a 30-tooth idler and a 40-tooth output. Three input turns produce 1½ output turns. At 16 mm per output turn, the carriage travels 24 mm regardless of speed. **Save Drive** records changes as one undoable edit. Save the document to keep the study between sessions.
 

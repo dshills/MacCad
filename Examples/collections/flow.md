@@ -46,7 +46,7 @@ On a copy, open **Model → Parameters…** and change `rail_bow` from 40 to 16 
 
 #### Compare the two layouts at mid-height
 
-In **Views → Section**, set Z to 42 mm and expand **Second moments of area**. With no body focused, compare the original 40 mm bow and the 16 mm bow. [Read the measurements](../../docs/inspection-and-exchange.md#blueprint-and-section) or [inspect them through MCP](../../docs/mcp.md#measure-section-areas).
+In **Inspect → Section**, set Z to 42 mm and expand **Second moments of area**. With no body focused, compare the original 40 mm bow and the 16 mm bow. [Read the measurements](../../docs/inspection-and-exchange.md#blueprint-and-section) or [inspect them through MCP](../../docs/mcp.md#measure-section-areas).
 
 | Cut at Z = 42 mm | Area (mm²) | Minimum (mm⁴) | Maximum (mm⁴) | Polar (mm⁴) |
 | --- | ---: | ---: | ---: | ---: |

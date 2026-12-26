@@ -10,6 +10,7 @@ final class LearningHelpTests: XCTestCase {
             ("see inside", "section"), ("3D sketch", "spatial"), ("play a drive", "motion"),
             ("shape study", "portofino"), ("G2", "seabird"), ("sculpt", "levante"), ("reverse engineer", "brezza"),
             ("linkage study", "leonardo"), ("ornithopter", "leonardo"),
+            ("sketch on face", "pick-face"), ("engrave text", "pick-face"),
             ("shop drawing pdf", "drawing"), ("keyboard shortcuts", "shortcuts")
         ] {
             XCTAssertEqual(LearningHelp.search(query).first?.id, expected, query)

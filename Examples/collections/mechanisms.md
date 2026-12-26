@@ -61,7 +61,7 @@ Solstice is a static study of a nine-cylinder radial engine. Its 116 features bu
 
 1. **Recreate the cover.** Open **Saved Views → 10 · Brass and cobalt**. MacCad recalls the camera, softbox lighting and midnight backdrop. Try **12 · Gear detail** and **06 · Backplate** for the two views above.
 2. **Reveal the pistons.** Recall **07 · Radial spread** first, then choose **View → Show Exploded View**. Zoom in until the retaining nut and the bottom of the spindle sit just inside the frame. The saved layout moves each cylinder 130 mm outward while the pistons stay in place.
-3. **Cut through the cylinders.** Choose **Return to Assembled**, switch to **Model**, then recall **11 · Cross section**. Choose **Views → Section**, select **XY** at **Z = 0 mm** and keep the negative Z side. Turn on **Views → Blueprint** and move the divider to the center to compare the intact engine with the cut.
+3. **Cut through the cylinders.** Choose **Return to Assembled**, switch to **Model**, then recall **11 · Cross section**. Choose **Inspect → Section**, select **XY** at **Z = 0 mm** and keep the negative Z side. Turn on **Inspect → Blueprint** and move the divider to the center to compare the intact engine with the cut.
 4. **Thicken all 18 pipes.** Close Section and Blueprint. In **Model → Parameters…**, change `tube_wall` from 1.4 to 1.8 mm. Preview and apply the change. A new **XY** section at **Z = −40 mm** cuts across the straight runs of all 18 pipes. Each bore shrinks from 13.2 to 12.4 mm while the outside diameter stays at 16 mm.
 
 ### 23 Lyra Transfer Arm
