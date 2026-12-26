@@ -248,6 +248,9 @@ extension Experience {
             if let c = a.control, !tripped, a.locked != true {
                 voltage = servo.drive(c,time:start,h:h,position:x / unit + base.position,velocity:oldRate)
             }
+            // A passive spring needs a centered step. Backward Euler would
+            // attribute numerical dissipation to the damper during trace fits.
+            let centered = a.motor == nil && (a.spring ?? 0) > 0 && (a.friction ?? 0) == 0 && a.disturbance != nil
             var external = 0.0, correction = 0.0
             if let d = a.disturbance {
                 let loaded = d.active(start)
@@ -260,7 +263,8 @@ extension Experience {
                     - (a.inertia + payload) * unit * (next.velocity - base.velocity) / h
                 // Use the exact base displacement, not h * terminal base speed.
                 // Otherwise even a free mass picks up a spurious vibration.
-                correction = (a.inertia + payload) / mass * unit * (h * next.velocity - (next.position - base.position))
+                let rate = centered ? (base.velocity + next.velocity) / 2 : next.velocity
+                correction = (a.inertia + payload) / mass * unit * (h * rate - (next.position - base.position))
                 base = next
             }
             if a.locked == true {
@@ -270,8 +274,11 @@ extension Experience {
             // Backward Euler. Eliminate armature current before solving for speed.
             let k = a.spring ?? 0
             var rhs = mass * v / h + gravity + (a.load ?? 0) - k * (x - (a.neutral ?? 0) * unit)
-            rhs += external - k * correction
-            var lhs = mass / h + (a.damping ?? 0) + k * h
+            let weight = centered ? 0.5 : 1.0
+            let resistance = (a.damping ?? 0) + k * h * weight
+            rhs += external - k * correction * weight
+            if centered { rhs -= resistance * v * 0.5 }
+            var lhs = mass / h + resistance * weight
             var source = 0.0, coupling = 0.0
             if let m = a.motor {
                 let l = m.inductance / h
@@ -280,8 +287,9 @@ extension Experience {
                 rhs += ratio * m.ke * source
                 lhs += ratio * ratio * (m.drag + m.load) + m.ke * ratio * coupling
             }
+            let previous = v
             v = copysign(max(0,abs(rhs) - (a.friction ?? 0)),rhs) / lhs
-            if v != 0 || (a.friction ?? 0) == 0 { x += h * v + correction }
+            if v != 0 || (a.friction ?? 0) == 0 { x += h * (centered ? 0.5 * (previous + v) : v) + correction }
             if let sensor = a.sensor, !tripped,
                (sensor > (a.start ?? 0) ? x >= sensor * unit : x <= sensor * unit) {
                 tripped = true

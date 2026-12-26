@@ -10,7 +10,8 @@ import UniformTypeIdentifiers
 @MainActor
 struct MotionMovie {
     enum Mode: String, CaseIterable, Codable {
-        case timeline, showreel, compound, experience, mounted, motor, turntable, cinematic, storyboard, cutaway, cinematicCutaway, exploded, stagedExplosion, removal
+        case timeline, showreel, compound, experience, mounted, comparison, motor, turntable, cinematic, storyboard, cutaway, cinematicCutaway, exploded, stagedExplosion, removal
+        var onboard: Bool { self == .mounted || self == .comparison }
         var sections: Bool { self == .cutaway || self == .cinematicCutaway }
         var title: String {
             switch self {
@@ -18,6 +19,7 @@ struct MotionMovie {
             case .showreel: "Showreel · cameras and motion"
             case .experience: "Experience · bench"
             case .mounted: "Experience · on board"
+            case .comparison: "Experience · compare control"
             case .compound: "Compound motion"
             case .motor: "Motor drive"
             case .turntable: "Turntable"
@@ -48,6 +50,7 @@ struct MotionMovie {
     let stages: [CADID: Int]
     let stageCount: Int
     let experienceRun: Experience.Run?
+    let comparisonRun: Experience.Run?
     let compound: CompoundMotion?
     let driveTurns: Double
     let soundProgram: MechanicalScore.Program?
@@ -99,7 +102,7 @@ struct MotionMovie {
         geometry = document.geometry
         self.mode = mode
         let manifest = document.part.package.manifest
-        let operating = mode == .experience || mode == .mounted
+        let operating = mode == .experience || mode.onboard
         let program = operating || mode == .compound || mode == .showreel || mode == .timeline ? manifest.compoundMotion : nil
         guard mode != .compound || program != nil else { throw SketchError.invalid("Save a compound motion rig first.") }
         if let program {
@@ -111,9 +114,16 @@ struct MotionMovie {
         }
         if operating {
             guard let program, let p = program.experience, driveTurns == nil,
-                  mode != .mounted || p.cameraJoint != nil else { throw SketchError.invalid("Save an Experience and choose a camera mount for an on-board shot. Omit drive turns.") }
-            experienceRun = try p.simulate(in:program,samples:max(121,Int(p.seconds * 60)+1))
-        } else { experienceRun = nil }
+                  !mode.onboard || p.cameraJoint != nil else { throw SketchError.invalid("Save an Experience and choose a camera mount for an on-board shot. Omit drive turns.") }
+            let samples = max(121,Int(p.seconds * 60)+1)
+            if mode == .comparison {
+                guard p.axes.contains(where: { $0.control != nil && $0.locked != true }) else {
+                    throw SketchError.invalid("Choose a camera rig with an active controller to compare runs.")
+                }
+                comparisonRun = try p.uncontrolled().simulate(in:program,samples:samples)
+            } else { comparisonRun = nil }
+            experienceRun = try p.simulate(in:program,samples:samples)
+        } else { experienceRun = nil; comparisonRun = nil }
         compound = program
         self.driveTurns = driveTurns ?? 1
         let playable = mode == .compound || mode == .showreel
@@ -185,13 +195,13 @@ struct MotionMovie {
         stages = schedule; stageCount = count
         var settings = document.effectiveStudioSettings
         if operating || !ghosts.isEmpty || removal != nil || mode == .cinematic || mode == .compound || mode.sections, settings == nil { settings = StudioSettings.Preset.gallery.settings }
-        if mode == .mounted { settings?.focalLengthMM = 37 }
+        if mode.onboard { settings?.focalLengthMM = 37 }
         settings?.transparentPNG = false
         studio = settings
         let lens = document.camera.studioLens(settings)
         if operating {
             offsets = [:]
-            if mode == .mounted, let anchor = manifest.savedCameraViews.first(where: { $0.name == "Lens" }) {
+            if mode.onboard, let anchor = manifest.savedCameraViews.first(where: { $0.name == "Lens" }) {
                 camera = Camera(savedPose:anchor.pose).studioLens(settings)
             } else { camera = lens }
         } else if let removal {
@@ -353,6 +363,19 @@ struct MotionMovie {
     private func enqueue(_ frame: Int) async throws -> ViewportRenderer.PendingImage {
         guard (0..<frameCount).contains(frame) else { throw SketchError.invalid("Choose a frame inside the movie.") }
         let position = timeline?.position(frame: frame, count: frameCount) ?? (Double(frame) / Double(frameCount - 1))
+        if let reference = comparisonRun, let active = experienceRun, let compound, let p = compound.experience {
+            let off = try await render(frame, position, override:p.frame(reference.at(position).states,in:compound))
+            let on = try await render(frame, position)
+            return {
+                let left = try await off()
+                let right = try await on()
+                return try Self.compareMounts(left,right,reference,active,position)
+            }
+        }
+        return try await render(frame,position)
+    }
+
+    private func render(_ frame: Int, _ position: Double, override: CompoundMotion.Frame? = nil) async throws -> ViewportRenderer.PendingImage {
         let sample = timeline?.sample(at: position)
         let step = removal?.frame(at: position)
         var visible = step.map { current in bodies.filter { !current.absent.contains($0.id) } } ?? bodies
@@ -367,7 +390,7 @@ struct MotionMovie {
                      tangents: removal == nil && tangents)
         }
         let scored = timeline == nil && compound?.mechanicalScore != nil
-        let motions = motions(at: scored ? Double(frame)/Double(frameCount) : position)
+        let motions = override ?? motions(at: scored ? Double(frame)/Double(frameCount) : position)
         let poseOnPath = pathPose(position)
         let spread = mode == .exploded ? 0.5 - 0.5 * cos(position * 2 * .pi)
             : (poseOnPath?.1.explodedPercent ?? 100) / 100
@@ -384,7 +407,7 @@ struct MotionMovie {
             if let pose, pose.angle != 0 { rotations[index] = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle) }
         }
         var view = poseOnPath?.0 ?? camera
-        if mode == .mounted, let compound, let p = compound.experience {
+        if mode.onboard, let compound, let p = compound.experience {
             view = p.mounted(camera,poses:motions,rig:compound)
         }
         var lighting = poseOnPath?.1 ?? studio
@@ -524,6 +547,9 @@ extension SceneDocument {
             return switch mode {
             case .experience: manifest.compoundMotion?.experience != nil
             case .mounted: manifest.compoundMotion?.experience?.cameraJoint != nil
+            case .comparison: manifest.compoundMotion?.experience.map {
+                $0.cameraJoint != nil && $0.axes.contains(where: { $0.control != nil && $0.locked != true })
+            } ?? false
             case .compound: manifest.compoundMotion != nil
             case .motor: manifest.motorDrive != nil
             case .turntable, .cinematic, .cutaway, .cinematicCutaway: true
@@ -649,5 +675,59 @@ private final class InstrumentTrack {
                  formatDescription:format,sampleCount:count,sampleTimingEntryCount:1,sampleTimingArray:&time,
                  sampleSizeEntryCount:1,sampleSizeArray:&bytes,sampleBufferOut:&sample)==noErr,
               let sample,input.append(sample) else {throw MotionMovie.MovieFailure()}
+    }
+}
+
+// MOD-155. Both frames use the same lens, clock, settings and camera joint.
+// The ordinate is the actual composed rotation, not a sum of Euler angles.
+private extension MotionMovie {
+    static func compareMounts(_ left: CGImage, _ right: CGImage, _ off: Experience.Run,
+                              _ on: Experience.Run, _ fraction: Double) throws -> CGImage {
+        let width = 1920, height = 1080
+        guard let colorSpace = CGColorSpace(name:CGColorSpace.sRGB),
+              let ctx = CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,space:colorSpace,
+                                  bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { throw ViewportPNG.Failure.encode }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext:ctx,flipped:false)
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        func color(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> NSColor {
+            NSColor(srgbRed:r/255,green:g/255,blue:b/255,alpha:1)
+        }
+        func text(_ s:String, _ x:CGFloat, _ y:CGFloat, _ size:CGFloat, _ tint:NSColor, numeric:Bool = false) {
+            let font = numeric ? NSFont.monospacedDigitSystemFont(ofSize:size,weight:.medium) :
+                NSFont.systemFont(ofSize:size,weight:.semibold)
+            NSString(string:s).draw(at:CGPoint(x:x,y:y),withAttributes:[.font:font,.foregroundColor:tint])
+        }
+        func box(_ x:CGFloat,_ y:CGFloat,_ w:CGFloat,_ h:CGFloat,_ tint:NSColor) {
+            ctx.setFillColor(tint.cgColor)
+            ctx.fill(CGRect(x:x,y:y,width:w,height:h))
+        }
+        let muted = color(162,182,203), warm = color(255,160,76), cool = color(69,224,207)
+        box(0,0,1920,1080,color(11,19,30))
+        text("MacCad     /     Experience",48,1000,32,.white)
+        text(String(format:"%.2f s   /   %.2f s",on.at(fraction).time,on.frames.last?.time ?? 0),1550,1000,30,muted,numeric:true)
+        let top = max(1,ceil(max(off.frames.compactMap(\.mountDegrees).max() ?? 0,on.frames.compactMap(\.mountDegrees).max() ?? 0)))
+        text("Mount rotation from rest",48,239,27,muted)
+        text(String(format:"0 – %.0f°",top),1700,239,26,muted,numeric:true)
+        for y: CGFloat in [48,124,200] { box(48,y,1824,1,color(55,73,92)) }
+        ctx.interpolationQuality = .high
+        for (image,run,x,tint,title) in [(left,off,CGFloat(48),warm,"Control off"),(right,on,CGFloat(976),cool,"Control on")] {
+            box(x,930,8,41,tint)
+            text(title,x+24,929,34,tint)
+            text(String(format:"%.2f°  RMS",run.mountRMS ?? 0),x+666,930,31,.white,numeric:true)
+            ctx.draw(image,in:CGRect(x:x,y:394,width:896,height:504))
+            text(String(format:"%.2f°",run.at(fraction).mountDegrees ?? 0),x,307,50,tint,numeric:true)
+            text("current angle",x+212,322,26,muted)
+            ctx.setStrokeColor(tint.cgColor)
+            ctx.setLineWidth(4)
+            for (i,frame) in run.frames.enumerated() {
+                let point = CGPoint(x:48+1824*Double(i)/Double(run.frames.count-1),y:48+152*(frame.mountDegrees ?? 0)/top)
+                if i == 0 { ctx.move(to:point) } else { ctx.addLine(to:point) }
+            }
+            ctx.strokePath()
+        }
+        box(47+1824*fraction,38,3,176,.white)
+        guard let result = ctx.makeImage() else { throw ViewportPNG.Failure.encode }
+        return result
     }
 }

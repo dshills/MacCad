@@ -11,7 +11,7 @@ extension Experience {
             p.axes[i].control?.ki = 0
             p.axes[i].control?.kd = 0
             p.axes[i].volts = 0
-            if axes[i].disturbance?.amplitude != nil { p.axes[i].locked = true }
+            if (axes[i].disturbance?.amplitude ?? 0) != 0 { p.axes[i].locked = true }
         }
         return p
     }
@@ -104,6 +104,14 @@ extension Experience {
                 guard max(gain.kp,gain.ki,gain.kd) <= 1e6, !gains.prefix(n).contains(gain) else { continue }
                 var p = self
                 p.axes[i].control = gain; p.axes[i].motor = motor; p.axes[i].travel = advance
+                // Preserve the direct winding relation on a drum-driven slide.
+                // Leave followers with other ratios (cams, arms) alone.
+                if linear, advance != travel, let followers {
+                    for (j,link) in followers.enumerated() where link.driver == axes[i].joint &&
+                        !rig.joints[link.joint].linear && abs(abs(link.gain) * travel - 360) < 1e-7 {
+                        p.followers?[j].gain = copysign(360 / advance,link.gain)
+                    }
+                }
                 let run = try p.simulate(in:rig,samples:samples)
                 let errors = run.frames.compactMap { $0.states[i].feedback?.error }
                 guard errors.count == samples, let first = errors.first else { throw ModelInputError("Missing axis feedback.") }
