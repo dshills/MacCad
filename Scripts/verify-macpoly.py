@@ -177,6 +177,9 @@ def exercise(doc, call, tmp, evidence):
     print("New grip and finish accepted once. Undo, redo, save/reopen, resume and refresh passed.")
     if evidence:
         save_studio(call, doc, path, evidence.resolve())
+    else:
+        # The final shade edit must be saved on the disposable copy before closing.
+        doc.save()
 
 
 if __name__ == "__main__":
