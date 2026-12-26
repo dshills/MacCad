@@ -30,7 +30,10 @@ struct Camera: Equatable {
 
     var projection = Projection.orthographic { didSet { perspectiveAmount = projection.perspectiveAmount } }
     private(set) var perspectiveAmount: Float = 0
-    var angles = Orientation.isometric.angles
+    // Mounted playback transports the screen axes as well as the line of sight.
+    // Ordinary view commands always return to the horizon-up CAD convention.
+    private var mountedRight: SIMD3<Float>?
+    var angles = Orientation.isometric.angles { didSet { mountedRight = nil } }
     private(set) var center = SIMD3<Double>.zero
     private(set) var radius: Float = 26
     private(set) var scale: Float = 1
@@ -75,10 +78,14 @@ struct Camera: Equatable {
         return SIMD2(Float(atan2(normal.y, normal.x)), Float(atan2(normal.z, horizontal)))
     }
 
-    mutating func rebase(by transform: AssemblyRigidPose) {
+    mutating func rebase(by transform: AssemblyRigidPose, preservingRoll: Bool = false) {
+        let right = basis.0
         let facing = transform.rotation.act(SIMD3<Double>(eyeDirection))
         center = transform.point(center)
         angles = Self.angles(facing: facing)
+        if preservingRoll {
+            mountedRight = SIMD3<Float>(transform.rotation.act(SIMD3<Double>(right)))
+        }
     }
 
     mutating func interpolateProjection(to destination: Projection, from start: Float, progress: Float) {
@@ -332,7 +339,7 @@ struct Camera: Equatable {
     private var basis: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>) {
         let yaw = angles.x, pitch = angles.y
         let direction = SIMD3(cos(yaw) * cos(pitch), sin(yaw) * cos(pitch), sin(pitch))
-        let right = SIMD3(-sin(yaw), cos(yaw), 0)
+        let right = mountedRight ?? SIMD3(-sin(yaw), cos(yaw), 0)
         return (right, simd_cross(direction, right), direction)
     }
 

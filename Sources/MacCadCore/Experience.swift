@@ -167,6 +167,8 @@ extension Experience {
         public let time: Double
         public let states: [State]
         public let cableSlackMM: Double?
+        /// Shortest angle between the composed mount orientation and its rest pose.
+        public var mountDegrees: Double?
     }
     public struct Event: Codable, Equatable, Sendable {
         public let time: Double
@@ -178,6 +180,7 @@ extension Experience {
         public var events: [Event] = []
         public var peakAmps = 0.0, suppliedJ = 0.0, heatJ = 0.0
         public var minimumSlackMM: Double?
+        public var mountRMS: Double?
         public var contactCount = 0
         public func at(_ fraction: Double) -> Frame {
             frames[Int((min(1,max(0,fraction)) * Double(frames.count-1)).rounded())]
@@ -322,7 +325,9 @@ extension Experience {
         var moving = axes.map { Moving($0, joint: rig.joints[$0.joint], g: gravity ?? 0) }
         let indices = Dictionary(uniqueKeysWithValues: axes.enumerated().map { ($0.element.joint, $0.offset) })
         let pairs = (contacts ?? []).map { (indices[$0.left]!,indices[$0.right]!,$0) }
-        let measuring = try lead.map { try rig.measuring($0.joint) }
+        let cameraBody = cameraJoint.flatMap { rig.joints[$0].bodies.first }
+        let measuring = try (lead != nil || cameraBody != nil) ? rig.measuring(lead?.joint, cameraBody == nil ? nil : cameraJoint) : nil
+        var mountSum = 0.0
         let commands = cues ?? []
         var boundaries = axes.flatMap { $0.control?.targets?.map(\.time) ?? [] }
         for a in axes {
@@ -388,16 +393,23 @@ extension Experience {
             for i in moving.indices {
                 states[i].feedback = moving[i].feedback(states[i],at:target)
             }
-            var slack: Double?
-            if let lead, let measuring {
-                let end = try measuring.location(lead.tip,on:lead.joint,in:pose(states,in:measuring))
+            var slack: Double?, degrees: Double?
+            let motions = measuring.map { pose(states,in:$0) }
+            if let cameraBody, let m = motions?[cameraBody] {
+                let angle = abs(m.angle.remainder(dividingBy: 2 * .pi)) * 180 / .pi
+                degrees = angle
+                mountSum += angle * angle
+            }
+            if let lead, let measuring, let motions {
+                let end = try measuring.location(lead.tip,on:lead.joint,in:motions)
                 let remaining = lead.lengthMM - simd_length(end - lead.anchor)
                 if remaining < 0 && (result.minimumSlackMM ?? 0) >= 0 { result.record(target,lead.joint,"cable") }
                 result.minimumSlackMM = min(remaining,result.minimumSlackMM ?? .infinity)
                 slack = remaining
             }
-            result.frames.append(Frame(time:target,states:states,cableSlackMM:slack))
+            result.frames.append(Frame(time:target,states:states,cableSlackMM:slack,mountDegrees:degrees))
         }
+        if cameraBody != nil { result.mountRMS = sqrt(mountSum / Double(result.frames.count)) }
         return result
     }
 }

@@ -126,6 +126,7 @@
 		084A39BCB8B21850380D12E0 /* ExperienceLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */; };
 		491A8AD42C5D819286AF5CAA /* PhysicsInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 283A0D8CD57C662CF24C75D4 /* PhysicsInspector.swift */; };
 		F5A23F54DA915270ACCEB35B /* ExperiencePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94E8B2D0F0DD1A571118EF81 /* ExperiencePanel.swift */; };
+		A3E4E8FB11537FA3320D801B /* ExperienceInstruments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B77D9E8063CBCAECAC91BF1 /* ExperienceInstruments.swift */; };
 		CC420EEF4356FECAC67119B5 /* MCPPhysics.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFCD5443B2A381496562424E /* MCPPhysics.swift */; };
 		FCA66A9DA29D05017B7B96A4 /* MCPExperience.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E6C469FDD85059A309944E4 /* MCPExperience.swift */; };
 		F7C8132324D74C7A9564A80D /* MCPDesignStudy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */; };
@@ -266,6 +267,8 @@
 		58428627DEE7CBD567C93DFB /* GearDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0434CB27F45DE787B6F6A8CB /* GearDrive.swift */; };
 		37502AE1910596C742D9F042 /* CompoundMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA96067BD28D6066834B36C0 /* CompoundMotion.swift */; };
 		C09D4FE2819DE36CF663901B /* Experience.swift in Sources */ = {isa = PBXBuildFile; fileRef = A198045475559800085F99B4 /* Experience.swift */; };
+		4376663D504A83F4AFA868D7 /* ExperienceStudy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40616CB3838D4D4EDA6A6B58 /* ExperienceStudy.swift */; };
+		0AA19751C6DDEF42C6F039F5 /* ExperienceControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D720C544207DFC07E6070C /* ExperienceControl.swift */; };
 		EFF3F5302F584F319D1B2BA5 /* FiveAxisMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74C0CC862E4B4D258B434FD1 /* FiveAxisMachine.swift */; };
 		E65245D6C62975798796E842 /* ToolroomTurning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CDEB65C2D04B77BE8EE8EE5 /* ToolroomTurning.swift */; };
 		E37F58EE78827D0AE493AD5F /* ToolroomDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FCD19A20ECDD3D73E36179A /* ToolroomDrive.swift */; };
@@ -491,6 +494,8 @@
 		40F733A81D5647E561296DED /* CollaborateLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21DCAFDE47742B32BF1F2470 /* CollaborateLiveTests.swift */; };
 		BB0B996689B0689E2C87493E /* PhysicsPlaygroundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA0988279EAE6EFE2F173459 /* PhysicsPlaygroundTests.swift */; };
 		A063D2164E40F8F260D32EBF /* ExperienceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2476A30BB16B4ED465BF1D13 /* ExperienceTests.swift */; };
+		2402823B6A68EDDBE58DDFAE /* ExperienceStudyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59332F05B598DDE0DF124C65 /* ExperienceStudyTests.swift */; };
+		A8990D8790F14F90AC0B9D4E /* ExperiencePanelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E492FE8A734440FB9247484E /* ExperiencePanelTests.swift */; };
 		E5FAF90200CE3855A2FBF17C /* WorkshopTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47294A09387541A95CDCBD2A /* WorkshopTests.swift */; };
 		44682FEE104B1D06F3E0E3D6 /* BuildBookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C1532F142A5D91B8D7E7124 /* BuildBookTests.swift */; };
 		42C218A4747D4AC38E5C8934 /* DesignStudyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F99D2607FE434CE393EBBC82 /* DesignStudyTests.swift */; };
@@ -838,6 +843,7 @@
 		23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceLab.swift; sourceTree = "<group>"; };
 		283A0D8CD57C662CF24C75D4 /* PhysicsInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsInspector.swift; sourceTree = "<group>"; };
 		94E8B2D0F0DD1A571118EF81 /* ExperiencePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperiencePanel.swift; sourceTree = "<group>"; };
+		9B77D9E8063CBCAECAC91BF1 /* ExperienceInstruments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceInstruments.swift; sourceTree = "<group>"; };
 		AFCD5443B2A381496562424E /* MCPPhysics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPhysics.swift; sourceTree = "<group>"; };
 		8E6C469FDD85059A309944E4 /* MCPExperience.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPExperience.swift; sourceTree = "<group>"; };
 		90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDesignStudy.swift; sourceTree = "<group>"; };
@@ -978,6 +984,8 @@
 		0434CB27F45DE787B6F6A8CB /* GearDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearDrive.swift; sourceTree = "<group>"; };
 		EA96067BD28D6066834B36C0 /* CompoundMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundMotion.swift; sourceTree = "<group>"; };
 		A198045475559800085F99B4 /* Experience.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Experience.swift; sourceTree = "<group>"; };
+		40616CB3838D4D4EDA6A6B58 /* ExperienceStudy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceStudy.swift; sourceTree = "<group>"; };
+		D8D720C544207DFC07E6070C /* ExperienceControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceControl.swift; sourceTree = "<group>"; };
 		74C0CC862E4B4D258B434FD1 /* FiveAxisMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FiveAxisMachine.swift; sourceTree = "<group>"; };
 		2CDEB65C2D04B77BE8EE8EE5 /* ToolroomTurning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomTurning.swift; sourceTree = "<group>"; };
 		9FCD19A20ECDD3D73E36179A /* ToolroomDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolroomDrive.swift; sourceTree = "<group>"; };
@@ -1250,6 +1258,8 @@
 		21DCAFDE47742B32BF1F2470 /* CollaborateLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollaborateLiveTests.swift; sourceTree = "<group>"; };
 		EA0988279EAE6EFE2F173459 /* PhysicsPlaygroundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsPlaygroundTests.swift; sourceTree = "<group>"; };
 		2476A30BB16B4ED465BF1D13 /* ExperienceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceTests.swift; sourceTree = "<group>"; };
+		59332F05B598DDE0DF124C65 /* ExperienceStudyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceStudyTests.swift; sourceTree = "<group>"; };
+		E492FE8A734440FB9247484E /* ExperiencePanelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperiencePanelTests.swift; sourceTree = "<group>"; };
 		47294A09387541A95CDCBD2A /* WorkshopTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkshopTests.swift; sourceTree = "<group>"; };
 		4C1532F142A5D91B8D7E7124 /* BuildBookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildBookTests.swift; sourceTree = "<group>"; };
 		F99D2607FE434CE393EBBC82 /* DesignStudyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignStudyTests.swift; sourceTree = "<group>"; };
@@ -1505,6 +1515,8 @@
 				21DCAFDE47742B32BF1F2470 /* CollaborateLiveTests.swift */,
 				EA0988279EAE6EFE2F173459 /* PhysicsPlaygroundTests.swift */,
 				2476A30BB16B4ED465BF1D13 /* ExperienceTests.swift */,
+				59332F05B598DDE0DF124C65 /* ExperienceStudyTests.swift */,
+				E492FE8A734440FB9247484E /* ExperiencePanelTests.swift */,
 				47294A09387541A95CDCBD2A /* WorkshopTests.swift */,
 				4C1532F142A5D91B8D7E7124 /* BuildBookTests.swift */,
 				F99D2607FE434CE393EBBC82 /* DesignStudyTests.swift */,
@@ -1730,6 +1742,8 @@
 				0434CB27F45DE787B6F6A8CB /* GearDrive.swift */,
 				EA96067BD28D6066834B36C0 /* CompoundMotion.swift */,
 				A198045475559800085F99B4 /* Experience.swift */,
+				40616CB3838D4D4EDA6A6B58 /* ExperienceStudy.swift */,
+				D8D720C544207DFC07E6070C /* ExperienceControl.swift */,
 				74C0CC862E4B4D258B434FD1 /* FiveAxisMachine.swift */,
 				2CDEB65C2D04B77BE8EE8EE5 /* ToolroomTurning.swift */,
 				9FCD19A20ECDD3D73E36179A /* ToolroomDrive.swift */,
@@ -1974,6 +1988,7 @@
 				23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */,
 				283A0D8CD57C662CF24C75D4 /* PhysicsInspector.swift */,
 				94E8B2D0F0DD1A571118EF81 /* ExperiencePanel.swift */,
+				9B77D9E8063CBCAECAC91BF1 /* ExperienceInstruments.swift */,
 				AFCD5443B2A381496562424E /* MCPPhysics.swift */,
 				8E6C469FDD85059A309944E4 /* MCPExperience.swift */,
 				90AB4475280F4CFB88B11E4E /* MCPDesignStudy.swift */,
@@ -2623,6 +2638,7 @@
 				084A39BCB8B21850380D12E0 /* ExperienceLab.swift in Sources */,
 				491A8AD42C5D819286AF5CAA /* PhysicsInspector.swift in Sources */,
 				F5A23F54DA915270ACCEB35B /* ExperiencePanel.swift in Sources */,
+				A3E4E8FB11537FA3320D801B /* ExperienceInstruments.swift in Sources */,
 				CC420EEF4356FECAC67119B5 /* MCPPhysics.swift in Sources */,
 				FCA66A9DA29D05017B7B96A4 /* MCPExperience.swift in Sources */,
 				F7C8132324D74C7A9564A80D /* MCPDesignStudy.swift in Sources */,
@@ -2843,6 +2859,8 @@
 				58428627DEE7CBD567C93DFB /* GearDrive.swift in Sources */,
 				37502AE1910596C742D9F042 /* CompoundMotion.swift in Sources */,
 				C09D4FE2819DE36CF663901B /* Experience.swift in Sources */,
+				4376663D504A83F4AFA868D7 /* ExperienceStudy.swift in Sources */,
+				0AA19751C6DDEF42C6F039F5 /* ExperienceControl.swift in Sources */,
 				EFF3F5302F584F319D1B2BA5 /* FiveAxisMachine.swift in Sources */,
 				E65245D6C62975798796E842 /* ToolroomTurning.swift in Sources */,
 				E37F58EE78827D0AE493AD5F /* ToolroomDrive.swift in Sources */,
@@ -2950,6 +2968,8 @@
 				40F733A81D5647E561296DED /* CollaborateLiveTests.swift in Sources */,
 				BB0B996689B0689E2C87493E /* PhysicsPlaygroundTests.swift in Sources */,
 				A063D2164E40F8F260D32EBF /* ExperienceTests.swift in Sources */,
+				2402823B6A68EDDBE58DDFAE /* ExperienceStudyTests.swift in Sources */,
+				A8990D8790F14F90AC0B9D4E /* ExperiencePanelTests.swift in Sources */,
 				E5FAF90200CE3855A2FBF17C /* WorkshopTests.swift in Sources */,
 				44682FEE104B1D06F3E0E3D6 /* BuildBookTests.swift in Sources */,
 				42C218A4747D4AC38E5C8934 /* DesignStudyTests.swift in Sources */,

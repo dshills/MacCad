@@ -738,7 +738,7 @@ struct MacCadMCP {
             return try await workshopRequest(name, args, in: doc)
         case "maccad_build_book", "maccad_export_build_book", "maccad_generate_build_book", "maccad_prepare_manufacturing":
             return try await buildBook(name, args, in: window)
-        case "maccad_experience", "maccad_experience_trials", "maccad_experience_bench":
+        case "maccad_experience", "maccad_experience_trials", "maccad_experience_bench", "maccad_experience_control":
             return try await experienceRequest(name,args,in:doc)
         case "maccad_physics_playground": return try await physicsPlayground(args, in: doc)
         case "maccad_test_design": return try await testDesign(args, in: doc)
