@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.50.0](docs/whats-new.md#maccad-0500) · Officina and Tempesta, build 53, December 2026.
+**Current release** · [MacCad 0.51.0](docs/whats-new.md#maccad-0510) · Carrello and Corsa, build 54, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -11,12 +11,6 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
-
-## Now · [Carrello](specs/proposals/v0.51.0-carrello.md)
-
-- [x] Couple independent drives, paired slide contact and limit controls. Compare the imported motor under load with ELab.
-- [x] Verify experiments, calibration, live playback and both camera exports with [Corsa and Carrello](Tests/Acceptance/Carrello.md).
-- [ ] Before release, review the [Experience guide](docs/carrello.md) and add the new lessons to the printable edition.
 
 ## Open items
 

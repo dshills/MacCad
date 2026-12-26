@@ -2,7 +2,7 @@
 
 [MacCad](../README.md) · [Carrello model](../Examples/370%20Carrello.maccad) · [Impact bench](../Examples/369%20Corsa%20Impact%20Bench.maccad) · [MCP](#run-it-through-mcp)
 
-**Local development preview for 0.51.** Carrello carries an editable Argento camera along a 600 mm rail. Slide the camera across the scene, pan to follow the wheel, tilt and turn the focus ring. The wheel coasts on a separate axis.
+Carrello carries an editable Argento camera along a 600 mm rail. Slide the camera across the scene, pan to follow the wheel, tilt and turn the focus ring. The wheel coasts on a separate axis.
 
 [![Carrello running in the native Experience workspace](screenshots/carrello-experience.png)](screenshots/carrello-experience.png)
 
@@ -23,7 +23,7 @@ Close playback, recall **Carrello** and choose **File → Export Animation…**.
 
 ## Compare reductions
 
-Select **Travel → Setup**. Set **Minimum travel** to 580 mm and **Peak A** to 2. Choose **Compare five reductions**. Each row varies the output travel per motor turn, keeping the other axes and cues in the study. **Try** previews a passing row. With the original settings, 0.65 mm/turn meets both targets.
+Select **Travel → Setup**. Set **Minimum travel** to 580 mm and **Peak A** to 2. Choose **Compare five reductions**. Each row varies the output travel per motor turn, keeping the other axes and cues in the study. **Try** previews a passing row. With the original settings, 0.65 mm/turn meets both targets. Try a different row and compare the distance at cutoff with the final position to see how much of the move happens while coasting.
 
 For an obvious miss, enter **0.40 mm/turn**, choose **Apply to preview**, close the sheet and run. The sled moves too slowly to reach the switch in 12 seconds. Pan still finishes its original move and the wheel drifts off center. Reopen the original for the electrical exercise.
 

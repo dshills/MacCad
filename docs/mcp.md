@@ -6,7 +6,7 @@ An MCP client can build and edit solids, inspect geometry, change the viewport a
 
 **From a design brief to a Build Book.** [Run Officina through MCP](officina.md#run-it-through-mcp) to test motion, check a workshop brief, compare designs and export a manufacturing package.
 
-**Local development preview.** [Operate Carrello through MCP](carrello.md#run-it-through-mcp), change the voltage mid-shot, test reductions, import an ELab motor and export the view from the camera.
+[Operate Carrello through MCP](carrello.md#run-it-through-mcp), change the voltage mid-shot, test reductions, import an ELab motor and export the view from the camera.
 
 ## Connect a client
 

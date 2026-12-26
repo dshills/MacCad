@@ -24,6 +24,8 @@ For joints, open **Model → Assembly Motion…**. Each joint moves a body and t
 | Ball | Aim a body about a single pivot with yaw, pitch and roll | [Lacerta objective](#move-independent-axes) |
 | Screw Drive | Rotate a modeled lead screw while its matching nut translates | [Meridian Screw Lift](../Examples/collections/mechanisms.md#try-the-meridian-screw-lift) |
 
+[Run several motors together](carrello.md) to compare drive ratios, watch a travel switch cut power and measure how far the sled coasts.
+
 ## Build a subassembly
 
 Open a copy of [Imperial Turret](../Examples/245%20Imperial%20Turret.maccad). Lift two complete tool cartridges together without changing the other four.

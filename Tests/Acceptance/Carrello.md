@@ -1,6 +1,6 @@
-# Carrello and Corsa · local 0.51 preview
+# Carrello and Corsa · MacCad 0.51.0
 
-[Proposal](../../specs/proposals/v0.51.0-carrello.md) · [Walkthrough](../../docs/carrello.md) · [Verification catalog](../../specs/verification.md)
+[Proposal](../../specs/history/v0.51.0-carrello.md) · [Walkthrough](../../docs/carrello.md) · [Verification catalog](../../specs/verification.md)
 
 Use the shared Debug build. The MCP walkthrough opens copies under the scratch folder and checks the original documents after closing each one.
 

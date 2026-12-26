@@ -4,13 +4,18 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
-## Unreleased
+## [0.51.0](https://github.com/dshills/MacCad/releases/tag/v0.51.0) · 2026-12-25
 
 ### Added
 
 - [Experience](docs/carrello.md) runs several axes together with voltage cues, cutoff switches, paired carriage impacts, instrument readings and saved calibration. Compare travel, current, energy and cost through MCP.
 - Import a supported ELab DC motor and return a copy with the mechanical load. Export synchronized external and mounted camera shots from the same saved run.
 - The [Corsa impact bench](Examples/collections/mechanisms.md#369-corsa-impact-bench) and [Carrello camera slider](Examples/collections/products.md#370-carrello) bring the gallery to 369 editable examples.
+
+### Performance
+
+- Reuse preview results and calculate cable travel from the moving endpoint. A 241-sample Carrello simulation took 0.50 ms, down from 18.05 ms on the test Mac.
+- Share rigid transforms across assembly parts, skip off-camera geometry while retaining its shadows and batch Studio lighting passes. In the [final rendering comparison](Tests/Acceptance/Carrello.md), median frame time fell 26% on the bench and 23% on board. All 576 proof images matched the baseline.
 
 ## [0.50.0](https://github.com/dshills/MacCad/releases/tag/v0.50.0) · 2026-12-25
 

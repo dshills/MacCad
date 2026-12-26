@@ -1,6 +1,25 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.50.0](#maccad-0500) · [0.48.0](#maccad-0480) · [0.47.0](#maccad-0470) · [0.46.0](#maccad-0460) · [0.45.0](#maccad-0450) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.51.0](#maccad-0510) · [0.50.0](#maccad-0500) · [0.48.0](#maccad-0480) · [0.47.0](#maccad-0470) · [0.46.0](#maccad-0460) · [0.45.0](#maccad-0450) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.51.0
+
+**Build 54** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.51.0) · [Print the Carrello lesson on pages 284–288](../output/pdf/MacCad-Users-Guide.pdf#page=284)
+
+### Carrello · One move, two cameras
+
+Open **370 Carrello** from **Help → Example Gallery**, choose **Experience** and press **Run**. Watch the head follow the wheel as the sled travels down the rail. Switch to **Lens** to see the orange pointer turn from the moving camera. [Export both angles](carrello.md#take-the-shot) for a synchronized pair of 12-second movies.
+
+[![Carrello playing in the Experience workspace](screenshots/carrello-experience.png)](carrello.md)
+
+- **Tune the drive.** Set a 580 mm travel target and a 2 A peak current limit. [Compare five reductions](carrello.md#compare-reductions), try a passing setup and check the trace as the travel switch cuts power.
+- **Bring in measurements.** [Import an ELab motor](carrello.md#exchange-a-motor-with-elab) and send back a copy with the load. [Calibrate the model](carrello.md#calibrate-from-a-measurement) against a measured run.
+- **Explore an impact.** Open [369 Corsa Impact Bench](carrello.md#try-the-impact-bench) and follow both carriages through contact. The gallery now includes 369 models in 22 collections.
+- **Automate the experiment.** [Use MCP](carrello.md#run-it-through-mcp) to change a cue, compare trials and render the shot from either camera.
+
+### Faster simulation and playback
+
+On the M4 Pro, the Carrello simulation at 241 samples went from 18.05 ms to 0.50 ms. In the final rendering comparison, median frame completion fell from 6.53 to 4.82 ms on the bench and from 4.52 to 3.47 ms on board. All 576 proof frames matched byte for byte. [See the benchmarks and their limits](../Tests/Acceptance/Carrello.md).
 
 ## MacCad 0.50.0
 
