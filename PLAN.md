@@ -12,6 +12,12 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
+## Now · [Braccio](specs/proposals/v0.53.0-braccio.md)
+
+- [ ] Derive moving mass and coupled reactions from geometry. Check the solver against known movements.
+- [ ] Explore support margin and counterbalance with the same settings in Machine Loads and MCP.
+- [ ] Exercise the cinema crane and five smaller builds on disposable copies.
+
 ## Open items
 
 - [ ] Validate production fixtures, indexed tool motion and secondary operations before treating the Falco bench studies as machine cycles.

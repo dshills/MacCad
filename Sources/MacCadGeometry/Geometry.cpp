@@ -925,7 +925,7 @@ bool hasPlanarPolygonFaces(const TopoDS_Shape &solid) try {
     return false;
 }
 
-std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, const Bnd_Box &bounds, bool polygonal) {
+std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, const Bnd_Box &bounds, bool polygonal, double studyVolume) {
     const auto minimum = bounds.CornerMin(), maximum = bounds.CornerMax();
     const auto toLocal = localCenterLocation(gp_Vec((minimum.XYZ() + maximum.XYZ()) * 0.5));
     // Keep OCCT's inertia accumulator root location at the local origin.
@@ -942,6 +942,18 @@ std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, con
         BRepGProp::VolumeProperties(local, exact, true);
         const auto result = worldMoments(exact, toWorld);
         if (validSolidMoments(result, bounds)) { return result; }
+    }
+    // MOD-156. Near-zero flux through a trimmed face can keep Kronrod
+    // subdividing long after convergence. For sampled dynamics, try adaptive
+    // Gaussian integration near the solid and check against the volume from
+    // the model evaluator. Retain the normal metrology path on disagreement.
+    if (studyVolume > 0) {
+        GProp_GProps estimate;
+        const double error = BRepGProp::VolumeProperties(local, estimate, 1e-9, true);
+        const auto result = worldMoments(estimate, toWorld);
+        if (std::isfinite(error) && error >= 0 && error <= 1e-7 &&
+            std::abs(result.volume - studyVolume) <= studyVolume * 1e-7 &&
+            validSolidMoments(result, bounds)) { return result; }
     }
     // Project perpendicular to the shortest dimension to avoid cancellation on thin stock.
     const auto span = maximum.XYZ() - minimum.XYZ();
@@ -1878,7 +1890,7 @@ MCGStatus mcg_surface_area(const MCGShape *shape, double *area) {
     });
 }
 
-MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out) {
+static MCGStatus measureSolid(const MCGShape *shape, MCGMassProperties *out, bool study) {
     if (const auto r = initOut(out, "A mass property output is required."); r.code != MCG_OK) { return r; }
     if (!shape) { return status(MCG_MISSING_INPUT, "Select a solid body."); }
     return guarded([&] {
@@ -1892,8 +1904,10 @@ MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out) {
         bounds.Enlarge(Precision::Confusion());
         const auto sections = circularRuledSections(solid);
         const bool polygonal = !sections && hasPlanarPolygonFaces(solid);
+        const double studyVolume = study && shape->verified && shape->verified->shape.IsEqual(shape->solid)
+            ? shape->verified->value.volume : 0.0;
         const auto moments = sections ? std::optional<SolidMoments>(circularRuledMoments(*sections))
-                                      : integrateSolidMoments(solid, bounds, polygonal);
+                                      : integrateSolidMoments(solid, bounds, polygonal, studyVolume);
         GProp_GProps area;
         if (polygonal) { BRepGProp::SurfaceProperties(solid, area, true); }
         else { BRepGProp::SurfaceProperties(solid, area, 1e-10, true); }
@@ -1905,6 +1919,14 @@ MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out) {
                 {t.Value(1, 1), t.Value(2, 2), t.Value(3, 3)}, {t.Value(1, 2), t.Value(1, 3), t.Value(2, 3)}};
         return status();
     });
+}
+
+MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out) {
+    return measureSolid(shape, out, false);
+}
+
+MCGStatus mcg_study_moments(const MCGShape *shape, MCGMassProperties *out) {
+    return measureSolid(shape, out, true);
 }
 
 static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Parameters &parameters, MCGMesh **out,

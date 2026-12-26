@@ -10,6 +10,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 
 | Workflow | Verification |
 | --- | --- |
+| [Machine Loads](../Tests/Acceptance/Braccio.md) (MOD-156–161) | Solve analytical cases and check six native examples, including Cardano on the Braccio crane, through MCP. |
 | [Cardano](../Tests/Acceptance/Cardano.md) (MOD-150–155) | Compare mount rotation with feedback disabled, tune a carriage, recover a known damping coefficient and verify native and MCP workflows. |
 | [Carrello and Corsa](../Tests/Acceptance/Carrello.md) (MOD-147–149) | Compare motor response with ELab, contact, cutoff, live controls, trial constraints, calibration history and mounted camera exports. |
 | [Officina workshop](../Tests/Acceptance/Officina.md) (MOD-144–146, DRAW-23) | Test joint motion, save a workshop brief, compare designs and verify Build Books, print plates and MCP exports. |

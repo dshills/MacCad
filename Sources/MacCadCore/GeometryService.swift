@@ -399,6 +399,7 @@ public final class Solid: @unchecked Sendable {
     // Accessed only on GeometryService.worker. The shape is immutable and
     // its unit-density moments are independent of material and assembly use.
     fileprivate var geometricMoments: BodyMassProperties?
+    fileprivate var studyMoments: BodyMassProperties?
     fileprivate struct AxisKey: Equatable, Sendable {
         let origin, direction: SIMD3<Double>
         init(_ axis: AssemblyAxis) { origin = axis.origin; direction = axis.direction }
@@ -1106,13 +1107,14 @@ public final class GeometryService: Sendable {
         try await run { try Self.measureMassProperties(solid) }
     }
 
-    private static func measureMassProperties(_ solid: Solid) throws -> BodyMassProperties {
+    private static func measureMassProperties(_ solid: Solid, study: Bool = false) throws -> BodyMassProperties {
         dispatchPrecondition(condition: .onQueue(worker))
         if let cached = solid.geometricMoments { return cached }
+        if study, let cached = solid.studyMoments { return cached }
         var result = MCGMassProperties()
-        try check(mcg_mass_properties(solid.pointer, &result))
+        try check(study ? mcg_study_moments(solid.pointer, &result) : mcg_mass_properties(solid.pointer, &result))
         let measured = BodyMassProperties(result)
-        solid.geometricMoments = measured
+        if study { solid.studyMoments = measured } else { solid.geometricMoments = measured }
         return measured
     }
 
@@ -1125,13 +1127,13 @@ public final class GeometryService: Sendable {
 
     /// Each density belongs to the solid at the same index, even if several
     /// components share a geometry handle. No default material is assumed.
-    public func physicalMassProperties(of solids: [Solid], densitiesKgM3: [Double]) async throws -> PhysicalMassProperties {
-        let result = try await assemblyMoments(of: solids, densitiesKgM3: densitiesKgM3)
+    public func physicalMassProperties(of solids: [Solid], densitiesKgM3: [Double], study: Bool = false) async throws -> PhysicalMassProperties {
+        let result = try await assemblyMoments(of: solids, densitiesKgM3: densitiesKgM3, study: study)
         return PhysicalMassProperties(volume: result.volume, surfaceArea: result.surfaceArea, centroid: result.centroid,
                                       mass: result.mass, diagonal: result.diagonal, offDiagonal: result.offDiagonal)
     }
 
-    private func assemblyMoments(of solids: [Solid], densitiesKgM3: [Double]?) async throws -> AssemblyMoments {
+    private func assemblyMoments(of solids: [Solid], densitiesKgM3: [Double]?, study: Bool = false) async throws -> AssemblyMoments {
         return try await runCancellable { cancellation in
             if let densitiesKgM3 {
                 guard densitiesKgM3.count == solids.count else {
@@ -1146,7 +1148,7 @@ public final class GeometryService: Sendable {
             }
             let parts = try solids.enumerated().map { index, solid -> AssemblyMoments in
                 try cancellation()
-                let properties = try Self.measureMassProperties(solid)
+                let properties = try Self.measureMassProperties(solid, study: study)
                 return try AssemblyMoments(properties, densityKgM3: densitiesKgM3?[index])
             }
             return try AssemblyMoments(combining: parts, millimetersPerUnit: densitiesKgM3 == nil ? 1 : 1000) { try cancellation() }

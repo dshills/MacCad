@@ -34,7 +34,7 @@ extension SceneDocument {
                 if let v=override ?? records[body.id]?.densityKgM3 { return v }
                 count += 1; return plan.fallback.density
             }
-            let m=try await geometry.physicalMassProperties(of:members.map(\.scene.solid),densitiesKgM3:values)
+            let m=try await geometry.physicalMassProperties(of:members.map(\.scene.solid),densitiesKgM3:values,study:true)
             guard evaluation == part.evaluationID else { throw MCPFailure("Geometry changed. Recalculate loads.") }
             masses.append(.init(kg:m.mass,centerMM:m.centroid,diagonal:m.diagonal,offDiagonal:m.offDiagonal,fallbackCount:count))
         }
@@ -264,7 +264,7 @@ struct DynamicsPanel: View {
                 if let prior=original {
                     Button("Compare") {
                         try? document.presentLoads(prior,fraction:session.fraction)
-                        original=session; note="Comparing drafts · "+status
+                        original=session; note=""
                     }
                 }
                 Button("Save study") {

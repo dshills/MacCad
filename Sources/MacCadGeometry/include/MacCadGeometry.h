@@ -782,6 +782,7 @@ MCGStatus mcg_recognize_features(const MCGShape *shape, MCGRecognizedFace *out, 
 
 MCGStatus mcg_surface_area(const MCGShape *shape, double *area);
 MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out);
+MCGStatus mcg_study_moments(const MCGShape *shape, MCGMassProperties *out);
 MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out);
 // A positive triangle budget caps the packed display mesh. The optional thread-safe cancellation
 // callback and its context are borrowed only for this call. Budget refusal or cancellation returns no output.

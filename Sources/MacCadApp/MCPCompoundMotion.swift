@@ -134,6 +134,9 @@ extension MacCadMCP {
             if action == "save", package.manifest.compoundMotion?.toolroom != nil {
                 throw MCPFailure("Clear the toolroom setup before replacing the joint tree.")
             }
+            if action == "save", package.manifest.compoundMotion?.dynamics != nil {
+                throw MCPFailure("Clear Machine Loads before replacing its joint tree.")
+            }
             if action == "save", package.manifest.compoundMotion?.experience != nil {
                 throw MCPFailure("Clear the Experience program before replacing its joint tree.")
             }

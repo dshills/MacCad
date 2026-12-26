@@ -315,3 +315,17 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-154.** Validate and align recorded positions, show residuals and preview a fitted damping coefficient. Keep source readings distinct from predictions.
 
 **MOD-155.** Compare controller states in Experience at the same time, inspect synchronized instruments, retarget playback and support equivalent MCP studies and operations.
+
+## Machine Loads
+
+**MOD-156.** Recalculate each active rigid group’s mass, centroid and full centroidal inertia from assembled solids. Treat bodies outside the joint tree as fixed. Recompute after a model change.
+
+**MOD-157.** Prescribe simultaneous parent-first revolute and prismatic moves. Account for gravity, transported accelerations, Coriolis terms, and changes in linear and angular momentum.
+
+**MOD-158.** Report sampled world reactions at moving pivots, axial and transverse bearing loads, effort after spring assistance and signed mechanical power.
+
+**MOD-159.** Separate physical density, elastic modulus and stress limits from the finish. Honor per-body densities unless explicitly overridden, and report fallback counts.
+
+**MOD-160.** Evaluate a bounded search over counterweight position, point ballast and hinge offsets. Require all sampled limits. Rank by least ballast, then least peak drive effort. Make application explicit.
+
+**MOD-161.** Scrub the corresponding pose and inspect drive, bearing, section and support checks. Show the first failed sample. Support equivalent local MCP actions, cancel without saving, and preserve applied settings and undo.
