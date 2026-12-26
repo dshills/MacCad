@@ -129,3 +129,75 @@ extension AgentSetupTests {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: home.path), ["test.json"])
     }
 }
+
+// UI-37. A label identifies the connected client, never a document author or a permission.
+extension AgentSetupTests {
+    @MainActor func testControllerComesFromTheAcceptedHandshakeOnly() async throws {
+        let server = MCPServer(tools: []) { _, _ in throw MCPFailure("Unexpected tool call") }
+        var labels: [String] = []
+        server.onInitialize = { labels.append($0.name) }
+        func initialize(_ params: [String: Any]) async throws {
+            let hello: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params]
+            _ = await server.respond(to: try JSONSerialization.data(withJSONObject: hello))
+        }
+        try await initialize(["clientInfo": ["name": "Ignored"]])
+        XCTAssertTrue(labels.isEmpty)
+        try await initialize(["protocolVersion": "2025-11-25", "clientInfo": ["title": "  Claude\n\u{202e}  Code ", "name": "cli"]])
+        try await initialize(["protocolVersion": "2025-11-25", "clientInfo": ["name": "Replacement"]])
+        XCTAssertEqual(labels, ["Claude Code"])
+        XCTAssertEqual(MCPClientIdentity(clientInfo: ["title": "  ", "name": "Codex"]).name, "Codex")
+        XCTAssertEqual(MCPClientIdentity(clientInfo: nil).name, "Unknown client")
+        XCTAssertEqual(MCPClientIdentity(clientInfo: ["name": String(repeating: "a", count: 500)]).name.count, 96)
+    }
+
+    @MainActor func testClientBadgeFollowsWindowsAndClearsOnDisconnect() async throws {
+        let output = ProcessInfo.processInfo.environment["MACCAD_AGENT_SHOT"]
+        let doc = try makeDocument()
+        if output != nil {
+            await doc.openPart(try copyExample("213 Denebola Spoked Drive")).value
+            XCTAssertNil(doc.error)
+        }
+        let controller = DocumentWindow(document: doc, openSTEP: {}, exportToFile: { _ in }, save: { nil }, attachWorkspace: true)
+        let window = try XCTUnwrap(controller.window)
+        defer { controller.agentPreview?.close(); window.orderOut(nil); doc.cancelOperations() }
+        let original = window.title
+        XCTAssertTrue(window.titlebarAccessoryViewControllers.isEmpty)
+        controller.mcpClient = MCPClientIdentity(clientInfo: ["name": "Codex"])
+        func captureFrame(_ surface: NSWindow) async throws -> NSView {
+            surface.ignoresMouseEvents = true
+            surface.alphaValue = 0
+            surface.orderBack(nil)
+            try await Task.sleep(for: .milliseconds(350))
+            return try XCTUnwrap(surface.contentView?.superview)
+        }
+        if let output {
+            // Capture the editor before Live Preview takes over the document's Metal viewport.
+            let frame = try await captureFrame(window)
+            try await captureLiveViewportHost(frame, document: doc)
+                .write(to: URL(fileURLWithPath: output + "-editor.png"))
+        }
+        let panel = MCPPreviewPanel(document: doc)
+        controller.agentPreview = panel
+        panel.setContentSize(NSSize(width: 480, height: 460))
+        for surface in [window, panel] {
+            let badge = try XCTUnwrap(surface.titlebarAccessoryViewControllers.first?.view)
+            XCTAssertEqual(surface.titlebarAccessoryViewControllers.count, 1)
+            XCTAssertTrue(badge.toolTip?.contains("Codex") == true)
+            XCTAssertLessThan(badge.frame.width, 230)
+        }
+        if let output {
+            let frame = try await captureFrame(panel)
+            let viewport = try XCTUnwrap(doc.solidViewport)
+            panel.draft.still = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport)
+            try await Task.sleep(for: .milliseconds(150))
+            try frame.writePNG(toPath: output + "-preview.png")
+        }
+        controller.mcpClient = MCPClientIdentity(clientInfo: ["name": String(repeating: "X", count: 200)])
+        XCTAssertEqual(panel.titlebarAccessoryViewControllers.count, 1)
+        XCTAssertLessThan(try XCTUnwrap(panel.titlebarAccessoryViewControllers.first?.view.frame.width), 230)
+        controller.mcpClient = nil
+        XCTAssertTrue(window.titlebarAccessoryViewControllers.isEmpty)
+        XCTAssertTrue(panel.titlebarAccessoryViewControllers.isEmpty)
+        XCTAssertEqual(window.title, original)
+    }
+}

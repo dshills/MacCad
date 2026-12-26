@@ -31,6 +31,47 @@ enum MCPMode: String, CaseIterable {
     }
 }
 
+/// A separate accessory keeps the document's real title, tab and represented URL intact.
+private final class MCPClientAccessory: NSTitlebarAccessoryViewController {}
+
+extension NSWindow {
+    func showMCPClient(_ client: MCPClientIdentity?) {
+        if let index = titlebarAccessoryViewControllers.firstIndex(where: { $0 is MCPClientAccessory }) {
+            removeTitlebarAccessoryViewController(at: index)
+        }
+        guard let client else { return }
+        let badge = NSHostingView(rootView: MCPClientBadge(name: client.name))
+        badge.setFrameSize(badge.fittingSize)
+        badge.toolTip = "MCP connection to \(client.name) · Name supplied by the client"
+        let accessory = MCPClientAccessory()
+        accessory.layoutAttribute = .right
+        accessory.view = badge
+        addTitlebarAccessoryViewController(accessory)
+    }
+}
+
+private struct MCPClientBadge: View {
+    let name: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let accent = scheme == .dark ? Color.mint : Color(red: 0.02, green: 0.39, blue: 0.36)
+        HStack(spacing: 5) {
+            Image(systemName: "link").foregroundStyle(accent)
+            Text("MCP").foregroundStyle(accent).fontWeight(.bold)
+            Text(verbatim: name).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: 136, alignment: .leading)
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .fixedSize()
+        .padding(.horizontal, 8).frame(height: 20)
+        .background(accent.opacity(0.12), in: Capsule())
+        .padding(.trailing, 9).frame(height: 26)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("MCP client, \(name)")
+    }
+}
+
 extension SceneDocument {
     // Cues belong to the window. Never change body materials, picks, exports or undo.
     func showPreviewBodies(_ ids: Set<CADID>, briefly: Bool = false) {

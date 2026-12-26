@@ -50,12 +50,17 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Choose how MacCad appears
 
-Set the server’s `args` before connecting. Save a profile for each way you want to work. Live Preview and pointing below require MacCad 0.32.0 or later.
+**Want MacCad to stay out of the way?** Choose **MacCad → Settings… → Agents → Headless**, update the client and reconnect. Click **Copy Test Prompt** and paste it into the client. The reply should say `headless`. Ask for an exported image to check progress without opening a window.
+
+**Who is connected?** Look for the MCP badge in the title bar of an editor, drawing or Live Preview. It shows the name supplied by the connected client, or **Unknown client** if the client sends no usable name. Hover over a shortened name to read it. The badge identifies the connection. Check the preview controls for edit permissions. Disconnecting removes the badge from any editor left open.
+
+For manual setup, set the server’s `args` before connecting. Save a profile for each way you want to work. Live Preview and pointing below require MacCad 0.32.0 or later.
 
 | Mode | Server arguments | What you see |
 |---|---|---|
 | Headless | `["--mcp", "--mcp-mode", "headless"]` | MacCad keeps the desktop clear. Ask for a PNG or PDF when you want a progress check. |
 | [Live Preview](#live-preview) | `["--mcp", "--mcp-mode", "preview"]` | Watch the build without taking keyboard focus. Choose **Point** when you want to guide a change. |
+| Review | `["--mcp", "--mcp-mode", "preview", "--mcp-review"]` | Inspect proposed edits in Live Preview and approve them yourself. The test prompt reports `preview` for this mode. |
 | Interactive | `["--mcp"]` or `["--mcp", "--mcp-mode", "interactive"]` | You and the agent can both edit in the full workspace. Refresh the revision after either of you changes the model. |
 
 ![Breguet in Live Preview with the Point button and revision counter](screenshots/mcp-preview.png)

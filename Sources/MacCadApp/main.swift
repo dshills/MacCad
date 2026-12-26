@@ -123,7 +123,17 @@ private struct ProjectDropBadge: View {
 final class DocumentWindow: NSWindowController, NSWindowDelegate {
     let automationID = UUID().uuidString.lowercased()
     let sceneDocument: SceneDocument
-    var agentPreview: MCPPreviewPanel?
+    var agentPreview: MCPPreviewPanel? {
+        didSet { agentPreview?.showMCPClient(mcpClient) }
+    }
+    var mcpClient: MCPClientIdentity? {
+        didSet {
+            guard oldValue != mcpClient else { return }
+            window?.showMCPClient(mcpClient)
+            agentPreview?.showMCPClient(mcpClient)
+            for panel in panels.values { panel.showMCPClient(mcpClient) }
+        }
+    }
     let templateName: String?
     var didClose: (() -> Void)?
     var placement: DocumentWindowPlacement?
@@ -365,6 +375,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         panel.tabbingMode = .disallowed
         Application.prepareBackgroundWindow(panel)
         panel.title = title + " — " + (window?.title ?? "MacCad")
+        panel.showMCPClient(mcpClient)
         panel.minSize = minimumSize; panel.isReleasedWhenClosed = false; panel.hidesOnDeactivate = false; panel.delegate = self
         panel.contentViewController = NSHostingController(rootView: content())
         panel.setContentSize(size); panel.center(); panels[key] = panel; panel.makeKeyAndOrderFront(nil)
@@ -574,6 +585,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     fileprivate var mcpOutput: FileHandle?
     fileprivate(set) var mcpToolsets: Set<MacCadMCP.Toolset> = []
     private weak var collaborationServer: MCPServer?
+    private var mcpClient: MCPClientIdentity? {
+        didSet { for window in windows { window.mcpClient = mcpClient } }
+    }
     var legacyEditInProgress = false
     private lazy var geometry = GeometryService(
         resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT", isDirectory: true)
@@ -594,11 +608,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let server = MCPServer(tools: MacCadMCP.sessionTools(mcpToolsets), invoke: tools.call)
             if Self.mcpMode != .headless {
                 collaborationServer = server
+                server.onInitialize = { [weak self] in self?.mcpClient = $0 }
                 server.requestSnapshot = { [weak self] in self?.requestSnapshot ?? [] }
             }
             server.start(output: output) { [weak self] in
                 guard let self else { return }
                 self.collaborationServer = nil
+                self.mcpClient = nil
                 for window in self.windows {
                     window.sceneDocument.collaboration?.disconnect()
                     window.agentPreview?.close()
@@ -804,6 +820,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if controller.sceneDocument.collaboration != nil { self.collaborationServer?.requestsChanged() }
             self.opening = self.opening.filter { $0.value.window !== controller }
         }
+        controller.mcpClient = mcpClient
         windows.append(controller)
         if presentations != nil, QualificationOptions.background, let window = controller.window {
             QualificationOptions.showInCorner(window)

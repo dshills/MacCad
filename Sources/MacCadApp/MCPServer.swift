@@ -7,6 +7,30 @@ struct MCPFailure: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
+/// A client-supplied display label, never an authorization or trust decision.
+struct MCPClientIdentity: Equatable {
+    let name: String
+
+    init(clientInfo: [String: Any]?) {
+        for key in ["title", "name"] {
+            guard let raw = clientInfo?[key] as? String else { continue }
+            // Keep untrusted text on one line and out of the title bar's layout decisions.
+            var text = ""
+            for scalar in raw.unicodeScalars.prefix(96) {
+                if scalar.properties.isDefaultIgnorableCodePoint { continue }
+                if scalar.properties.isWhitespace || CharacterSet.controlCharacters.contains(scalar) {
+                    if !text.isEmpty && !text.hasSuffix(" ") { text.append(" ") }
+                } else {
+                    text.unicodeScalars.append(scalar)
+                }
+            }
+            if text.last == " " { text.removeLast() }
+            if !text.isEmpty { name = text; return }
+        }
+        name = "Unknown client"
+    }
+}
+
 @MainActor
 final class MCPServer {
     typealias Object = [String: Any]
@@ -166,6 +190,7 @@ final class MCPServer {
     private static let requestsURI = "maccad://collaborate/requests"
     private var subscribed = false
     var requestSnapshot: (() -> [Object])?
+    var onInitialize: ((MCPClientIdentity) -> Void)?
     private var notifying = false
     private var changed = false
     // One cancellation handle per tool, even when several share a response frame.
@@ -378,6 +403,7 @@ final class MCPServer {
                 return failure(-32602, "Expected a single initialize request with a protocol version.", id: id)
             }
             phase = .initializing
+            onInitialize?(MCPClientIdentity(clientInfo: params["clientInfo"] as? Object))
             let version = Self.versions.contains(proposed) ? proposed : Self.versions[0]
             structuredOutput = version >= "2025-06-18"
             acceptsBatches = version == "2025-03-26"
