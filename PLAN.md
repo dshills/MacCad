@@ -14,9 +14,9 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now · [Braccio](specs/proposals/v0.53.0-braccio.md)
 
-- [ ] Derive moving mass and coupled reactions from geometry. Check the solver against known movements.
-- [ ] Explore support margin and counterbalance with the same settings in Machine Loads and MCP.
-- [ ] Exercise the cinema crane and five smaller builds on disposable copies.
+- [x] Derive moving mass and coupled reactions from geometry. Check the solver against known movements.
+- [x] Explore support margin and counterbalance with the same settings in Machine Loads and MCP.
+- [x] Exercise the cinema crane and five smaller builds on disposable copies. [Acceptance record](Tests/Acceptance/Braccio.md)
 
 ## Open items
 

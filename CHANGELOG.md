@@ -4,6 +4,14 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## Unreleased
+
+### Added
+
+- [Machine Loads](docs/braccio.md) calculates coupled reactions, drive effort and mechanical power for simultaneous hinge and slide moves from the evaluated solids and material settings. Inspect sampled support margin, bearing load, stress and flex.
+- Search counterweight travel, ballast and pivot positions. Compare drafts, jump to the first issue and preview a result before applying it through the workspace or MCP.
+- Braccio and five bench projects bring the development gallery to 381 models.
+
 ## [0.52.0](https://github.com/dshills/MacCad/releases/tag/v0.52.0) · 2026-12-25
 
 ### Added

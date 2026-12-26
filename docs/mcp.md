@@ -6,6 +6,8 @@ An MCP client can build and edit solids, inspect geometry, change the viewport a
 
 **From a design brief to a Build Book.** [Run Officina through MCP](officina.md#run-it-through-mcp) to test motion, check a workshop brief, compare designs and export a manufacturing package.
 
+**Local 0.53 preview.** Use [Machine Loads](braccio.md#run-the-study-through-mcp) with `maccad_machine_loads` to inspect the joint tree, simulate the move, compare ballast and pivot choices, preview a pose and save a study.
+
 **Closed-loop control.** [Test Cardano and tune Passo](cardano.md#run-it-through-mcp) with `maccad_experience_control`. Compare synchronized traces, rank motor and transmission choices, fit a measured CSV and export a split-screen movie.
 
 [Operate Carrello through MCP](carrello.md#run-it-through-mcp), change the voltage mid-shot, test reductions, import an ELab motor and export the view from the camera.

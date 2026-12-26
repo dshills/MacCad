@@ -2,6 +2,8 @@
 
 **Make Beautiful Things** · MacCad 0.52.0 · [Printable guide for 0.52.0 (PDF, 298 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
+**Balance a cinema crane in the 0.53 preview.** [Add 6 kg to Braccio](braccio.md), check the motor overload and reposition its existing counterweight.
+
 **Stabilize a handheld camera.** [Ride with Cardano](cardano.md), compare the horizon with feedback off and on, or [build a small bench experiment](cardano-builds.md).
 
 **Film a moving mechanism.** In [Carrello](carrello.md), test a motorized slide and watch the shot from the camera on its head.
