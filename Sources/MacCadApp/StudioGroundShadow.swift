@@ -109,7 +109,8 @@ final class StudioGroundShadow {
     }
 
     func prepare(_ casters: [Caster], section: ViewportSection?, camera: Camera,
-                 projection: simd_float4x4, lighting: StudioSettings.Lighting, on command: MTLCommandBuffer) -> Receiver? {
+                 projection: simd_float4x4, lighting: StudioSettings.Lighting, on command: MTLCommandBuffer,
+                 drawBatch: (MTLRenderCommandEncoder, [UInt32]) -> Bool) -> Receiver? {
         guard !casters.isEmpty else { cached = nil; return nil }
         let direction = shadowDirection(lighting)
         let key = Key(parts: casters.map { .init(meshID: $0.id, offset: $0.offset, rotation: $0.rotation) }, section: section, direction: direction)
@@ -120,7 +121,7 @@ final class StudioGroundShadow {
         guard let receiver = receiver(for: retained, direction: direction), receiver.facesCamera(camera, projection: projection) else { return nil }
         // Retire the old key before reusing textures so a failed command cannot publish stale reuse.
         cached = nil
-        guard encodeMask(retained, receiver: receiver, direction: direction, section: section, on: command),
+        guard encodeMask(retained, receiver: receiver, direction: direction, section: section, on: command, drawBatch: drawBatch),
               encodeBlur(mask, writingTo: blur, direction: SIMD2(1, 0), on: command),
               encodeBlur(blur, writingTo: mask, direction: SIMD2(0, 1), on: command) else { return nil }
         let completed = OSAllocatedUnfairLock(initialState: false)
@@ -150,7 +151,8 @@ final class StudioGroundShadow {
     }
 
     private func encodeMask(_ casters: [Caster], receiver: Receiver, direction: SIMD2<Double>,
-                            section: ViewportSection?, on command: MTLCommandBuffer) -> Bool {
+                            section: ViewportSection?, on command: MTLCommandBuffer,
+                            drawBatch: (MTLRenderCommandEncoder, [UInt32]) -> Bool) -> Bool {
         var starts: [UInt32] = [], origins: [SIMD4<Float>] = []
         starts.reserveCapacity(casters.count)
         for caster in casters {
@@ -180,6 +182,10 @@ final class StudioGroundShadow {
         if let originsBuffer { encoder.setVertexBuffer(originsBuffer, offset: 0, index: 1) }
         else { origins.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: byteCount, index: 1) } }
         encoder.vertexValue(SIMD4<Float>(lowHalf: SIMD2<Float>(2 / receiver.size), highHalf: SIMD2<Float>(direction)), at: 2)
+        if section == nil {
+            encoder.fragmentValue(SIMD4<Float>.zero, at: 0)
+            if drawBatch(encoder, starts) { encoder.endEncoding(); return true }
+        }
         let clipping = section.map { SIMD4<Float>($0.equation(relativeTo: receiver.center)) }
         var previousRotation: SIMD4<Float>?, previousPlane: SIMD4<Float>?
         for (index, caster) in casters.enumerated() {

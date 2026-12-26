@@ -431,9 +431,18 @@ final class AssemblyGPU: XCTestCase {
         camera.fit(minimum: SIMD3(-18, -12, -10), maximum: SIMD3(18, 12, 10))
         let visible: [SIMD3<Double>] = [SIMD3(-18, -2, -8), SIMD3(-3, -2, 2), SIMD3(12, -2, 9)]
         let outside = (1...12).map { SIMD3(Double($0 * 100), 0, 0) }
-        func capture(_ offsets: [SIMD3<Double>], split: Double) async throws -> Data {
+        func capture(_ offsets: [SIMD3<Double>], split: Double, rotating: Bool = false) async throws -> Data {
             try renderer.setMeshes(Array(repeating: mesh, count: offsets.count))
-            renderer.setBodyOffsets(offsets)
+            if rotating {
+                // ARCH-01. Turn around a distant pivot, then translate only the
+                // first three bodies back into the camera. The others swing out.
+                let turn = ViewportRenderer.BodyRotation(pivot: SIMD3(500, 0, 0), axis: SIMD3(0, 0, 1), angle: .pi)
+                var shifted = offsets
+                for i in visible.indices { shifted[i].x -= 2 * turn.pivot.x }
+                renderer.setBodyTransforms(offsets: shifted, rotations: Dictionary(uniqueKeysWithValues: offsets.indices.map { ($0, turn) }))
+            } else {
+                renderer.setBodyOffsets(offsets)
+            }
             let image = try await renderer.captureViewport(width: 513, height: 361, camera: camera,
                 framing: nil, blueprintSplit: split, section: nil, clearColor: ViewportRenderer.background, contourWidth: 2)
             return try XCTUnwrap(image.dataProvider?.data) as Data
@@ -444,6 +453,10 @@ final class AssemblyGPU: XCTestCase {
             XCTAssertTrue(reference == actual)
             XCTAssertLessThanOrEqual(renderer.submittedBodyCount, visible.count)
         }
+        let uncullable = try await capture(visible, split: 0.5, rotating: true)
+        let rotated = try await capture(visible + Array(repeating: .zero, count: 12), split: 0.5, rotating: true)
+        XCTAssertTrue(rotated == uncullable)
+        XCTAssertLessThanOrEqual(renderer.submittedBodyCount, visible.count)
     }
 
     @MainActor func testAssemblyBatchPreservesMaterialsMotionAndFallbacks() async throws {
@@ -524,6 +537,28 @@ final class AssemblyGPU: XCTestCase {
                 XCTAssertTrue(reference == glass, "Mixed glass and metal at angle \(angle), instanced \(instanced)")
             }
             XCTAssertGreaterThan(renderer.reusedFrameCount, reuse)
+
+            // ARCH-01. Use separate renderers so a cached shadow or normals pass
+            // cannot conceal a different result from batching the moving bodies.
+            let reference = try ViewportRenderer()
+            reference.allowsAssemblyBatch = false
+            try reference.setMeshes(meshes)
+            reference.bodyAppearance = renderer.bodyAppearance
+            let lighting = StudioSettings.Preset.gallery.settings
+            var shifted = offsets
+            shifted[27].z += 41
+            shifted[54].y -= 9
+            for target in [reference, renderer] {
+                target.setBodyTransforms(offsets: shifted, rotations: [27: spin, 54: spin])
+            }
+            let shadows = renderer.studioGroundShadowMaskPassCount
+            let normals = renderer.studioAmbientOcclusionPassCount
+            let individual = try await reference.captureViewport(width: 640, height: 480, camera: camera, framing: nil,
+                blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background, contourWidth: 1, studio: lighting)
+            let combined = try await frame(lighting)
+            XCTAssertGreaterThan(renderer.studioGroundShadowMaskPassCount, shadows)
+            XCTAssertGreaterThan(renderer.studioAmbientOcclusionPassCount, normals)
+            XCTAssertTrue(combined == (try XCTUnwrap(individual.dataProvider?.data) as Data))
         }
         let totalDraws = renderer.batchDrawCount
         renderer.bodyAppearance.presets = [:]

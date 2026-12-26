@@ -254,7 +254,10 @@ final class ViewportRenderer {
             let wireStride = MemoryLayout<SIMD4<UInt32>>.stride
             let wireBase = stride * faces / wireStride
             let bytes = wireStride * (wireBase + lines), indexBytes = count * MemoryLayout<UInt32>.stride
-            guard bytes + indexBytes <= 24 * 1024 * 1024,
+            // Large mixed assemblies otherwise issue a draw per part per pass.
+            // Keep the smaller budget on constrained devices and smaller scenes.
+            let budget = bodies.count >= 512 && device.recommendedMaxWorkingSetSize >= 8 << 30 ? 48 : 24
+            guard bytes + indexBytes <= budget * 1024 * 1024,
                   let vertices = device.makeBuffer(length: bytes, options: .storageModePrivate),
                   let indices = device.makeBuffer(length: indexBytes, options: .storageModePrivate),
                   let command = queue.makeCommandBuffer(),
@@ -608,6 +611,11 @@ final class ViewportRenderer {
     private var originOffsetsScratch: [SIMD4<Float>] = []
     private var originRing = BufferRing()
     private var poseRing = BufferRing()
+    private var shadowPoseRing = BufferRing(), normalPoseRing = BufferRing()
+    private lazy var shadowBatchPipeline = try? programs.render("assemblyShadowVertex", "studioShadowCasterFragment",
+                                                               format: .rgba8Unorm, blend: .maximum)
+    private lazy var normalBatchPipeline = try? programs.render("assemblyVertex", "studioAONormalsFragment",
+                                                               format: .rgba8Unorm, depth: true)
     private var styleRing = BufferRing()
     private var traceMaterialRing = BufferRing()
     var bodyAppearance = BodyAppearance() {
@@ -1722,6 +1730,32 @@ final class ViewportRenderer {
         return bounds
     }
 
+    // Share the uploaded triangle buffers, never the mutable pose table. Shadow
+    // casters include offscreen geometry. Normals follow the visible draw order.
+    private func drawStudioBatch(_ encoder: MTLRenderCommandEncoder, shadowStarts: [UInt32]? = nil,
+                                 originBase: UInt32 = 0) -> Bool {
+        guard allowsAssemblyBatch, let batch = assemblyBatch, batch.ready,
+              let pipeline = shadowStarts == nil ? normalBatchPipeline : shadowBatchPipeline else { return false }
+        let order = shadowStarts == nil ? drawIndices : Array(activeBodies.indices)
+        guard !order.isEmpty else { return false }
+        let count = batch.isInstanced ? order.count : activeBodies.count
+        let length = count * MemoryLayout<AssemblyTransform>.stride
+        let buffer = shadowStarts == nil ? normalPoseRing.next(device: device, length: length)
+                                         : shadowPoseRing.next(device: device, length: length)
+        guard let buffer else { return false }
+        let poses = buffer.contents().bindMemory(to: AssemblyTransform.self, capacity: count)
+        for (slot, index) in order.enumerated() {
+            let offset = shadowStarts?[index] ?? (originBase + UInt32(activeBodies[index].originOffset))
+            let rotation = bodyRotations[index].map { SIMD4<Float>($0.quaternion.vector) } ?? .zero
+            poses[batch.isInstanced ? slot : index] = .init(rotation: rotation, origin: SIMD4(offset, 0, 0, 0))
+        }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setVertexBuffer(buffer, offset: 0, index: 7)
+        batch.encode(encoder, bodies: activeBodies, drawIndices: order, wires: false,
+                     transparentStart: shadowStarts == nil ? transparentStart : nil)
+        return true
+    }
+
     private func prepareStudioGroundShadow(section: ViewportSection?, camera: Camera, projection: simd_float4x4,
                                            lighting: StudioSettings.Lighting, on command: MTLCommandBuffer) -> StudioGroundShadow.Receiver? {
         guard !activeBodies.isEmpty, !usesVertexColor, let studioGroundShadow else { return nil }
@@ -1736,7 +1770,9 @@ final class ViewportRenderer {
                                  origins: origins[OriginBatch.section.rawValue], offset: .zero, bounds: nil))
         }
         let receiver = studioGroundShadow.prepare(casters, section: section, camera: camera, projection: projection,
-                                                  lighting: lighting, on: command)
+                                                  lighting: lighting, on: command) { encoder, starts in
+            starts.count == activeBodies.count && drawStudioBatch(encoder, shadowStarts: starts)
+        }
         studioGroundShadowMaskPassCount = studioGroundShadow.maskPassCount
         return receiver
     }
@@ -1775,6 +1811,7 @@ final class ViewportRenderer {
             encoder.fragmentValue(section.map { SIMD4<Float>($0.equation(relativeTo: camera.center)) } ?? .zero, at: 0)
             encoder.fragmentValue(SIMD4<Float>.zero, at: 1)
             let originStart = originStarts[OriginBatch.bodies.rawValue]
+            if section == nil, drawStudioBatch(encoder, originBase: originStart) { return }
             for index in drawIndices {
                 let body = activeBodies[index]
                 guard body.mesh.indexCount > 0 else { continue }
@@ -1895,9 +1932,20 @@ final class ViewportRenderer {
         }
         drawIndices.reserveCapacity(activeBodies.count)
         for index in activeBodies.indices {
-            if let sphere = activeBodies[index].mesh.drawSphere, bodyRotations[index] == nil {
+            if let sphere = activeBodies[index].mesh.drawSphere {
                 let offset = bodyOffsets.indices.contains(index) ? bodyOffsets[index] : .zero
-                let center = SIMD3(sphere.x, sphere.y, sphere.z) + offset - camera.center
+                var center = SIMD3(sphere.x, sphere.y, sphere.z)
+                if let turn = bodyRotations[index] {
+                    // Only a rigid rotation preserves the bounding radius. Match
+                    // the origin-cell transform before applying the translation.
+                    let q = turn.quaternion
+                    guard abs(simd_length_squared(q.vector) - 1) < 1e-12 else {
+                        drawIndices.append(index)
+                        continue
+                    }
+                    center = turn.pivot + q.act(center - turn.pivot)
+                }
+                center = center + offset - camera.center
                 let tolerance = (64 + simd_reduce_max(simd_abs(center)) + sphere.w) * 16 * Double(Float.ulpOfOne)
                 let point = SIMD4(center, 1)
                 if planes.contains(where: { simd_dot($0, point) < -sphere.w - tolerance }) { continue }

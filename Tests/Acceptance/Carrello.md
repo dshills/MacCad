@@ -54,3 +54,21 @@ Compare with `6a176eb0` using the same Release settings. Simulate 241 Carrello f
 The last row exercises the viewport's CPU preparation loops with no extra placement offsets. GPU drawing, video encoding and simulation time are excluded. Large rigid assemblies share a body-to-joint index. Independently animated payloads, flexible rigs and scores retain per-body transforms.
 
 Compared all 834,964 transforms in ID order, including 31 inputs per rig across 56 gallery models and the 241-frame Carrello run. Every component matched bit for bit. Both 288-frame MCP movie exports matched the earlier decoded frames pixel for pixel. The hosted suite passed 2,384 tests with five opt-in skips. Regression tests cover edited copies, serialization, frozen and live PNG snapshots and closing playback.
+
+## ARCH-01, MOD-147–148 · Carrello rendering
+
+Compare local Release builds against `33570a95` on the M4 Pro. Open a fresh copy of example 370 through headless MCP and recall its first saved view. Export `experience` and `mounted` using `export_animation` at 24 fps. Each take covers 288 frames at 1920 × 1080. Run baseline/candidate/candidate/baseline, then reverse that order. Each launch renders both cameras twice in opposite orders, giving eight takes per camera per build.
+
+Use temporary completion handlers on the movie command buffer. GPU time is Metal’s `gpuEndTime - gpuStartTime`. CPU time covers entry to `enqueueMovieFrame` through encoding, and completion time runs from that entry to the GPU completion handler. These intervals overlap across frames. Skip the first 12 frames of each take and report the median of the eight per-take statistics. The last row includes every frame, startup within the export call, H.264 encoding and writing the file. Other system activity varied during the run.
+
+| Metric | Bench before | Bench after | On board before | On board after |
+| --- | ---: | ---: | ---: | ---: |
+| Median GPU | 4.33 ms | 3.47 ms | 2.38 ms | 2.18 ms |
+| 95th percentile GPU | 6.14 ms | 5.35 ms | 5.36 ms | 4.44 ms |
+| Median CPU encoding | 3.30 ms | 2.37 ms | 3.23 ms | 1.82 ms |
+| Median frame completion | 8.20 ms | 6.10 ms | 6.55 ms | 4.36 ms |
+| Entire 12-second export | 1.85 s | 1.83 s | 1.83 s | 1.38 s |
+
+Carrello has 1,733 distinct meshes. Packing uses 35.1 MiB for surfaces, feature lines and indices. The first on-board frame submitted 226 bodies to the camera instead of 1,476. Offscreen bodies still cast shadows. The 26% and 34% reductions in median frame completion time apply to these two camera sequences. Bench export wall time was effectively unchanged.
+
+For fidelity, export `proofFrame` 0 through 287 for both cameras at 24 fps on both Release builds. All 576 PNGs matched byte for byte. A separate hosted comparison ran both sequences continuously with independent renderers and compared the raw pixels from individual draws with the optimized path. All 576 matched. The last pair of H.264 exports decoded identically for the bench and differed in 24 on-board frames. Repeated exports of the baseline alone also differed in groups of 24 frames, so use the lossless checks for renderer comparisons. The permanent AssemblyGPU tests cover pivot rotation with translation, glass, moving shadows and ambient occlusion.

@@ -1422,6 +1422,18 @@ vertex StudioShadowCaster studioShadowCasterVertex(const device Vertex *vertices
     return {float4((original.xy + footprint.zw * original.z) * footprint.xy, 0, 1), original, original.z * footprint.x * 0.5};
 }
 
+vertex StudioShadowCaster assemblyShadowVertex(const device Vertex *vertices [[buffer(0)]],
+                                                 const device float4 *origins [[buffer(1)]],
+                                                 constant float4 &footprint [[buffer(2)]],
+                                                 const device AssemblyTransform *transforms [[buffer(7)]],
+                                                 uint index [[vertex_id]], uint instance [[instance_id]]) {
+    const Vertex v = vertices[index];
+    const AssemblyTransform pose = transforms[(v.positionAndOrigin.w >> 16) + instance];
+    const float3 original = rotatePreview(as_type<float3>(v.positionAndOrigin.xyz), pose.rotation)
+                          + origins[pose.origin.x + (v.positionAndOrigin.w & 65535u)].xyz;
+    return {float4((original.xy + footprint.zw * original.z) * footprint.xy, 0, 1), original, original.z * footprint.x * 0.5};
+}
+
 fragment float4 studioShadowCasterFragment(StudioShadowCaster v [[stage_in]], constant float4 &section [[buffer(0)]]) {
     if (dot(section, float4(v.original, 1)) < 0.0) { discard_fragment(); }
     return float4(exp2(-max(v.height, 0.0) * float2(105.0, 14.0)), 1, 1);
