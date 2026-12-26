@@ -29,7 +29,7 @@ Each area file holds the full requirement text. Requirement IDs are stable and a
 
 | § | Area | IDs | File |
 | --- | --- | --- | --- |
-| 2 | Workspace and interaction | UI-01 … UI-36 | [workspace.md](specs/requirements/workspace.md) |
+| 2 | Workspace and interaction | UI-01 … UI-37 | [workspace.md](specs/requirements/workspace.md) |
 | 3 | Units, precision, and datum geometry | GEO-01 … GEO-05 | [units-and-geometry.md](specs/requirements/units-and-geometry.md) |
 | 4 | Sketching and constraint solving | SK-01 … SK-54 | [sketch.md](specs/requirements/sketch.md) |
 | 5 | Modeling commands | MOD-01 … MOD-128 | [modeling.md](specs/requirements/modeling.md) |

@@ -14,7 +14,24 @@ Use [Machine Loads](braccio.md#run-the-study-through-mcp) with `maccad_machine_l
 
 ## Connect a client
 
-[Install MacCad](getting-started.md#install-maccad) in Applications. The release includes the server. In your MCP client, add a local **stdio** server named `maccad`. Set the command to the executable inside the app and pass `--mcp` for the standard editor. For clients that accept an `mcpServers` configuration, use this entry.
+[Install MacCad](getting-started.md#install-maccad) in Applications. The app includes the server. Open **MacCad → Settings… → Agents** and choose [how MacCad appears](#choose-how-maccad-appears). Start with **Live Preview** to watch the model take shape, or choose **Review** to approve edits yourself. The choice applies when you set up or update a client. If your build predates the Agents pane, use [manual setup](#manual-setup).
+
+| Client | What to do in Agents |
+| --- | --- |
+| Antigravity or Claude Desktop | Click **Connect…** and confirm the destination. Use **Update…** to change the command and arguments for an existing entry. |
+| Codex or Claude Code | Click **Copy Command** and run it in Terminal with the client’s CLI installed. |
+| Cursor | Click **Add in Cursor…** and confirm in Cursor. |
+| Another agent | Click **Copy Settings**. If you already have servers, merge just the `maccad` entry into `mcpServers`. |
+
+MacCad uses the executable shown in Settings. If you move the app, repeat setup from its new location. Direct setup keeps the other servers and saves the old file beside the original with a `.before-maccad` suffix. **Configured** means the file matches the selected mode.
+
+Click **Copy Test Prompt**, restart the client and paste the prompt into a new chat. Expect the session mode and a count of open documents. Zero is normal. In [Antigravity](https://antigravity.google/docs/mcp/), check **Plugins → Installed → MCP Servers** for the server status.
+
+Try asking **“Use MacCad to make a 60 × 40 × 5 mm plate with a centered 8 mm through hole. Show me the plate, then widen the hole to 12 mm.”** In Review, accept the proposals in MacCad. The plate should stay the same size.
+
+### Manual setup
+
+For earlier builds or manual setup, add a local **stdio** server named `maccad`. Set the command to the executable inside the app and pass `--mcp` for the standard editor. For clients that accept an `mcpServers` configuration, use this entry.
 
 ```json
 {

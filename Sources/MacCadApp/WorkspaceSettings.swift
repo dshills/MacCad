@@ -5,12 +5,14 @@ import SwiftUI
 final class WorkspaceSettingsController: NSWindowController {
     let options: WorkspaceWindowOptions
 
-    init(modelWindow: @escaping () -> NSWindow?) {
+    init(agentHome: URL = FileManager.default.homeDirectoryForCurrentUser, defaults: UserDefaults = .standard,
+         modelWindow: @escaping () -> NSWindow?) {
         options = WorkspaceWindowOptions(modelWindow: modelWindow)
         let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Settings"; window.tabbingMode = .disallowed; window.isReleasedWhenClosed = false
         super.init(window: window)
-        let content = NSHostingController(rootView: WorkspaceSettingsView(options: options) { [weak window] in window?.performClose(nil) })
+        let view = WorkspaceSettingsView(options: options, agentHome: agentHome) { [weak window] in window?.performClose(nil) }
+        let content = NSHostingController(rootView: view.defaultAppStorage(defaults))
         window.contentViewController = content; window.setContentSize(content.view.fittingSize); window.center()
     }
 
@@ -19,6 +21,7 @@ final class WorkspaceSettingsController: NSWindowController {
 
 @MainActor
 final class WorkspaceWindowOptions: ObservableObject {
+    @Published var showsAgents = false
     @Published private(set) var systemPreference = NSWindow.userTabbingPreference
     @Published private(set) var canMerge = false
     private let modelWindow: () -> NSWindow?
@@ -43,6 +46,7 @@ private struct WorkspaceSettingsView: View {
     @AppStorage(WorkspaceTheme.defaultsKey) private var theme: WorkspaceTheme = .system
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var options: WorkspaceWindowOptions
+    let agentHome: URL
     let close: () -> Void
 
     private static let standard: [WorkspaceTheme] = [.system, .light, .dark]
@@ -50,6 +54,34 @@ private struct WorkspaceSettingsView: View {
     private var style: WorkspaceStyle { WorkspaceStyle(theme: theme, light: colorScheme == .light) }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Picker("Settings", selection: $options.showsAgents) {
+                Label("Workspace", systemImage: "macwindow").tag(false)
+                Label("Agents", systemImage: "point.3.connected.trianglepath.dotted").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(width: 300).frame(maxWidth: .infinity)
+            Group {
+                if options.showsAgents {
+                    AgentSettingsView(home: agentHome, style: style)
+                } else {
+                    workspace
+                }
+            }
+            .frame(minHeight: 526, alignment: .top)
+            Divider()
+            HStack {
+                if !options.showsAgents {
+                    Button("Restore Defaults") { openingMode = .system; select(.system) }
+                        .disabled(theme == .system && openingMode == .system)
+                }
+                Spacer()
+                Button("Done", action: close).keyboardShortcut(.defaultAction)
+            }
+        }
+        .frame(width: 718).padding(22).foregroundStyle(style.ink).background(style.window).tint(style.linear)
+    }
+
+    private var workspace: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Workspace").font(.title3.bold())
@@ -81,6 +113,7 @@ private struct WorkspaceSettingsView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
+            .onAppear { options.refresh() }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in options.refresh() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in options.refresh() }
             Divider()
@@ -109,15 +142,7 @@ private struct WorkspaceSettingsView: View {
             }
             Text("Themes update all open workspaces. Materials, Studio lighting and exported images stay the same.")
                 .font(.callout).foregroundStyle(style.secondary)
-            Divider()
-            HStack {
-                Button("Restore Defaults") { openingMode = .system; select(.system) }
-                    .disabled(theme == .system && openingMode == .system)
-                Spacer()
-                Button("Done", action: close).keyboardShortcut(.defaultAction)
-            }
         }
-        .frame(width: 718).padding(22).foregroundStyle(style.ink).background(style.window).tint(style.linear)
     }
 
     private func select(_ choice: WorkspaceTheme) { theme = choice; choice.applyAppearance() }

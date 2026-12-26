@@ -10,6 +10,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 
 | Workflow | Verification |
 | --- | --- |
+| [Agent setup](../docs/mcp.md#connect-a-client) (UI-37, SCOPE-03) | Run [AgentSetupTests](../Tests/MacCadTests/AgentSetupTests.swift) in a disposable home. Check all four launch profiles, command quoting, Cursor and JSON payloads, preservation of other servers, backups and rejection of incompatible settings. Confirm the mode with `maccad_list_documents`. |
 | [Machine Loads](../Tests/Acceptance/Braccio.md) (MOD-156–161) | Solve analytical cases and check six native examples, including Cardano on the Braccio crane, through MCP. |
 | [Cardano](../Tests/Acceptance/Cardano.md) (MOD-150–155) | Compare mount rotation with feedback disabled, tune a carriage, recover a known damping coefficient and verify native and MCP workflows. |
 | [Carrello and Corsa](../Tests/Acceptance/Carrello.md) (MOD-147–149) | Compare motor response with ELab, contact, cutoff, live controls, trial constraints, calibration history and mounted camera exports. |
