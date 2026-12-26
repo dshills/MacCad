@@ -15,6 +15,7 @@ struct SectionInspector: View {
     @ObservedObject var viewportCamera: ViewportCamera
     let tools: SectionInspectorState
     let plane: ViewportSection
+    var docked = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -30,7 +31,7 @@ struct SectionInspector: View {
                         update: { tools.alignment = nil; tools.alignmentError = nil; document.viewportSection = $0 },
                         lookAtSection: { document.lookAtSection(plane, animated: !reduceMotion) },
                         focusCut: { document.sectionFocus = $0 }, fitCut: { tools.fitRequest = UUID() },
-                        marksCentroid: $document.marksSectionCentroid, marksAxes: $document.marksSectionAxes)
+                        marksCentroid: $document.marksSectionCentroid, marksAxes: $document.marksSectionAxes, docked: docked)
     }
 }
 

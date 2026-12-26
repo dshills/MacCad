@@ -8,7 +8,7 @@
 2. Double-click the ZIP in Finder and drag **MacCad.app** to **Applications**. Open it from there. To keep it in the Dock, Control-click its running icon and choose **Options → Keep in Dock**.
 3. For a guided first part, choose **Help → Start MacCad Tutorial**. For a ready-made design, follow the example below. You can also start with a [plate or box template](#start-from-a-part-template).
 
-**Installing a local release?** Use the supplied MacCad.zip in place of the public download. Save your work and quit MacCad before replacing the app in **Applications**. Open that copy and check **MacCad → About MacCad** for **0.33.0** (build 36). If the Dock opens another copy, remove that icon and keep the running one.
+**Installing a local release?** Use the supplied MacCad.zip in place of the public download. Save your work and quit MacCad before replacing the app in **Applications**. Open that copy and compare **MacCad → About MacCad** with the version you downloaded. If the Dock opens another copy, remove that icon and keep the running one.
 
 Choose **Help → Example Gallery**, search for **296** and open [Argento](argento.md). Recall **Signature** in Saved Views, return to **Model** and choose **View → Model Lighting → Realism**. On supported hardware, let the image settle after you orbit. The raised strokes and stitches are individual solids. [Try the other finishes](argento-studio.md).
 
@@ -20,7 +20,7 @@ Open **Help → Welcome to MacCad**. A new installation offers this window once 
 
 ### Start a new design
 
-Choose **File → New**. Select **Top (XY)** for a plate, **Front (XZ)** for a side profile or **Side (YZ)** for an end profile. Choose **Rectangle** and drag between opposite corners. Once you have geometry, the toolbar offers editing tools. Choose **Finish Sketch**, then **Extrude** to give the plate thickness.
+Choose **File → New**. Select **Top (XY)** for a plate, **Front (XZ)** for a side profile or **Side (YZ)** for an end profile. Choose **Rectangle** and drag between opposite corners. Once you have geometry, the toolbar offers editing tools. Choose **Finish & Model** to preview the thickness of a closed profile. To save the sketch for later, choose **Finish Sketch**.
 
 To explore an existing design, choose **Denebola → Open Copy**. Select the center wheel and choose **Edit Gear**. Change the number of spokes to 8 and inspect the preview. Cancel to leave the wheel as it was. **Browse All** opens the example gallery.
 
@@ -97,7 +97,7 @@ Open a copy of [Monarch Open Drive](../Examples/collections/lathe.md#209-monarch
 2. Expand the chuck to see its solids. Use **Bodies** to select individual solids across the model or **History** to find the operations that made them. Press **⌘F** to filter the list. **⌘K** searches for commands.
 3. Click **Play Drive**, choose **Power feed** at the upper left and watch the carriage travel **24 mm**. Click **Done** to restore the assembled pose. [Try slow motion or export a movie](assembly-motion.md#run-a-motor-drive).
 
-The title bar keeps the four main destinations together. In 0.7.0, use the **Views** menu in the Solid toolbar for inspection, Studio and drawings.
+The title bar keeps four destinations together. The **Views** menu also gives you access to inspection, Studio and drawings.
 
 | Choose | Try it |
 | --- | --- |
@@ -106,7 +106,9 @@ The title bar keeps the four main destinations together. In 0.7.0, use the **Vie
 | **Studio** | [Position the lights](inspection-and-exchange.md#photo-studio) and save the camera and lighting together. |
 | **Drawing** | Open a [shop drawing](shop-drawings.md#create-a-shop-drawing), an exploded assembly drawing or a parts list. |
 
-**Where did the inspector go?** Select a body or feature. Wide windows show its details on the right. MacCad puts them below the navigator in narrow windows. Active editors take priority.
+**Where is the tool I need?** Open **Modify**. Use **Shape** for cuts and lofts, **Detail** for threads and fillets, **Move & Pattern** for copies, or **Mechanical Parts** for gears and screws. Below those are **Components**, **Assembly & Motion**, **Analysis** and **Manufacturing**. If you know the tool name, press **⌘K** and type it.
+
+**Where did the inspector go?** Select a body or feature. Wide windows show its details on the right. In narrow windows, switch between **Navigator** and **Inspector** on the left. Active editors take priority.
 
 ### Find a part in a compact window
 

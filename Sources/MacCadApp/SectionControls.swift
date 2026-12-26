@@ -8,8 +8,10 @@ struct SectionOffsetDisplay {
 
     init(offset: Double, unit: LengthUnit, locale: Locale = .current) {
         text = Dimensions.format(offset, unit: unit, locale: locale)
+        // Midpoints of nearly symmetric bounds can differ from zero after
+        // cancellation. Suppress only display noise, never round the cut itself.
         guard let shown = try? Dimensions.length(text, unit: unit, locale: locale),
-              abs(offset - shown) > 4 * max(offset.ulp, shown.ulp) else { hiddenPrecision = nil; return }
+              abs(offset - shown) > max(1e-12, 4 * max(offset.ulp, shown.ulp)) else { hiddenPrecision = nil; return }
         let delta = unit.formatLength(abs(offset - shown), grouped: false, locale: locale)
         hiddenPrecision = HiddenPrecision(shownOffset: shown, description: "\(delta) \(offset > shown ? "above" : "below") shown offset")
     }
@@ -24,6 +26,7 @@ struct SectionControls: View {
     let lookAtSection: () -> Void, focusCut: (CADID?) -> Void, fitCut: () -> Void
     @Binding var marksCentroid: Bool
     @Binding var marksAxes: Bool
+    var docked = false
     @State private var offsetText = ""
     @State private var inputError: String?
     @State private var showsBodyAreas = false
@@ -98,7 +101,9 @@ struct SectionControls: View {
                 Text("Calculating section…").foregroundStyle(.secondary)
             }
         }
-        .font(.caption).padding(10).frame(width: 243)
+        .font(docked ? .callout : .caption).padding(10)
+        .frame(width: docked ? nil : 243)
+        .frame(maxWidth: docked ? .infinity : nil, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
         .onChange(of: section.offset, initial: true) { _, value in if !typingOffset { offsetText = Dimensions.format(value, unit: unit) } }
         .onChange(of: section.plane) { offsetText = Dimensions.format(section.offset, unit: unit); typingOffset = false; inputError = nil }

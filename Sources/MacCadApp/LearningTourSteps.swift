@@ -46,7 +46,7 @@ enum LearningTour: String, CaseIterable, Codable, Sendable {
         ]
         case .ascari: [
             .init("Find the steering linkage", "Recall Parabolica. From above, trace the tie rods from the steering rack to each wheel.", .view("Parabolica")),
-            .init("Watch the springs", "Choose Model, then Modify → Suspension Study. Press Cycle. Watch the two red springs move in opposite directions, then pause.", .cycle),
+            .init("Watch the springs", "Choose Model, then Modify → Analysis → Suspension Study. Press Cycle. Watch the two red springs move in opposite directions, then pause.", .cycle),
             .init("Measure bump travel", "Center the rack and move both wheels to +25 mm on the travel graph. Look for about 14.46 mm of compression at each damper.", .bump),
             .init("Compare steering setups", "Try Search in the study. Compare peak toe change across 49 positions, then reset and close the study. Recall Chicane for a closer look at the wishbones.", .view("Chicane"))
         ]
@@ -65,7 +65,7 @@ enum LearningTour: String, CaseIterable, Codable, Sendable {
         case .maranello: [
             .init("Look under the bodywork", "Recall Officina to lift the bodywork away from the floor. Locate the rear wing behind the engine cover.", .view("Officina")),
             .init("Find the rear wing", "Recall Monza. Look between the endplates for the narrow spar supporting the flap.", .view("Monza")),
-            .init("Choose the load path", "Return to Model and select DRS spar in the navigator. Open Modify → Structural Study. Clamp the low X end and load the other end downward with 500 N at 24 divisions.", .body("DRS spar")),
+            .init("Choose the load path", "Return to Model and select DRS spar in the navigator. Open Modify → Analysis → Structural Study. Clamp the low X end and load the other end downward with 500 N at 24 divisions.", .body("DRS spar")),
             .init("Double the load", "In Structural Study, solve at 500 N, then try 1,000 N. Look for tip displacement to double from about 0.347 to 0.694 mm. Close the study when done.", .study)
         ]
         case .imperial: [

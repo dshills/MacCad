@@ -3784,7 +3784,7 @@ struct SketchInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("Edit Sketch").font(.headline)
+                Label("Edit Sketch", systemImage: "square.and.pencil").font(.headline).foregroundStyle(style.linear)
                 Spacer()
                 LearningHelpButton("sketch")
             }
@@ -3867,10 +3867,15 @@ struct SketchInspector: View {
                 ErrorBanner(message: message, icon: "exclamationmark.circle.fill", tint: style.invalid)
             }
             if document.canFinishSketchAndModel && !session.startsNamedPart {
-                Button("Finish & Model", systemImage: "cube") { finish(startModeling: true) }
-                    .disabled(document.isWorking || document.isReviewingSketchClosingEdge)
-                    .help("Finish this sketch and open an extrusion preview or choose a region.")
-                    .accessibilityIdentifier("finish-sketch-and-model")
+                Divider()
+                HStack {
+                    Label("Extrusion preview", systemImage: "cube").font(.callout).foregroundStyle(style.secondary)
+                    Spacer(minLength: 4)
+                    Button("Finish & Model") { finish(startModeling: true) }
+                        .disabled(document.isWorking || document.isReviewingSketchClosingEdge)
+                        .help("Finish this sketch and open an extrusion preview or choose a region.")
+                        .accessibilityIdentifier("finish-sketch-and-model")
+                }
             }
             InspectorFooter(cancelTitle: "Cancel Sketch", cancelShortcut: false, cancel: document.cancelSketchEditing,
                             primaryTitle: "Finish Sketch", primaryShortcut: false, primaryDisabled: document.isWorking) { finish() }

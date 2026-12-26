@@ -4,8 +4,7 @@ import UniformTypeIdentifiers
 
 struct StudioPanel: View {
     @ObservedObject var document: SceneDocument
-    let export: () -> Void
-    @State private var shots = false
+    @CurrentWorkspaceStyle private var style
     @State private var proof = false
     @State private var panoramaError: String?
     @State private var decalError: String?
@@ -27,11 +26,7 @@ struct StudioPanel: View {
                 Label("Photo Studio", systemImage: "camera.aperture").font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 LearningHelpButton("studio")
-                Spacer(minLength: 10)
-                Button("Model", systemImage: "cube", action: document.toggleStudio)
-                    .help("Return to the modeling view")
-            }
-            if !document.editing { MotionControls(document: document) }
+            }.foregroundStyle(style.linear)
             ViewThatFits(in: .horizontal) {
                 surfacePicker.pickerStyle(.segmented).labelsHidden().fixedSize()
                 surfacePicker.pickerStyle(.menu)
@@ -51,6 +46,7 @@ struct StudioPanel: View {
             }
             Divider()
             Group {
+                studioHeading("Scene", "sun.max")
                 VStack(spacing: 7) {
                     if !inspecting {
                         enumPicker("Lighting", selection: $document.studioSettings.lightRig)
@@ -75,13 +71,17 @@ struct StudioPanel: View {
                 if !inspecting {
                     environmentControls
                     decalControls
+                    Divider()
+                    studioHeading("Light & Reflections", "light.max")
                     lightingControls
-                    lensControls
                 }
                 if document.part.package.manifest.explodedView != nil {
                     slider("Exploded View", value: $document.studioSettings.explodedPercent, in: 0...100, suffix: "%")
                         .help("Separate the saved groups. Use Fill HD Frame to center the result.")
                 }
+                Divider()
+                studioHeading("Camera", "viewfinder")
+                if !inspecting { lensControls }
                 HStack(spacing: 5) {
                     ForEach([("Hero", Camera.Orientation.isometric), ("Top", .top), ("Front", .front), ("Right", .right)], id: \.0) { title, orientation in
                         Button(title) { document.composeStudio(orientation) }
@@ -91,6 +91,8 @@ struct StudioPanel: View {
                 DisclosureGroup("Camera Angles") {
                     StudioCameraAngles(viewportCamera: document.viewportCamera) { document.orient(to: $0, animated: false) }
                 }
+                Divider()
+                studioHeading("Rendering", "photo")
                 if !inspecting { rayTracingControls }
                 checkbox("Show Model Edges", isOn: $document.studioSettings.showsModelEdges)
                 if !inspecting { shadowControls }
@@ -110,17 +112,16 @@ struct StudioPanel: View {
                 }
                 .help("Show this image and your saved Studio views. Use arrow keys to navigate and Escape to close.")
                 .disabled(!document.canExportImage(.studio) || !document.canStartFeature)
-                Button("Shot List & Compare…", systemImage: "photo.stack") { shots = true }
-                    .disabled(!document.canStartFeature || document.isExporting)
-                    .sheet(isPresented: $shots) { StudioShotSheet(document: document) }
-                Button("Export Studio PNG…", systemImage: "square.and.arrow.up", action: export)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!document.canExportImage(.studio))
             }
         }
         .controlSize(.small)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func studioHeading(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol).font(.headline).foregroundStyle(style.linear)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var environmentControls: some View {

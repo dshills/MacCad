@@ -4804,6 +4804,9 @@ final class SolidEditingPartCTests: XCTestCase {
     }
 
     func testSectionOffsetReadoutDistinguishesValuesRoundedToTheSameFieldText() throws {
+        // UI-10. Midpoint cancellation is not a second usable section plane.
+        XCTAssertNil(SectionOffsetDisplay(offset: 7.105e-15, unit: .mm).hiddenPrecision)
+        XCTAssertNotNil(SectionOffsetDisplay(offset: -1e-8, unit: .mm).hiddenPrecision)
         let locale = Locale(identifier: "en_US"), below = SectionOffsetDisplay(offset: 4.9999999, unit: .mm, locale: locale)
         let boundary = SectionOffsetDisplay(offset: 5, unit: .mm, locale: locale)
         let above = SectionOffsetDisplay(offset: 5.00000001, unit: .mm, locale: locale)

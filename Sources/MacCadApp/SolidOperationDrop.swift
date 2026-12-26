@@ -78,6 +78,8 @@ struct SolidOperationToolButton: NSViewRepresentable {
     let tool: SolidOperationTool
     let document: SceneDocument
 
+    var showsTitle = true
+
     func makeNSView(context: Context) -> SolidOperationDragButton {
         let button = SolidOperationDragButton(frame: .zero)
         button.bezelStyle = .push
@@ -86,14 +88,15 @@ struct SolidOperationToolButton: NSViewRepresentable {
         button.target = button
         button.action = #selector(SolidOperationDragButton.openCommand)
         button.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.kind.rawValue)
-        button.imagePosition = tool == .chamfer ? .imageOnly : .imageLeading
-        button.title = tool == .chamfer ? "" : tool.kind.rawValue
         button.toolTip = "\(tool.kind.rawValue) · \(tool.dragHint)"
         button.setAccessibilityLabel(tool.kind.rawValue)
         return button
     }
 
     func updateNSView(_ button: SolidOperationDragButton, context: Context) {
+        button.imagePosition = showsTitle ? .imageLeading : .imageOnly
+        button.title = showsTitle ? tool.kind.rawValue : ""
+        button.controlSize = context.environment.controlSize == .regular ? .regular : .small
         button.tool = tool
         button.document = document
         button.isEnabled = document.canBegin(tool.kind)

@@ -136,4 +136,39 @@ final class WorkspaceSettingsTests: XCTestCase {
         XCTAssertEqual(app.mcpWindows.map { $0.sceneDocument.part.package.manifest.documentId }, documents)
         XCTAssertEqual(DocumentOpeningMode.preferred, initial)
     }
+
+    // UI-01, UI-07. A command must have one predictable home in Modify,
+    // including actions that are also available as drag tools.
+    func testModifyMenuCoversEachSolidOperationOnce() {
+        XCTAssertEqual(ModificationGroup.allCases.flatMap(\.commands).map(\.rawValue).sorted(),
+                       ModelCommand.Kind.allCases.map(\.rawValue).sorted())
+    }
+
+    // UI-01, UI-31. A formerly side-by-side inspector must release its width.
+    @MainActor func testCompactResizeKeepsBothViewportEdgesVisible() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let doc = try await openDocument(copyOf: history.current.package)
+        doc.selectBody(stock.id)
+        let controller = makeDocumentWindow(doc, attachWorkspace: true)
+        defer { controller.window?.orderOut(nil); controller.close(); doc.cancelOperations() }
+        let window = try XCTUnwrap(controller.window)
+        window.ignoresMouseEvents = true
+        window.alphaValue = 0
+        window.setContentSize(NSSize(width: 1440, height: 850))
+        window.orderBack(nil)
+        let host = try XCTUnwrap(window.contentView)
+        func frame() -> CGRect {
+            guard let view = doc.solidViewport else { return .zero }
+            return view.convert(view.bounds, to: host)
+        }
+        try await waitUntil { frame().minX > 200 && host.bounds.width - frame().maxX >= 299 }
+        XCTAssertGreaterThan(frame().minX, 200)
+        XCTAssertGreaterThanOrEqual(host.bounds.width - frame().maxX, 299)
+        window.setContentSize(NSSize(width: 790, height: 480))
+        try await waitUntil { frame().minX >= 300 && abs(frame().maxX - host.bounds.width) <= 1 }
+        XCTAssertGreaterThanOrEqual(frame().minX, 300)
+        XCTAssertEqual(frame().maxX, host.bounds.width, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(frame().width, 365)
+        XCTAssertEqual(doc.selectedBody, stock.id)
+    }
 }

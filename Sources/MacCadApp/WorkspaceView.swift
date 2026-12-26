@@ -562,9 +562,23 @@ private struct GeometrySummaryView: View {
             let length = p.maximum - p.minimum
             LabeledContent("Solids", value: p.solidCount.formatted())
             LabeledContent("Volume", value: unit.formatVolume(p.volume)).accessibilityIdentifier("solid-volume")
-            LabeledContent("Width", value: unit.formatEditableLength(length.x))
-            LabeledContent("Depth", value: unit.formatEditableLength(length.y))
-            LabeledContent("Height", value: unit.formatEditableLength(length.z))
+            let dimensions = [("Width", length.x), ("Depth", length.y), ("Height", length.z)]
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    ForEach(dimensions, id: \.0) { name, value in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(name).font(.caption).foregroundStyle(.secondary)
+                            Text(unit.formatEditableLength(value)).fontWeight(.medium).monospacedDigit()
+                        }.fixedSize().frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(dimensions, id: \.0) { name, value in
+                        LabeledContent(name, value: unit.formatEditableLength(value))
+                    }
+                }
+            }.padding(9).background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
         }
     }
 }
@@ -594,6 +608,28 @@ private struct PatternFeedbackView: View {
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             }.frame(maxHeight: 88)
         } label: { Label(summary, systemImage: "exclamationmark.circle").foregroundStyle(tint) }.font(.caption)
+    }
+}
+
+enum ModificationGroup: String, CaseIterable {
+    case shape = "Shape", finish = "Detail", arrange = "Move & Pattern", mechanical = "Mechanical Parts"
+
+    var symbol: String {
+        switch self {
+        case .shape: "cube"
+        case .finish: "square.dashed"
+        case .arrange: "square.grid.2x2"
+        case .mechanical: "gearshape"
+        }
+    }
+
+    var commands: [ModelCommand.Kind] {
+        switch self {
+        case .shape: [.extrude, .cut, .revolve, .loft, .sweep, .boolean, .bodySplit, .sheetMetal]
+        case .finish: [.hole, .thread, .fillet, .chamfer, .shell, .draft]
+        case .arrange: [.transform, .bodyScale, .bodyMirror, .bodyPattern, .pathPattern, .pointPattern, .repeatFeature, .bodyInstance]
+        case .mechanical: [.spurGear, .gearRack, .leadScrew, .matchingNut, .helicalCoil, .fastenerBlank, .fittedPart]
+        }
     }
 }
 
@@ -638,6 +674,14 @@ struct WorkspaceView: View {
     @State private var contentWidth: CGFloat = 1050
     @State private var navigatorHidden = false
     @State private var compactInspector = true
+    @State private var showMotionInspector = false
+    @State private var studioShots = false
+
+    // The transport owns the editing controls until its session ends.
+    private var reviewingMotion: Bool {
+        document.compoundState != nil || document.robotPlayback != nil ||
+        document.linkageState != nil || document.factorySession != nil
+    }
     @State private var focusNavigatorSearch = false
     @State private var showProperties = false
     @State private var navigatorQuery = ""
@@ -724,6 +768,7 @@ struct WorkspaceView: View {
         }
         .background(style.window)
         .tint(style.controlTint)
+        .onChange(of: reviewingMotion) { _, _ in showMotionInspector = false }
         .onChange(of: document.canFocusViewport) { _, allowed in if !allowed { document.focusMode = false } }
         .onChange(of: document.navigatorSearchRequest) { _, _ in
             document.focusMode = false
@@ -917,7 +962,9 @@ struct WorkspaceView: View {
         let wide = document.isEditingParameters || document.productConfigurationEditorID != nil
             || document.manufacturingChecksEditorID != nil
         let start = showsStart
-        let right = !start && !focused && needsInspector
+        let hideStudio = reviewingMotion && document.effectiveStudioSettings != nil &&
+            !showMotionInspector && document.error == nil && !dedicatedInspector
+        let right = !start && !focused && !hideStudio && needsInspector
         let navigator = !start && !focused && !navigatorHidden && !document.showsSketchCanvas &&
             document.effectiveStudioSettings == nil && document.motorEditorID == nil &&
             (!right || width >= (wide ? 1070 : 950) || !dedicatedInspector)
@@ -930,24 +977,34 @@ struct WorkspaceView: View {
                     navigation.frame(minWidth: 228, idealWidth: 242, maxWidth: 260)
                 }
             }
-            // Adding the inspector should only resize the canvas. Keep the navigator split stable.
-            HSplitView {
-                viewport.frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
-                    .onGeometryChange(for: CGSize.self, of: { $0.size }, action: document.resizeModelCanvas)
-                    .overlay {
-                        if start {
-                            NewDesignView(document: document, openDesign: openDesign, showGallery: showGallery,
-                                          startNamedPart: openStartNamedPart, dismiss: { dismissedStart = true })
-                        }
+            // With the inspector on the left there is no second divider.
+            // An empty nested split can retain the old two-column minimum
+            // and push both edges of the viewport outside the window.
+            if compact {
+                modelCanvas(start: start)
+            } else {
+                HSplitView {
+                    modelCanvas(start: start)
+                    if right {
+                        ledger.frame(minWidth: 300, idealWidth: wide ? 420 : 320, maxWidth: wide ? 460 : 360)
                     }
-                    .overlay(alignment: .bottom) {
-                        if let motion = document.playbackDrive { DriveTransport(document: document, motion: motion).overlay { spotlight("Motion") } }
-                    }
-                if right && !compact {
-                    ledger.frame(minWidth: 300, idealWidth: wide ? 420 : 320, maxWidth: wide ? 460 : 360)
-                }
-            }.frame(minWidth: right && !compact ? 666 : 365, maxWidth: .infinity)
+                }.frame(minWidth: right ? 666 : 365, maxWidth: .infinity)
+            }
         }
+    }
+
+    private func modelCanvas(start: Bool) -> some View {
+        viewport.frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGSize.self, of: { $0.size }, action: document.resizeModelCanvas)
+            .overlay {
+                if start {
+                    NewDesignView(document: document, openDesign: openDesign, showGallery: showGallery,
+                                  startNamedPart: openStartNamedPart, dismiss: { dismissedStart = true })
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let motion = document.playbackDrive { DriveTransport(document: document, motion: motion).overlay { spotlight("Motion") } }
+            }
     }
 
     // Keep the list mounted across selection changes to preserve its search, page and disclosure state.
@@ -1023,11 +1080,7 @@ struct WorkspaceView: View {
         VStack(spacing: 0) {
             if document.effectiveStudioSettings != nil {
                 ScrollView {
-                    StudioPanel(document: document, export: { chooseImageExport(.studio) })
-                    Button("Saved Views", systemImage: "bookmark", action: document.showSavedCameraViews)
-                        .overlay { spotlight("Saved Views") }
-                        .disabled(!document.canManageSavedCameraViews)
-                        .popover(isPresented: $document.showsSavedCameraViews) { SavedCameraViews(document: document) }
+                    StudioPanel(document: document)
                     if let error = document.error { ErrorBanner(message: error).padding() }
                 }
             } else if dedicatedInspector {
@@ -1039,11 +1092,12 @@ struct WorkspaceView: View {
                             VStack(spacing: 12) {
                                 HStack {
                                     Label("Section", systemImage: "square.split.diagonal").font(.headline)
+                                        .foregroundStyle(style.linear).accessibilityAddTraits(.isHeader)
                                     Spacer()
                                     Button("Done") { document.viewportSection = nil }
                                 }
                                 SectionInspector(document: document, viewportCamera: document.viewportCamera,
-                                                 tools: sectionTools, plane: plane)
+                                                 tools: sectionTools, plane: plane, docked: true)
                                 Button("Shop Drawing…", systemImage: "doc.richtext", action: openShopDrawing)
                                     .disabled(!document.canShowShopDrawing)
                                 if let error = document.error { ErrorBanner(message: error) }
@@ -1066,10 +1120,10 @@ struct WorkspaceView: View {
                     .foregroundStyle(recording == nil ? style.linear : .red)
                     .padding(.horizontal, 12).padding(.vertical, 8)
             }
-            if !document.part.active.isEmpty || document.part.package.manifest.designRequirements != nil {
+            if document.effectiveStudioSettings == nil && (!document.part.active.isEmpty || document.part.package.manifest.designRequirements != nil) {
                 LiveDesignChecks(document: document)
             }
-            if let status = currentLedgerStatus, document.editingGear == nil {
+            if document.effectiveStudioSettings == nil, let status = currentLedgerStatus, document.editingGear == nil {
                 Label(status.title, systemImage: status.icon).font(.system(.caption, design: .monospaced))
                     .foregroundStyle(contrast == .increased ? Color.primary : status.color)
                     .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
@@ -1210,9 +1264,7 @@ struct WorkspaceView: View {
                 document.showSection(false)
             } label: { modeLabel("Model", "cube", !studio && !inspect) }
             Menu {
-                Toggle("Blueprint", isOn: Binding(get: { document.blueprintSplit != nil }, set: { document.showBlueprint($0) }))
-                Toggle("Section", isOn: Binding(get: { document.viewportSection != nil }, set: { document.showSection($0) }))
-                    .disabled(document.viewportSection == nil && document.visibleGeometry.isEmpty)
+                inspectionToggles
                 Button("Measure", action: document.measure).disabled(document.editing)
             } label: { modeLabel("Inspect", "scope", inspect) }
                 .disabled(!document.canInspectViewport)
@@ -1242,6 +1294,126 @@ struct WorkspaceView: View {
         return contentWidth < 1080 && (document.hasMovableJoint || model.motorDrive != nil || model.explodedView != nil)
     }
 
+    private var toolDivider: some View {
+        Divider().frame(height: 18).padding(.horizontal, compactTools ? 0 : 3)
+    }
+
+    private var modifyMenu: some View {
+        Menu("Modify", systemImage: "square.on.square") {
+            Button("Find Command…", systemImage: "magnifyingglass", action: document.showCommandSearch)
+                .disabled(!document.canFindCommand)
+            Button("Parameters…", systemImage: "function", action: document.beginParameterEditing)
+                .disabled(!document.canEditParameters)
+            Divider()
+            ForEach(ModificationGroup.allCases, id: \.self) { group in
+                Menu(group.rawValue, systemImage: group.symbol) {
+                    ForEach(group.commands, id: \.self) { kind in
+                        Button(kind.rawValue) { document.beginCommand(kind) }.disabled(!document.canBegin(kind))
+                    }
+                }
+            }
+            Divider()
+            Menu("Components", systemImage: "square.stack.3d.up") {
+                Button("Start Named Part…", action: openStartNamedPart).disabled(!document.canStartNamedPart)
+                Button("Add Component…", action: openAddComponent).disabled(!document.canManageComponents)
+                Button("Move Component…", action: openMoveComponent)
+                    .disabled(!document.canBeginComponentPlacement(document.activeComponentID))
+                Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
+                Button("Move Bodies…", action: openBodyGroupMove).disabled(!document.canBeginBodyGroupMove)
+                Button("Make Independent…", action: document.beginMakeInstanceIndependent)
+                    .disabled(!document.canMakeInstanceIndependent)
+            }
+            Menu("Assembly & Motion", systemImage: "gearshape.2") {
+                Button("Motor Drive…", action: document.beginMotor).disabled(!document.canBeginMotor)
+                Button("Assembly Constraints…") { document.mechanismOpen = true }
+                    .disabled(!document.canStartFeature || document.part.active.isEmpty)
+                Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
+            }
+            Menu("Analysis", systemImage: "chart.xyaxis.line") {
+                Button("Structural Study…", action: document.openStructuralStudy)
+                    .disabled(!document.canStartFeature || document.part.active.isEmpty)
+                Button("Optimize Under Load…", action: document.openLoadOptimization)
+                    .disabled(!document.canOptimizeLoads)
+                Button("Suspension Study…", action: document.openSuspension).disabled(!document.canStartFeature)
+            }
+            Menu("Manufacturing", systemImage: "printer") {
+                Button("Print Studio…", systemImage: "printer.fill") { document.printStudioOpen = true }.disabled(!document.canChooseExport)
+                Button("Manufacturing Checks…", action: document.beginManufacturingChecks).disabled(!document.canBeginManufacturingChecks)
+            }
+        }.fixedSize().help("Shape solids, arrange components, run studies or prepare for manufacturing")
+    }
+
+    private var measureButton: some View {
+        Button {
+            if document.measurementMode == nil { document.measure() } else { document.finishMeasurement() }
+        } label: { Label("Measure", systemImage: "ruler").foregroundStyle(document.measurementMode == nil ? Color.primary : style.linear) }
+        .modifier(CompactToolLabel(compact: compactTools))
+        .disabled(document.editing).help("Measure").accessibilityLabel("Measure")
+        .accessibilityAddTraits(document.measurementMode == nil ? [] : .isSelected)
+    }
+
+    private var inspectionToggles: some View {
+        Group {
+            Toggle("Blueprint", systemImage: document.blueprintSplit == nil ? "rectangle.split.2x1" : "checkmark.circle.fill",
+                   isOn: Binding(get: { document.blueprintSplit != nil }, set: { document.showBlueprint($0) }))
+            Toggle("Section", systemImage: document.viewportSection == nil ? "square.split.diagonal" : "checkmark.circle.fill",
+                   isOn: Binding(get: { document.viewportSection != nil }, set: { document.showSection($0) }))
+                .disabled(document.viewportSection == nil && document.visibleGeometry.isEmpty)
+        }
+    }
+
+    @ViewBuilder private var inspectionTools: some View {
+        Button("Model", systemImage: "chevron.left") {
+            document.showBlueprint(false)
+            document.showSection(false)
+        }.help("Close Blueprint and Section")
+        toolDivider
+        inspectionToggles.toggleStyle(.button)
+        measureButton
+        if contentWidth >= 1000 { modifyMenu.overlay { spotlight("Modify") } }
+        Spacer(minLength: 0)
+        if compactTools {
+            viewsMenu
+            Button("Fit", action: document.fit)
+        } else {
+            solidViewControls
+        }
+        if contentWidth >= 1190 {
+            toolDivider
+            Button("Export Viewport PNG…", systemImage: "square.and.arrow.up") { chooseImageExport(.viewport) }
+                .fixedSize().disabled(!document.canExportImage(.viewport))
+                .buttonStyle(WorkspaceActionStyle(style: style))
+        }
+    }
+
+    @ViewBuilder private var studioTools: some View {
+        Button("Model", systemImage: "chevron.left", action: document.toggleStudio)
+            .help("Return to the modeling workspace")
+        toolDivider
+        if !document.editing { MotionControls(document: document).overlay { spotlight("Motion") } }
+        if contentWidth >= 1100 {
+            Button("Saved Views", systemImage: "bookmark", action: document.showSavedCameraViews)
+                .disabled(!document.canManageSavedCameraViews)
+                .overlay { spotlight("Saved Views") }
+                .popover(isPresented: $document.showsSavedCameraViews) { SavedCameraViews(document: document) }
+        }
+        Button("Shot List & Compare…", systemImage: "photo.stack") { studioShots = true }
+            .disabled(!document.canStartFeature || document.isExporting)
+            .modifier(CompactToolLabel(compact: contentWidth < 1100))
+            .help("Shot List & Compare")
+            .sheet(isPresented: $studioShots) { StudioShotSheet(document: document) }
+        Spacer(minLength: 0)
+        viewsMenu
+        if contentWidth >= 1100 {
+            ProjectionPicker(viewportCamera: document.viewportCamera) { document.setProjection($0, animated: !reduceMotion) }
+        }
+        Button("Fit", action: document.fit)
+        toolDivider
+        Button("Export Studio PNG…", systemImage: "square.and.arrow.up") { chooseImageExport(.studio) }
+            .fixedSize().disabled(!document.canExportImage(.studio))
+            .buttonStyle(WorkspaceActionStyle(style: style))
+    }
+
     private var actions: some View {
         HStack(spacing: 6) {
             if document.focusMode && document.canFocusViewport {
@@ -1263,11 +1435,31 @@ struct WorkspaceView: View {
                     }
                     Spacer()
                     solidViewControls
+                } else if reviewingMotion {
+                    if document.effectiveStudioSettings != nil {
+                        Toggle(isOn: $showMotionInspector) {
+                            Label("Studio Controls", systemImage: "slider.horizontal.3")
+                        }.toggleStyle(.button).help("Adjust the lighting and camera during playback")
+                    } else {
+                        Button("Photo Studio", systemImage: "camera.aperture", action: document.toggleStudio)
+                            .disabled(!document.canSwitchStudio)
+                    }
+                    Spacer()
+                    solidViewControls
+                } else if document.effectiveStudioSettings != nil {
+                    studioTools
+                } else if !document.editing && document.canInspectViewport &&
+                            (document.blueprintSplit != nil || document.viewportSection != nil) {
+                    inspectionTools
                 } else if document.showsSketchCanvas {
                     if document.part.active.isEmpty && !document.canProjectSketchEdge && !document.canProjectSketchFaceBoundary {
                         ViewThatFits(in: .horizontal) {
-                            Label("Draw a closed shape, then choose Finish Sketch.", systemImage: "pencil.tip")
-                            Text("Draw a closed shape")
+                            if document.canFinishSketchAndModel && document.sketch?.startsNamedPart == false {
+                                Label("Finish Sketch to keep the profile, or Finish & Model to preview an extrusion.", systemImage: "cube")
+                            } else {
+                                Label("Draw a closed shape, then choose Finish Sketch.", systemImage: "pencil.tip")
+                            }
+                            Text("Finish Sketch to keep your profile")
                             EmptyView()
                         }.font(.callout).foregroundStyle(style.secondary).lineLimit(1)
                     } else {
@@ -1303,45 +1495,18 @@ struct WorkspaceView: View {
                     .overlay { spotlight("Sketch") }
                     SolidOperationToolButton(tool: .extrude, document: document)
                         .overlay { spotlight("Extrude") }
+                    toolDivider
                     Button("Hole", systemImage: "circle.circle") { document.beginCommand(.hole) }.disabled(!document.canBegin(.hole)).help("Select one planar face to place a hole")
                         .modifier(CompactToolLabel(compact: contentWidth < 970))
                     SolidOperationToolButton(tool: .fillet, document: document)
-                    SolidOperationToolButton(tool: .chamfer, document: document)
-                    Menu("Modify", systemImage: "square.on.square") {
-                        Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
-                        Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
-                        Button("Start Named Part…", action: openStartNamedPart).disabled(!document.canStartNamedPart)
-                        Button("Add Component…", action: openAddComponent).disabled(!document.canManageComponents)
-                        Button("Move Component…", action: openMoveComponent)
-                            .disabled(!document.canBeginComponentPlacement(document.activeComponentID))
-                        Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
-                        Button("Move Bodies…", action: openBodyGroupMove).disabled(!document.canBeginBodyGroupMove)
-                        Button("Motor Drive…", action: document.beginMotor).disabled(!document.canBeginMotor)
-                        Button("Assembly Constraints…") { document.mechanismOpen = true }
-                            .disabled(!document.canStartFeature || document.part.active.isEmpty)
-                        Button("Structural Study…", action: document.openStructuralStudy)
-                            .disabled(!document.canStartFeature || document.part.active.isEmpty)
-                        Button("Optimize Under Load…", action: document.openLoadOptimization)
-                            .disabled(!document.canOptimizeLoads)
-                        Button("Suspension Study…", action: document.openSuspension).disabled(!document.canStartFeature)
-                        Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
-                        Button("Print Studio…", systemImage: "printer.fill") { document.printStudioOpen = true }.disabled(!document.canChooseExport)
-                        Button("Manufacturing Checks…", action: document.beginManufacturingChecks).disabled(!document.canBeginManufacturingChecks)
-                        Button("Make Independent…", action: document.beginMakeInstanceIndependent)
-                            .disabled(!document.canMakeInstanceIndependent)
-                        Divider()
-                        ForEach(ModelCommand.Kind.allCases.filter { $0 != .extrude && $0 != .hole }, id: \.self) { kind in
-                            Button(kind.rawValue) { document.beginCommand(kind) }.disabled(!document.canBegin(kind))
-                        }
-                    }.fixedSize()
-                    .overlay { spotlight("Modify") }
-                    Button {
-                        if document.measurementMode == nil { document.measure() } else { document.finishMeasurement() }
-                    } label: { Label("Measure", systemImage: "ruler").foregroundStyle(document.measurementMode == nil ? Color.primary : style.linear) }
-                    .modifier(CompactToolLabel(compact: compactTools))
-                    .disabled(document.editing).help("Measure").accessibilityLabel("Measure")
-                    .accessibilityAddTraits(document.measurementMode == nil ? [] : .isSelected)
-                    if contentWidth >= 900 { historyControls(sketch: false) }
+                    SolidOperationToolButton(tool: .chamfer, document: document, showsTitle: contentWidth >= 1380 && !compactTools)
+                    toolDivider
+                    modifyMenu.overlay { spotlight("Modify") }
+                    measureButton
+                    if contentWidth >= 900 {
+                        if !compactTools { toolDivider }
+                        historyControls(sketch: false)
+                    }
                     Spacer(minLength: 0)
                     if compactTools {
                         if !document.editing && document.effectiveStudioSettings == nil &&
@@ -1456,8 +1621,9 @@ struct WorkspaceView: View {
         .fixedSize()
         .help("Inspect the model, set up a presentation, or open a drawing")
         .popover(isPresented: Binding(get: {
-            compactTools && document.showsSavedCameraViews && document.effectiveStudioSettings == nil &&
-            document.viewportSection == nil && document.blueprintSplit == nil
+            document.showsSavedCameraViews && (document.effectiveStudioSettings != nil
+                ? contentWidth < 1100
+                : compactTools && document.viewportSection == nil && document.blueprintSplit == nil)
         }, set: { if !$0 { document.showsSavedCameraViews = false } })) {
             SavedCameraViews(document: document)
         }
@@ -2684,14 +2850,29 @@ struct WorkspaceView: View {
 
     private func bodyInspector(_ body: EvaluatedBody) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Selected body", systemImage: "cube.fill").font(.headline).foregroundStyle(style.linear)
-                .accessibilityAddTraits(.isHeader)
             if let target = bodyRenameTarget, target.id == body.id {
                 let name = Binding(get: { bodyRename.text(for: target) }, set: { if target == bodyRenameTarget { bodyRename.update(target, text: $0) } })
                 HStack {
-                    TextField("Body name", text: name).focused($renameFocus, equals: .body).onSubmit { renameBody(target) }
-                    Button("Rename") { renameBody(target) }
+                    Image(systemName: "cube.fill").foregroundStyle(style.linear).accessibilityHidden(true)
+                    TextField("Body name", text: name)
+                        .accessibilityLabel("Selected body name")
+                        .font(.title3.weight(.semibold)).textFieldStyle(.plain)
+                        .focused($renameFocus, equals: .body)
+                        .help("Edit the name and press Return to rename this body")
+                        .onSubmit { renameBody(target) }
+                    let changed = name.wrappedValue != target.name
+                    Button {
+                        if changed { renameBody(target) } else { renameFocus = .body }
+                    } label: {
+                        Image(systemName: changed ? "checkmark.circle.fill" : "pencil")
+                            .frame(width: 24, height: 24).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(style.linear)
+                        .accessibilityLabel(changed ? "Apply Name" : "Rename")
+                        .help(changed ? "Apply Name" : "Rename")
                 }.id(body.id).disabled(document.editing)
+            } else {
+                Label("Selected body", systemImage: "cube.fill").font(.headline).foregroundStyle(style.linear)
+                    .accessibilityAddTraits(.isHeader)
             }
             if document.canStartFeature {
                 if !document.editing, let gear = document.part.package.manifest.features.first(where: {
@@ -2722,8 +2903,9 @@ struct WorkspaceView: View {
             Divider()
             subshapeSelection(body, kind: subshape)
             HStack {
-                Button("Measure", action: document.measure).disabled(document.editing)
-                Button("Isolate Selection", action: document.isolateSelection).disabled(!document.canIsolateSelection)
+                Button("Measure", systemImage: "ruler", action: document.measure).disabled(document.editing)
+                Button("Isolate", systemImage: "viewfinder", action: document.isolateSelection)
+                    .disabled(!document.canIsolateSelection).help("Isolate Selection")
             }
             Button("Shop Drawing…", systemImage: "doc.richtext", action: openShopDrawing)
                 .disabled(!document.canShowShopDrawing)
@@ -3325,63 +3507,67 @@ private struct BodyFinishInspector: View {
         }
         .pickerStyle(.menu).menuOrder(.fixed).disabled(!document.canStartFeature)
         .help("Set the finish shown in the shaded viewport and Photo Studio")
-        Button("Material Library…", systemImage: "circle.grid.3x3.fill") {
-            faceTarget = nil
-            library = true
-        }.disabled(!document.canStartFeature)
+        HStack {
+            Button("Material Library…", systemImage: "circle.grid.3x3.fill") {
+                faceTarget = nil
+                library = true
+            }
+            Button("Custom Finish…", systemImage: "paintpalette", action: start)
+        }
+        .controlSize(.small).disabled(!document.canStartFeature)
+        .sheet(isPresented: $library) {
+            MaterialLibrary(current: current, face: faceTarget != nil) { choice in
+                if let key = faceTarget { document.coatFace(choice, on: bodyID, reference: key) }
+                else if let choice { document.setBodyAppearance(choice, for: bodyID) }
+                library = false
+            }
+        }
+        .popover(isPresented: $editing) { finishEditor }
         if let key = document.finishTarget(bodyID) {
             Button("Finish Selected Face…", systemImage: "paintbrush.pointed") {
                 faceTarget = key
                 library = true
             }.disabled(!document.canStartFeature)
         }
-        Button("Custom Finish…", systemImage: "paintpalette", action: start)
-            .sheet(isPresented: $library) {
-                MaterialLibrary(current: current, face: faceTarget != nil) { choice in
-                    if let key = faceTarget { document.coatFace(choice, on: bodyID, reference: key) }
-                    else if let choice { document.setBodyAppearance(choice, for: bodyID) }
-                    library = false
+    }
+
+    private var finishEditor: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            BodyFinishPalette.label(finish.map(BodyAppearancePreset.custom) ?? current, title: "Custom Finish").font(.headline)
+            HStack {
+                ColorPicker("Color", selection: color, supportsOpacity: false)
+                TextField("#RRGGBB", text: $hex).monospaced().accessibilityLabel("Hex color")
+            }
+            if finish == nil { Text("Use six digits, such as #E85D28.").foregroundStyle(.red).font(.caption) }
+            Picker("Surface", selection: $texture) {
+                Text("Smooth").tag(nil as BodyFinish.Texture?)
+                ForEach(BodyFinish.Texture.allCases, id: \.self) { pattern in
+                    Text(pattern == .metallicFlake ? "Metallic flake" : pattern.rawValue.capitalized).tag(Optional(pattern))
                 }
             }
-            .disabled(!document.canStartFeature)
-            .popover(isPresented: $editing) {
-                VStack(alignment: .leading, spacing: 12) {
-                    BodyFinishPalette.label(finish.map(BodyAppearancePreset.custom) ?? current, title: "Custom Finish").font(.headline)
-                    HStack {
-                        ColorPicker("Color", selection: color, supportsOpacity: false)
-                        TextField("#RRGGBB", text: $hex).monospaced().accessibilityLabel("Hex color")
-                    }
-                    if finish == nil { Text("Use six digits, such as #E85D28.").foregroundStyle(.red).font(.caption) }
-                    Picker("Surface", selection: $texture) {
-                        Text("Smooth").tag(nil as BodyFinish.Texture?)
-                        ForEach(BodyFinish.Texture.allCases, id: \.self) { pattern in
-                            Text(pattern == .metallicFlake ? "Metallic flake" : pattern.rawValue.capitalized).tag(Optional(pattern))
-                        }
-                    }
-                    if texture?.directional == true {
-                        slider(texture == .twill ? "Weave angle" : "Grain direction", $grainAngle, range: -180...180, step: 1,
-                               display: String(format: "%.0f°", grainAngle), accessibility: "Grain direction")
-                    }
-                    if texture != nil {
-                        slider("Grain size", $grainScale, range: 0.25...8, step: 0.25, display: String(format: "%.2f×", grainScale))
-                    }
-                    slider("Opacity", $opacity, range: 0.01...1, step: 0.01, display: opacity.formatted(.percent.precision(.fractionLength(0))))
-                    slider("Reflectivity", $reflectivity, range: 0...1, step: 0.01, display: reflectivity.formatted(.percent.precision(.fractionLength(0))))
-                    slider("Metallic", $metallic, range: 0...1, step: 0.01, display: metallic.formatted(.percent.precision(.fractionLength(0))))
-                    slider("Roughness", $roughness, range: 0.01...1, step: 0.01, display: roughness.formatted(.percent.precision(.fractionLength(0))))
-                    HStack {
-                        Spacer()
-                        Button("Cancel") { preview(nil); editing = false }.keyboardShortcut(.cancelAction)
-                        Button("Apply") {
-                            preview(nil)
-                            if let finish { document.setBodyAppearance(.custom(finish), for: bodyID) }
-                            editing = false
-                        }.keyboardShortcut(.defaultAction).disabled(finish == nil || !document.canStartFeature)
-                    }
-                }
-                .padding().frame(width: 266)
-                .onAppear { preview(finish) }.onChange(of: finish) { if editing { preview(finish) } }.onDisappear { preview(nil) }
+            if texture?.directional == true {
+                slider(texture == .twill ? "Weave angle" : "Grain direction", $grainAngle, range: -180...180, step: 1,
+                       display: String(format: "%.0f°", grainAngle), accessibility: "Grain direction")
             }
+            if texture != nil {
+                slider("Grain size", $grainScale, range: 0.25...8, step: 0.25, display: String(format: "%.2f×", grainScale))
+            }
+            slider("Opacity", $opacity, range: 0.01...1, step: 0.01, display: opacity.formatted(.percent.precision(.fractionLength(0))))
+            slider("Reflectivity", $reflectivity, range: 0...1, step: 0.01, display: reflectivity.formatted(.percent.precision(.fractionLength(0))))
+            slider("Metallic", $metallic, range: 0...1, step: 0.01, display: metallic.formatted(.percent.precision(.fractionLength(0))))
+            slider("Roughness", $roughness, range: 0.01...1, step: 0.01, display: roughness.formatted(.percent.precision(.fractionLength(0))))
+            HStack {
+                Spacer()
+                Button("Cancel") { preview(nil); editing = false }.keyboardShortcut(.cancelAction)
+                Button("Apply") {
+                    preview(nil)
+                    if let finish { document.setBodyAppearance(.custom(finish), for: bodyID) }
+                    editing = false
+                }.keyboardShortcut(.defaultAction).disabled(finish == nil || !document.canStartFeature)
+            }
+        }
+        .padding().frame(width: 266)
+        .onAppear { preview(finish) }.onChange(of: finish) { if editing { preview(finish) } }.onDisappear { preview(nil) }
     }
 }
 
