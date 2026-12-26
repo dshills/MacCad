@@ -4,7 +4,7 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
-## Unreleased
+## [0.52.0](https://github.com/dshills/MacCad/releases/tag/v0.52.0) · 2026-12-25
 
 ### Added
 
@@ -15,6 +15,7 @@ Dates follow the local release tags. The backfill starts with 0.38.0 and covers 
 ### Fixed
 
 - Mounted views now follow camera roll as well as the direction of the lens.
+- Corrected passive suspension damping and the direction of drum motion during playback.
 
 ## [0.51.0](https://github.com/dshills/MacCad/releases/tag/v0.51.0) · 2026-12-25
 

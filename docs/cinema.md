@@ -6,6 +6,8 @@ Show the sweep of a watch train, slow down to study the tourbillon and pull back
 
 [Film from a moving camera](carrello.md#take-the-shot) to export the same 12 seconds from the bench and through the lens.
 
+[Film two camera mounts in sync](cardano.md#take-the-comparison-shot). Open Cardano and choose **File → Export Animation… → Experience · compare control** for an eight-second split screen.
+
 ## Film Tempesta
 
 [Watch the 40-second film](assets/tempesta-film.mp4) · [Download the 12-second practice timeline](../Examples/videos/366-cinema.json) · [Explore Tempesta](tempesta.md)

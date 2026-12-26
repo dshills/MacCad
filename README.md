@@ -16,9 +16,9 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">369 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">375 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0510">What’s new in 0.51.0</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0520">What’s new in 0.52.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -26,13 +26,13 @@
 
 Open the [Bronica ETR from the film](Examples/collections/products.md#362-bronica-etr), built from photographs and ten caliper readings. Extend the lens hood, then restore its measured depth in [Scan Studio](docs/scan-studio.md#measure-a-bronica-etr). Try the same tools on [Forma’s mounting shoe](Examples/collections/products.md#361-forma-fit-study).
 
-## New in 0.51 · Ride along with the camera
+## New in 0.52 · Hold the horizon
 
-[![Carrello, an Argento camera riding a motorized 600 mm rail](Examples/screenshots/370-carrello.png)](docs/carrello.md)
+[![Cardano stabilizes an Argento camera on three motorized axes](Examples/screenshots/376-cardano.png)](docs/cardano.md)
 
-Watch the sled glide down the rail as the head turns and the focus ring rolls. Switch to **Lens** and you’re looking through the camera you just built. Change the motor voltage mid-shot and see how far the sled coasts when the power cuts out.
+Tilt the handles and watch the motors fight to keep the horizon level. Switch to **Lens**, pause and turn feedback off. The view jumps. Turn it back on and see exactly what the controller corrected.
 
-[Film the 12-second move](docs/carrello.md) · [Try the Corsa impact bench](docs/carrello.md#try-the-impact-bench) · [Compare motor setups through MCP](docs/carrello.md#run-it-through-mcp)
+[Watch both views side by side](docs/assets/cardano-comparison.mp4) · [Tune Cardano](docs/cardano.md) · [Build a bench experiment](docs/cardano-builds.md)
 
 ## Tempesta in motion
 
@@ -91,7 +91,7 @@ Follow the fork through 48 mm of travel. Watch the fairings lift and the brake d
   </tr>
 </table>
 
-All six models come with [MacCad 0.51.0](https://github.com/dshills/MacCad/releases/tag/v0.51.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
+All six models come with [MacCad 0.52.0](https://github.com/dshills/MacCad/releases/tag/v0.52.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
 
 ## Give your AI a CAD workbench
 
@@ -112,7 +112,7 @@ MacCad’s **Model Context Protocol (MCP)** server runs locally. [Connect your A
 | Task | Start here |
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>**Model** | [Sketching](docs/sketching.md) · [Trace a photograph](docs/photo-references.md) · [Solids and threads](docs/solid-modeling.md) · [Surfaces](docs/professional-surfaces.md) · [Direct editing](docs/solid-modeling.md#edit-a-face-on-the-model) |
-| **0.52 preview** | [Cardano stabilization](docs/cardano.md) · [Five bench builds](docs/cardano-builds.md) · [Tune a motor through MCP](docs/cardano.md#run-it-through-mcp) |
+| **Control** | [Cardano stabilization](docs/cardano.md) · [Five bench builds](docs/cardano-builds.md) · [Tune a motor through MCP](docs/cardano.md#run-it-through-mcp) |
 | **Workshop** | [Carrello camera slider](docs/carrello.md) · [Officina](docs/officina.md) · [Physics Playground](docs/playground.md) · [My Workshop](docs/workshop.md) · [Build Books](docs/build-books.md) |
 | **Build** | [Browse standard parts](docs/engineering-library.md) · [Fit fasteners](docs/solid-modeling.md#place-fasteners-through-plates) · [Price and resize Banco](Examples/collections/hardware.md#356-banco) |
 | <a name="model-inspect-and-exchange"></a>**Engineer** | [Review a battery change](docs/engineering-review.md) · [Mechanical design](docs/mechanical-design.md) · [Gears](docs/advanced-gears.md) · [Joints and motion](docs/assembly-motion.md) · [Structural analysis](docs/inspection-and-exchange.md#solve-a-static-load) |

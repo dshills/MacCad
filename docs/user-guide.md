@@ -1,8 +1,8 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.51.0 · [Printable guide for 0.51.0 (PDF, 288 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.52.0 · [Printable guide for 0.52.0 (PDF, 298 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-**Stabilize a camera in the 0.52 preview.** [Ride with Cardano](cardano.md), compare the horizon with feedback off and on, or [build a small bench experiment](cardano-builds.md).
+**Stabilize a handheld camera.** [Ride with Cardano](cardano.md), compare the horizon with feedback off and on, or [build a small bench experiment](cardano-builds.md).
 
 **Film a moving mechanism.** In [Carrello](carrello.md), test a motorized slide and watch the shot from the camera on its head.
 

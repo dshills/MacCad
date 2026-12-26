@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.51.0](docs/whats-new.md#maccad-0510) · Carrello and Corsa, build 54, December 2026.
+**Current release** · [MacCad 0.52.0](docs/whats-new.md#maccad-0520) · Cardano and five control benches, build 55, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -11,12 +11,6 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
-
-## Now · [Cardano](specs/proposals/v0.52.0-cardano.md)
-
-- [x] Control a motor from measured position or speed and compare it with a rigid mount under the same disturbance.
-- [x] Rank drives, fit recorded traces and inspect the results in Experience and MCP.
-- [x] Verify Cardano and the five bench projects on disposable copies. [Acceptance record](Tests/Acceptance/Cardano.md)
 
 ## Open items
 

@@ -1,6 +1,6 @@
-# Cardano and the five feedback benches · 0.52 preview
+# Cardano and the five feedback benches · 0.52.0
 
-[Plan](../../specs/proposals/v0.52.0-cardano.md) · [Operator guide](../../docs/cardano.md) · [Workshop notes](../../docs/cardano-builds.md)
+[Plan](../../specs/history/v0.52.0-cardano.md) · [Operator guide](../../docs/cardano.md) · [Workshop notes](../../docs/cardano-builds.md)
 
 Use the hosted ExperienceTests, ExperienceStudyTests, ExperiencePanelTests, CompoundMotionTests and LearningGalleryTests. The optional environment variable `TEST_RUNNER_MACCAD_CARDANO_SHOTS` selects the full camera for the panel test and names an absolute directory for the native, compact and mounted captures. The normal panel test uses a small disposable Corsa rig.
 
