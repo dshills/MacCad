@@ -301,3 +301,17 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-148.** Exchange a motor with ELab, preserve circuit identity, check service lead reach and expose sensor-driven control through the native Experience view and MCP. Restore the authored pose on close.
 
 **MOD-149.** Compare bounded motor trials with explicit constraints, report rejection reasons, and preserve calibrated observations through save and undo. Record the simulated path from an external or mounted camera.
+
+## Intelligent machines
+
+**MOD-150.** Drive a motor with bounded position or velocity feedback. Save timed targets, gains and voltage ceiling, limit integral windup and support a rigid baseline.
+
+**MOD-151.** Resolve simulated encoder, axial rate and acceleration, stop proximity, limit and saturation readings at the attached joint. Distinguish base and relative motion.
+
+**MOD-152.** Apply sinusoidal base displacement and timed external load and payload changes in declared units. Reflect these in both simulated readings and geometry.
+
+**MOD-153.** Compare controller gains and motor and transmission alternatives against current and tracking limits. Report sample error and drive metrics without silently changing the model.
+
+**MOD-154.** Validate and align recorded positions, show residuals and preview a fitted damping coefficient. Keep source readings distinct from predictions.
+
+**MOD-155.** Compare controller states in Experience at the same time, inspect synchronized instruments, retarget playback and support equivalent MCP studies and operations.
