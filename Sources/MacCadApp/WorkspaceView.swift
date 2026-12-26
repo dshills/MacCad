@@ -673,7 +673,9 @@ struct WorkspaceView: View {
             }
             FactoryPanel(document: document)
             if document.part.package.manifest.factory == nil || document.robotPlayback != nil { RobotPanel(document: document) }
-            if let session = document.experienceSession, let rig = document.part.package.manifest.compoundMotion {
+            if let loads = document.dynamicsSession, let rig = document.part.package.manifest.compoundMotion {
+                DynamicsPanel(document: document, session: loads, rig: rig)
+            } else if let session = document.experienceSession, let rig = document.part.package.manifest.compoundMotion {
                 ExperiencePanel(document: document, session: session, rig: rig)
             } else {
                 CompoundMotionPanel(document: document)

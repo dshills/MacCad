@@ -38,7 +38,7 @@ extension SceneDocument {
     }
 
     func showCompound(_ controls: CompoundControls) {
-        guard experienceSession == nil, toolroomSession == nil else { return }
+        guard dynamicsSession == nil, experienceSession == nil, toolroomSession == nil else { return }
         guard let rig = sequenceDraft ?? part.package.manifest.compoundMotion, compoundState != nil || canOpenCompound else { return }
         var controls=controls
         if let score=rig.mechanicalScore, sequenceDraft==nil {
@@ -85,6 +85,7 @@ extension SceneDocument {
     }
 
     func closeCompound() {
+        dynamicsSession = nil
         if let session = experienceSession { camera = session.original; experienceSession = nil }
         scorePlayer?.stop();scorePlayer=nil;compoundTask?.cancel(); compoundTask = nil; compoundPose = .init(); compoundState = nil; connectedStudy = nil; driveStudy = nil; sequenceDraft = nil; sequenceStudy = nil; sequenceBox = true }
 }
@@ -326,6 +327,15 @@ struct CompoundMotionPanel: View {
                     .lineLimit(1).foregroundStyle(style.secondary)
                 Spacer()
             }.font(.callout).padding(.horizontal, 14).padding(.vertical, 6).background(style.ledger).tint(style.controlTint)
+            Divider()
+        } else if document.canOpenCompound, let plan = document.part.package.manifest.compoundMotion?.dynamics {
+            HStack(spacing:12) {
+                Button("Machine Loads…", systemImage:"chart.xyaxis.line") { document.openDynamics() }
+                    .buttonStyle(.borderedProminent)
+                Text(String(format:"%d joints  ·  %.2g s",plan.axes.count,plan.seconds))
+                Text("Inspect drive demand and support through the move.").lineLimit(1).foregroundStyle(style.secondary)
+                Spacer()
+            }.font(.callout).padding(.horizontal,14).padding(.vertical,6).background(style.ledger).tint(style.controlTint)
             Divider()
         } else if document.canOpenCompound, let program = document.part.package.manifest.compoundMotion?.experience {
             HStack(spacing:12) {

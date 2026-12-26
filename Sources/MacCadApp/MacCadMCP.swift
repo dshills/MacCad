@@ -548,7 +548,7 @@ struct MacCadMCP {
     ]
 
     static let tools: [Tool] = [
-        primaryTools, experienceTools, workshopTools, buildBookTools,
+        primaryTools, machineLoadTools, experienceTools, workshopTools, buildBookTools,
         [physicsPlaygroundTool, testDesignTool, alternativesTool(explore: true), exportConfigurationDrawingsTool], designStudyTools, parameterTools,
         dimensionLinkTools, assemblyLinkTools, projectTools, configurationTools, libraryTools,
         explodedTools, partsListTools, procurementTools, standardPartsTools, motorTools
@@ -738,6 +738,7 @@ struct MacCadMCP {
             return try await workshopRequest(name, args, in: doc)
         case "maccad_build_book", "maccad_export_build_book", "maccad_generate_build_book", "maccad_prepare_manufacturing":
             return try await buildBook(name, args, in: window)
+        case "maccad_machine_loads": return try await machineLoads(args,in:doc)
         case "maccad_experience", "maccad_experience_trials", "maccad_experience_bench", "maccad_experience_control":
             return try await experienceRequest(name,args,in:doc)
         case "maccad_physics_playground": return try await physicsPlayground(args, in: doc)

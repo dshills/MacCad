@@ -103,6 +103,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
         }
     }
     public var experience: Experience?
+    public var dynamics: RigDynamics?
     // Share the immutable body layout between frames and value copies. An edit,
     // including a nested change to a body's joint, detaches only the edited copy.
     @propertyWrapper public struct IndexedJoints: Codable, Equatable, Sendable {
@@ -209,6 +210,7 @@ public struct CompoundMotion: Codable, Equatable, Sendable {
             throw ModelInputError("Attach the transmission before saving a turning program.")
         }
         try experience?.validate(self)
+        try dynamics?.validate(self)
         try writingBank?.validate(self)
         if flexibleMotion != nil || mechanicalScore != nil {
             guard roseEngine == nil, writingBank == nil, machine == nil, !hasAlmanac,
