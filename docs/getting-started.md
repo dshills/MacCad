@@ -2,8 +2,6 @@
 
 [MacCad README](../README.md) · [User’s guide](user-guide.md) · [Visual tour](whats-new.md) · [Adaptive workspace](#navigate-the-adaptive-workspace) · [Example gallery](../Examples/README.md)
 
-> **Workspace preview for 0.53** · These instructions show the local build. In 0.52, select a flat face before starting Hole, Sketch on Face or Engrave Text.
-
 ## Install MacCad
 
 1. On an Apple Silicon Mac with macOS 15 or later, [download MacCad.zip](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip). The app is signed and notarized. The [release page](https://github.com/dshills/MacCad/releases/latest) includes checksums and release notes.

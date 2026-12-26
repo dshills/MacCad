@@ -8,7 +8,7 @@ Change the camera load and watch the elevation drive struggle. Keep the shot and
 
 ## Carry another 6 kg
 
-1. Open **Help → Example Gallery → 382 Braccio** in the development build. Recall **Braccio** in Saved Views. Use **Cardano head**, **Drives** or **Ballast** for close inspection.
+1. Open **Help → Example Gallery → 382 Braccio**. Recall **Braccio** in Saved Views. Use **Cardano head**, **Drives** or **Ballast** for close inspection.
 2. Open **Model → Machine Loads…**. During playback, choose **Photo Studio** to light the crane. In Studio, **Studio Controls** shows or hides the inspector so you can adjust the lighting or give the moving boom more room. The first run measures 2,111 active bodies. Press Play or drag the timeline through the 5.5-second move. **Elevation** peaks near 29.47 N·m with a 50 N·m drive limit.
 3. In **Setup → Motion & loads**, select **Tilt**. Change **Added payload** from 0 to 6 kg. Keep the point at (2, 0, 32) mm. This adds mass at the camera. Its modeled parts already contribute their own mass.
 4. Choose **Calculate**, then **First issue**. The timeline moves to the first sampled overload. Peak elevation demand reaches 100.79 N·m. The support margin still passes. A machine can stay upright and overload a motor.

@@ -255,7 +255,7 @@ The distribution path uses the release owner's Developer ID Application identity
 
 After changing a workflow, check the same task in the [user’s guide](user-guide.md), the detailed guide, the example collection and the offline help in `LearningHelp.swift`. Check the tutorial and tour steps when they use the same controls. Capture a disposable document in the native app. Add new offline illustrations to `Scripts/embed-help-media.sh` and run `LearningHelpTests` to check the bundled images.
 
-For the 0.53 release, carry the preview’s **Workspace** lessons into the website print selection after Cardano. Include adaptive navigation and compact search, preview correction, Blueprint and Section, Photo Studio, shop drawings, power feed and motion commands, and Save or Export. Keep the Bronica cover. Regenerate the PDF with the release label, then update the printed page references in `user-guide.md` and `whats-new.md` from the final lesson starts. Check the contents links and compare the website PDF checksum with `output/pdf/MacCad-Users-Guide.pdf`.
+Keep the **Workspace** lessons after Cardano in the website print selection. Include adaptive navigation and compact search, preview correction, Blueprint and Section, Photo Studio, shop drawings, power feed and motion commands, and Save or Export. Keep the Bronica cover. Regenerate the PDF with the release label, then update the printed page references in `user-guide.md` and `whats-new.md` from the final lesson starts. Check the contents links and compare the website PDF checksum with `output/pdf/MacCad-Users-Guide.pdf`.
 
 ## Website gallery handoff
 

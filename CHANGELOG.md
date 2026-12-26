@@ -4,13 +4,22 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
-## Unreleased
+## [0.53.0](https://github.com/dshills/MacCad/releases/tag/v0.53.0) · 2026-12-26
 
 ### Added
 
 - [Machine Loads](docs/braccio.md) calculates coupled reactions, drive effort and mechanical power for simultaneous hinge and slide moves from the evaluated solids and material settings. Inspect sampled support margin, bearing load, stress and flex.
 - Search counterweight travel, ballast and pivot positions. Compare drafts, jump to the first issue and preview a result before applying it through the workspace or MCP.
-- Braccio and five bench projects bring the development gallery to 381 models.
+- Braccio and five bench projects bring the gallery to 381 models.
+- Start Hole, Sketch on Face or Engrave Text from command search and pick the face in the viewport or from a list.
+
+### Changed
+
+- The [adaptive workspace](docs/getting-started.md#navigate-the-adaptive-workspace) keeps the relevant tools close while you model, inspect, light a scene or play motion. Command search also takes you to drawing review and PDF export.
+
+### Fixed
+
+- Compact windows keep viewport controls in reach. Correct a preview without starting over.
 
 ## [0.52.0](https://github.com/dshills/MacCad/releases/tag/v0.52.0) · 2026-12-25
 

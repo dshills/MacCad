@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md) · [Joint setup](solid-modeling.md#connect-bodies-and-check-motion) · [Travel checks](solid-modeling.md#interpret-a-travel-check) · [MCP](mcp.md#check-assembly-travel)
 
-[Measure the effort required for a move](braccio.md) with Machine Loads in the 0.53 preview. Select a joint to see drive, bearing and support readings at each pose.
+[Measure the effort required for a move](braccio.md) with Machine Loads. Select a joint to see drive, bearing and support readings at each pose.
 
 [Stabilize a three-axis camera mount](cardano.md) with feedback. Compare a rigid mount and a controlled one on the same moving base, then try a different motor.
 

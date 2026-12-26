@@ -1,10 +1,10 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.53 workspace preview · [Printable guide (PDF, 317 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.53.0 · [Printable guide (PDF, 322 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-**Using the current release?** The [0.52 guide](https://github.com/dshills/MacCad/blob/v0.52.0/docs/user-guide.md) matches the public download. The lessons below show the local 0.53 workspace. [Print the seven workspace lessons on pages 300–317](../output/pdf/MacCad-Users-Guide.pdf#page=300).
+[Print the seven workspace lessons on pages 300–317](../output/pdf/MacCad-Users-Guide.pdf#page=300).
 
-**Balance a cinema crane in the 0.53 preview.** [Add 6 kg to Braccio](braccio.md), check the motor overload and reposition its existing counterweight.
+**Balance a cinema crane.** [Add 6 kg to Braccio](braccio.md), check the motor overload and reposition its existing counterweight. [Print the crane study on pages 318–322](../output/pdf/MacCad-Users-Guide.pdf#page=318).
 
 **Stabilize a handheld camera.** [Ride with Cardano](cardano.md), compare the horizon with feedback off and on, or [build a small bench experiment](cardano-builds.md).
 
