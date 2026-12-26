@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the editable Cardano study into new .maccad folders."""
+"""Generate the six editable feedback-control studies into new .maccad folders."""
 import argparse
 from collections import Counter
 import json
@@ -73,18 +73,18 @@ class Mechanism(Shop):
         self.poly('Hex drive',[(x+.53*r*cos(a),y+.53*r*sin(a)) for a in angles(6,pi/6)],
                   *sorted((z+direction*r*.66,z+direction*r*.69)),black,axis)
 
-    def footplate(self,w,d,h=8):
+    def footplate(self,w,d,h=8,z=0):
         self.stage('Bench')
-        base = self.pad('Foundation',0,0,0,h,w,d,8,INK)
+        base = self.pad('Foundation',0,0,z,z+h,w,d,8,INK)
         self.make(f'{self.number}-A')
         holes = []
         for s in (-1,1):
             for t in (-1,1):
                 x,y=s*(w/2-13),t*(d/2-13)
-                holes.append(self.disc(None,x,y,-1,h+1,2.25))
-                self.disc('Isolating foot',x,y,-6,0,9,rubber,2.25)
-                self.socket(x,y,h,3.8)
-        self.cut(base,holes,'Drill four foot mounts Ø4.5')
+                holes.append(self.disc(None,x,y,z-1,z+h+1,2.25))
+                self.disc('Isolating foot',x,y,z-6,z,9,rubber,2.25)
+                self.socket(x,y,z+h,3.8)
+        return self.cut(base,holes,'Drill four foot mounts Ø4.5')
 
     def motor(self,u,v,face,axis,r=21,depth=22,side=1):
         """Circular stator. Inboard encoder pilot is the rotating attachment datum."""
@@ -105,6 +105,264 @@ class Mechanism(Shop):
         band('Motor bore',depth+1.5,depth+1.7,.21*r,black)
         for a in angles(6,pi/6):
             self.socket(u+.79*r*cos(a),v+.79*r*sin(a),face+side*depth,r*.076,axis,side)
+
+    def passo(self):
+        base=self.footplate(246,102)
+        self.cut(base,[self.disc(None,-100,0,-1,9,3)],'Clear Ø5 drive spindle')
+        for s in (-1,1):
+            x=s*100
+            end=self.pad('Guide support',x,0,8,43,15,74,4,alloy)
+            self.make('372-B')
+            self.cut(end,[self.disc(None,y,28,x-9,x+9,4.05,axis=X) for y in (-26,26)]+[
+                self.pad(None,x,0,7,37,20,32,3)],'Guide bores and drive window')
+            for y in (-26,26):
+                self.socket(x,y,43,3)
+            self.disc('Guide',26*s,28,-107.5,107.5,4,chrome,0,X)
+            self.disc('Drum spindle',x,0,8 if s>0 else 0,32,2.5,steel)
+        self.disc('Motor pilot',-100,0,8,12,9,black,2.55)
+        self.disc('Direct drive',-100,0,-32,0,13,ti)
+        self.disc('Motor cap',-100,0,-35,-32,13,ORANGE)
+        self.disc('Encoder',-100,0,-42,-35,11,black)
+        for s in (-1,1):
+            for t in (-1,1):
+                x,y=111*s,38*t
+                self.disc('Riser',x,y,-48,-6,8,steel)
+                self.disc('Foot',x,y,-51,-48,10,rubber)
+        self.pad('Gauge rail',0,-42,8,11,169,13,3,DUSK)
+        for j in range(-40,41):
+            self.pad('Scale',j*2,-42,11,11.24,.55,9 if j%5==0 else 4,.2,
+                     ORANGE if j%5==0 else silver)
+        for x in (-74,74):
+            self.pad('End sensor',x,39,8,35,12,14,2,graphite)
+            self.pad('Sensor window',x,39,35,36,6,7,1,ice)
+        # The straight cable spans are tangent to the drum pitch envelopes.
+        for sign in (-1,1):
+            self.disc('Cord',sign*8,22,-100,100,.45,ORANGE,0,X)
+            self.features[-2]['expressions'] = [dict(
+                field=dict(stationCoordinate={'_0':j,'_1':1}),formula=dict(lengthUnit='mm',
+                parameterBindings={'drum_diameter':uid('drum_diameter')},
+                text='drum_diameter / '+str(sign*2))) for j in (1,2)]
+        self.stage('Sled',42)
+        self.drive('Travel',None,X,slide=True,ratios=(16*pi/360,0,0))
+        for y in (-26,26):
+            self.disc('Bushing',y,28,-18,18,8,steel,4.05,X)
+            for x in (-19,19):
+                self.disc('Seal',y,28,x-1,x+1,8,black,4.1,X)
+        self.pad('Cable clamp',0,-8,19,36,10,6,1,black)
+        sled=self.pad('Slide',0,0,36,43,44,74,4,JADE)
+        self.make('372-C')
+        self.cut(sled,[self.disc(None,x,y,35,44,2.25) for x in (-12,12) for y in (-12,12)],
+                 'Drill platform pattern')
+        self.poly('Vernier', [(-5,-37),(0,-44),(5,-37)],36,38,ORANGE)
+        self.disc('Payload boss',0,0,43,46,11,ti,4)
+        self.disc('Mount',0,0,46,49,8,ORANGE,4)
+        for y in (-26,26):
+            for x in (-15,15):
+                self.socket(x,y,43,3)
+        for k,x in enumerate((-100,100)):
+            self.stage('Drive' if not k else 'Idler',31)
+            self.drive(self.group,None,Z,(x,0,0),(1,0,0))
+            body=self.disc('Pitch envelope',x,0,14,30,8,graphite)
+            self.diameter('drum_diameter',16)
+            self.cut(body,[self.disc(None,x,0,13,31,2.55)],'Drum bore Ø5.1')
+            self.disc('Lower flange',x,0,12,14,11,alloy,2.55)
+            self.disc('Upper flange',x,0,30,32,11,ORANGE,2.55)
+            self.pad('Witness',x,6,32,32.5,1.4,6,.5,black)
+            self.socket(x,0,32,3)
+        self.compose((0,0,3),103,-65,27)
+        self.view('Drive',(-95,0,12),58,-62,31)
+        return self.machine(3,[dict(joint=0,lower=-68,upper=68,start=-54,inertia=.42,
+            motor=GEARMOTOR,travel=16*pi,volts=0,friction=.45,damping=2.2,proximity=15,
+            control=regulator(.125,.08,.0026,54))],
+            followers=[dict(joint=j,driver=0,gain=360/(16*pi)) for j in [1,2]])
+
+    def livella(self):
+        self.drive('Bench roll',None,Y,(0,0,76))
+        self.drive('Bench pitch',0,X,(0,0,76))
+        self.footplate(258,178)
+        for s in (-1,1):
+            x=s*111
+            p=self.pad('Upright',x,0,8,97,12,52,4,ti)
+            self.make('371-B')
+            self.cut(p,[self.disc(None,0,76,x-7,x+7,5.1,axis=X),
+                        self.pad(None,0,36,x-7,x+7,26,30,5,axis=X)],'Drill pivot and relieve stand')
+            self.pad('Foot flange',x,0,8,14,23,76,4,steel)
+            for y in (-32,32):
+                self.socket(x,y,14,3)
+            self.disc('Journal',0,76,*sorted((s*96,x+s*8)),5,steel,0,X)
+        self.motor(0,76,117,X)
+        self.disc('End cap',0,76,-123,-117,11,ORANGE,5,X)
+        self.drive('Pitch',1,X,(0,0,76),(1,0,0))
+        self.stage('Outer trunnion',35)
+        frame=self.pad('Cross frame',0,0,68,84,192,144,11,JADE)
+        self.make('371-C')
+        self.cut(frame,[self.pad(None,0,0,64,87,168,116,9),
+                        self.disc(None,0,76,-75,75,5.1,axis=Y)],'Mill through window and roll pivot')
+        self.motor(0,76,72,Y,18,19)
+        self.disc('End flange',0,76,-76,-72,10,ORANGE,5,Y)
+        for s in (-1,1):
+            self.disc('Journal',0,76,*sorted((s*48,s*76)),5,chrome,0,Y)
+            for t in (-1,1):
+                self.socket(88*s,59*t,84,2.7)
+        self.drive('Roll',2,Y,(0,0,76),(0,1,0))
+        self.stage('Leveling tray',72)
+        plate=self.pad('Tooling plate',0,0,69,83,144,96,6,alloy)
+        self.make('371-D')
+        self.cut(plate,[self.disc(None,x,y,68,84,2.25) for x in range(-60,61,20) for y in (-30,-10,10,30)],
+                 'Drill Ø4.5 tooling matrix')
+        self.disc('Level cup',0,0,83,86,16,black)
+        self.disc('Vial',0,0,86,87,14,JADE)
+        self.disc('Center ring',0,0,87,87.4,9,WHITE,8)
+        self.disc('IMU datum',0,0,87,87.4,4,ice)
+        for s in (-1,1):
+            self.pad('Datum strip',0,s*42,83,83.3,112,2,.8,ORANGE)
+        self.compose((0,0,51),134,-58,30)
+        return self.machine(6,[dict(joint=j,lower=-20,upper=20,inertia=m,travel=360,
+            motor=TORQUER,volts=0,damping=.01,proximity=3,control=regulator(1.45,.18,.06),
+            disturbance=shaker(3-j,a,f)) for j,m,a,f in [(2,.0055,9,.55),(3,.003,12,.37)]])
+
+    def mirino(self):
+        self.footplate(148,122,z=-60)
+        self.disc('Pedestal',0,0,-52,-43,41,ti)
+        self.motor(0,0,-19,Z,25,24,-1)
+        for a in angles(8,pi/8):
+            self.socket(33*cos(a),33*sin(a),-43,3.2)
+        self.disc('Pan reference',0,0,-31,-27,38,JADE,26)
+        self.disc('Riser',0,0,-43,-31,32,steel,26)
+        for j in range(-18,19):
+            a=j*pi/36
+            self.pad('Azimuth tick',34*sin(a),-34*cos(a),-27,-26.6,1.15,6 if j%3==0 else 3,.4,
+                     ORANGE if j==0 else WHITE,Z,a)
+        self.drive('Pan',None,Z,O,(1,0,0))
+        self.stage('Azimuth',49)
+        self.disc('Pan pilot',0,0,-19,-14,20,steel)
+        self.poly('Pan witness',[(-5,-16),(0,-35),(5,-16)],-16,-14,ORANGE)
+        yoke=self.pad('Fork',0,0,-14,-6,128,30,6,INK)
+        self.make('373-B')
+        self.cut(yoke,[self.disc(None,x,y,-15,-5,1.7) for x in (-10,10) for y in (-9,9)],'M3 flange pattern')
+        for x in (-10,10):
+            for y in (-9,9):
+                self.socket(x,y,-6)
+        for sign in (-1,1):
+            x=55*sign
+            part=self.pad('Cheek',x,0,-6,48,10,30,3,alloy)
+            self.make('373-C')
+            self.cut(part,[self.disc(None,0,32,x-6,x+6,4.05,axis=X)],'Drill trunnion')
+            self.pad('Locator',x,-15,0,37,4,1,.45,ORANGE)
+        self.motor(0,32,60,X,17,21)
+        self.disc('Retainer',0,32,-64,-60,10,steel,4.05,X)
+        self.drive('Tilt',0,X,(0,0,32),(0,1,0))
+        self.stage('Camera',92)
+        for sign in (-1,1):
+            self.disc('Trunnion',0,32,*sorted((sign*40,sign*64)),4,chrome,0,X)
+            self.disc('Shoulder',0,32,*sorted((sign*40,sign*47)),8,ti,4,X)
+        self.pad('Vision body',0,0,7,57,80,39,8,graphite)
+        self.pad('Faceplate',0,32,-22,-19.5,70,43,6,JADE,Y)
+        for x in (-30,30):
+            for z in (16,48):
+                self.socket(x,z,-22,2,Y,-1)
+        for y,top,r,c in [(-24,-22,19,alloy),(-34,-24,18,black),(-36,-34,18,ORANGE),
+                          (-42,-36,18,ti),(-44,-42,17,black),(-44.3,-44,14,glass),
+                          (-44.5,-44.3,11,JADE),(-44.7,-44.5,8,glass)]:
+            self.disc('Optical cell',2,32,y,top,r,c,0,Y)
+        for a in angles(36):
+            self.disc('Focus flute',2+18*cos(a),32+18*sin(a),-33,-25,.45,steel,0,Y)
+        self.disc('Tally lamp',-24,32,-24,-22,3,RED,0,Y)
+        self.pad('Shutter',21,0,57,60,14,9,4,ORANGE)
+        self.pad('Rear display',0,32,19.5,21,64,39,4,glass,Y)
+        self.joint=None
+        self.chart()
+        self.compose((0,0,-1),102,-67,17)
+        self.view('Lens',(2,-1300,32),tan(pi/10)*1206,90,0,focalLengthMM=37,showsGroundShadow=False)
+        return self.machine(6,[
+            dict(joint=0,lower=-45,upper=45,start=-16,inertia=.0025,motor=TORQUER,
+                 travel=360,damping=.008,volts=0,proximity=8,
+                 control=regulator(.022,.24,0,12,[(2.7,-12),(5.4,0)],'velocity')),
+            dict(joint=1,lower=-15,upper=15,travel=360,volts=0,inertia=.0004,motor=TORQUER,
+                 damping=.005,proximity=3,control=regulator(.46,.1,.011,0,[(1,7),(3,-6),(5,0)]))],
+            cameraJoint=1)
+
+    def bilancia(self):
+        self.footplate(288,106)
+        self.pad('Spine',0,0,8,15,91,86,9,JADE)
+        for sign in (-1,1):
+            y=sign*29
+            bracket=self.pad('Bridge',0,y,15,100,48,10,4,ti)
+            self.make('374-B')
+            self.cut(bracket,[self.disc(None,0,79,y-6,y+6,5.1,axis=Y),
+                              self.pad(None,0,42,y-6,y+6,29,34,8,axis=Y)],'Pivot and relief')
+            for x in (-33,33):
+                self.socket(x,y,15,3.5)
+        self.motor(0,79,34,Y,22,24)
+        self.disc('Angle scale',0,79,-38,-34,30,black,5.2,Y)
+        for j in range(-12,13):
+            a=j*pi/72
+            self.pad('Arc graduation',26*sin(a),79+26*cos(a),-38.5,-38,.85,7 if j%4==0 else 3,.3,
+                     ice if j else ORANGE,Y,-a)
+        self.stage('Balance',55,front)
+        self.drive('Balance',None,Y,(0,0,79),ratios=(1,0,0))
+        self.disc('Spindle',0,79,-42,34,5,chrome,0,Y)
+        self.disc('Carrier',0,79,-21,21,17,JADE,5,Y)
+        self.poly('Pointer',[(-4,79),(0,108),(4,79)],-41,-39,ORANGE,Y)
+        self.disc('Indicator boss',0,79,-44,-41,8,steel,0,Y)
+        self.socket(0,79,-44,3,Y,-1)
+        for sign in (-1,1):
+            arm=self.pad('Slotted arm',sign*74,0,75,83,116,24,4,alloy)
+            self.make('374-C')
+            self.cut(arm,[self.pad(None,sign*76,0,74,84,94,6.5,3)],'Weight adjustment')
+            for i in range(19):
+                self.pad('Index',sign*(30+5*i),-8,83,83.25,.6,6 if i%4==0 else 3,.26,black)
+            x=sign*98
+            self.disc('Trim screw',x,0,66,108,3,steel)
+            self.disc('Clamp nut',x,0,66,75,7,black,3)
+            for i in range(3):
+                self.disc('Trim weight',x,0,83+i*7,90+i*7,16,ORANGE if sign==1 else gold,3.15)
+                self.disc('Knurl band',x,0,85+i*7,88+i*7,16.3,steel,16)
+            self.disc('Top nut',x,0,104,109,8,black,3)
+            self.socket(x,0,109,4)
+        self.compose((0,0,51),106,-69,24)
+        self.view('Scale',(0,0,77),60,-90,8)
+        return self.machine(5,[dict(joint=0,lower=-26,upper=26,inertia=.007,damping=.009,
+            travel=360,motor=TORQUER,volts=0,proximity=4,control=regulator(.82,3,.053),
+            disturbance=dict(force=.14,payload=.0014,startTime=1,endTime=3.5))])
+
+    def quiete(self):
+        self.drive('Shaker',None,Z,slide=True)
+        self.footplate(210,154)
+        self.pad('Exciter',0,0,8,23,73,63,9,INK)
+        self.disc('Witness',0,0,23,27,24,ORANGE)
+        for x in (-76,76):
+            for y in (-48,48):
+                self.disc('Guide boss',x,y,8,14,13,alloy)
+                self.disc('Guide',x,y,14,102,4,chrome)
+                self.disc('Stop',x,y,102,107,8,ORANGE)
+                self.socket(x,y,107,3)
+                # The installed spring at equilibrium. Sleeve conceals end travel.
+                path=[(x+9*cos(j*2*pi/7),y+9*sin(j*2*pi/7),14+46*j/56) for j in range(57)]
+                self.loft('Isolation spring',path,.877,ORANGE)
+        self.drive('Mass',0,Z,slide=True,ratios=(.035,0,0))
+        self.stage('Isolated payload',55)
+        plate=self.pad('Suspension deck',0,0,60,70,180,124,9,JADE)
+        self.make('375-B')
+        self.cut(plate,[self.disc(None,x,y,59,71,6.05) for x in (-76,76) for y in (-48,48)]
+                        +[self.disc(None,x,y,59,71,2.25) for x in (-38,38) for y in (-28,28)],
+                 'Drill four sleeves and payload fasteners')
+        for x in (-76,76):
+            for y in (-48,48):
+                self.disc('Sleeve',x,y,51,73,6,steel,4.1)
+                self.disc('Seat',x,y,51,60,12.5,black,10.6)
+                self.disc('Lock',x,y,70,73,11,alloy,6)
+        self.pad('Mass block',0,0,70,86,98,76,7,ti)
+        self.pad('Sensor',0,0,86,90,65,55,5,carbon)
+        for x in (-38,38):
+            for y in (-28,28):
+                self.socket(x,y,86,3.5)
+        for j in range(15):
+            h=3+22*abs(cos(j*pi/4))/(1+j/5)
+            self.pad('Amplitude',-21+3*j,0,90,90.25,1.5,h,.5,ice)
+        self.compose((0,0,52),111,-64,20)
+        return self.machine(4,[dict(joint=1,lower=-12,upper=12,inertia=1,spring=500,neutral=19.62,
+            damping=5,proximity=2,disturbance=shaker(0,1.5,8))],gravity=-9.81)
 
     def gimbal(self):
         """Pitch, roll and yaw of the operator. Inverse Z/Y/X stages share the lens center."""
@@ -280,7 +538,7 @@ def generate(number):
 
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('number',type=int,choices=[376])
+    parser.add_argument('number',type=int,choices=TITLES)
     parser.add_argument('path',type=Path,help='Output package, must not exist yet')
     args=parser.parse_args()
     package=generate(args.number)
