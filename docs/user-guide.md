@@ -2,6 +2,8 @@
 
 **Make Beautiful Things** · MacCad 0.51.0 · [Printable guide for 0.51.0 (PDF, 288 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
+**Stabilize a camera in the 0.52 preview.** [Ride with Cardano](cardano.md), compare the horizon with feedback off and on, or [build a small bench experiment](cardano-builds.md).
+
 **Film a moving mechanism.** In [Carrello](carrello.md), test a motorized slide and watch the shot from the camera on its head.
 
 **Measure a motorcycle in motion.** [Watch Tempesta in motion](assets/tempesta-film.mp4). [Measure the suspension](tempesta.md#bank-into-a-turn), [edit a 12-second camera move](cinema.md#film-tempesta) or [print the desktop demonstrator](tempesta-workshop.md#suspension-demonstrator).

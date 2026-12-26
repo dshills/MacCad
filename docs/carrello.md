@@ -6,6 +6,8 @@ Carrello carries an editable Argento camera along a 600 mm rail. Slide the camer
 
 [![Carrello running in the native Experience workspace](screenshots/carrello-experience.png)](screenshots/carrello-experience.png)
 
+For feedback control, [try Cardano](cardano.md). Its **Tune** study can compare motors and transmission ratios without resizing the parts.
+
 ## Take the shot
 
 1. In **Help → Example Gallery**, open a copy of **370 Carrello**. Recall **Carrello** under Saved Views. Choose **Experience…** above the viewport or in the **Model** menu.
@@ -23,7 +25,7 @@ Close playback, recall **Carrello** and choose **File → Export Animation…**.
 
 ## Compare reductions
 
-Select **Travel → Setup**. Set **Minimum travel** to 580 mm and **Peak A** to 2. Choose **Compare five reductions**. Each row varies the output travel per motor turn, keeping the other axes and cues in the study. **Try** previews a passing row. With the original settings, 0.65 mm/turn meets both targets. Try a different row and compare the distance at cutoff with the final position to see how much of the move happens while coasting.
+Select **Travel → Setup → Drive**. Set **Minimum travel** to 580 mm and **Peak A** to 2. Choose **Compare five reductions**. Each row varies the output travel per motor turn, keeping the other axes and cues in the study. **Try** previews a passing row. With the original settings, 0.65 mm/turn meets both targets. Try a different row and compare the distance at cutoff with the final position to see how much of the move happens while coasting.
 
 For an obvious miss, enter **0.40 mm/turn**, choose **Apply to preview**, close the sheet and run. The sled moves too slowly to reach the switch in 12 seconds. Pan still finishes its original move and the wheel drifts off center. Reopen the original for the electrical exercise.
 
@@ -31,7 +33,7 @@ For an obvious miss, enter **0.40 mm/turn**, choose **Apply to preview**, close 
 
 The [sample schematic](../Examples/exchange/370-motor.elab) is an ELab v4 project. The MacCad example works independently of ELab.
 
-1. Open **Travel → Setup → Read ELab…** and select the sample. Check the positive 12 V source and 0.65 mm/turn reduction. MacCad imports an unlocked brushed DC motor connected directly to a grounded DC source. Other drive circuits require separate analysis.
+1. Open **Travel → Setup → Drive → Read ELab…** and select the sample. Check the positive 12 V source and 0.65 mm/turn reduction. MacCad imports an unlocked brushed DC motor connected directly to a grounded DC source. Other drive circuits require separate analysis.
 2. Choose **Export load…**, select the original schematic as the template and save a **new** file. MacCad adds the reflected payload inertia and viscous damping to the motor model, preserves the wiring and clears obsolete recordings. Use the original schematic each time to avoid adding the load twice.
 3. In ELab, run the exported circuit for 200 ms from rest. Expect about **4,773 rpm** and **0.2505 A**. The handoff represents the constant-voltage segment. Stops, voltage cues, contact, gravity, external forces and dry friction remain in MacCad.
 
@@ -47,7 +49,7 @@ For practice on a copy, enter **40 mm/s** on the original Travel axis and label 
 
 [![Corsa impact bench](../Examples/screenshots/369-corsa.png)](../Examples/369%20Corsa%20Impact%20Bench.maccad)
 
-Open **369 Corsa Impact Bench**. Run Experience and pause at 1 second. The two 0.5 kg carriages start with a 64 mm bumper gap. At 0.712 s, the orange carriage transfers its speed to the blue one. In **Setup**, change the contact’s `bounce` from 1 to 0 and press **Preview program**. Both now move at **45 mm/s**. Change the initial sled speed with **Start mm/s** to test a slower approach.
+Open **369 Corsa Impact Bench**. Run Experience and pause at 1 second. The two 0.5 kg carriages start with a 64 mm bumper gap. At 0.712 s, the orange carriage transfers its speed to the blue one. In **Setup → Program**, change the contact’s `bounce` from 1 to 0 and press **Preview program**. Both now move at **45 mm/s**. Change the initial sled speed in **Setup → Drive** with **Start mm/s** to test a slower approach.
 
 ## Run it through MCP
 
@@ -78,6 +80,6 @@ Add the current document and revision to this trial request. The first option mi
 }
 ```
 
-For a new model, save a parent-first rig with `maccad_compound_motion`. Open **Experience → Setup** to edit the advanced program or use `configure`. Specify seconds, up to 12 independent axes, limits, inertia and initial conditions. Slides use mm and kg, rotations use degrees and kg·m². Motor and load parameters use SI units. Use `travel` for output per motor revolution, `sensor` for cutoff position and time-ordered `cues` to change voltage. A follower applies a fixed gain to a driven coordinate. Use `cameraJoint` for a mounted view.
+For a new model, save a parent-first rig with `maccad_compound_motion`. Open **Experience → Setup → Program** to edit the advanced program or use `configure`. Specify seconds, up to 12 independent axes, limits, inertia and initial conditions. Slides use mm and kg, rotations use degrees and kg·m². Motor and load parameters use SI units. Use `travel` for output per motor revolution, `sensor` for cutoff position and time-ordered `cues` to change voltage. A follower applies a fixed gain to a driven coordinate. Use `cameraJoint` for a mounted view.
 
 The solver advances at up to 1 ms per step and splits steps at voltage changes. It models declared parallel slide contacts in disjoint pairs, independent axis loads and rigid parent transforms. It does not infer arbitrary solid contact, transmitted multibody forces, motor thermal limits or electrical protection. The examples are motion studies. Hardware fit and load capacity need separate checks.

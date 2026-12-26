@@ -4,6 +4,18 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## Unreleased
+
+### Added
+
+- [Cardano and five workshop projects](docs/cardano-builds.md) bring the gallery to 375 editable examples. Compare a stabilized Argento camera with a rigid mount.
+- [Experience](docs/cardano.md) adds position and speed control, live targets, simulated sensor readings, moving bases, timed loads, drive tuning and measured trace comparison. Export both camera views together with synchronized instrumentation.
+- [MCP](docs/cardano.md#run-it-through-mcp) can replay both runs, compare controller and motor choices, fit damping from a CSV and preview results before saving.
+
+### Fixed
+
+- Mounted views now follow camera roll as well as the direction of the lens.
+
 ## [0.51.0](https://github.com/dshills/MacCad/releases/tag/v0.51.0) · 2026-12-25
 
 ### Added

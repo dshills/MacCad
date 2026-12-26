@@ -14,9 +14,9 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now · [Cardano](specs/proposals/v0.52.0-cardano.md)
 
-- [ ] Control a motor from measured position or speed and compare it with a rigid mount under the same disturbance.
-- [ ] Rank drives, fit recorded traces and inspect the results in Experience and MCP.
-- [ ] Verify Cardano and the five bench projects on disposable copies.
+- [x] Control a motor from measured position or speed and compare it with a rigid mount under the same disturbance.
+- [x] Rank drives, fit recorded traces and inspect the results in Experience and MCP.
+- [x] Verify Cardano and the five bench projects on disposable copies. [Acceptance record](Tests/Acceptance/Cardano.md)
 
 ## Open items
 
