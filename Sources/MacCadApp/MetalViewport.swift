@@ -759,7 +759,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         if rebuild || holeCommand != displayedHole {
             let guide = renderingFailed ? nil : holeCommand.flatMap { document.holeGuide(for: $0) }
-            if lightChanged || guide != displayedHoleGuide { renderer.setHolePlacementGuide(guide, light: light); displayedHoleGuide = guide }
+            if guide != displayedHoleGuide || (rebuild && guide != nil) {
+                renderer.setHolePlacementGuide(guide, light: light)
+                displayedHoleGuide = guide
+            }
             displayedHole = holeCommand
         }
         let datums = exploded || renderingFailed ? [] : document.sketchSupportDatums
@@ -1388,14 +1391,14 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let repair = document.faceRepair != nil, finishFace = document.finishFaceEdgeScope != nil
         let projectFace = document.sketchEdgeProjection?.faceBoundary == true
         let projectEdge = document.sketchEdgeProjection?.faceBoundary == false
-        let assemblyFace = document.assemblyMotionFaceRole != nil
+        let assemblyFace = document.assemblyMotionFaceRole != nil, seekingFace = document.faceStart != nil
 
         let kind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools || document.isPickingStockTargets { .body }
             else if vertexPlane { .vertex }
             else if let angled { angled.picking == .face ? .face : .edge }
             else if let threadReference { threadReference == .wall ? .face : .edge }
             else if circularEdges != nil || revolveEdges != nil { .edge }
-            else if assemblyFace || sketchPlane || midplane || repair || modelPlane || draftWalls || finishFace || projectFace || command?.hole != nil { .face }
+            else if seekingFace || assemblyFace || sketchPlane || midplane || repair || modelPlane || draftWalls || finishFace || projectFace || command?.hole != nil { .face }
             else if projectEdge || command?.kind.usesEdges == true { .edge }
             else { document.measurementPickKind }
         let target: BodyVersion? = if angled?.picking == .edge { angled?.body }
@@ -1444,12 +1447,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             kind: kind, additionalKind: document.additionalMeasurementViewportPickKind,
             target: target, split: blueprintSplit, section: section,
             sectionSurfaces: choosingContours ? [] : sectionGeometry?.surfaces ?? [],
-            planarFacesOnly: assemblyFace || sketchPlane || midplane || angled != nil || repair
+            planarFacesOnly: seekingFace || assemblyFace || sketchPlane || midplane || angled != nil || repair
                 || (modelPlane && circularEdges == nil && command?.offsetShell != true) || finishFace || projectFace || (kind == .face && command?.hole != nil),
             persistentEdgesOnly: projectEdge || command?.kind.usesEdges == true || circularEdges != nil || revolveEdges != nil || threadRims != nil,
             projectableEdgesOnly: projectEdge, circularEdgesOnly: circularEdges != nil || threadRims != nil,
             persistentVerticesOnly: vertexPlane,
-            persistentFacesOnly: assemblyFace || document.startingPartName != nil || midplane || angled != nil || draftWalls || finishFace || projectFace || threadReference == .wall
+            persistentFacesOnly: seekingFace || assemblyFace || document.startingPartName != nil || midplane || angled != nil || draftWalls || finishFace || projectFace || threadReference == .wall
                 || document.alignmentReferencePick != nil || (modelPlane && (command?.kind == .draft || command?.kind == .shell || command?.isToFace == true)),
             analyticFilter: document.measurementAnalyticFilter, allowedFaceKeys: allowedFaces,
             allowedEdgeKeys: threadRims ?? (angled == nil ? document.variableFilletEdgeKeys : document.angledPlaneEdgeKeys),

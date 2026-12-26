@@ -1556,13 +1556,20 @@ final class ViewportRenderer {
     }
 
     func setHolePlacementGuide(_ placement: HolePlacementGuide?, light: Bool) {
-        let color: SIMD3<Float> = light ? SIMD3(0.46, 0.20, 0.03) : SIMD3(1, 0.78, 0.32)
+        let direction = placement?.directionLines ?? []
+        // A face pick puts the guide on the theme's selection fill, even in dark mode.
+        let color: SIMD3<Float>
+        if !selectedFaces.isEmpty, direction.isEmpty {
+            let brightness = simd_dot(selectionTint, SIMD3<Float>(0.2126, 0.7152, 0.0722))
+            color = brightness >= 0.54 ? SIMD3(0.02, 0.06, 0.12) : SIMD3(1, 0.95, 0.73)
+        } else {
+            color = light ? SIMD3(0.46, 0.20, 0.03) : SIMD3(1, 0.78, 0.32)
+        }
         let orbitColor: SIMD3<Float> = light ? SIMD3(0.54, 0.39, 0.16) : SIMD3(0.73, 0.51, 0.18)
         let referenceColor: SIMD3<Float> = light ? SIMD3(0.07, 0.35, 0.53) : SIMD3(0.39, 0.78, 1)
         let omittedColor: SIMD3<Float> = light ? SIMD3(0.31, 0.36, 0.42) : SIMD3(0.62, 0.68, 0.74)
         let outlines = placement?.lines ?? [], orbit = placement?.orbitLines ?? []
         let reference = placement?.referenceOriginLines ?? [], omitted = placement?.omittedLines ?? []
-        let direction = placement?.directionLines ?? []
         guard let origin = outlines.first ?? orbit.first ?? direction.first else {
             holePlacement = nil; origins[OriginBatch.holeGuide.rawValue] = []; return
         }
@@ -2682,8 +2689,13 @@ final class ViewportRenderer {
             }
         }
         color(.zero)
+        if let holePlacement {
+            // Lift coplanar lines in clip space so the ring stays continuous on sloped faces.
+            lineDepthOffset(0.0005)
+            drawOverlay(holePlacement, batch: .holeGuide, depth: edgeDepth)
+            lineDepthOffset(0)
+        }
         let postOverlays: [([Overlay], OriginBatch, MTLDepthStencilState, Float)] = [
-            (holePlacement.map { [$0] } ?? [], .holeGuide, edgeDepth, -0.00012),
             (selection, .selection, edgeDepth, -0.00012),
             (interference.map { [$0] } ?? [], .interference, diagnosticDepth, 0),
             (profileDiagnostic.map { [$0] } ?? [], .sketches, diagnosticDepth, 0)

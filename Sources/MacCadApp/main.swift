@@ -88,7 +88,7 @@ final class MacCadWindow: NSWindow, NSDraggingDestination {
            attachedSheet == nil, let document = sceneDocument {
             if LearningTours.shared.dismiss(in: document) { return }
             if document.canInspectTimelineChange, document.timelineBuildStory.dismiss() { return }
-            if document.sketch != nil || document.command != nil || document.modelingPlan?.isActive == true
+            if document.faceStart != nil || document.sketch != nil || document.command != nil || document.modelingPlan?.isActive == true
                 || document.isPreparingBodyGroupMove || (document.confirmation?.bodyGroupMoveCount ?? 0) > 0
                 || document.componentPlacementDraft != nil {
                 if !event.isARepeat, document.isRebuildingSketch || !ModelDimensionField.cancelFocusedValue(in: self) {
@@ -1650,7 +1650,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Surface…", to: modeling, noSheet: true, when: \.canStartFeature) { $0.surfaceEditor = .starter }
         docCmd("Sculpt…", to: modeling, noSheet: true, when: \.canStartFeature) { $0.sculptEditor = SculptEditorItem() }
         docCmd("Shape Study…", to: modeling, noSheet: true, when: \.canStartFeature) { $0.shapeStudyOpen = true }
-        docCmd("Engrave Text…", to: modeling, when: { $0.canStartFeature && ($0.canSketchOnFace || $0.selectedEngraving != nil) }) { $0.beginEngraving() }
+        docCmd("Sketch on Face", to: modeling, when: { $0.canRequestFaceTool(.sketch) }) { $0.requestFaceTool(.sketch) }
+        docCmd("Engrave Text…", to: modeling, when: { $0.canRequestFaceTool(.engrave) }) { $0.requestFaceTool(.engrave) }
         docCmd("Wrap on Cylinder or Cone…", to: modeling, when: { $0.wrapSelection != nil }) { $0.wrapEditor = $0.wrapSelection }
         cmd("Edit Faces…", to: modeling, when: { [weak self] item in
             let doc = self?.current?.sceneDocument, edit = doc?.localFaceSelection
@@ -1659,7 +1660,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }) { [weak self] in if let doc = self?.current?.sceneDocument { doc.localFaceEditor = doc.localFaceSelection } }
         modeling.addItem(.separator())
         for kind in ModelCommand.Kind.allCases {
-            docCmd(kind.rawValue + "…", to: modeling, when: { $0.canBegin(kind) }) { $0.beginCommand(kind) }
+            docCmd(kind.rawValue + "…", to: modeling, when: { $0.canRequestModelTool(kind) }) { $0.requestModelTool(kind) }
             if kind == .hole {
                 docCmd("Hole from Sketch Plane…", to: modeling, noSheet: true, when: { $0.canBeginSketchPlaneHole && !$0.commandSearch }) { $0.beginSketchPlaneHole() }
             }

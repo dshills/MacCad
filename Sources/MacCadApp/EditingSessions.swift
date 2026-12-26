@@ -3905,7 +3905,7 @@ struct HolePlacementGuide: Equatable {
     }
 
     var lines: [SIMD3<Double>] {
-        let halfTick = radii[0] * 0.45, horizontal = Point2(halfTick, 0), vertical = Point2(0, halfTick)
+        let halfTick = radii[0] * 0.7, horizontal = Point2(halfTick, 0), vertical = Point2(0, halfTick)
         var result: [SIMD3<Double>] = []
         func line(_ a: Point2, _ b: Point2) { result.append(frame.world(a)); result.append(frame.world(b)) }
         for center in includedCenters {

@@ -44,7 +44,7 @@ struct CommandSearch: View {
         case modeling(ModelCommand.Kind)
         case drawing(SceneDocument.DrawingDestination)
         case sketchTool(SketchTools.Tool)
-        case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, measureEdgeDistance, clearance, fit, fitSelection
+        case sketch, sketchPlane, faceSketch, engrave, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, measureEdgeDistance, clearance, fit, fitSelection
         case measureEdgeFaceDistance, measureVertexFaceDistance, measureVertexEdgeDistance, measureSketchPointDistance
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
@@ -72,7 +72,7 @@ struct CommandSearch: View {
         private static func modelingSpec(_ kind: ModelCommand.Kind) -> Spec {
             let solid = "Create or import a solid"
             let (keywords, missing): (String, String) = switch kind {
-            case .hole: ("drill blind through countersink counterbore bolt circle grid angle layout sketch centers stacked stock", "Select one planar face")
+            case .hole: ("drill blind through countersink counterbore bolt circle grid angle layout sketch centers stacked stock", "Show a solid with a flat face")
             case .thread: ("tap tapped metric unc unf unified screw bolt shaft bore helix pitch internal external left hand relief", "Create or import a cylindrical bore or shaft")
             case .leadScrew: ("leadscrew acme trapezoidal threaded shaft power screw motion left hand starts", "Finish the current edit")
             case .spurGear: ("external internal ring gear annulus rim thickness involute cog pinion teeth module pressure angle profile shift undercut pitch diameter bore integral hub spoked web spokes spoked gear hardware phase tooth thinning backlash clearance helical gear helix angle face twist herringbone double helical straight bevel gear spiral bevel gear worm drive worm wheel differential", "Finish the current edit")
@@ -102,7 +102,7 @@ struct CommandSearch: View {
             case .extrude: ("raise protrusion thickness face taper tapered draft angle grid pattern join connected bodies bridge primary absorb capture intersecting", "Finish a closed sketch")
             case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern grid angle cut join multiple bodies connected bridge primary target scope capture intersecting", "Finish a profile sketch")
             }
-            return Spec(kind.rawValue, keywords, { $0.canBegin(kind) ? nil : missing }) { $0.beginCommand(kind) }
+            return Spec(kind.rawValue, keywords, { $0.canRequestModelTool(kind) ? nil : missing }) { $0.requestModelTool(kind) }
         }
 
         private static let toolKeywords: [SketchTools.Tool: String] = [
@@ -127,7 +127,8 @@ struct CommandSearch: View {
             case .sketchTool(let tool): Spec(tool.rawValue, Self.toolKeywords[tool]!, needTool) { $0.sketchTools.choose(tool) }
             case .sketch: Spec("New Sketch", "draw plane profile") { $0.beginSketch(plane: $0.sketchDatum) }
             case .sketchPlane: Spec("Pick Sketch Plane", "datum xy xz yz support") { $0.chooseSketchPlane() }
-            case .faceSketch: Spec("Sketch on Face", "draw plane profile", { $0.canSketchOnFace ? nil : "Select one planar face" }) { $0.beginSketch(onFace: true) }
+            case .faceSketch: Spec("Sketch on Face", "draw plane profile", { $0.canRequestFaceTool(.sketch) ? nil : "Show a solid with a flat face" }) { $0.requestFaceTool(.sketch) }
+            case .engrave: Spec("Engrave Text", "lettering inscription label emboss", { $0.canRequestFaceTool(.engrave) ? nil : "Show a solid with a flat face" }) { $0.requestFaceTool(.engrave) }
             case .sketchPlaneHole: Spec("Hole from Sketch Plane", "drill projected center layout normal reverse blind through stock",
                 { $0.canBeginSketchPlaneHole ? nil : "Create a solid and finish a sketch with a point, circle, or arc" }) { $0.beginSketchPlaneHole() }
             case .pathSketch: Spec("Sketch Normal to Path", "plane perpendicular tangent endpoint sweep circle spline", { $0.canChoosePathPlane ? nil : "Finish a sketch with a line, arc, or spline" }) { $0.choosePathPlane() }
@@ -299,6 +300,8 @@ struct CommandSearch: View {
             case .focusMode: "arrow.up.left.and.arrow.down.right"
             case .explodedView: "square.3.layers.3d"
             case .drawing: "doc.richtext"
+            case .faceSketch: "square.and.pencil"
+            case .engrave: "textformat"
             case .imageExport: "photo"
             case .saveOrExport: "square.and.arrow.up"
             case .moveJoint: "hand.draw"
@@ -341,8 +344,11 @@ struct CommandSearch: View {
             }
         }
 
-        var hint: String? {
+        @MainActor func hint(in document: SceneDocument) -> String? {
             switch self {
+            case .modeling(.hole) where !document.faceToolReady(.hole),
+                 .faceSketch where !document.faceToolReady(.sketch),
+                 .engrave where !document.faceToolReady(.engrave): "Pick a flat face next"
             case .drawing(.shop): "Single part · PDF"
             case .drawing(.assembly): "Multiple parts · PDF"
             case .drawing(.exploded): "Exploded layout · PDF"
@@ -415,7 +421,7 @@ struct CommandSearch: View {
                        .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .printStudio, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .drawing(.shop), .drawing(.assembly), .drawing(.exploded), .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
-                entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
+                entries = [.sketch, .sketchPlane, .faceSketch, .engrave, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve, .sketchPlaneHole, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
             } else { return .init(rows: [], defaultCommand: nil) }
@@ -467,6 +473,11 @@ struct CommandSearch: View {
             }
             if [.saveOrExport, .addComponent, .startNamedPart, .moveComponent, .dependencyInspector].contains(self) {
                 spec.run(document); document.commandSearch = false; return
+            }
+            if self == .engrave && document.commandSearch && document.faceToolReady(.engrave) {
+                document.engraveAfterSearch = true
+                document.commandSearch = false
+                return
             }
             document.commandSearch = false; spec.run(document)
         }
@@ -537,7 +548,7 @@ struct CommandSearch: View {
                                         if let prerequisite = row.prerequisite {
                                             Text(prerequisite).font(.callout).foregroundStyle(.primary)
                                                 .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
-                                        } else if let hint = command.hint {
+                                        } else if let hint = command.hint(in: document) {
                                             Text(hint).font(.callout).foregroundStyle(style.secondary)
                                         }
                                         if selected == command {

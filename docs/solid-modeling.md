@@ -365,6 +365,12 @@ New **Body Pattern**, **Mirror Body**, **Split Body** and linked instance output
 
 ## Drill a hole or bolt circle
 
+**Try the tool first.** Open [First Plate](../Examples/collections/start.md#01-first-plate), clear the selection and press **Command-K**. Type **Hole**, press Return and click the top face where the drill should enter. Set **Diameter** to 5 mm and **Depth** to **Through All**. Choose **Preview** and turn the plate over to see the exit. **Cancel** leaves the plate unchanged.
+
+- To reach a hidden side of a visible part, choose the body in the inspector, select a row such as **Bottom · −Z**, then choose **Use Face**. The row highlights the surface. A hole started this way uses the face centroid when it lies on the face. You can reposition it before previewing.
+- **Sketch on Face** and **Engrave Text** use the same picker. Selecting a suitable face first bypasses this step. A selected hole layout sketch still starts a sketch-based hole.
+- Press **Escape** while choosing a face to return to your previous selection. If a click misses, try again or choose a row. MacCad only offers flat faces with persistent references on visible solids.
+
 To move an existing hole or pattern to a different entry face, select its feature in History and choose **Replace Face** (**Replace Entry Face** for a To Face hole). Pick a planar face on stock available before the hole. **Preview Repair** rebuilds the part with the saved dimensions and checks downstream features. Choose **Apply Repair** to keep the change in one Undo step. Use **Back to References** to try another face or **Edit Hole** to adjust placement and dimensions. Try [reversing the counterbores on example 02](../Examples/collections/start.md#reverse-the-counterbores-on-example-02).
 
 In the shaded Solid view, select a Hole or a repeated Hole in the feature list. MacCad outlines matching entry rims on the final solid. For a circular pattern, look toward the entry face to see the dashed pitch circle, center and seed marker. The count includes the original seed when its rim survives. Try **Eight crown fixing counterbores** in the Aster example. Use Blueprint to read the drawing callout.

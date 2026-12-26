@@ -1923,11 +1923,16 @@ final class PhaseTwoTests: XCTestCase {
         document.showCommandSearch()
         XCTAssertTrue(document.commandSearch)
 
-        let unavailable = Command.search("  HoLe ", in: document)
-        XCTAssertEqual(unavailable.rows.first?.command, .modeling(.hole))
-        XCTAssertEqual(unavailable.rows.first?.prerequisite, "Select one planar face")
-        XCTAssertNil(unavailable.defaultCommand); XCTAssertTrue(unavailable.enabled.contains(.measureCenterDistance))
-        XCTAssertNil(Command.search("new hole", in: document).defaultCommand)
+        let guided = Command.search("  HoLe ", in: document)
+        XCTAssertEqual(guided.rows.first?.command, .modeling(.hole))
+        XCTAssertEqual(guided.defaultCommand, .modeling(.hole))
+        XCTAssertTrue(guided.enabled.contains(.measureCenterDistance))
+        XCTAssertEqual(Command.search("new hole", in: document).defaultCommand, .modeling(.hole))
+        let empty = try makeDocument()
+        let unavailable = Command.search("hole", in: empty)
+        XCTAssertNotNil(unavailable.rows.first?.prerequisite)
+        XCTAssertNil(unavailable.defaultCommand)
+        XCTAssertNil(Command.search("new hole", in: empty).defaultCommand)
         XCTAssertEqual(Command.search("pitch chord", in: document).defaultCommand, .measureCenterDistance)
         XCTAssertNil(Command.search("   ", in: document).defaultCommand)
 
@@ -1944,6 +1949,69 @@ final class PhaseTwoTests: XCTestCase {
         hole.run(in: document)
         await document.waitUntilIdle()
         XCTAssertEqual(document.command?.kind, .hole)
+    }
+
+    // UI-04, UI-05, UI-31. Browsing a target is reversible, even after
+    // missing the solid or receiving a late hit from an earlier viewport.
+    @MainActor func testGuidedFaceTools() async throws {
+        let (history, plate, _) = try await makeStockHistory(thickness: 8)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let top = try await plate.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        let original = document.part.package.manifest
+        let location = SIMD3<Double>(25, 14, 8)
+        let hit = SceneDocument.Pick(kind: .face, version: plate.version, key: top, location: location)
+        document.selectBody(plate.id)
+        let oldGeneration = document.viewportGeneration
+        XCTAssertFalse(document.canBegin(.hole))
+        document.showCommandSearch()
+        let action = try XCTUnwrap(CommandSearch.Command.search("hole", in: document).defaultCommand)
+        action.run(in: document)
+        XCTAssertFalse(document.commandSearch)
+        XCTAssertEqual(document.faceStart?.tool, .hole)
+        XCTAssertFalse(document.canStartFeature)
+        XCTAssertFalse(document.canSwitchStudio)
+        XCTAssertFalse(document.canFocusViewport)
+        document.select(hit, additive: false, generation: oldGeneration)
+        XCTAssertEqual(document.faceStart?.tool, .hole)
+        document.selectCurrent(.init(kind: .face, version: plate.version, key: "unknown"))
+        XCTAssertEqual(document.faceStart?.missed, true)
+        document.browseStartFace(on: plate.version, key: top)
+        XCTAssertEqual(document.viewportSubshapePicks, [hit])
+        document.selectCurrent(nil)
+        XCTAssertNil(document.faceStart?.candidate)
+        XCTAssertTrue(document.viewportSubshapePicks.isEmpty)
+        XCTAssertTrue(document.picks.isEmpty)
+        document.cancelCommand()
+        XCTAssertNil(document.faceStart)
+        XCTAssertEqual(document.selectedBody, plate.id)
+        XCTAssertTrue(document.picks.isEmpty)
+        XCTAssertTrue(document.canStartFeature)
+
+        document.requestModelTool(.hole)
+        document.selectCurrent(hit)
+        await document.waitUntilIdle()
+        let hole = try XCTUnwrap(document.command)
+        guard case .hole(let parameters) = try hole.feature(unit: document.unit).parameters else {
+            return XCTFail("Expected a hole")
+        }
+        XCTAssertLessThan(simd_distance(parameters.frame.world(parameters.center), location), 1e-8)
+        document.cancelCommand()
+        document.selectBody(plate.id)
+        CommandSearch.Command.faceSketch.run(in: document)
+        XCTAssertEqual(document.faceStart?.tool, .sketch)
+        document.browseStartFace(on: plate.version, key: top)
+        document.acceptStartFace(document.faceStart?.candidate, generation: document.viewportGeneration)
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.sketch?.support, .face(plate.version, top))
+        document.cancelEditing()
+        document.selectBody(plate.id)
+        CommandSearch.Command.engrave.run(in: document)
+        XCTAssertEqual(document.faceStart?.tool, .engrave)
+        document.selectCurrent(hit)
+        XCTAssertEqual(document.engravingEditor?.face, top)
+        document.engravingEditor = nil
+        XCTAssertEqual(document.part.package.manifest, original)
     }
 
     @MainActor func testSketchCommandSearchUsesDraftToolsAndPreservesPendingInteractions() throws {

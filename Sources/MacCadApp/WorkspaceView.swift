@@ -187,6 +187,92 @@ struct PlanarFacePicker: View {
     }
 }
 
+private struct FaceStartInspector: View {
+    @ObservedObject var document: SceneDocument
+    let start: SceneDocument.FaceStart
+    @CurrentWorkspaceStyle private var style
+    @State private var faces: [FaceRow] = []
+
+    private struct FaceRow: Identifiable {
+        let id: String
+        let ordinal: UInt32
+        let direction: String
+
+        static func rows(in mesh: DisplayMesh) -> [Self] {
+            var remaining = Set(mesh.persistentPlanarFaceOrdinals)
+            var rows: [Self] = []
+            for (index, ordinal) in mesh.faceKeys.enumerated() {
+                guard remaining.remove(ordinal) != nil, let key = mesh.faceReferences[ordinal] else { continue }
+                let n = mesh.vertices[Int(mesh.indices[index * 3])].normal
+                let title: String
+                if abs(n.z) > 0.99999 { title = n.z > 0 ? "Top · +Z" : "Bottom · −Z" }
+                else if abs(n.y) > 0.99999 { title = n.y > 0 ? "Back · +Y" : "Front · −Y" }
+                else if abs(n.x) > 0.99999 { title = n.x > 0 ? "Right · +X" : "Left · −X" }
+                else { title = "Angled" }
+                rows.append(.init(id: key, ordinal: ordinal, direction: title))
+                if remaining.isEmpty { break }
+            }
+            return rows.sorted { $0.ordinal < $1.ordinal }
+        }
+    }
+
+    var body: some View {
+        let bodies = start.bodies
+        let names = document.bodyDisplayNames
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 11) {
+                Image(systemName: start.missed ? "exclamationmark.triangle" : start.tool.icon)
+                    .font(.title2).foregroundStyle(start.missed ? style.count : style.linear)
+                    .frame(width: 36, height: 36)
+                    .background((start.missed ? style.count : style.linear).opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(start.tool.rawValue).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Text(start.missed ? "No flat face there. Try again or use the list." : start.tool.instruction)
+                        .foregroundStyle(start.missed ? style.count : style.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Divider()
+            if bodies.count > 1 {
+                BodyVersionPicker(title: "Body", selection: Binding(get: { start.body }, set: { version in
+                    if let version { document.browseStartFace(on: version, key: nil) }
+                }), bodies: bodies, names: names)
+            } else {
+                Label(names.label(for: start.body.bodyId), systemImage: "cube").lineLimit(1)
+            }
+            Text("Choose from \(faces.count) flat \(faces.count == 1 ? "face" : "faces")")
+                .font(.callout).foregroundStyle(style.secondary)
+            List(faces, selection: Binding<String?>(get: { start.candidate?.key }, set: { key in
+                document.browseStartFace(on: start.body, key: key)
+            })) { face in
+                HStack {
+                    Image(systemName: start.candidate?.key == face.id ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(start.candidate?.key == face.id ? style.linear : style.secondary)
+                        .accessibilityHidden(true)
+                    Text(face.direction)
+                    Spacer()
+                    Text("Face \(face.ordinal)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                }.padding(.vertical, 3)
+            }
+            .listStyle(.inset).accessibilityLabel("Flat faces")
+            .frame(maxHeight: max(64, CGFloat(faces.count) * 31 + 12))
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .task(id: start.body) {
+                faces = bodies.first { $0.version == start.body }.map { FaceRow.rows(in: $0.scene.mesh) } ?? []
+            }
+            HStack {
+                Button("Cancel", action: document.cancelCommand).keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Use Face") {
+                    document.acceptStartFace(start.candidate, generation: document.viewportGeneration)
+                }.disabled(start.candidate == nil).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+            }
+            Spacer(minLength: 0)
+        }.padding(14)
+    }
+}
+
 struct BodyRenameDraft {
     struct Target: Equatable { let id: CADID, name: String }
     private var target: Target?
@@ -891,6 +977,10 @@ struct WorkspaceView: View {
             document.studyAfterCommandSearch = nil
             NSApp.sendAction(action, to: NSApp.delegate, from: nil)
         }
+        else if document.engraveAfterSearch {
+            document.engraveAfterSearch = false
+            if document.faceToolReady(.engrave) { document.requestFaceTool(.engrave) }
+        }
         else if document.takeSaveOrExportRequest() { document.showSaveOrExport() }
         else if document.takeBodyGroupMoveRequest() { openBodyGroupMove() }
         else if document.takeComponentCreationRequest() { openAddComponent() }
@@ -945,7 +1035,7 @@ struct WorkspaceView: View {
     }
 
     private var dedicatedInspector: Bool {
-        document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
+        document.faceStart != nil || document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
             || document.modelingPlan?.isActive == true || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
@@ -1135,7 +1225,7 @@ struct WorkspaceView: View {
                     .foregroundStyle(recording == nil ? style.linear : .red)
                     .padding(.horizontal, 12).padding(.vertical, 8)
             }
-            if document.effectiveStudioSettings == nil && (!document.part.active.isEmpty || document.part.package.manifest.designRequirements != nil) {
+            if document.faceStart == nil && document.effectiveStudioSettings == nil && (!document.part.active.isEmpty || document.part.package.manifest.designRequirements != nil) {
                 LiveDesignChecks(document: document)
             }
             if activeTool == nil, document.effectiveStudioSettings == nil, let status = currentLedgerStatus, document.editingGear == nil {
@@ -1323,7 +1413,7 @@ struct WorkspaceView: View {
             ForEach(ModificationGroup.allCases, id: \.self) { group in
                 Menu(group.rawValue, systemImage: group.symbol) {
                     ForEach(group.commands, id: \.self) { kind in
-                        Button(kind.rawValue) { document.beginCommand(kind) }.disabled(!document.canBegin(kind))
+                        Button(kind.rawValue) { document.requestModelTool(kind) }.disabled(!document.canRequestModelTool(kind))
                     }
                 }
             }
@@ -1489,6 +1579,12 @@ struct WorkspaceView: View {
                     }
                     Spacer()
                     solidViewControls
+                } else if let start = document.faceStart {
+                    Label(start.tool.rawValue, systemImage: start.tool.icon).font(.headline)
+                    toolDivider
+                    Label("Select a flat face", systemImage: "cursorarrow").foregroundStyle(style.linear)
+                    Spacer()
+                    if !compactTools { solidViewControls } else { Button("Fit", action: document.fit) }
                 } else if let command = activeTool {
                     editTools(command)
                 } else if reviewingMotion {
@@ -1532,8 +1628,8 @@ struct WorkspaceView: View {
                     Menu("Sketch", systemImage: "square.and.pencil") {
                         Button("Pick Sketch Plane", action: document.chooseSketchPlane)
                         Button("Wrap on Cylinder or Cone…") { document.wrapEditor = document.wrapSelection }.disabled(document.wrapSelection == nil)
-                        Button("Engrave Text…") { document.beginEngraving() }.disabled(!document.canSketchOnFace)
-                        Button("Sketch on Face") { document.beginSketch(onFace: true) }.disabled(!document.canSketchOnFace)
+                        Button("Engrave Text…") { document.requestFaceTool(.engrave) }.disabled(!document.canRequestFaceTool(.engrave))
+                        Button("Sketch on Face") { document.requestFaceTool(.sketch) }.disabled(!document.canRequestFaceTool(.sketch))
                         Divider()
                         ForEach(DatumPlane.allCases, id: \.self) { plane in
                             Button("New Sketch on \(plane.rawValue)") {
@@ -1552,7 +1648,9 @@ struct WorkspaceView: View {
                     SolidOperationToolButton(tool: .extrude, document: document)
                         .overlay { spotlight("Extrude") }
                     toolDivider
-                    Button("Hole", systemImage: "circle.circle") { document.beginCommand(.hole) }.disabled(!document.canBegin(.hole)).help("Select one planar face to place a hole")
+                    Button("Hole", systemImage: "circle.circle") { document.requestFaceTool(.hole) }
+                        .disabled(!document.canRequestFaceTool(.hole))
+                        .help(document.canBegin(.hole) ? "Place a hole on the selection" : "Choose a flat face to place a hole")
                         .modifier(CompactToolLabel(compact: contentWidth < 970))
                     SolidOperationToolButton(tool: .fillet, document: document)
                     SolidOperationToolButton(tool: .chamfer, document: document, showsTitle: contentWidth >= 1380 && !compactTools)
@@ -1686,7 +1784,9 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        if let plan = document.modelingPlan, plan.isActive {
+        if let start = document.faceStart {
+            FaceStartInspector(document: document, start: start)
+        } else if let plan = document.modelingPlan, plan.isActive {
             modelingPlanInspector(plan)
         } else if document.isPreparingBodyGroupMove {
             VStack(alignment: .leading, spacing: 10) {
@@ -4997,9 +5097,9 @@ private struct ModelingInspectorView: View {
             HStack {
                 Button("Cancel", action: document.cancelEditing)
                 Spacer()
-                if document.editingGear == nil {
+                if document.editingGear == nil, document.preview != nil || document.isPreviewing {
                     Button("Show Inputs", action: document.showCommandInputs)
-                        .disabled(document.repeatArrangementDrag != nil || document.preview == nil && !document.isPreviewing)
+                        .disabled(document.repeatArrangementDrag != nil)
                 }
                 if document.preview != nil || document.isPreviewing {
                     Button(document.featureInsertion == nil ? "Apply" : "Review Insertion", action: document.applyPreview)
@@ -6058,6 +6158,9 @@ private struct ModelingInspectorView: View {
         else {
             let picking = document.isPickingHoleStock
             VStack(alignment: .leading, spacing: 8) {
+                holeMachiningFields(hole).disabled(picking)
+                Divider()
+                Label("Entry & stock", systemImage: "square.3.layers.3d").font(.headline).foregroundStyle(style.linear)
                 holeEntryFields(hole).disabled(picking)
                 Picker("Hole Scope", selection: binding(command.isScopedHole, document.setHoleScope)) {
                     Text("Single Body").tag(false)
@@ -6067,7 +6170,6 @@ private struct ModelingInspectorView: View {
                 else if hole.depthKind == .toFace && command.usesMultipleHoleTargets {
                     note("To Face cuts the entry body. Switch to Blind or Through All to use the selected additional stock.")
                 }
-                holeMachiningFields(hole).disabled(picking)
             }
         }
     }
@@ -6131,12 +6233,6 @@ private struct ModelingInspectorView: View {
     private func holeMachiningFields(_ hole: HoleCommandDraft) -> some View {
         let unit = document.unit, fromSketch = command.isSketchPlaneHole
         return VStack(alignment: .leading, spacing: 8) {
-            if !fromSketch {
-                Picker("Placement", selection: binding(hole.usesSketchCenters, document.setUsesHoleSketchCenters)) {
-                    Text("Face Coordinates").tag(false); Text("Sketch Centers").tag(true)
-                }
-                if hole.usesSketchCenters { holeLayoutFields(hole) } else { holeCoordinateFields(hole) }
-            }
             holePresetFields(hole)
             unitDim("Diameter", label: "Hole diameter", input: .diameter, width: 112).help("A custom diameter clears the preset")
             Picker("Depth", selection: holeField(hole, \.depthKind)) {
@@ -6160,6 +6256,14 @@ private struct ModelingInspectorView: View {
                 }
             } else if !fromSketch && hole.depthKind == .toFace { sweepEndFaceFields }
             holeEntranceFields(hole, fromSketch: fromSketch)
+            if !fromSketch {
+                Divider()
+                Label("Position", systemImage: "scope").font(.headline).foregroundStyle(style.linear)
+                Picker("Placement", selection: binding(hole.usesSketchCenters, document.setUsesHoleSketchCenters)) {
+                    Text("Face Coordinates").tag(false); Text("Sketch Centers").tag(true)
+                }
+                if hole.usesSketchCenters { holeLayoutFields(hole) } else { holeCoordinateFields(hole) }
+            }
         }
     }
 

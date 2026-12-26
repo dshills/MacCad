@@ -200,7 +200,7 @@ final class SceneDocument: ObservableObject {
     struct CircularAlignmentGuide { let role: ModelCommand.AlignmentRole, center: SIMD3<Double>, normal: SIMD3<Double>, radius: Double }
 
     private enum EditingMode {
-        case none, sketch(SketchSession), sketchPlane([ViewportDatum], NamedPartStart?), pathPlane(PathPlaneDraft)
+        case none, faceStart(FaceStart), sketch(SketchSession), sketchPlane([ViewportDatum], NamedPartStart?), pathPlane(PathPlaneDraft)
         case midplane(MidplaneDraft), angledPlane(AngledPlaneDraft), vertexPlane(VertexPlaneDraft)
         case faceRepair(FaceReferenceRepair), command(ModelCommand), parameters, featureMove(FeatureMoveDraft)
         case independentInstance(CADID), productConfigurations(UUID), manufacturingChecks(UUID)
@@ -740,7 +740,7 @@ final class SceneDocument: ObservableObject {
     @Published var focusMode = false
 
     var canFocusViewport: Bool {
-        !hasCloseableDraft && !showsSketchCanvas && measurementMode == nil
+        faceStart == nil && !hasCloseableDraft && !showsSketchCanvas && measurementMode == nil
             && inlineSolidDimensionDraft == nil && error == nil && !visibleGeometry.isEmpty
     }
 
@@ -1581,7 +1581,7 @@ final class SceneDocument: ObservableObject {
     }
     var canInspectTimelineChange: Bool { !editing && workspace == .solid && !showsStudio && !commandSearch }
     var editing: Bool { featureInsertion != nil || !canStartFeature }
-    var hasCloseableDraft: Bool { editing && factorySession == nil && robotPlayback == nil && linkageState == nil && compoundState == nil && (explodedEditorID != nil || !isShowingExplodedView) }
+    var hasCloseableDraft: Bool { editing && faceStart == nil && factorySession == nil && robotPlayback == nil && linkageState == nil && compoundState == nil && (explodedEditorID != nil || !isShowingExplodedView) }
     /// Inspection sessions hold nothing to lose, so closing may proceed while one is showing.
     var canFinalizeClose: Bool { !hasCloseableDraft && !isWorking && !saving && !fileFinalizing }
     private var canTraverseSketchHistory: Bool {
@@ -2269,6 +2269,7 @@ final class SceneDocument: ObservableObject {
         if let pick = assemblyMotionFaceSelection?.pick { return [pick] }
         guard showsModelInputs, !isChoosingSketchPlane, !isEditingParameters, !hasConstructionRepairPreview,
               productConfigurationEditorID == nil, manufacturingChecksEditorID == nil else { return [] }
+        if let start = faceStart { return [start.candidate].compactMap { $0 } }
         if let projection = sketchEdgeProjection { return [projection.source].compactMap { $0 } }
         switch editingMode {
         case .angledPlane(let draft):
@@ -2696,7 +2697,7 @@ final class SceneDocument: ObservableObject {
 
     var showsBodyIsolation: Bool {
         guard bodyIsolation != nil, confirmation == nil, !isShowingExplodedView else { return false }
-        switch editingMode { case .none, .pathPlane, .featureMove: return true; default: return false }
+        switch editingMode { case .none, .faceStart, .pathPlane, .featureMove: return true; default: return false }
     }
     private var showsComponentIsolation: Bool { if case .component? = bodyIsolation?.scope { showsBodyIsolation } else { false } }
 
@@ -4236,7 +4237,7 @@ final class SceneDocument: ObservableObject {
     func lookAtSection(_ plane: ViewportSection, animated: Bool = true) { lookAt(normal: plane.cutSide, animated: animated) }
 
     var canSwitchStudio: Bool { canPresentStudio && !visibleGeometry.isEmpty }
-    private var canPresentStudio: Bool { !hasCloseableDraft && !showsSketchCanvas && !isWorking && !saving && !fileFinalizing }
+    private var canPresentStudio: Bool { faceStart == nil && !hasCloseableDraft && !showsSketchCanvas && !isWorking && !saving && !fileFinalizing }
     var effectiveStudioSettings: StudioSettings? {
         // Comparing a finish must keep the same rig and framing on both sides.
         let comparingRequest = collaboration?.activeRequestID != nil && confirmation != nil
@@ -7317,6 +7318,117 @@ final class SceneDocument: ObservableObject {
         authoringPart.sketches[id]?.solution.sketch.entities.contains(where: \.contributesToProfile) == true
     }
 
+    enum FaceTool: String {
+        case hole = "Hole", sketch = "Sketch on Face", engrave = "Engrave Text"
+        var icon: String {
+            switch self {
+            case .hole: "circle.circle"
+            case .sketch: "square.and.pencil"
+            case .engrave: "textformat"
+            }
+        }
+        var instruction: String {
+            switch self {
+            case .hole: "Click a flat face where the hole should start."
+            case .sketch: "Click a flat face to set the sketch plane."
+            case .engrave: "Click a flat face to place your lettering."
+            }
+        }
+    }
+
+    struct FaceStart {
+        let tool: FaceTool
+        let bodies: [EvaluatedBody]
+        var body: BodyVersion
+        var candidate: Pick?
+        var missed = false
+    }
+
+    var faceStart: FaceStart? {
+        if case .faceStart(let start) = editingMode { return start }
+        return nil
+    }
+
+    func faceToolReady(_ tool: FaceTool) -> Bool {
+        switch tool {
+        case .hole: canBegin(.hole)
+        case .sketch: canSketchOnFace
+        case .engrave: canSketchOnFace || selectedEngraving != nil
+        }
+    }
+
+    private func supportsFaceStart(_ body: EvaluatedBody) -> Bool {
+        part.active[body.id] == body.version && body.scene.mesh.hasPersistentPlanarFace
+    }
+
+    func canRequestFaceTool(_ tool: FaceTool) -> Bool {
+        guard canStartFeature else { return false }
+        if faceToolReady(tool) { return true }
+        guard featureInsertion == nil, measurementMode == nil, effectiveStudioSettings == nil,
+              workspace == .solid, !saving, !isExporting else { return false }
+        return visibleGeometry.contains { supportsFaceStart($0) }
+    }
+
+    // Keep canBegin strict for scripts and preselected geometry. Only an
+    // explicit interactive request may wait for input in the viewport.
+    func canRequestModelTool(_ kind: ModelCommand.Kind) -> Bool {
+        kind == .hole ? canRequestFaceTool(.hole) : canBegin(kind)
+    }
+
+    func requestModelTool(_ kind: ModelCommand.Kind) {
+        if kind == .hole { requestFaceTool(.hole) } else { beginCommand(kind) }
+    }
+
+    func requestFaceTool(_ tool: FaceTool) {
+        guard canRequestFaceTool(tool) else { return }
+        if faceToolReady(tool) {
+            switch tool {
+            case .hole: beginCommand(.hole)
+            case .sketch: beginSketch(onFace: true)
+            case .engrave: beginEngraving()
+            }
+            return
+        }
+        let bodies = visibleGeometry.filter { supportsFaceStart($0) }
+        guard let body = bodies.first(where: { $0.id == selectedBody }) ?? bodies.first else { return }
+        editingMode = .faceStart(.init(tool: tool, bodies: bodies, body: body.version))
+        viewportGeneration = UUID()
+    }
+
+    func browseStartFace(on version: BodyVersion, key: String?) {
+        guard var start = faceStart, let body = visibleBody(version), supportsFaceStart(body),
+              key.map({ body.scene.mesh.hasPersistentPlanarFace(for: $0) }) ?? true else { return }
+        start.body = version
+        start.candidate = key.map { Pick(kind: .face, version: version, key: $0) }
+        start.missed = false
+        editingMode = .faceStart(start)
+        viewportGeneration = UUID()
+    }
+
+    private func endFaceStart() {
+        editingMode = .none
+        viewportGeneration = UUID()
+    }
+
+    func acceptStartFace(_ pick: Pick?, generation: UUID) {
+        guard var start = faceStart, generation == viewportGeneration, canPickInViewport,
+              !fileFinalizing, !commandSearch else { return }
+        guard let pick, pick.kind == .face, let body = visibleBody(pick.version),
+              supportsFaceStart(body), body.scene.mesh.hasPersistentPlanarFace(for: pick.key) else {
+            start.missed = true
+            start.candidate = nil
+            editingMode = .faceStart(start)
+            return
+        }
+        endFaceStart()
+        // Only a confirmed hit changes selection and component ownership.
+        updateComponentContext(componentOwner(ofBody: body.id))
+        selectedFeature = nil
+        selectedBody = body.id
+        picks = [pick]
+        requestFaceTool(start.tool)
+    }
+
     func canBegin(_ kind: ModelCommand.Kind) -> Bool {
         guard canStartFeature else { return false }
         switch kind {
@@ -7902,6 +8014,7 @@ final class SceneDocument: ObservableObject {
     @Published var surfaceEditor: SurfaceEdit?
     @Published var spatialEditor: SpatialEdit?
     @Published var wrapEditor: WrapEdit?
+    var engraveAfterSearch = false
     @Published var engravingEditor: Engraving?
     var planarSupport: Pick? {
         guard picks.count == 1, let pick = picks.first, pick.kind == .face, authoringPart.active[pick.version.bodyId] == pick.version,
@@ -10531,6 +10644,7 @@ final class SceneDocument: ObservableObject {
     func cancelEditing() {
         guard !fileFinalizing else { return }
         if cancelCurrentModelingPlan() { return }
+        if faceStart != nil { endFaceStart(); return }
         if commandSearch { commandSearch = false; return }
         if motorEditorID != nil { closeMotor(); return }
         if linkageState != nil { closeLinkage(); return }
@@ -11707,6 +11821,7 @@ final class SceneDocument: ObservableObject {
             return
         }
         guard canPickInViewport, sweepPathReplacementIndex == nil else { return }
+        if faceStart != nil { acceptStartFace(pick, generation: generation); return }
         if let pick, !isWithinBodyIsolation(pick.version.bodyId) { return }
         if isPickingRevolveAxisEdge { if let pick, pick.kind == .edge { setRevolveAxisEdge(pick.version, key: pick.key) }; return }
         if let reference = threadReferencePick {
