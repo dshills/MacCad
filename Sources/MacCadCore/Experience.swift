@@ -29,14 +29,19 @@ public struct Experience: Codable, Equatable, Sendable {
         public var start, speed, load, friction, damping, spring, neutral, bounce: Double?
         public var motor: Motor?
         public var travel, volts, sensor: Double?
+        public var control: Controller?
+        public var disturbance: Disturbance?
+        public var proximity: Double?
+        public var locked: Bool?
         public var readings: [Reading]?
         public init(joint: Int, lower: Double, upper: Double, inertia: Double) {
             self.joint = joint; self.lower = lower; self.upper = upper; self.inertia = inertia
         }
         public mutating func calibrate(label: String, speed measured: Double, linear: Bool, gravity: Double) throws {
-            guard let m = motor, let travel, let volts, (spring ?? 0) == 0, (readings?.count ?? 0) < 32,
+            guard let m = motor, let travel, let volts, control == nil, locked != true, disturbance == nil,
+                  (spring ?? 0) == 0, (readings?.count ?? 0) < 32,
                   !label.isEmpty, label.count <= 80, abs(measured) >= 1e-6, abs(measured) <= 1e6 else {
-                throw ModelInputError("Record a nonzero steady speed on a powered, spring-free axis. Keep up to 32 labeled readings.")
+                throw ModelInputError("Record a nonzero steady speed on a free motorized axis at constant voltage without a spring or disturbance. Keep up to 32 labeled readings.")
             }
             let unit = linear ? 0.001 : Double.pi / 180
             let ratio = 2 * Double.pi / (travel * unit)
@@ -128,13 +133,15 @@ public struct Experience: Codable, Equatable, Sendable {
             guard axes.contains(where: { $0.joint == f.driver }), rig.joints.indices.contains(f.joint),
                   used.insert(f.joint).inserted, abs(f.gain) <= 1e5 else { throw ModelInputError("Choose a separate follower and a driven axis.") }
         }
+        try validateFeedback(rig, used: &used)
         var paired = Set<Int>()
         for c in contacts ?? [] {
             guard let l = axes.first(where: { $0.joint == c.left }), let r = axes.first(where: { $0.joint == c.right }),
+                  l.locked != true, r.locked != true, (l.disturbance?.amplitude ?? 0) == 0, (r.disturbance?.amplitude ?? 0) == 0,
                   paired.insert(c.left).inserted, paired.insert(c.right).inserted,
                   (0...1e6).contains(c.gapMM), (0...1).contains(c.bounce), l.lower <= r.lower + c.gapMM,
                   r.upper + c.gapMM >= l.upper, (l.start ?? 0) <= c.gapMM + (r.start ?? 0) else {
-                throw ModelInputError("Choose disjoint slide pairs with compatible end stops and a nonnegative rest gap.")
+                throw ModelInputError("Choose disjoint unlocked slides on a common fixed base with compatible end stops and a nonnegative rest gap.")
             }
             let a = rig.joints[l.joint], b = rig.joints[r.joint]
             guard a.linear && b.linear && a.parent == b.parent && simd_dot(simd_normalize(a.axis),simd_normalize(b.axis)) > 0.999999 else {
@@ -154,6 +161,7 @@ extension Experience {
         public let joint: Int
         public var position, velocity, currentA, volts, motorRPM: Double
         public var tripped, stopped: Bool
+        public var feedback: Feedback?
     }
     public struct Frame: Codable, Equatable, Sendable {
         public let time: Double
@@ -182,32 +190,84 @@ extension Experience {
         var positions = [Int:Double]()
         for s in states { positions[s.joint] = s.position }
         for f in followers ?? [] { positions[f.joint] = (positions[f.driver] ?? 0) * f.gain }
+        for s in states {
+            guard let base = s.feedback?.base, let axis = axes.first(where: { $0.joint == s.joint }),
+                  let disturbance = axis.disturbance else { continue }
+            if let joint = disturbance.baseJoint { positions[joint] = base }
+            else { positions[s.joint] = s.position + base }
+        }
         return rig.frame(.zero, positions: positions)
     }
 
     private struct Moving {
         let a: Axis
-        let unit, ratio, mass, gravity: Double
+        let unit, ratio, unloaded, gravity, gravityRate: Double
+        var mass: Double
+        var servo = Servo(), base = Base()
         var x, v, voltage: Double
         var current = 0.0, tripped = false, stopped = false
         init(_ axis: Axis, joint: CompoundMotion.Joint, g: Double) {
             a = axis
             unit = joint.linear ? 0.001 : .pi/180
             ratio = axis.motor == nil ? 0 : (2 * .pi / (unit * (axis.travel ?? 1)))
-            mass = axis.inertia + (axis.motor?.inertia ?? 0) * ratio * ratio
+            unloaded = axis.inertia + (axis.motor?.inertia ?? 0) * ratio * ratio
+            mass = unloaded
+            gravityRate = joint.linear ? g * simd_normalize(joint.axis).z : 0
             gravity = joint.linear ? axis.inertia * g * simd_normalize(joint.axis).z : 0
             x = (axis.start ?? 0) * unit
-            v = (axis.speed ?? 0) * unit
-            voltage = axis.volts ?? 0
+            v = axis.locked == true ? 0 : (axis.speed ?? 0) * unit
+            voltage = axis.locked == true ? 0 : axis.volts ?? 0
+            if let d = axis.disturbance { base = d.motion(0) }
+            if let c = axis.control, axis.locked != true {
+                voltage = servo.drive(c,time:0,h:0,position:x / unit + base.position,velocity:v / unit + base.velocity)
+            }
         }
         var state: State {
             State(joint: a.joint, position: x / unit, velocity: v / unit, currentA: current,
                   volts: voltage, motorRPM: v * ratio * 30 / .pi, tripped: tripped, stopped: stopped)
         }
-        mutating func step(_ h: Double, _ time: Double, _ result: inout Run) throws {
+        func feedback(_ s: State, at time: Double) -> Feedback? {
+            guard a.control != nil || a.disturbance != nil || a.proximity != nil || a.locked == true else { return nil }
+            let b = a.disturbance?.motion(time) ?? Base()
+            let position = s.position + b.position, velocity = s.velocity + b.velocity
+            let target = a.control?.demand(time) ?? 0
+            let distance = min(s.position - a.lower, a.upper - s.position)
+            let load = a.disturbance.flatMap { $0.active(time) ? $0 : nil }
+            let motor = ratio * (a.motor?.ke ?? 0) * s.currentA
+            let force = gravity + (load?.payload ?? 0) * gravityRate + (a.load ?? 0) + (load?.force ?? 0) + motor
+            return Feedback(base:b.position,position:position,velocity:velocity,acceleration:servo.acceleration,
+                            encoder:s.position,force:force,target:target,error:target - (a.control?.mode == "velocity" ? velocity : position),
+                            near:a.proximity.map { distance <= $0 } ?? false,limit:s.tripped || distance <= 1e-9,
+                            saturated:a.control.map { abs(s.volts) >= $0.limitV } ?? false)
+        }
+        mutating func step(_ h: Double, from start: Double, to time: Double, _ result: inout Run) throws {
+            let oldRate = v / unit + base.velocity
+            if let c = a.control, !tripped, a.locked != true {
+                voltage = servo.drive(c,time:start,h:h,position:x / unit + base.position,velocity:oldRate)
+            }
+            var external = 0.0, correction = 0.0
+            if let d = a.disturbance {
+                let loaded = d.active(start)
+                let payload = loaded ? d.payload ?? 0 : 0
+                mass = unloaded + payload
+                // Only the translated/rotated payload feels base acceleration.
+                // Motor speed is relative to the bearing, so rotor inertia is excluded here.
+                let next = d.motion(time)
+                external = (loaded ? d.force ?? 0 : 0) + payload * gravityRate
+                    - (a.inertia + payload) * unit * (next.velocity - base.velocity) / h
+                // Use the exact base displacement, not h * terminal base speed.
+                // Otherwise even a free mass picks up a spurious vibration.
+                correction = (a.inertia + payload) / mass * unit * (h * next.velocity - (next.position - base.position))
+                base = next
+            }
+            if a.locked == true {
+                servo.acceleration = (base.velocity - oldRate) / h
+                return
+            }
             // Backward Euler. Eliminate armature current before solving for speed.
             let k = a.spring ?? 0
             var rhs = mass * v / h + gravity + (a.load ?? 0) - k * (x - (a.neutral ?? 0) * unit)
+            rhs += external - k * correction
             var lhs = mass / h + (a.damping ?? 0) + k * h
             var source = 0.0, coupling = 0.0
             if let m = a.motor {
@@ -218,19 +278,21 @@ extension Experience {
                 lhs += ratio * ratio * (m.drag + m.load) + m.ke * ratio * coupling
             }
             v = copysign(max(0,abs(rhs) - (a.friction ?? 0)),rhs) / lhs
-            x += h * v
+            if v != 0 || (a.friction ?? 0) == 0 { x += h * v + correction }
             if let sensor = a.sensor, !tripped,
                (sensor > (a.start ?? 0) ? x >= sensor * unit : x <= sensor * unit) {
                 tripped = true
                 result.record(time,a.joint,"sensor")
             }
-            let hit = x <= a.lower * unit && v < 0 || x >= a.upper * unit && v > 0
+            let outward = x <= a.lower * unit && v < 0 || x >= a.upper * unit && v > 0
+            let hit = outward || x < a.lower * unit || x > a.upper * unit
             if hit {
                 x = min(a.upper * unit,max(a.lower * unit,x))
-                v *= -(a.bounce ?? 0)
+                if outward { v *= -(a.bounce ?? 0) }
                 if !stopped { result.record(time,a.joint,"endStop") }
             }
             stopped = hit
+            servo.acceleration = (v / unit + base.velocity - oldRate) / h
             if let m = a.motor {
                 current = source - coupling * v
                 result.peakAmps = max(result.peakAmps,abs(current))
@@ -245,38 +307,54 @@ extension Experience {
     }
 
     public func simulate(in rig: CompoundMotion, samples: Int = 241) throws -> Run {
-        try validate(rig)
         guard (2...3601).contains(samples) else { throw ModelInputError("Request 2–3601 frames.") }
+        return try simulate(in:rig,at:(0..<samples).map { $0 == samples - 1 ? seconds : seconds * Double($0) / Double(samples - 1) })
+    }
+
+    /// Compare an irregular trace without resampling the measurements or
+    /// altering the solver clock. Integrate from zero to the final sample.
+    public func simulate(in rig: CompoundMotion, at times: [Double]) throws -> Run {
+        try validate(rig)
+        guard (2...3601).contains(times.count), let first = times.first, let end = times.last,
+              first >= 0, end <= seconds, zip(times,times.dropFirst()).allSatisfy({ $0 < $1 }) else {
+            throw ModelInputError("Use 2–3601 strictly increasing timestamps within the run.")
+        }
         var moving = axes.map { Moving($0, joint: rig.joints[$0.joint], g: gravity ?? 0) }
         let indices = Dictionary(uniqueKeysWithValues: axes.enumerated().map { ($0.element.joint, $0.offset) })
         let pairs = (contacts ?? []).map { (indices[$0.left]!,indices[$0.right]!,$0) }
         let measuring = try lead.map { try rig.measuring($0.joint) }
         let commands = cues ?? []
+        var boundaries = axes.flatMap { $0.control?.targets?.map(\.time) ?? [] }
+        for a in axes {
+            if let start = a.disturbance?.startTime { boundaries.append(start) }
+            if let end = a.disturbance?.endTime { boundaries.append(end) }
+        }
+        boundaries.sort(by: >)
         var cue = 0, time = 0.0, result = Run(), touching = Set<Int>()
-        result.frames.reserveCapacity(samples)
+        result.frames.reserveCapacity(times.count)
         // The instrument sampling rate must not change motor integration,
         // contact impulses or cutoff timing. Interpolate within the last step.
         var previous = [State](), previousTime = 0.0
-        for frame in 0..<samples {
+        for target in times {
             try Task.checkCancellation()
-            let target = frame == samples-1 ? seconds : seconds * Double(frame) / Double(samples - 1)
             while true {
                 while cue < commands.count && commands[cue].time <= time {
                     let c = commands[cue], index = indices[c.joint]!
-                    if !moving[index].tripped { moving[index].voltage = c.volts }
+                    if !moving[index].tripped, moving[index].a.locked != true { moving[index].voltage = c.volts }
                     cue += 1
                 }
                 if time >= target { break }
+                while let t = boundaries.last, t <= time { boundaries.removeLast() }
                 let boundary = cue < commands.count ? commands[cue].time : seconds
-                let next = min(boundary,time + 0.001)
+                let next = min(boundaries.last ?? end, boundary,time + 0.001,end)
                 let h = next - time
                 if h < 1e-12 { time = next; continue }
                 if next > target {
                     previousTime = time
                     previous = moving.map(\.state)
                 }
+                for i in moving.indices { try moving[i].step(h,from:time,to:next,&result) }
                 time = next
-                for i in moving.indices { try moving[i].step(h,time,&result) }
                 for (l,r,c) in pairs {
                     var a = moving[l], b = moving[r]
                     let gap = c.gapMM * 0.001
@@ -287,6 +365,8 @@ extension Experience {
                     let impulse = (1 + c.bounce) * max(0,a.v - b.v)
                     a.v -= left * impulse
                     b.v += (1 - left) * impulse
+                    a.servo.acceleration -= left * impulse / (a.unit * h)
+                    b.servo.acceleration += (1 - left) * impulse / (b.unit * h)
                     a.x = max(a.a.lower * a.unit, min(b.a.upper * b.unit + gap,a.x - left * penetration))
                     b.x = a.x - gap
                     moving[l] = a; moving[r] = b
@@ -304,6 +384,9 @@ extension Experience {
                     a.motorRPM += f * (b.motorRPM - a.motorRPM)
                     states[i] = a
                 }
+            }
+            for i in moving.indices {
+                states[i].feedback = moving[i].feedback(states[i],at:target)
             }
             var slack: Double?
             if let lead, let measuring {

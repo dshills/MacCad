@@ -160,3 +160,153 @@ extension ExperienceTests {
         XCTAssertEqual(doc.part.package.manifest.revision,revision)
     }
 }
+
+// MOD-150–152. Sensor frames and physical geometry must describe the same motion.
+extension ExperienceTests {
+    func testSaturatedServoReversesAtScheduledTargetOnIrregularClock() throws {
+        var a = Experience.Axis(joint:0,lower:-100,upper:100,inertia:1)
+        a.motor = .init(); a.travel = 10; a.proximity = 10
+        a.control = .init(target:100,kp:1,ki:8,kd:0.003,limitV:4)
+        a.control?.targets = [.init(time:0.40025,target:-10)]
+        let p = Experience(seconds:2,axes:[a])
+        let times = [0,0.4,0.40025,0.402,2]
+        let r = try p.simulate(in:rig(),at:times)
+        XCTAssertEqual(r.frames.map(\.time),times)
+        let states = r.frames.map { $0.states[0] }
+        XCTAssertTrue(try XCTUnwrap(states[1].feedback).near)
+        XCTAssertTrue(try XCTUnwrap(states[1].feedback).saturated)
+        XCTAssertEqual(states[1].volts,4)
+        XCTAssertEqual(states[2].feedback?.target,-10)
+        XCTAssertEqual(states[3].volts,-4)
+        XCTAssertEqual(states[4].position,-10,accuracy:0.02)
+        let dense = try p.simulate(in:rig(),samples:1901)
+        XCTAssertEqual(r.frames.last,dense.frames.last)
+        XCTAssertEqual(r.suppliedJ,dense.suppliedJ)
+        XCTAssertThrowsError(try p.simulate(in:rig(),at:[0,0.4,0.4]))
+        XCTAssertEqual(try JSONDecoder().decode(Experience.self,from:JSONEncoder().encode(p)),p)
+    }
+
+    func testVelocityControlUsesRateAndRespectsCutoff() throws {
+        var a = Experience.Axis(joint:0,lower:-100,upper:100,inertia:1)
+        a.motor = .init(); a.travel = 10
+        a.control = .init(mode:"velocity",target:50,kp:0.04,ki:0.4,kd:0.0002)
+        a.sensor = 50
+        let p = Experience(seconds:2,axes:[a])
+        let run = try p.simulate(in:rig(),samples:3)
+        let rate = try XCTUnwrap(run.frames[1].states[0].feedback)
+        XCTAssertEqual(rate.velocity,50,accuracy:0.01)
+        XCTAssertEqual(rate.error,50 - rate.velocity,accuracy:1e-10)
+        XCTAssertEqual(run.events.map(\.reason),["sensor"])
+        let last = run.frames[2].states[0]
+        XCTAssertTrue(last.tripped)
+        XCTAssertEqual(last.volts,0)
+        XCTAssertTrue(try XCTUnwrap(last.feedback).limit)
+        var invalid = p
+        invalid.cues = [.init(time:0.5,joint:0,volts:10)]
+        XCTAssertThrowsError(try invalid.simulate(in:rig()))
+        invalid.cues = nil; invalid.axes[0].control?.kp = -.infinity
+        XCTAssertThrowsError(try invalid.simulate(in:rig()))
+    }
+
+    func testMountedCameraRotatesByReportedAngleAndLockFollowsBase() throws {
+        let camera = CADID(), base = CADID()
+        let assembly = CompoundMotion(joints:[
+            .init(name:"Base",axis:[1,0,0],pivot:.zero,ratios:.zero,linear:false,bodies:[base]),
+            .init(name:"Tilt",parent:0,axis:[1,0,0],pivot:.zero,ratios:.zero,linear:false,bodies:[camera])])
+        var a = Experience.Axis(joint:1,lower:-100,upper:100,inertia:0.006)
+        a.motor = .init(); a.travel = 12; a.control = .init(kp:1,ki:1,kd:0.05)
+        a.disturbance = .init(); a.disturbance?.baseJoint = 0; a.disturbance?.amplitude = 8
+        var p = Experience(seconds:1,axes:[a])
+        for locked in [false,true] {
+            p.axes[0].locked = locked
+            let run = try p.simulate(in:assembly,samples:5)
+            let states = run.frames[1].states
+            let f = try XCTUnwrap(states[0].feedback)
+            let pose = p.pose(states,in:assembly)
+            XCTAssertEqual(try XCTUnwrap(pose[base]).angle,8 * .pi/180,accuracy:1e-10)
+            XCTAssertEqual(try XCTUnwrap(pose[camera]).angle,abs(f.position) * .pi/180,accuracy:1e-10)
+            XCTAssertEqual(f.encoder,states[0].position)
+            if locked {
+                XCTAssertEqual(f.error,-8,accuracy:1e-9)
+                XCTAssertEqual(run.heatJ,0)
+            } else {
+                XCTAssertLessThan(abs(f.error),0.1)
+                XCTAssertGreaterThan(run.heatJ,0)
+            }
+        }
+        p.axes[0].disturbance?.baseJoint = 1
+        XCTAssertThrowsError(try p.simulate(in:assembly))
+    }
+
+    func testThreeAxisCameraCancelsAncestorsInReverseOrder() throws {
+        // Cardano's physical hierarchy. Compare the final lens orientation, not
+        // three independent angle errors, which cannot simply be added.
+        let axes: [SIMD3<Double>] = [[1,0,0],[0,1,0],[0,0,1]]
+        let directions = axes + axes.reversed()
+        let joints: [CompoundMotion.Joint] = directions.enumerated().map { i, direction in
+            .init(name:"J\(i)",parent:i == 0 ? nil : i-1,axis:direction,pivot:[2,0,32],
+                  ratios:.zero,linear:false,bodies:[CADID()])
+        }
+        let rig = CompoundMotion(joints:joints)
+        let camera = joints[5].bodies[0]
+        let drives = (0..<3).map { i -> Experience.Axis in
+            var a = Experience.Axis(joint:5-i,lower:-90,upper:90,inertia:0.006)
+            a.motor = .init(); a.travel = 12; a.control = .init(kp:1,ki:1,kd:0.05)
+            a.disturbance = .init(); a.disturbance?.baseJoint = i
+            a.disturbance?.amplitude = 8 + Double(i)
+            a.disturbance?.frequencyHz = 0.6 + Double(i) * 0.2
+            return a
+        }
+        var p = Experience(seconds:2,axes:drives)
+        func lensRMS() throws -> Double {
+            let run = try p.simulate(in:rig,samples:121)
+            var sum = 0.0
+            for frame in run.frames {
+                let m = try XCTUnwrap(p.frame(frame.states,in:rig)[camera])
+                var expected = simd_quatd(angle:0,axis:axes[0])
+                for i in axes.indices {
+                    let base = (8 + Double(i)) * sin(2 * .pi * (0.6 + Double(i) * 0.2) * frame.time)
+                    expected *= simd_quatd(angle:base * .pi/180,axis:axes[i])
+                }
+                for i in axes.indices.reversed() {
+                    expected *= simd_quatd(angle:frame.states[i].position * .pi/180,axis:axes[i])
+                }
+                let actual = simd_quatd(angle:m.angle,axis:m.axis)
+                XCTAssertEqual(abs(simd_dot(actual,expected)),1,accuracy:1e-10)
+                sum += m.angle * m.angle
+            }
+            return sqrt(sum / Double(run.frames.count))
+        }
+        let active = try lensRMS()
+        for i in p.axes.indices { p.axes[i].locked = true }
+        let rigid = try lensRMS()
+        XCTAssertGreaterThan(rigid,0.1)
+        XCTAssertLessThan(active,rigid * 0.15)
+    }
+
+    func testPayloadStepOnVerticalSlideAndPassiveIsolation() throws {
+        var z = rig()
+        z.joints[0].axis = [0,0,1]
+        var a = Experience.Axis(joint:0,lower:-100,upper:100,inertia:1)
+        a.disturbance = .init()
+        a.disturbance?.force = 4; a.disturbance?.payload = 1
+        a.disturbance?.startTime = 0.01025; a.disturbance?.endTime = 0.02075
+        var p = Experience(seconds:0.03,axes:[a]); p.gravity = -1
+        let run = try p.simulate(in:z,at:[0,0.015,0.03])
+        let active = try XCTUnwrap(run.frames[1].states[0].feedback)
+        XCTAssertEqual(active.force,2,accuracy:1e-8)
+        XCTAssertEqual(active.acceleration,1000,accuracy:1e-7)
+        XCTAssertEqual(run.frames[2].states[0].velocity,-9,accuracy:1e-8)
+
+        // Base-excited mass-spring-damper. Verify steady-state transmissibility
+        // against |(k + i c w) / (k - m w² + i c w)| independently of the solver.
+        a.spring = 100; a.damping = 3; a.disturbance = .init()
+        a.disturbance?.amplitude = 1; a.disturbance?.frequencyHz = 8; a.disturbance?.phaseDegrees = 90
+        let isolated = try Experience(seconds:6,axes:[a]).simulate(in:z,samples:1201)
+        let readings = isolated.frames.suffix(200).compactMap { $0.states[0].feedback?.position }
+        XCTAssertEqual(readings.count,200)
+        let amplitude = sqrt(readings.reduce(0.0) { $0 + $1*$1 } / 100)
+        let w = 16 * Double.pi
+        XCTAssertEqual(amplitude,hypot(100,3*w) / hypot(100 - w*w,3*w),accuracy:0.003)
+    }
+}
