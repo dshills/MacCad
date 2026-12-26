@@ -16,6 +16,7 @@ Explore cameras, lighting, electronics and an espresso machine.
 | [258 Bellini Espresso Machine](#258-bellini-espresso-machine) | [284 Sonora Monitor Baffle](#284-sonora-monitor-baffle) | [286 Galileo Reflector](#286-galileo-reflector) |
 | [296 Argento Rangefinder](#296-argento-rangefinder) | [359 Galileo Ground Glass](#359-galileo-ground-glass) | [360 Forma Camera Rig](#360-forma-camera-rig) |
 | [361 Forma Fit Study](#361-forma-fit-study) | [362 Bronica ETR](#362-bronica-etr) | [370 Carrello](#370-carrello) |
+| [373 Mirino Camera Tracker](#373-mirino-camera-tracker) | [376 Cardano](#376-cardano) |  |
 
 ### 30 Eclipse Aperture Stack
 
@@ -494,3 +495,19 @@ Ten measurements constrain the interfaces. The remaining geometry and motion ill
 **Advanced** · [Model package](../370%20Carrello.maccad) · [DC motor schematic](../exchange/370-motor.elab) · [Experience guide](../../docs/carrello.md)
 
 Recall **Carrello**, choose **Model → Experience…** and press **Run**. Switch to **Lens** as the head turns. The pointer stays in frame through the 12-second shot. Select **Travel**, open **Setup** and try **0.40 mm/turn**. Apply it to the preview. The carriage now falls short of its switch while the pan motor completes its original move.
+
+### 373 Mirino Camera Tracker
+
+[![373 Mirino Camera Tracker](../thumbnails/373.jpg)](../screenshots/373-mirino.png)
+
+**Advanced** · [Model package](../373%20Mirino%20Camera%20Tracker.maccad) · [Experience guide](../../docs/cardano.md) · [Build notes](../../docs/cardano-builds.md)
+
+Before 2.7 s, change the first pan target from 12 to 5°/s in Setup. Watch the slower sweep in the rate trace.
+
+### 376 Cardano
+
+[![376 Cardano](../thumbnails/376.jpg)](../screenshots/376-cardano.png)
+
+**Advanced** · [Model package](../376%20Cardano.maccad) · [Experience guide](../../docs/cardano.md) · [Build notes](../../docs/cardano-builds.md)
+
+Recall Cardano and run Experience. Switch to Lens and pause. Compare the rigid and stabilized views at the same time.

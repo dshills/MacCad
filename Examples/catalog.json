@@ -1,9 +1,9 @@
 {
   "version": 1,
   "featured": [
+    376,
     370,
     368,
-    366,
     362,
     339,
     338
@@ -10125,6 +10125,162 @@
       ],
       "anchor": "370-carrello",
       "guide": "collections/products.md#370-carrello"
+    },
+    {
+      "id": 371,
+      "title": "Livella Leveling Platform",
+      "difficulty": "Intermediate",
+      "fileName": "371 Livella Leveling Platform.maccad",
+      "tags": [
+        "Experience",
+        "Feedback",
+        "Leveling"
+      ],
+      "keywords": [
+        "roll",
+        "pitch"
+      ],
+      "exercise": "Run Experience on the rocking base. Switch control off and back on at the same time. Compare the platform angle against the encoder reading.",
+      "bodyCount": 197,
+      "featureCount": 399,
+      "linkedIDs": [],
+      "collection": "mechanisms",
+      "image": "screenshots/371-livella.png",
+      "thumbnail": "thumbnails/371.jpg",
+      "media": [],
+      "anchor": "371-livella-leveling-platform",
+      "guide": "collections/mechanisms.md#371-livella-leveling-platform"
+    },
+    {
+      "id": 372,
+      "title": "Passo Linear Carriage",
+      "difficulty": "Intermediate",
+      "fileName": "372 Passo Linear Carriage.maccad",
+      "tags": [
+        "Experience",
+        "Feedback",
+        "Linear drive"
+      ],
+      "keywords": [
+        "drum",
+        "cable",
+        "PID"
+      ],
+      "exercise": "Run the 108 mm move. Set the target to 30 mm instead of 54 mm and watch the carriage stop closer to the middle.",
+      "bodyCount": 175,
+      "featureCount": 357,
+      "linkedIDs": [],
+      "collection": "mechanisms",
+      "image": "screenshots/372-passo.png",
+      "thumbnail": "thumbnails/372.jpg",
+      "media": [],
+      "anchor": "372-passo-linear-carriage",
+      "guide": "collections/mechanisms.md#372-passo-linear-carriage"
+    },
+    {
+      "id": 373,
+      "title": "Mirino Camera Tracker",
+      "difficulty": "Advanced",
+      "fileName": "373 Mirino Camera Tracker.maccad",
+      "tags": [
+        "Experience",
+        "Feedback",
+        "Tracking"
+      ],
+      "keywords": [
+        "pan",
+        "tilt",
+        "servo"
+      ],
+      "exercise": "Before 2.7 s, change the first pan target from 12 to 5°/s in Setup. Watch the slower sweep in the rate trace.",
+      "bodyCount": 409,
+      "featureCount": 822,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/373-mirino.png",
+      "thumbnail": "thumbnails/373.jpg",
+      "media": [],
+      "anchor": "373-mirino-camera-tracker",
+      "guide": "collections/products.md#373-mirino-camera-tracker"
+    },
+    {
+      "id": 374,
+      "title": "Bilancia Balancing Arm",
+      "difficulty": "Intermediate",
+      "fileName": "374 Bilancia Balancing Arm.maccad",
+      "tags": [
+        "Experience",
+        "Feedback",
+        "Balance"
+      ],
+      "keywords": [
+        "torque",
+        "load"
+      ],
+      "exercise": "Run the balancing arm. Increase torque from 0.14 to 0.18 N·m in Setup and compare the holding current and peak tracking error.",
+      "bodyCount": 184,
+      "featureCount": 373,
+      "linkedIDs": [],
+      "collection": "mechanisms",
+      "image": "screenshots/374-bilancia.png",
+      "thumbnail": "thumbnails/374.jpg",
+      "media": [],
+      "anchor": "374-bilancia-balancing-arm",
+      "guide": "collections/mechanisms.md#374-bilancia-balancing-arm"
+    },
+    {
+      "id": 375,
+      "title": "Quiete Isolation Bench",
+      "difficulty": "Intermediate",
+      "fileName": "375 Quiete Isolation Bench.maccad",
+      "tags": [
+        "Experience",
+        "Isolation",
+        "Vibration"
+      ],
+      "keywords": [
+        "spring",
+        "damping"
+      ],
+      "exercise": "Run the isolation bench. Change the base frequency from 8 to 3.6 Hz and compare platform displacement with the moving base.",
+      "bodyCount": 89,
+      "featureCount": 180,
+      "linkedIDs": [],
+      "collection": "mechanisms",
+      "image": "screenshots/375-quiete.png",
+      "thumbnail": "thumbnails/375.jpg",
+      "media": [
+        "exchange/375-quiete-synthetic.csv"
+      ],
+      "anchor": "375-quiete-isolation-bench",
+      "guide": "collections/mechanisms.md#375-quiete-isolation-bench"
+    },
+    {
+      "id": 376,
+      "title": "Cardano",
+      "difficulty": "Advanced",
+      "fileName": "376 Cardano.maccad",
+      "tags": [
+        "Experience",
+        "Feedback",
+        "Stabilization"
+      ],
+      "keywords": [
+        "Argento",
+        "camera",
+        "gimbal",
+        "PID"
+      ],
+      "exercise": "Recall Cardano and run Experience. Switch to Lens and pause. Compare the rigid and stabilized views at the same time.",
+      "bodyCount": 1775,
+      "featureCount": 3552,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/376-cardano.png",
+      "thumbnail": "thumbnails/376.jpg",
+      "media": [],
+      "anchor": "376-cardano",
+      "guide": "collections/products.md#376-cardano"
     }
   ]
 }

@@ -15,6 +15,8 @@ Animate a screw lift, drive a linkage or trace a conveyor.
 | [224 Mirzam Slotted Crank](#224-mirzam-slotted-crank) | [230 Janus Captive Slide](#230-janus-captive-slide) | [248 Solara Actuators](#248-solara-actuators) |
 | [250 Celeste Indexers](#250-celeste-indexers) | [251 Lyra Indexer](#251-lyra-indexer) | [271 Rivola Four Bar](#271-rivola-four-bar) |
 | [277 Vinci Rocker](#277-vinci-rocker) | [369 Corsa Impact Bench](#369-corsa-impact-bench) | |
+| [371 Livella Leveling Platform](#371-livella-leveling-platform) | [372 Passo Linear Carriage](#372-passo-linear-carriage) | [374 Bilancia Balancing Arm](#374-bilancia-balancing-arm) |
+| [375 Quiete Isolation Bench](#375-quiete-isolation-bench) |  |  |
 
 ### 18 Meridian Screw Lift
 
@@ -449,3 +451,35 @@ Recall **Stroke**, then choose **Run Linkage**. The red crank drives a **65°** 
 **Intermediate** · [Model package](../369%20Corsa%20Impact%20Bench.maccad) · [Experience guide](../../docs/carrello.md#try-the-impact-bench)
 
 Choose **Model → Experience… → Run**. After 0.712 seconds, the orange sled stops and the blue sled travels at 90 mm/s. In **Setup**, change the contact’s **bounce** from 1 to 0 in the advanced program. Preview and run again. Both sleds now move together at 45 mm/s.
+
+### 371 Livella Leveling Platform
+
+[![371 Livella Leveling Platform](../thumbnails/371.jpg)](../screenshots/371-livella.png)
+
+**Intermediate** · [Model package](../371%20Livella%20Leveling%20Platform.maccad) · [Experience guide](../../docs/cardano.md) · [Build notes](../../docs/cardano-builds.md)
+
+Run Experience on the rocking base. Switch control off and back on at the same time. Compare the platform angle against the encoder reading.
+
+### 372 Passo Linear Carriage
+
+[![372 Passo Linear Carriage](../thumbnails/372.jpg)](../screenshots/372-passo.png)
+
+**Intermediate** · [Model package](../372%20Passo%20Linear%20Carriage.maccad) · [Experience guide](../../docs/cardano.md) · [Build notes](../../docs/cardano-builds.md)
+
+Run the 108 mm move. Set the target to 30 mm instead of 54 mm and watch the carriage stop closer to the middle.
+
+### 374 Bilancia Balancing Arm
+
+[![374 Bilancia Balancing Arm](../thumbnails/374.jpg)](../screenshots/374-bilancia.png)
+
+**Intermediate** · [Model package](../374%20Bilancia%20Balancing%20Arm.maccad) · [Experience guide](../../docs/cardano.md) · [Build notes](../../docs/cardano-builds.md)
+
+Run the balancing arm. Increase torque from 0.14 to 0.18 N·m in Setup and compare the holding current and peak tracking error.
+
+### 375 Quiete Isolation Bench
+
+[![375 Quiete Isolation Bench](../thumbnails/375.jpg)](../screenshots/375-quiete.png)
+
+**Intermediate** · [Model package](../375%20Quiete%20Isolation%20Bench.maccad) · [Experience guide](../../docs/cardano.md) · [Build notes](../../docs/cardano-builds.md)
+
+Run the isolation bench. Change the base frequency from 8 to 3.6 Hz and compare platform displacement with the moving base.
