@@ -146,7 +146,7 @@ final class WorkspaceSettingsTests: XCTestCase {
 
     // UI-01, UI-31. A formerly side-by-side inspector must release its width.
     @MainActor func testCompactResizeKeepsBothViewportEdgesVisible() async throws {
-        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let (history, stock, extrusion) = try await makeStockHistory(thickness: 8)
         let doc = try await openDocument(copyOf: history.current.package)
         doc.selectBody(stock.id)
         let controller = makeDocumentWindow(doc, attachWorkspace: true)
@@ -170,5 +170,19 @@ final class WorkspaceSettingsTests: XCTestCase {
         XCTAssertEqual(frame().maxX, host.bounds.width, accuracy: 1)
         XCTAssertGreaterThanOrEqual(frame().width, 365)
         XCTAssertEqual(doc.selectedBody, stock.id)
+
+        // A dedicated feature editor uses the right edge even when the
+        // navigator no longer fits. Repeat the resize while correcting a draft.
+        window.setContentSize(NSSize(width: 1150, height: 735))
+        await doc.editFeatureAndPreview(extrusion.id) { $0.amount = "14 mm" }
+        try await waitUntil { frame().minX > 200 && host.bounds.width - frame().maxX >= 299 }
+        doc.changeCommand { $0.amount = "-2" }
+        window.setContentSize(NSSize(width: 790, height: 500))
+        try await waitUntil { frame().width >= 365 && frame().minX <= 1 && host.bounds.width - frame().maxX >= 299 }
+        XCTAssertEqual(frame().minX, 0, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(frame().width, 365)
+        XCTAssertGreaterThanOrEqual(host.bounds.width - frame().maxX, 299)
+        XCTAssertFalse(doc.canApplyPreview)
+        doc.cancelCommand()
     }
 }

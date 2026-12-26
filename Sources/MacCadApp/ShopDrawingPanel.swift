@@ -427,6 +427,10 @@ struct ShopDrawingPanel: View {
     private let bodyRequests: AnyPublisher<BodyRequest, Never>
     private var openPartsList: (() -> Void)?
     @State private var selectedBody: CADID?
+    private enum ToolGroup: String, CaseIterable {
+        case sheet = "Sheet", section = "Section", dimensions = "Dimensions", turning = "Turning"
+    }
+    @State private var toolGroup: ToolGroup
     @State private var draft: ShopDrawingLayoutDraft
     @State private var layoutBaseline: ShopDrawingLayoutDraft.SavedSelection
     @State private var bodyDrafts = ShopDrawingDrafts()
@@ -460,6 +464,7 @@ struct ShopDrawingPanel: View {
         let layout = manifest.shopDrawings.first { $0.bodyID == body }
         var draft = ShopDrawingLayoutDraft(layout: layout)
         if let section = initialRequest?.section { draft.useSection(section) }
+        _toolGroup = State(initialValue: initialRequest?.section == nil ? .sheet : .section)
         _selectedBody = State(initialValue: body)
         _draft = State(initialValue: draft)
         _layoutBaseline = State(initialValue: .init(documentID: manifest.documentId, bodyID: body, layout: layout))
@@ -595,7 +600,7 @@ struct ShopDrawingPanel: View {
             guard document.part.active[request.bodyID] != nil, request.bodyID != selectedBody || request.section != nil else { return }
             guard export == nil, !hasLayoutEditor else { report("Finish the current drawing operation before changing the drawing."); return }
             showsBodyPicker = false; selectBody(request.bodyID)
-            if let section = request.section { resetCoordinateInput(); draft.useSection(section) }
+            if let section = request.section { resetCoordinateInput(); draft.useSection(section); toolGroup = .section }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             if let running = export, let window = notification.object as? NSWindow, running.window == ObjectIdentifier(window) { export?.stop(.closed) }
@@ -656,16 +661,14 @@ struct ShopDrawingPanel: View {
             HStack(spacing: 12) {
                 bodyPicker
                 LearningHelpButton("drawing")
-                Spacer()
-                if document.editing { Text("Showing committed geometry").font(.callout).foregroundStyle(.secondary).lineLimit(1) }
-                Button("Title Block…") { showsTitleBlockEditor = true }.disabled(export != nil || document.editing || selectedBounds == nil)
-                Button("Hole Dimensions…") { dimensionEditor = .holes }.disabled(export != nil || document.editing || editorSheet == nil)
-                Button("Pocket Dimensions…") { dimensionEditor = .pockets }.disabled(export != nil || document.editing || editorSheet == nil)
+                Spacer(minLength: 0)
                 Button("Save Layout", action: saveLayout).disabled(!canSaveLayout)
                 if let export {
                     ProgressView().controlSize(.small)
                     Button(export.isStopping ? "Canceling…" : "Cancel Export") { self.export?.stop(.canceled) }.disabled(export.isStopping)
                 } else {
+                    Button("Export PDF…") { exportDrawing(.pdf) }
+                        .buttonStyle(.borderedProminent).disabled(!canExportDrawing)
                     Menu("Export", systemImage: "square.and.arrow.up") {
                         ForEach(ShopDrawingExportFormat.allCases, id: \.rawValue) { format in
                             let single = (draft.turningAxis != nil || draft.holeTable != nil) && format != .pdf
@@ -679,32 +682,68 @@ struct ShopDrawingPanel: View {
                             Divider()
                             Button("Parts List…", action: openPartsList).disabled(!document.canShowPartsList)
                         }
-                    }.menuStyle(.borderedButton).disabled(!canExportDrawing && (openPartsList == nil || !document.canShowPartsList))
+                    }.labelStyle(.iconOnly).help("More export formats and parts list").menuStyle(.borderedButton).disabled(!canExportDrawing && (openPartsList == nil || !document.canShowPartsList))
+                }
+            }
+            HStack {
+                CasePicker("Drawing tools", selection: $toolGroup, label: \.rawValue)
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                if document.editing {
+                    Text("Showing committed geometry").font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                } else if coordinatePending && toolGroup != .section {
+                    Button("Review section position…") { toolGroup = .section; editingCoordinate = true }
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) { drawingControls; printControls }
-                    VStack(alignment: .leading, spacing: 6) { drawingControls; printControls }
-                }
-                positionControls
-                HStack(spacing: 8) {
-                    Button(draft.holeTable == nil ? "Hole Table…" : "Edit Hole Table…") { showsHoleTable = true }
-                        .disabled(document.editing || currentTableSource == nil)
-                        .help("Add a tagged map and datum coordinates to the PDF, or export them as CSV.")
-                    Picker("Turning Schedule", selection: $draft.turningAxis) {
-                        Text("Off").tag(ShopDrawingSettings.SectionAxis?.none)
-                        ForEach(ShopDrawingSettings.SectionAxis.allCases, id: \.self) { Text($0.rawValue.uppercased()).tag(Optional($0)) }
-                    }.pickerStyle(.segmented).fixedSize()
-                        .help("Choose the spindle axis to append shoulder locations and rim diameters to the PDF.")
-                    Button("Check Shaft Fit…") { showsShaftFit = true }.disabled(document.editing)
+                switch toolGroup {
+                case .sheet:
+                    HStack(spacing: 10) {
+                        printControls
+                        Button("Title Block…") { showsTitleBlockEditor = true }.disabled(export != nil || document.editing || selectedBounds == nil)
+                    }
+                    HStack(spacing: 14) {
+                        drawingToggle("Hidden Edges", isOn: $draft.hiddenEdges, help: "Draw occluded features as dashed lines in the orthographic views")
+                        drawingToggle("Isometric View", isOn: $draft.isometricView, help: "Add an isometric reference view without a print scale")
+                    }
+                case .section:
+                    drawingControls
+                    positionControls
+                case .dimensions:
+                    HStack(spacing: 8) {
+                        Button("Hole Dimensions…") { dimensionEditor = .holes }.disabled(export != nil || document.editing || editorSheet == nil)
+                        Button("Pocket Dimensions…") { dimensionEditor = .pockets }.disabled(export != nil || document.editing || editorSheet == nil)
+                        Button(draft.holeTable == nil ? "Hole Table…" : "Edit Hole Table…") { showsHoleTable = true }
+                            .disabled(document.editing || currentTableSource == nil)
+                            .help("Add a tagged map and datum coordinates to the PDF, or export them as CSV.")
+                        Button("Tolerances…") { showsToleranceEditor = true }.disabled(document.editing)
+                            .help("Set upper and lower deviations for the overall dimensions")
+                    }
+                    HStack(spacing: 14) {
+                        drawingToggle("Center Marks", isOn: $draft.centerMarks, help: "Mark the centers of verified hole openings viewed straight on")
+                        drawingToggle("Bolt Circles", isOn: $draft.boltCircles, help: "Draw pitch circles through visible openings of circular Hole patterns")
+                        drawingToggle("Hole Dimension Guides", isOn: $draft.holeDimensionGuides, help: "Show numbered guides for the hole dimensions on the drawing")
+                    }
+                case .turning:
+                    HStack(spacing: 10) {
+                        Picker("Turning Schedule", selection: $draft.turningAxis) {
+                            Text("Off").tag(ShopDrawingSettings.SectionAxis?.none)
+                            ForEach(ShopDrawingSettings.SectionAxis.allCases, id: \.self) { Text($0.rawValue.uppercased()).tag(Optional($0)) }
+                        }.pickerStyle(.segmented).fixedSize()
+                            .help("Choose the spindle axis to append shoulder locations and rim diameters to the PDF.")
+                        Button("Check Shaft Fit…") { showsShaftFit = true }.disabled(document.editing)
+                    }
                     if draft.turningAxis != nil {
-                        Button("Rim Callouts…") { showsTurningEditor = true }.disabled(document.editing || turningSchedule == nil)
-                        Toggle("Shaft Dimensions", isOn: $draft.shaftDimensions)
-                            .help("Add dimensioned profiles of every station. With this off, only annotated stations get profiles. PDF only.")
+                        HStack(spacing: 10) {
+                            Button("Rim Callouts…") { showsTurningEditor = true }.disabled(document.editing || turningSchedule == nil)
+                            Toggle("Shaft Dimensions", isOn: $draft.shaftDimensions)
+                                .help("Add dimensioned profiles of every station. With this off, only annotated stations get profiles. PDF only.")
+                        }
                     }
                 }
-            }.font(.callout).disabled(export != nil || selectedBounds == nil)
+            }
+            // Keep Fit Page steady as the user moves between tool groups.
+            .frame(minHeight: 56, alignment: .topLeading)
+            .font(.callout).disabled(export != nil || selectedBounds == nil)
         }.padding(12)
     }
 
@@ -739,21 +778,17 @@ struct ShopDrawingPanel: View {
             Picker("Section plane", selection: Binding(get: { draft.section.axis }, set: { @MainActor in selectSectionAxis($0) })) {
                 ForEach(ShopDrawingSettings.SectionAxis.allCases.reversed(), id: \.self) { Text($0.planeLabel).tag($0) }
             }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            Button("Use Current Section", action: useCurrentSection)
+                .disabled(document.drawingViewportSection == nil || document.editing || hasLayoutEditor)
+                .help("Copy the viewport section’s plane, coordinate, and viewing side into this drawing preview")
             drawingToggle("Reverse View", isOn: $draft.section.reversed, help: "Look through the section plane from the opposite side")
-            drawingToggle("Center Marks", isOn: $draft.centerMarks, help: "Mark the centers of verified hole openings viewed straight on")
-            drawingToggle("Bolt Circles", isOn: $draft.boltCircles, help: "Draw pitch circles through visible openings of circular Hole patterns")
-            drawingToggle("Hole Dimension Guides", isOn: $draft.holeDimensionGuides, help: "Show numbered guides for the hole dimensions on the drawing")
         }
     }
 
     private var printControls: some View {
         HStack(spacing: 10) {
-            drawingToggle("Hidden Edges", isOn: $draft.hiddenEdges, help: "Draw occluded features as dashed lines in the orthographic views")
-            drawingToggle("Isometric View", isOn: $draft.isometricView, help: "Add an isometric reference view without a print scale")
             CasePicker("Paper", selection: $draft.paperSize, label: \.rawValue).fixedSize().help("Set the landscape PDF paper size")
             CasePicker("Scale", selection: $draft.printScale, label: \.title).fixedSize().help("Set the print scale for the orthographic and section views")
-            Button("Tolerances…") { showsToleranceEditor = true }.disabled(document.editing)
-                .help("Set upper and lower deviations for the overall dimensions")
             Button("Detail View…") { showsDetailControls = true }.fixedSize().disabled(document.editing)
                 .help("Show an enlarged crop of an orthographic view")
                 .popover(isPresented: $showsDetailControls, arrowEdge: .bottom) { detailControls }
@@ -819,9 +854,6 @@ struct ShopDrawingPanel: View {
                             .help("Replace the world section position with a fixed coordinate halfway through the current body.")
                     }
                 }
-                Button("Use Current Section", action: useCurrentSection)
-                    .disabled(document.drawingViewportSection == nil || document.editing || hasLayoutEditor)
-                    .help("Copy the viewport section’s plane, coordinate, and viewing side into this drawing preview")
                 Spacer(minLength: 0)
             }
             ValidationBanner(message: coordinateError)

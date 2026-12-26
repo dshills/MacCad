@@ -42,6 +42,7 @@ enum SketchLocalRequest: Hashable {
 struct CommandSearch: View {
     enum Command: Hashable {
         case modeling(ModelCommand.Kind)
+        case drawing(SceneDocument.DrawingDestination)
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, measureEdgeDistance, clearance, fit, fitSelection
         case measureEdgeFaceDistance, measureVertexFaceDistance, measureVertexEdgeDistance, measureSketchPointDistance
@@ -236,6 +237,9 @@ struct CommandSearch: View {
             case .dependencyInspector: Spec("Dependency Inspector", "trace references upstream downstream inputs affected outputs", { $0.dependencySelection == nil ? "Finish a sketch or create a feature or parameter" : nil }) { $0.requestDependencyInspector() }
             case .saveBodyToLibrary: Spec("Save to Part Library", "save body to library capture reusable editable solid group component copy", { $0.canCaptureLibraryPart ? nil : "Create or import a solid body" }) { $0.requestPartLibrary(.captureBodies) }
             case .saveComponentToLibrary: Spec("Save Component to Part Library", "capture active named component reusable history sketches", { $0.libraryComponentCaptureChoice == nil ? "Activate a component with editable geometry" : nil }) { $0.requestPartLibrary(.captureComponent) }
+            case .drawing(let kind):
+                Spec(kind.rawValue, "pdf export drawings sheet plan print " + (kind == .shop ? "part dimensions" : "assembly"),
+                     { kind.prerequisite(in: $0) }) { $0.requestDrawing(kind) }
             case .partsList: Spec("Parts List", "bill of materials BOM purchasing cut list order pricing quantity linked occurrences hidden bodies unit mass subtotal weight densities CSV", { $0.canShowPartsList ? nil : "Create or import a solid body" }) { $0.requestPartsList() }
             case .savedViews: Spec("Saved Views", "camera bookmark named position orbit zoom restore recall", { $0.canManageSavedCameraViews ? nil : "Finish the active command" }) { $0.requestSavedCameraViews() }
             case .blueprint: Spec("Blueprint", "views compare drawing lines toggle", { $0.canInspectViewport ? nil : "Return to the solid workspace" }) { $0.showBlueprint($0.effectiveStudioSettings != nil || $0.blueprintSplit == nil) }
@@ -294,6 +298,7 @@ struct CommandSearch: View {
             case .section: "square.split.diagonal"
             case .focusMode: "arrow.up.left.and.arrow.down.right"
             case .explodedView: "square.3.layers.3d"
+            case .drawing: "doc.richtext"
             case .imageExport: "photo"
             case .saveOrExport: "square.and.arrow.up"
             case .moveJoint: "hand.draw"
@@ -333,6 +338,23 @@ struct CommandSearch: View {
             case .manufacturingChecks: "checklist"
             case .moveBodies, .moveComponent, .sketchMove: "move.3d"
             default: "pencil.and.outline"
+            }
+        }
+
+        var hint: String? {
+            switch self {
+            case .drawing(.shop): "Single part · PDF"
+            case .drawing(.assembly): "Multiple parts · PDF"
+            case .drawing(.exploded): "Exploded layout · PDF"
+            case .motionDesigner: "Design a path"
+            case .flexibleMotion: "Bend a flexible part"
+            case .assemblyMotion: "Move a joint"
+            case .compoundMotion: "Run a mechanism"
+            case .motorDrive: "Set up a motor"
+            case .exportAnimation: "Save a movie"
+            case .saveOrExport: "CAD, mesh, drawing or image"
+            case .modeling(let kind): ModificationGroup.allCases.first { $0.commands.contains(kind) }?.rawValue
+            default: nil
             }
         }
 
@@ -392,7 +414,7 @@ struct CommandSearch: View {
                        .frameDesigner, .rolledSheet, .gussetPlate, .flexibleComponents, .linkageStudy, .motionDesigner, .camDesigner, .motionSequence, .drivePlayground, .constructionPlanner, .connectedDrive, .ornamentalGeometry, .acoustics, .flexibleMotion, .mechanicalScore, .roseEngine, .writingMachine, .synthesis, .rightAngleDrive, .driveEngineering, .precisionInspection, .digitalFactory, .robotCell, .compoundMotion,
                        .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .printStudio, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
-                       .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
+                       .saveOrExport, .drawing(.shop), .drawing(.assembly), .drawing(.exploded), .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve, .sketchPlaneHole, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
@@ -458,21 +480,36 @@ struct CommandSearch: View {
 
     var body: some View {
         let results = Command.search(query, in: document)
-        let selected = selection ?? results.defaultCommand
+        let selected = results.enabled.first { $0 == selection } ?? results.defaultCommand
         VStack(spacing: 0) {
             HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(style.linear)
                 TextField("Find a CAD command", text: $query)
                     .textFieldStyle(.plain).font(.title3)
                     .focused($searchFocused).onSubmit {
-                        (selection ?? Command.search(query, in: document).defaultCommand)?.run(in: document)
+                        selected?.run(in: document)
                     }
                     .onKeyPress(.upArrow) { move(-1, from: selected, among: results.enabled); return .handled }
                     .onKeyPress(.downArrow) { move(1, from: selected, among: results.enabled); return .handled }
+                if !query.isEmpty {
+                    Button("Clear search", systemImage: "xmark.circle.fill") { query = ""; searchFocused = true }
+                        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(style.secondary)
+                }
                 Button("Cancel") { document.commandSearch = false }.keyboardShortcut(.cancelAction)
             }
             .padding(14)
             Divider()
+            if query.isEmpty {
+                HStack(spacing: 8) {
+                    Text("Try").font(.callout).foregroundStyle(style.secondary)
+                    ForEach(document.showsSketchCanvas ? ["Circle", "Slot", "Mirror", "Pattern"] :
+                                ["Gear", "Measure", "Motion", "Drawing", "Export"], id: \.self) { term in
+                        Button(term) { query = term; searchFocused = true }
+                    }
+                    Spacer()
+                }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 9)
+                Divider()
+            }
             ScrollViewReader { scroll in
                 ScrollView {
                     if results.rows.isEmpty {
@@ -497,14 +534,24 @@ struct CommandSearch: View {
                                             Text("Recent").font(.caption).foregroundStyle(.secondary)
                                         }
                                         Spacer()
-                                        if let prerequisite = row.prerequisite { Text(prerequisite).font(.caption).foregroundStyle(.secondary) }
+                                        if let prerequisite = row.prerequisite {
+                                            Text(prerequisite).font(.callout).foregroundStyle(.primary)
+                                                .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                                        } else if let hint = command.hint {
+                                            Text(hint).font(.callout).foregroundStyle(style.secondary)
+                                        }
+                                        if selected == command {
+                                            Image(systemName: "return").font(.caption).foregroundStyle(style.linear)
+                                                .accessibilityHidden(true)
+                                        }
                                     }
                                     .padding(.vertical, 7).padding(.horizontal, 9)
                                     .background(selected == command ? style.linear.opacity(0.16) : .clear,
                                                 in: RoundedRectangle(cornerRadius: 5))
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).disabled(row.prerequisite != nil).id(command)
+                                .buttonStyle(.plain).disabled(row.prerequisite != nil)
+                                .accessibilityAddTraits(selected == command ? .isSelected : []).id(command)
                             }
                         }.padding(8)
                     }
@@ -514,12 +561,15 @@ struct CommandSearch: View {
             Divider()
             HStack {
                 Text("↑ ↓  Navigate")
-                Text("↩  Run").foregroundStyle(selected == nil ? style.secondary : style.linear)
+                if selected != nil { Text("↩  Run").foregroundStyle(style.linear) }
+                else if !results.rows.isEmpty && !query.isEmpty && results.rows.first?.prerequisite != nil {
+                    Text("Choose an available command").foregroundStyle(style.count)
+                }
                 Spacer()
                 Text("Esc  Close")
             }.font(.callout).foregroundStyle(style.secondary).padding(.horizontal, 14).padding(.vertical, 8)
         }
-        .frame(width: 520, height: 390)
+        .frame(width: 554, height: 424)
         .drawingWindowBackground(style)
         .defaultFocus($searchFocused, true)
         .onChange(of: query) { _, _ in selection = nil }

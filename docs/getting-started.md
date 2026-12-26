@@ -220,6 +220,8 @@ Choose **Help → Start MacCad Tutorial**. MacCad opens a new practice document 
 3. Select the sketch in **History** and choose **Edit Feature**. Click the width dimension on the sketch or edit it under **Driving dimensions**. Set it to 65 mm and apply the dimension. Finish the sketch. The viewport updates and the volume becomes approximately 20,171.681 mm³. Undo and redo switch between the committed widths.
 4. Use **File → Save** and reopen the `.maccad` package. The reopened file still has an editable, dimensioned sketch and the original body identity. If an upstream change removes a selected fillet edge, the inspector offers **Keep Edit** or **Cancel Change** and lets you replace the reference explicitly.
 
+To try a change without keeping it, edit the extrusion in **History** and preview **14 mm**. Enter **−2 mm** for the distance. The last good shape stays on screen, the depth handle disappears and **Apply** is unavailable. Choose **Edit Distance**, enter **12 mm** and wait for the handle to return. Choose **Cancel** to keep the original 8 mm bracket.
+
 ![Fully constrained bracket sketch with a centered circle, dimension annotations, and editable driving dimensions](screenshots/driving-sketch.jpg)
 
 ## Try a finished design

@@ -3201,7 +3201,10 @@ final class SceneDocument: ObservableObject {
     var activeExtrusionDepthField: ModelInputError.Field? { extrusionDepthDrag?.field }
 
     var extrusionDepthGuides: [ExtrusionDepthGuide] {
-        guard let draft = command, draft.enabled, draft.kind == .extrude, draft.extent == .distance,
+        // Keep the live grip during a drag. A retained preview from an earlier
+        // draft cannot be annotated with a new, unvalidated distance.
+        guard previewMatchesInputs || extrusionDepthDrag != nil,
+              let draft = command, draft.enabled, draft.kind == .extrude, draft.extent == .distance,
               blueprintSplit == nil, viewportSection == nil, confirmation == nil, !commandSearch,
               !hasActiveModelPlacement, !fileFinalizing, !saving, !draft.awaitsSketchHandoffChoice,
               let profile = draft.profile, let sketch = authoringPart.sketches[profile],
@@ -3445,7 +3448,40 @@ final class SceneDocument: ObservableObject {
 
     var canChooseExport: Bool { entry != nil && !editing && !isExporting && exportRequest == nil && !commandSearch }
 
-    enum FileOutput: Equatable { case save, saveCopy, step, iges, stl, image(ImageExportSubject), library }
+    enum DrawingDestination: String, CaseIterable, Hashable {
+        case shop = "Shop Drawing", assembly = "Assembly Drawing", exploded = "Exploded Assembly Drawing"
+
+        @MainActor func prerequisite(in document: SceneDocument) -> String? {
+            switch self {
+            case .shop where document.canShowShopDrawing,
+                 .assembly where document.canShowAssemblyDrawing,
+                 .exploded where document.canShowExplodedDrawing: return nil
+            default:
+                if document.editing { return "Finish the current edit" }
+                if document.part.bodies.isEmpty { return "Create or import a solid" }
+                if self == .exploded { return "Save an exploded layout first" }
+                return "Wait for the model to finish updating"
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .shop: "Dimension one part and export a sheet."
+            case .assembly: "Document the assembly and its views."
+            case .exploded: "Show how the parts fit together."
+            }
+        }
+    }
+
+    private var pendingDrawing: DrawingDestination?
+    func requestDrawing(_ kind: DrawingDestination) {
+        if kind.prerequisite(in: self) == nil { pendingDrawing = kind }
+    }
+    func takeDrawingRequest() -> DrawingDestination? {
+        takePending(&pendingDrawing) { $0.prerequisite(in: self) == nil }
+    }
+
+    enum FileOutput: Equatable { case save, saveCopy, step, iges, stl, image(ImageExportSubject), drawing(DrawingDestination), library }
 
     struct SaveOrExportRequest: Identifiable {
         struct ImageOption: Identifiable { let id: ImageExportSubject; let title, detail: String; let available: Bool }
@@ -3453,12 +3489,14 @@ final class SceneDocument: ObservableObject {
         let id = UUID()
         let documentName: String, hasSavedLocation: Bool, exchangeUnavailable: String?, includesRebuildIssues: Bool
         let imageOptions: [ImageOption], preferredImage: ImageExportSubject
+        let drawings: [DrawingDestination]
         fileprivate let context: FileOutputContext, imageContext: FileOutputImageContext
 
         func allows(_ choice: FileOutput) -> Bool {
             switch choice {
             case .save, .library: true
             case .saveCopy: hasSavedLocation
+            case .drawing(let kind): drawings.contains(kind)
             case .step, .iges, .stl: exchangeUnavailable == nil
             case .image(let subject): imageOptions.contains { $0.id == subject && $0.available }
             }
@@ -3500,6 +3538,7 @@ final class SceneDocument: ObservableObject {
             hasSavedLocation: url != nil,
             exchangeUnavailable: canChooseExport && !scope.bodies.isEmpty ? nil : "Create or import a valid solid first.",
             includesRebuildIssues: !scope.problems.isEmpty, imageOptions: options, preferredImage: preferred,
+            drawings: DrawingDestination.allCases.filter { $0.prerequisite(in: self) == nil },
             context: fileOutputContext, imageContext: fileOutputImageContext)
     }
 
@@ -3540,6 +3579,7 @@ final class SceneDocument: ObservableObject {
         case .save, .saveCopy: return canSave
         case .step, .iges, .stl: return canChooseExport
         case .image(let subject): return canExportImage(subject)
+        case .drawing(let kind): return kind.prerequisite(in: self) == nil
         case .library: return true
         }
     }

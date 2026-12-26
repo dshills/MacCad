@@ -897,6 +897,13 @@ struct WorkspaceView: View {
         else if document.takeNamedPartCreationRequest() { openStartNamedPart() }
         else if document.takeComponentPlacementRequest() { openMoveComponent() }
         else if let request = document.takePartLibraryRequest() { openPartLibrary(request) }
+        else if let drawing = document.takeDrawingRequest() {
+            switch drawing {
+            case .shop: openShopDrawing()
+            case .assembly: openAssemblyDrawing()
+            case .exploded: openExplodedDrawing()
+            }
+        }
         else if document.takePartsListRequest() { openPartsList() }
         else if document.takeModelingWorkflowsRequest() { openModelingWorkflows() }
         else if let request = document.takeDependencyInspectorRequest() {
@@ -969,26 +976,34 @@ struct WorkspaceView: View {
             document.effectiveStudioSettings == nil && document.motorEditorID == nil &&
             (!right || width >= (wide ? 1070 : 950) || !dedicatedInspector)
         let compact = navigator && width < 950
-        return HSplitView {
-            if navigator {
-                if compact {
-                    compactSidebar(hasInspector: right)
-                } else {
-                    navigation.frame(minWidth: 228, idealWidth: 242, maxWidth: 260)
-                }
+        let editor = HSplitView {
+            modelCanvas(start: start)
+            if right {
+                ledger.frame(minWidth: 300, idealWidth: wide ? 420 : 320, maxWidth: wide ? 460 : 360)
             }
-            // With the inspector on the left there is no second divider.
-            // An empty nested split can retain the old two-column minimum
-            // and push both edges of the viewport outside the window.
-            if compact {
-                modelCanvas(start: start)
+        }.frame(minWidth: right ? 666 : 365, maxWidth: .infinity)
+        return Group {
+            // A hidden navigator can leave its minimum width on the outer
+            // split. Bypass that split for a compact standalone editor.
+            // Keep the same split throughout a sketch session to preserve
+            // its canvas, framing and manually positioned labels in Solid.
+            if !navigator && document.sketch == nil {
+                editor
             } else {
                 HSplitView {
-                    modelCanvas(start: start)
-                    if right {
-                        ledger.frame(minWidth: 300, idealWidth: wide ? 420 : 320, maxWidth: wide ? 460 : 360)
+                    if navigator {
+                        if compact {
+                            compactSidebar(hasInspector: right)
+                        } else {
+                            navigation.frame(minWidth: 228, idealWidth: 242, maxWidth: 260)
+                        }
                     }
-                }.frame(minWidth: right ? 666 : 365, maxWidth: .infinity)
+                    if compact {
+                        modelCanvas(start: start)
+                    } else {
+                        editor
+                    }
+                }
             }
         }
     }
@@ -1123,7 +1138,7 @@ struct WorkspaceView: View {
             if document.effectiveStudioSettings == nil && (!document.part.active.isEmpty || document.part.package.manifest.designRequirements != nil) {
                 LiveDesignChecks(document: document)
             }
-            if document.effectiveStudioSettings == nil, let status = currentLedgerStatus, document.editingGear == nil {
+            if activeTool == nil, document.effectiveStudioSettings == nil, let status = currentLedgerStatus, document.editingGear == nil {
                 Label(status.title, systemImage: status.icon).font(.system(.caption, design: .monospaced))
                     .foregroundStyle(contrast == .increased ? Color.primary : status.color)
                     .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
@@ -1414,6 +1429,45 @@ struct WorkspaceView: View {
             .buttonStyle(WorkspaceActionStyle(style: style))
     }
 
+    private var activeTool: ModelCommand? {
+        guard !isInlineScrubbing, document.sketch == nil, document.confirmation == nil,
+              document.explodedEditorID == nil, !document.isShowingExplodedView else { return nil }
+        return document.command
+    }
+
+    @ViewBuilder
+    private func editTools(_ command: ModelCommand) -> some View {
+        Label(command.kind.rawValue, systemImage: CommandSearch.Command.modeling(command.kind).symbol)
+            .font(.headline)
+        toolDivider
+        if document.isPreviewing {
+            Label("Updating preview…", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(style.secondary)
+        } else if document.activeExtrusionDepthField != nil || document.repeatArrangementDrag != nil || document.isDirectBodyPlacementActive {
+            Label("Adjusting preview", systemImage: "arrow.up.and.down.and.arrow.left.and.right").foregroundStyle(style.linear)
+        } else if document.canApplyPreview {
+            Label(document.showsUncommittedGeometry ? "Preview ready · Not applied" : "Showing current model",
+                  systemImage: "checkmark.circle").foregroundStyle(style.linear)
+        } else if document.inputIssue != nil || document.error != nil {
+            Label(document.showsUncommittedGeometry ? "Showing last valid preview" : "Check inputs",
+                  systemImage: "exclamationmark.triangle").foregroundStyle(style.count)
+            if let field = document.inputIssue?.fields.first, document.numericInput(field, for: command) != nil {
+                Button(field == .amount ? "Edit \(command.amountLabel)" : "Go to Field") {
+                    modelFocus = ModelFocus(feature: command.id, field: field)
+                }
+            }
+        } else {
+            Label(document.preview == nil ? "Set inputs, then preview" : "Previous preview",
+                  systemImage: "slider.horizontal.3").foregroundStyle(style.secondary)
+        }
+        Spacer()
+        if compactTools {
+            viewsMenu
+            Button("Fit", action: document.fit)
+        } else {
+            solidViewControls
+        }
+    }
+
     private var actions: some View {
         HStack(spacing: 6) {
             if document.focusMode && document.canFocusViewport {
@@ -1435,6 +1489,8 @@ struct WorkspaceView: View {
                     }
                     Spacer()
                     solidViewControls
+                } else if let command = activeTool {
+                    editTools(command)
                 } else if reviewingMotion {
                     if document.effectiveStudioSettings != nil {
                         Toggle(isOn: $showMotionInspector) {
@@ -4849,7 +4905,7 @@ private struct ModelingInspectorView: View {
                             note("Draft Angle is inactive with these settings. Use Fixed Depth, Solid Profile, and Normal or Reverse.", wraps: false)
                         }
                         if command.supportsPattern { patternFields.disabled(document.isPickingHoleStock) }
-                        if document.preview != nil && document.editingGear == nil { previewGeometry }
+                        if document.canApplyPreview && document.editingGear == nil { previewGeometry }
                         if !document.previewFeatureRepeats.isEmpty {
                             featureRepeatPreviewFeedback(document.previewFeatureRepeats)
                         } else {
@@ -4857,6 +4913,12 @@ private struct ModelingInspectorView: View {
                             if let join = document.previewScopedProfileJoin { scopedJoinPreviewFeedback(join) }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { _ in
+                    // A compact split can remount the inspector after validation.
+                    if let field = document.inputIssue?.fields.first, document.numericInput(field, for: command) != nil {
+                        scroll.scrollTo(field, anchor: .center)
+                    }
                 }
                 .onChange(of: document.inputIssue, initial: true) { previous, issue in
                     if command.kind == .spurGear, let field = issue?.fields.first {
@@ -4887,12 +4949,12 @@ private struct ModelingInspectorView: View {
                     } else if let key = issue?.subshapeKey, command.hole?.sketchCenters.contains(where: { $0.description == key }) == true {
                         scroll.scrollTo("hole-layout-centers", anchor: .center)
                     } else if let field = issue?.fields.first, field != previous?.fields.first {
-                        scroll.scrollTo(field)
+                        scroll.scrollTo(field, anchor: .center)
                     }
                 }
                 .onChange(of: document.edgeInspection?.pick) { _, pick in if pick != nil { scroll.scrollTo("inspectedEdge", anchor: .top) } }
                 .onChange(of: modelFocus?.token, initial: true) { _, _ in
-                    if let modelFocus, modelFocus.feature == command.id { scroll.scrollTo(modelFocus.field) }
+                    if let modelFocus, modelFocus.feature == command.id { scroll.scrollTo(modelFocus.field, anchor: .center) }
                 }
             }
             if let error = document.error ?? document.inputIssue?.message,

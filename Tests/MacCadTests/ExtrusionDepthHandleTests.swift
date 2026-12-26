@@ -6,6 +6,25 @@ import XCTest
 @testable import MacCadCore
 
 final class ExtrusionDepthHandleTests: XCTestCase {
+    // HIST-07. A retained preview must never advertise an invalid new depth.
+    @MainActor func testDepthHandleTracksOnlyTheValidatedDraftAndReturnsAfterCorrection() async throws {
+        let (history, _, extrusion) = try await makeStockHistory(thickness: 8)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        await document.editFeatureAndPreview(extrusion.id) { $0.amount = "14 mm" }
+        XCTAssertEqual(document.extrusionDepthGuides.first?.value, 14)
+        document.changeCommand { $0.amount = "-2" }
+        XCTAssertNotNil(document.preview)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.extrusionDepthGuides.isEmpty)
+        await document.previewCommand { $0.amount = "12 mm" }
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertEqual(document.extrusionDepthGuides.first?.value, 12)
+        document.cancelCommand()
+        XCTAssertEqual(document.part.package.manifest, baseline)
+    }
+
     @MainActor func testNativePointerAndArrowKeysEditAnXZExtrusionBeforeOneApply() async throws {
         let history = makeHistory()
         let profile = try await add(Feature.rectSketch(Point2(-15, -10), Point2(15, 10), on: .xz), to: history)

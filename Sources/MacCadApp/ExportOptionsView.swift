@@ -6,15 +6,17 @@ import SwiftUI
 struct SaveOrExportPanel: View {
     let request: SceneDocument.SaveOrExportRequest
     let choose: (SceneDocument.FileOutput?) -> Void
+    @State private var drawing: SceneDocument.DrawingDestination
     @State private var imageSource: SceneDocument.ImageExportSubject
     @CurrentWorkspaceStyle private var style
 
     init(request: SceneDocument.SaveOrExportRequest, choose: @escaping (SceneDocument.FileOutput?) -> Void) {
         self.request = request; self.choose = choose; _imageSource = State(initialValue: request.preferredImage)
+        _drawing = State(initialValue: request.drawings.first ?? .shop)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Save or Export").font(.title2.weight(.semibold))
                 Text(request.documentName).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -41,6 +43,20 @@ struct SaveOrExportPanel: View {
                       systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
             }
             Divider()
+            outputRow("Drawing PDF", icon: "doc.richtext",
+                      detail: request.drawings.isEmpty ? "Create or import a solid first." : drawing.detail) {
+                if !request.drawings.isEmpty {
+                    Picker("Drawing type", selection: $drawing) {
+                        ForEach(request.drawings, id: \.self) { kind in
+                            Text(kind == .exploded ? "Exploded" : kind.rawValue).tag(kind)
+                        }
+                    }.labelsHidden().fixedSize()
+                }
+                Button("Review…") { choose(.drawing(drawing)) }
+                    .disabled(!request.allows(.drawing(drawing))).accessibilityIdentifier("file-output-drawing")
+                    .help("Open the drawing editor to review the sheet before exporting a PDF")
+            }
+            Divider()
             outputRow("Image", icon: "photo.on.rectangle.angled",
                       detail: request.imageOptions.first { $0.id == imageSource }?.detail ?? "") {
                 Picker("Image Source", selection: $imageSource) {
@@ -56,7 +72,7 @@ struct SaveOrExportPanel: View {
             }
             Divider()
             HStack { Spacer(); Button("Cancel") { choose(nil) }.keyboardShortcut(.cancelAction) }
-        }.padding(22).frame(width: 570).background(style.window)
+        }.padding(20).frame(width: 590).background(style.window)
     }
 
     private func outputRow<Actions: View>(_ name: String, icon: String, detail: String,

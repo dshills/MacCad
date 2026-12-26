@@ -4,7 +4,9 @@
 
 ## Choose an output
 
-In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), finish any active edit, select a body and choose **Drawing → Shop Drawing…** in the title bar. Use **Drawing → Assembly Drawing…** for a set of assembled sheets or **Drawing → Parts List…** for a parts table. **Exploded Assembly Drawing…** requires a [saved exploded layout](inspection-and-exchange.md#exploded-views). In 0.7.0, use **Views** for drawings and **File → Parts List…** for the list.
+In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), finish any active edit, select a body and choose **Drawing → Shop Drawing…** in the title bar. Use **Drawing → Assembly Drawing…** for a set of assembled sheets or **Drawing → Parts List…** for a parts table. **Exploded Assembly Drawing…** requires a [saved exploded layout](inspection-and-exchange.md#exploded-views).
+
+For a shortcut, press Command-K and type **PDF**. Choose **Shop Drawing** for one part or **Assembly Drawing** for the whole assembly. **File → Save or Export… → Drawing PDF → Review…** opens the same editors. Review the layout before choosing where to save the file.
 
 | What you need | Where to export it |
 | --- | --- |
@@ -251,11 +253,20 @@ The nominal gap is **0.10 mm**. The minimum is **0.04 mm**, with the smallest sp
 
 ## Create a shop drawing
 
-1. Select a solid and choose **Views → Shop Drawing…** in the Solid toolbar. The body inspector and File menu also open the drawing. Opening the drawing from another solid switches the existing window to that body’s layout. In the drawing’s **Body** chooser, filter by solid name or STEP assembly path. Repeated names have occurrence numbers in the chooser, the sheet title, and the suggested PDF name. Rows show any saved layout or unavailable source. Click a row, press Return on a single match, or use the arrow keys and Return to choose among several matches.
-2. Choose the **Section plane** (**XY**, **XZ**, or **YZ**). Use **Percentage** to follow the body bounds or **World Coordinate** to place the cut at an exact X, Y, or Z position. Enter a coordinate in document units or a named expression such as `enclosure_height - floor_thickness / 2`, then press Return. **Reverse View** flips the looking direction. The sheet shows Top, Front, Right, and Section A–A at one scale. The cut-line arrows in Front or Right mark the chosen direction. Extension lines on Top and Right show the overall sizes in the document’s display units.
-3. Turn on **Center Marks** to mark each verified opening that faces an orthographic view and has a visible rim. Turn on **Bolt Circles** to draw a pitch centerline for circular patterns with at least two visible openings in that view. Use **Hole Dimensions… → Add Dimension** to locate a center from the left, right, bottom, or top body bound or to measure straight-line, horizontal, or vertical spacing between two centers. Pick Top, Front, or Right and click the centers on the preview. A location dimension draws a guide to the chosen bound. A spacing dimension marks the first and second centers and draws their span. Use the named menus when centers overlap. **Done** returns to the sheet with numbered marks and the current dimensions.
+The **Body** chooser, **Save Layout** and **Export PDF…** stay visible as you switch tools. The export menu beside the PDF button offers other formats and the parts list.
+
+| Tool | What you can change |
+| --- | --- |
+| Sheet | Paper, scale, detail view, title block, hidden edges and isometric view |
+| Section | Cut plane, direction and position |
+| Dimensions | Hole and pocket dimensions, hole table, tolerances, center marks, bolt circles and guides |
+| Turning | Spindle axis, shaft fit, rim callouts and shaft dimensions |
+
+1. Select a solid and choose **Drawing → Shop Drawing…** in the title bar. The body inspector and File menu also open the drawing. Opening the drawing from another solid switches the existing window to that body’s layout. In the drawing’s **Body** chooser, filter by solid name or STEP assembly path. Repeated names have occurrence numbers in the chooser, the sheet title, and the suggested PDF name. Rows show any saved layout or unavailable source. Click a row, press Return on a single match, or use the arrow keys and Return to choose among several matches.
+2. Open **Section** and choose the **Section plane** (**XY**, **XZ**, or **YZ**). Use **Percentage** to follow the body bounds or **World Coordinate** to place the cut at an exact X, Y, or Z position. Enter a coordinate in document units or a named expression such as `enclosure_height - floor_thickness / 2`, then press Return. **Reverse View** flips the looking direction. The sheet shows Top, Front, Right, and Section A–A at one scale. The cut-line arrows in Front or Right mark the chosen direction. Extension lines on Top and Right show the overall sizes in the document’s display units.
+3. Open **Dimensions** and turn on **Center Marks** to mark each verified opening that faces an orthographic view and has a visible rim. Turn on **Bolt Circles** to draw a pitch centerline for circular patterns with at least two visible openings in that view. Use **Hole Dimensions… → Add Dimension** to locate a center from the left, right, bottom, or top body bound or to measure straight-line, horizontal, or vertical spacing between two centers. Pick Top, Front, or Right and click the centers on the preview. A location dimension draws a guide to the chosen bound. A spacing dimension marks the first and second centers and draws their span. Use the named menus when centers overlap. **Done** returns to the sheet with numbered marks and the current dimensions.
 4. Choose **Save Layout**, then save the MacCad part to keep the body-specific settings. Reopen **Shop Drawing…** to restore the layout. After you commit a model edit, the window refreshes the views, section, and dimensions and keeps the unsaved layout choices for the open body.
-5. Choose **Export**, then **PDF…**, **SVG…**, or **DXF…**. If a body or required Hole result is unavailable, repair the feature or choose a different body. If a referenced center is missing or fully covered, open **Hole Dimensions…** to repair or remove its dimension. Uncovering a rim also restores its saved dimension.
+5. Choose **Export PDF…** or use the adjacent menu for **SVG…** or **DXF…**. If a body or required Hole result is unavailable, repair the feature or choose a different body. If a referenced center is missing or fully covered, open **Hole Dimensions…** to repair or remove its dimension. Uncovering a rim also restores its saved dimension.
 
 SVG keeps editable paths and text at the selected physical page size. DXF places editable linework and labels on named layers in sheet coordinates measured in millimeters. The drawing labels still use the document units. The views, printed scale, detail enlargement, and validation checks come from the same drawing as the PDF.
 

@@ -252,6 +252,9 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         case .iges: sceneDocument.chooseExport(.step, iges: true)
         case .stl: sceneDocument.chooseExport(.stl)
         case .image(let subject): chooseImageExport(subject)
+        case .drawing(.shop): showShopDrawing()
+        case .drawing(.assembly): showAssemblyDrawing()
+        case .drawing(.exploded): showExplodedDrawing()
         case .library: openPartLibrary(.browse)
         }
     }

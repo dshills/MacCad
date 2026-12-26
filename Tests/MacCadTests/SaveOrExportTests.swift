@@ -32,6 +32,7 @@ final class SaveOrExportTests: XCTestCase {
         try await waitUntil(iterations: 600) { document.saveOrExportRequest != nil && window.attachedSheet != nil && window.attachedSheet !== search }
         let request = try XCTUnwrap(document.saveOrExportRequest)
         XCTAssertNotNil(window.attachedSheet); XCTAssertTrue(request.allows(.save))
+        XCTAssertTrue(request.drawings.isEmpty)
         XCTAssertTrue(request.allows(.library)); XCTAssertFalse(request.allows(.step)); XCTAssertFalse(request.allows(.iges))
         XCTAssertFalse(request.allows(.stl)); XCTAssertFalse(request.allows(.image(.viewport)))
         document.saveOrExportRequest = nil
@@ -172,6 +173,44 @@ final class SaveOrExportTests: XCTestCase {
         await document.saveAndAssert(to: output)
         let saved = try await NativePackage.open(output)
         XCTAssertEqual(saved.manifest.features.last?.id, cut.id)
+    }
+
+    // FILE-09. Command search and file output must agree, including when
+    // an exact but unavailable result sits above another valid command.
+    @MainActor func testDrawingSearchAndOutputRequireTheCurrentModel() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 6)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        document.selectBody(stock.id)
+        let request = try takeRequest(for: document)
+        XCTAssertEqual(request.drawings, [.shop, .assembly])
+        XCTAssertFalse(request.allows(.drawing(.exploded)))
+        XCTAssertTrue(document.canContinueSaveOrExport(.drawing(.shop), from: request))
+        XCTAssertEqual(CommandSearch.Command.matching("PDF", in: document).first, .drawing(.shop))
+        XCTAssertNil(CommandSearch.Command.search("Exploded Assembly Drawing", in: document).defaultCommand)
+        CommandSearch.Command.drawing(.exploded).run(in: document)
+        XCTAssertNil(document.takeDrawingRequest())
+        let controller = makeDocumentWindow(document, attachWorkspace: true)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.orderBack(nil)
+        document.showCommandSearch()
+        try await waitUntil(iterations: 600) { window.attachedSheet != nil }
+        XCTAssertNotNil(window.attachedSheet)
+        CommandSearch.Command.drawing(.shop).run(in: document)
+        try await waitUntil(iterations: 600) { window.attachedSheet == nil && controller.drawingPanel != nil }
+        let drawing = try XCTUnwrap(controller.drawingPanel)
+        XCTAssertNil(document.takeDrawingRequest())
+        drawing.close()
+        controller.completeSaveOrExport(.drawing(.shop), request: request)
+        XCTAssertNotNil(controller.drawingPanel)
+        XCTAssertFalse(controller.drawingPanel === drawing)
+        document.selectFeature(try XCTUnwrap(original.features.first?.id))
+        XCTAssertFalse(document.canContinueSaveOrExport(.drawing(.shop), from: request))
+        XCTAssertEqual(document.part.package.manifest, original)
     }
 
     @MainActor private func takeRequest(for document: SceneDocument) throws -> SceneDocument.SaveOrExportRequest {
