@@ -13,6 +13,7 @@ struct ExperiencePlot: View {
     }
     let lines: [Series]
     let duration: Double
+    var unsigned = false
     var fraction: Double?
     var scrub: ((Double) -> Void)?
     @CurrentWorkspaceStyle private var style
@@ -26,15 +27,15 @@ struct ExperiencePlot: View {
             VStack(alignment:.trailing,spacing:0) {
                 Text(String(format:"+%.3g",bound))
                 Spacer()
-                Text("0")
+                Text(unsigned ? String(format:"%.3g",bound/2) : "0")
                 Spacer()
-                Text(String(format:"−%.3g",bound))
+                Text(unsigned ? "0" : String(format:"−%.3g",bound))
             }.font(.caption2.monospacedDigit()).foregroundStyle(style.secondary)
             Canvas { context,size in
+                let zero = unsigned ? size.height - 2 : size.height / 2
                 func point(_ sample: CGPoint) -> CGPoint {
-                    .init(x: size.width * sample.x / duration, y:size.height * (1 - sample.y / bound) / 2)
+                    .init(x: size.width * sample.x / duration, y:zero * (1 - sample.y / bound))
                 }
-                let zero = size.height / 2
                 var grid = Path()
                 for column in 1..<10 {
                     let x = size.width * Double(column) / 10
@@ -220,8 +221,14 @@ struct ExperienceInstruments: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            instruments(width:geometry.size.width)
+        }.frame(height:69)
+    }
+
+    private func instruments(width: CGFloat) -> some View {
         let traces = lines
-        HStack(spacing:12) {
+        return HStack(spacing:12) {
             VStack(alignment:.leading,spacing:5) {
                 Picker("Trace", selection:Binding(get:{channel},set:{preferred = $0})) {
                     ForEach(available,id:\.self) { c in Text(c.name(linear)).tag(c) }
@@ -231,7 +238,8 @@ struct ExperienceInstruments: View {
                 Label(flag.0,systemImage:"circle.fill").font(.caption).foregroundStyle(flag.1)
             }.frame(width:116,alignment:.leading).lineLimit(1)
             VStack(alignment:.leading,spacing:3) {
-                ExperiencePlot(lines:traces,duration:session.program.seconds,fraction:frame.time/session.program.seconds,scrub:scrub)
+                ExperiencePlot(lines:traces,duration:session.program.seconds,unsigned:channel == .mount,
+                               fraction:frame.time/session.program.seconds,scrub:scrub)
                 HStack(spacing:9) {
                     ForEach(traces.indices,id:\.self) { i in
                         let t = traces[i]
@@ -256,21 +264,25 @@ struct ExperienceInstruments: View {
                 }.buttonStyle(.plain)
                 .help("Direction in the current view. Dot faces you, cross faces away. The arc shows magnitude relative to peak. Select to plot.")
             }
-            ViewThatFits(in:.horizontal) {
-                HStack(spacing:8) {
+            // Reserve room for the chart before adding live readouts.
+            // A flexible chart otherwise takes the full width on large screens.
+            HStack(spacing:8) {
+                if width > 1150 {
                     metric(.position)
                     metric(.speed)
-                    if drive.control != nil { metric(.error) }
-                    if frame.mountDegrees != nil { mount }
-                    if drive.motor != nil { metric(.current); metric(.voltage) }
+                    if drive.motor != nil { metric(.voltage) }
                 }
-                HStack(spacing:8) {
-                    if frame.mountDegrees != nil { mount } else { metric(.speed) }
-                    metric(drive.control != nil ? .error : .position)
+                if width > 870 {
+                    if drive.control != nil { metric(.error) }
+                    else if drive.disturbance != nil || width <= 1150 { metric(.encoder) }
                     if drive.motor != nil { metric(.current) }
                 }
-                if frame.mountDegrees != nil { mount } else { metric(drive.control != nil ? .error : .speed) }
-            }.layoutPriority(-1)
+                if frame.mountDegrees != nil {
+                    mount
+                } else if width <= 870 {
+                    metric(drive.control != nil ? .error : .speed)
+                }
+            }
         }.frame(height:69)
     }
 }

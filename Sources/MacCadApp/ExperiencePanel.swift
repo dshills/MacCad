@@ -302,7 +302,12 @@ struct ExperiencePanel: View {
                 ForEach(session.program.axes.indices,id:\.self) { i in
                     Text(rig.joints[session.program.axes[i].joint].name).tag(i)
                 }
-            }.labelsHidden().frame(width:compact ? 112 : 158).onChange(of:selection) { trials = [] }
+            }.labelsHidden().frame(width:compact ? 112 : 158).onChange(of:selection) {
+                trials = []
+                target = 0; amps = 2; measured = 0; label = "Bench 1"
+                enteringTarget = false
+                if showEditor { refreshEditor() }
+            }
             Button(session.playing ? "Pause" : "Run",systemImage:session.playing ? "pause.fill" : "play.fill") {
                 if session.playing { document.pauseExperience() } else { document.playExperience() }
             }.buttonStyle(.borderedProminent)
@@ -516,11 +521,11 @@ struct ExperiencePanel: View {
                 case .control, .loads:
                     ExperienceAxisEditor(program:session.program, rig:rig, axis:axis, loads:page == .loads) {
                         update($0)
-                    }.id(session.programIdentity.uuidString + page.rawValue)
+                    }.id(session.programIdentity.uuidString + page.rawValue + String(axis))
                 case .tune,.measurements:
                     ExperienceLab(program:session.program,rig:rig,axis:axis,measurements:page == .measurements) {
                         update($0)
-                    }.id(session.programIdentity.uuidString + page.rawValue)
+                    }.id(session.programIdentity.uuidString + page.rawValue + String(axis))
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             if !errorMessage.isEmpty { Text(errorMessage).foregroundStyle(style.invalid) }
