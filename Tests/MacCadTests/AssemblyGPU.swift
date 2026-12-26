@@ -330,6 +330,29 @@ final class AssemblyGPU: XCTestCase {
             XCTAssertLessThan(simd_distance(bounds.minimum, simd_min(a, b)), 1e-10)
             XCTAssertLessThan(simd_distance(bounds.maximum, simd_max(a, b)), 1e-10)
         }
+
+        // ARCH-01. A part entirely inside the first two bodies' combined
+        // bounds can become the extreme point as the assembly moves.
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([mesh, mesh, mesh])
+        let turn = ViewportRenderer.BodyRotation(pivot: SIMD3(45, -22, 31),
+            axis: simd_normalize(SIMD3(0.9, -0.2, 0.4)), angle: 0.58)
+        for travel in [0.0, 360, -360, 0] {
+            let offsets: [SIMD3<Double>] = [.init(repeating: -200), .init(repeating: 200), .init(travel, 0, 0)]
+            renderer.setBodyTransforms(offsets: offsets, rotations: [2: turn])
+            var low = SIMD3<Double>(repeating: .infinity), high = -low
+            for (index, offset) in offsets.enumerated() {
+                for vertex in mesh.vertices {
+                    let point = mesh.origin + vertex.position
+                    let moved = index == 2 ? turn.pivot + turn.quaternion.act(point - turn.pivot) : point
+                    low = simd_min(low, moved + offset)
+                    high = simd_max(high, moved + offset)
+                }
+            }
+            let bounds = renderer.lightingBounds()
+            XCTAssertLessThan(simd_distance(bounds.minimum, low), 1e-9)
+            XCTAssertLessThan(simd_distance(bounds.maximum, high), 1e-9)
+        }
     }
 
     @MainActor func testCapturedImagesOwnTheirPixelsAcrossFramesAndRendererTeardown() async throws {

@@ -508,10 +508,12 @@ static float4 decalInk(float3 local, constant SurfaceStyle &style, texture2d<hal
     return float4(logo.sample(inkSampler, uv)) * opacity;
 }
 
+enum class SurfacePath { full, assembly, smoothAssembly };
+
 static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant float4 &section,
                             constant float4 &eye, constant StudioLighting &lighting,
                             float4 visibility, float4 reflectedScene, texture2d<half> probe, texture2d<half> logo,
-                            float3 indirect = float3(0)) {
+                            float3 indirect = float3(0), SurfacePath path = SurfacePath::full) {
     if (dot(section, float4(v.cameraRelative, 1.0)) < 0.0) { discard_fragment(); }
     float4 overrideColor = style.tint;
     if (overrideColor.a == 2.0) {
@@ -533,7 +535,8 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     const float3 substrateNormal = normal;
     float groove = 0;
     float2 surface = style.response.xy;
-    const uint detail = uint(style.response.w);
+    const float finishCode = path == SurfacePath::smoothAssembly ? 0.0 : style.response.w;
+    const uint detail = uint(finishCode);
     if (detail != 0u) {
         const float frequency = style.response.z > 0 ? 1.0 / style.response.z : 1.0;
         const float3 grainPoint = v.color.rgb * frequency;
@@ -838,7 +841,8 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         else if (style.response.z > 0) surface.y = clamp(surface.y, 0.01, 1.0);
     }
 
-    const float4 ink = decalInk(v.color.rgb, style, logo, lighting.printResponse.y);
+    const bool decals = path == SurfacePath::full;
+    const float4 ink = decals ? decalInk(v.color.rgb, style, logo, lighting.printResponse.y) : float4(0);
     if (lighting.printResponse.z == 0) color = ink.rgb + color * (1 - ink.a);
     if (lighting.enabled != 0.0 && surface.y > 0.0) {
         const float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
@@ -852,7 +856,7 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
             if (lighting.printResponse.z > 0) plate = ink.rgb + plate * (1 - ink.a);
             return float4(saturate(plate * sqrt(lighting.exposure)), v.color.a);
         }
-        float3 radiance = studioRadiance(color, normal, towardEye, float4(surface, style.response.zw),
+        float3 radiance = studioRadiance(color, normal, towardEye, float4(surface, style.response.z, finishCode),
                                          lighting, visibility, reflectedScene, v.cameraRelative, probe, indirect, true, style.optical.y);
         if (detail == 4u || detail == 6u || detail == 7u) {
             radiance = turnedReflection(radiance, color, v.color.rgb, normal, towardEye, surface.y,
@@ -867,7 +871,7 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
                                      length(fwidth(v.cameraRelative)), lighting, visibility, reflectedScene);
         }
         const float finish = lighting.printResponse.z;
-        if (ink.a > 0 && finish > 0) {
+        if (decals && ink.a > 0 && finish > 0) {
             const float4 response = finish == 1 ? float4(0, 0.86, 0, 0) : (finish == 2 ? float4(0.05, 0.24, 0, 0) : float4(0.97, 0.18, 0, 0));
             radiance = mix(radiance, studioRadiance(ink.rgb / ink.a, normal, towardEye, response, lighting,
                                                     visibility, reflectedScene, v.cameraRelative, probe, indirect), ink.a);
@@ -922,7 +926,12 @@ fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &
 fragment float4 assemblyFragment(Varying v [[stage_in]], constant SurfaceStyle *styles [[buffer(0)]],
                                  constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
                                  constant StudioLighting &lighting [[buffer(3)]], texture2d<half> probe [[texture(1)]], texture2d<half> logo [[texture(2)]]) {
-    return viewportColor(v, styles[v.body], section, eye, lighting, float4(1), float4(0), probe, logo);
+    // Assembly batches exclude decals. Specialize smooth finishes so their
+    // fragments can bypass the procedural texture and relief code.
+    if (styles[v.body].response.w == 0) {
+        return viewportColor(v, styles[v.body], section, eye, lighting, float4(1), float4(0), probe, logo, float3(0), SurfacePath::smoothAssembly);
+    }
+    return viewportColor(v, styles[v.body], section, eye, lighting, float4(1), float4(0), probe, logo, float3(0), SurfacePath::assembly);
 }
 
 struct StudioTraceVertex {
@@ -1505,7 +1514,9 @@ fragment float4 studioAOSampleFragment(float4 position [[position]], texture2d<f
         const float angle = (i < 4 ? float(i) * (M_PI_F * 0.5) : float(i) * 2.399963) + phase;
         const float distPx = i < 4 ? min(reach, 3.5) * (0.35 + 0.19 * i) : reach * sqrt((float(i) - 3.5) / 8.0);
         const int2 neighbor = int2(floor(float2(pixel) + 0.5 + float2(cos(angle), sin(angle)) * distPx));
-        if (any(neighbor < 0) || any(neighbor >= size) || normals.read(uint2(neighbor)).a < 0.5) { continue; }
+        // The normal pass clears depth to 1 and writes depth and normal together.
+        // Only the center needs a normal. Neighbors contribute position alone.
+        if (any(neighbor < 0) || any(neighbor >= size)) { continue; }
         const float depth = depths.read(uint2(neighbor));
         if (depth >= 1.0) { continue; }
         const float3 offset = studioAOPosition((float2(neighbor) + 0.5) * texel, depth, inverse) - center;

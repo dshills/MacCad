@@ -1756,11 +1756,35 @@ final class ViewportRenderer {
         return true
     }
 
-    private func prepareStudioGroundShadow(section: ViewportSection?, camera: Camera, projection: simd_float4x4,
+    // Find the exact lighting envelope once for all three passes. An interior
+    // part cannot change it. Keep its full mesh for rendering and never publish
+    // an approximate per-body bound to the glass sort or section filters.
+    func lightingBounds() -> StudioGroundShadow.Bounds {
+        var low = SIMD3<Double>(repeating: .infinity), high = -low
+        for index in activeBodies.indices {
+            if let turn = bodyRotations[index], let sphere = activeBodies[index].mesh.drawSphere,
+               let surface = activeBodies[index].localSurface {
+                let q = turn.quaternion
+                let offset = bodyOffsets.indices.contains(index) ? bodyOffsets[index] : .zero
+                let center = SIMD3(sphere.x, sphere.y, sphere.z)
+                let moved = turn.pivot + q.act(center - turn.pivot) + offset
+                let scale = simd_abs(center) + simd_abs(turn.pivot) + simd_abs(offset) + simd_abs(surface.origin)
+                let radius = sphere.w + (1 + sphere.w + simd_reduce_max(scale)) * 1e-12
+                if abs(simd_length_squared(q.vector) - 1) < 1e-14,
+                   simd_reduce_min(simd_min(moved - low, high - moved)) >= radius { continue }
+            }
+            guard let bounds = studioBounds(index) else { continue }
+            low = simd_min(low, bounds.minimum); high = simd_max(high, bounds.maximum)
+        }
+        return .init(minimum: low, maximum: high)
+    }
+
+    private func prepareStudioGroundShadow(section: ViewportSection?, sceneBounds: StudioGroundShadow.Bounds?,
+                                           camera: Camera, projection: simd_float4x4,
                                            lighting: StudioSettings.Lighting, on command: MTLCommandBuffer) -> StudioGroundShadow.Receiver? {
         guard !activeBodies.isEmpty, !usesVertexColor, let studioGroundShadow else { return nil }
         var casters = activeBodies.enumerated().compactMap { index, body -> StudioGroundShadow.Caster? in
-            guard body.mesh.indexCount > 0, let bounds = studioBounds(index) else { return nil }
+            guard body.mesh.indexCount > 0, let bounds = sceneBounds ?? studioBounds(index) else { return nil }
             let offset = bodyOffsets.indices.contains(index) ? bodyOffsets[index] : .zero
             return .init(id: body.id, vertices: body.mesh.vertices, indices: body.mesh.indices, count: body.mesh.indexCount,
                          origins: body.mesh.origins, offset: offset, bounds: bounds, rotation: bodyRotations[index])
@@ -1777,32 +1801,29 @@ final class ViewportRenderer {
         return receiver
     }
 
-    private func galleryFrame(relativeTo center: SIMD3<Double>) -> SIMD4<Float> {
-        var low = SIMD3<Double>(repeating: .infinity), high = -low
-        for index in activeBodies.indices {
-            guard let bounds = studioBounds(index) else { continue }
-            low = simd_min(low, bounds.minimum); high = simd_max(high, bounds.maximum)
-        }
+    private func galleryFrame(relativeTo center: SIMD3<Double>, bounds: StudioGroundShadow.Bounds) -> SIMD4<Float> {
+        let low = bounds.minimum, high = bounds.maximum
         let span = high - low, diagonal = simd_length(span)
         guard diagonal.isFinite, diagonal > 0 else { return .zero }
         return SIMD4(SIMD3<Float>((low - center) + span * 0.5), Float(1 / diagonal))
     }
 
-    private func prepareStudioAmbientOcclusion(section: ViewportSection?, camera: Camera, projection: simd_float4x4,
+    private func prepareStudioAmbientOcclusion(section: ViewportSection?, sceneBounds: StudioGroundShadow.Bounds?,
+                                               camera: Camera, projection: simd_float4x4,
                                                width: Int, height: Int, originStarts: [UInt32], on command: MTLCommandBuffer,
                                                bindOrigins: (MTLRenderCommandEncoder) -> Void) -> StudioAmbientOcclusion.Frame? {
         guard !activeBodies.isEmpty, !usesVertexColor, let studioAmbientOcclusion else { return nil }
         var minimum = SIMD3<Double>(repeating: .infinity), maximum = -minimum
         let bodies = activeBodies.enumerated().map { index, body -> StudioAmbientOcclusion.GeometryKey.Body in
             let offset = bodyOffsets.indices.contains(index) ? bodyOffsets[index] : .zero
-            if let bounds = studioBounds(index), bounds.canCast(in: section) {
+            if sceneBounds == nil, let bounds = studioBounds(index), bounds.canCast(in: section) {
                 minimum = simd_min(minimum, bounds.minimum); maximum = simd_max(maximum, bounds.maximum)
             }
             return .init(meshID: body.id, offset: offset, rotation: bodyRotations[index])
         }
         let geometry = StudioAmbientOcclusion.GeometryKey(bodies: bodies, section: section, capID: section == nil ? nil : sectionGeometryID)
         let frame = studioAmbientOcclusion.prepare(geometry: geometry, camera: camera, projection: projection,
-                                                   bounds: .init(minimum: minimum, maximum: maximum), width: width,
+                                                   bounds: sceneBounds ?? .init(minimum: minimum, maximum: maximum), width: width,
                                                    height: height, on: command) { encoder in
             encoder.vertexValue(projection, at: 1); encoder.vertexValue(Float.zero, at: 4)
             var lastRotation = SIMD4<Float>.zero
@@ -2074,7 +2095,13 @@ final class ViewportRenderer {
             }
         }
         var studioLighting = studio?.lighting ?? .init()
-        if studio?.lightRig == .gallery, !inspecting { studioLighting.gallery = galleryFrame(relativeTo: camera.center) }
+        let sceneBounds = if let studio, section == nil, !inspecting,
+            studio.lightRig == .gallery || (divider == nil && (studio.showsGroundShadow || studio.showsAmbientOcclusion)) {
+            lightingBounds()
+        } else { nil as StudioGroundShadow.Bounds? }
+        if studio?.lightRig == .gallery, !inspecting {
+            studioLighting.gallery = galleryFrame(relativeTo: camera.center, bounds: sceneBounds ?? lightingBounds())
+        }
         func setProjection(on encoder: MTLRenderCommandEncoder, projection: Camera.Projection? = nil, usesStudioLighting: Bool = false) {
             let transform = projection == nil ? shadedProjection : projectionMatrix(projection)
             encoder.vertexValue(transform, at: 1)
@@ -2107,7 +2134,7 @@ final class ViewportRenderer {
             trace = frame
         } else if studio?.forModel != true && (!inspecting || studio?.rayTracing != true) { traceGeometry = nil }
         let shadow = if divider == nil, !inspecting, studio?.showsGroundShadow == true {
-            prepareStudioGroundShadow(section: section, camera: camera, projection: shadedProjection,
+            prepareStudioGroundShadow(section: section, sceneBounds: sceneBounds, camera: camera, projection: shadedProjection,
                                       lighting: studioLighting, on: command)
         } else { nil as StudioGroundShadow.Receiver? }
         let solidDepth = pass.depthAttachment.texture
@@ -2116,7 +2143,7 @@ final class ViewportRenderer {
             let colorTexture, colorTexture.pixelFormat == .bgra8Unorm, colorTexture.sampleCount == 1,
             let solidDepth, solidDepth.pixelFormat == .depth32Float, solidDepth.sampleCount == 1,
             solidDepth.storageMode != .memoryless, solidDepth.usage.contains(.shaderRead) {
-            prepareStudioAmbientOcclusion(section: section, camera: camera, projection: shadedProjection,
+            prepareStudioAmbientOcclusion(section: section, sceneBounds: sceneBounds, camera: camera, projection: shadedProjection,
                                           width: colorTexture.width, height: colorTexture.height,
                                           originStarts: frame.starts, on: command, bindOrigins: setOrigins)
         } else { nil }
