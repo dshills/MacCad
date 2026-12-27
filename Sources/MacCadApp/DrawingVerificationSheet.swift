@@ -81,7 +81,9 @@ import UniformTypeIdentifiers
                                         }
                                         Spacer()
                                         if let worst = check.worst {
-                                            Text(V.mm(worst) + " mm").monospacedDigit().font(.callout)
+                                            Text(worst.formatted(.number.precision(.fractionLength(0...5))) + " mm")
+                                                .monospacedDigit().font(.callout)
+                                                .help(V.mm(worst) + " mm")
                                         }
                                     }.padding(9).background(Color.accentColor.opacity(check.id == focused ? 0.14 : 0),
                                                             in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
@@ -172,7 +174,12 @@ import UniformTypeIdentifiers
         guard let source else { return }
         error = nil
         saved = nil
-        do { checks = try V.compare(source, to: targets, bindings: Array(bindings.values)) }
+        do {
+            checks = try V.compare(source, to: targets, bindings: Array(bindings.values))
+            if let selected {
+                document.lastDrawingCheck = .init(document.part, body: selected, source: source, checks: checks)
+            }
+        }
         catch { checks = []; self.error = error.localizedDescription }
     }
 

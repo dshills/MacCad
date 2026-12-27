@@ -129,6 +129,7 @@
 		AE1489D3B0302A0E0F857EC4 /* EngineeringToolbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A854221A7B407FC562F58D6C /* EngineeringToolbox.swift */; };
 		CBC1392C4B8176751EE3C4AB /* DrawingVerificationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 117362749571205B5D3D38C3 /* DrawingVerificationSheet.swift */; };
 		E694FB91C8F05306C719FB12 /* ConceptStudioSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00F4905A41B68A6B356051D7 /* ConceptStudioSheet.swift */; };
+		4A905C95E491D22E71AEB744 /* EngineeringDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9ACA91F1B9FC66773AB5672 /* EngineeringDashboard.swift */; };
 		B01395F4AF5C480F2BB3B540 /* WorkshopSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FDA2DFBBB390903DA8B4155 /* WorkshopSheet.swift */; };
 		43E882901C6ED8A8871FB9E9 /* PhysicsPlayground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C5B5377EB93138471B9D6D4 /* PhysicsPlayground.swift */; };
 		084A39BCB8B21850380D12E0 /* ExperienceLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */; };
@@ -873,6 +874,7 @@
 		8C78D86A8667B71DD66654BB /* MCPDrawingVerification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDrawingVerification.swift; sourceTree = "<group>"; };
 		A854221A7B407FC562F58D6C /* EngineeringToolbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringToolbox.swift; sourceTree = "<group>"; };
 		DE1967B86EA27333E7C9B4EA /* DrawingVerification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingVerification.swift; sourceTree = "<group>"; };
+		C9ACA91F1B9FC66773AB5672 /* EngineeringDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringDashboard.swift; sourceTree = "<group>"; };
 		9FDA2DFBBB390903DA8B4155 /* WorkshopSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkshopSheet.swift; sourceTree = "<group>"; };
 		0C5B5377EB93138471B9D6D4 /* PhysicsPlayground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsPlayground.swift; sourceTree = "<group>"; };
 		23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceLab.swift; sourceTree = "<group>"; };
@@ -2060,6 +2062,7 @@
 				A854221A7B407FC562F58D6C /* EngineeringToolbox.swift */,
 				8C78D86A8667B71DD66654BB /* MCPDrawingVerification.swift */,
 				30821FF09AD8A8C93CC2C212 /* RevisionJournal.swift */,
+				C9ACA91F1B9FC66773AB5672 /* EngineeringDashboard.swift */,
 				9FDA2DFBBB390903DA8B4155 /* WorkshopSheet.swift */,
 				0C5B5377EB93138471B9D6D4 /* PhysicsPlayground.swift */,
 				23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */,
@@ -2727,6 +2730,7 @@
 				AE1489D3B0302A0E0F857EC4 /* EngineeringToolbox.swift in Sources */,
 				0BA0B25865AA1935379403E8 /* MCPDrawingVerification.swift in Sources */,
 				85BEDE5C879713C074B200EF /* RevisionJournal.swift in Sources */,
+				4A905C95E491D22E71AEB744 /* EngineeringDashboard.swift in Sources */,
 				B01395F4AF5C480F2BB3B540 /* WorkshopSheet.swift in Sources */,
 				43E882901C6ED8A8871FB9E9 /* PhysicsPlayground.swift in Sources */,
 				084A39BCB8B21850380D12E0 /* ExperienceLab.swift in Sources */,

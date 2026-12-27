@@ -549,7 +549,7 @@ struct MacCadMCP {
 
     static let tools: [Tool] = [
         primaryTools, machineLoadTools, experienceTools, workshopTools, revisionTools, engineeringToolboxTools, buildBookTools,
-        [physicsPlaygroundTool, testDesignTool, alternativesTool(explore: true), exportConfigurationDrawingsTool, macPolyTool, conceptStudioTool, drawingVerificationTool], designStudyTools, parameterTools,
+        [physicsPlaygroundTool, testDesignTool, alternativesTool(explore: true), exportConfigurationDrawingsTool, macPolyTool, engineeringDashboardTool, conceptStudioTool, drawingVerificationTool], designStudyTools, parameterTools,
         dimensionLinkTools, assemblyLinkTools, projectTools, configurationTools, libraryTools,
         explodedTools, partsListTools, procurementTools, standardPartsTools, motorTools
     ].flatMap { $0 }
@@ -736,6 +736,7 @@ struct MacCadMCP {
         case "maccad_merge_snapshot": return try previewSingleStep(.mergeSnapshot, args, in: doc)
         case "maccad_changes", "maccad_preserve_intent", "maccad_compare_revisions", "maccad_save_revision":
             return try await revisionCall(name, args, in: window, pngs: &pngs)
+        case "maccad_engineering_dashboard": return try await engineeringDashboard(args, in: doc)
         case "maccad_engineering_toolbox": return try engineeringToolbox(args, in: doc)
         case "maccad_concept_studio": return withPNGs(try await conceptStudio(args, in: doc), into: &pngs)
         case "maccad_verify_drawing": return try await verifyDrawing(args, in: doc)

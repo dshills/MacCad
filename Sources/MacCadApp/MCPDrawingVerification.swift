@@ -34,6 +34,7 @@ extension MacCadMCP {
         let revision = doc.part.package.manifest.revision
         let choices = V.measurements(body)
         let checks = try V.compare(source, to: choices, bindings: bindings)
+        doc.lastDrawingCheck = .init(doc.part, body: id, source: source, checks: checks)
         let rows: [Object] = checks.map { check in
             let r = check.row
             var result: Object = ["row":r.id,"page":r.page,"text":r.text,"nominalMM":r.nominal,

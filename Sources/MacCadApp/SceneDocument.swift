@@ -912,6 +912,7 @@ final class SceneDocument: ObservableObject {
     private var chamferReferenceTask: Task<Void, Never>?, variableFilletEndpointTask: Task<Void, Never>?
     var previousEvaluation: PartEvaluation? { history.previousEvaluation }
     @Published private(set) var revisionJournal = RevisionJournal()
+    @Published var lastDrawingCheck: EngineeringDashboard.Evidence?
     var availableRevisions: [UInt64] { history.availableRevisions }
     func retainedRevision(_ revision: UInt64) throws -> PartEvaluation {
         guard let result = history.evaluation(atRevision: revision) else {

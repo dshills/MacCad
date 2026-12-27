@@ -31,7 +31,13 @@ enum DrawingVerification {
 
     static func parse(_ line: String, id: Int = 1, page: Int = 1, bounds: CGRect = .zero, ocr: Bool = false) -> Callout? {
         guard line.utf8.count <= 150 else { return nil }
-        let string = line.replacingOccurrences(of: "−", with: "-") as NSString
+        // Some scans turn ± into a single + or an unrelated symbol. Preserve
+        // the original reading and require a manual tolerance in that case.
+        var token = line.replacingOccurrences(of: "−", with: "-")
+        if ocr, let suffix = token.range(of: #"\s[+#₴]\s*0\.\d+\s*$"#, options: .regularExpression) {
+            token.removeSubrange(suffix)
+        }
+        let string = token as NSString
         guard let match = dimension.firstMatch(in: string as String, range: NSRange(location: 0, length: string.length)) else { return nil }
         func value(_ index: Int) -> String {
             let range = match.range(at: index)
@@ -105,14 +111,36 @@ enum DrawingVerification {
         c.concatenate(transform)
         c.drawPDFPage(ref)
         guard let image = c.makeImage() else { throw MCPFailure("Cannot render the scan.") }
-        let request = VNRecognizeTextRequest()
-        request.usesLanguageCorrection = false
-        request.recognitionLevel = .accurate
-        do { try VNImageRequestHandler(cgImage: image, options: [:]).perform([request]) }
-        catch { throw MCPFailure("Local text recognition failed. Try a PDF with selectable text and turn off Scan with OCR.") }
-        for result in request.results ?? [] {
-            let box = VNImageRectForNormalizedRect(result.boundingBox, image.width, image.height)
-            if let candidate = result.topCandidates(1).first { try collect(candidate.string, box.applying(transform.inverted())) }
+        // At full-page scale Vision often detects only the title. Use overlapping
+        // tiles, rejecting cropped strings and duplicate detections at the seams.
+        func starts(_ size: Int) -> [Int] {
+            let last = max(0, size - 1000)
+            let count = max(1, (last + 749) / 750)
+            return last == 0 ? [0] : (0...count).map { last * $0 / count }
+        }
+        var seen = [CGRect]()
+        for y in starts(image.height) {
+            for x in starts(image.width) {
+                try Task.checkCancellation()
+                let crop = CGRect(x: x, y: y, width: 1000, height: 1000).intersection(pixels)
+                guard let tile = image.cropping(to: crop) else { throw MCPFailure("Cannot read a drawing tile.") }
+                let request = VNRecognizeTextRequest()
+                request.usesLanguageCorrection = false
+                request.recognitionLevel = .accurate
+                request.minimumTextHeight = 0.003
+                do { try VNImageRequestHandler(cgImage: tile, options: [:]).perform([request]) }
+                catch { throw MCPFailure("Local text recognition failed. Try a PDF with selectable text and turn off Scan with OCR.") }
+                for result in request.results ?? [] {
+                    let r = VNImageRectForNormalizedRect(result.boundingBox, tile.width, tile.height)
+                    guard r.minX > 4, r.minY > 4, r.maxX < crop.width - 4, r.maxY < crop.height - 4,
+                          let text = result.topCandidates(1).first?.string, parse(text, ocr: true) != nil else { continue }
+                    let box = r.offsetBy(dx: crop.minX, dy: pixels.height - crop.maxY)
+                    let center = CGPoint(x: box.midX, y: box.midY)
+                    guard !seen.contains(where: { $0.contains(center) }) else { continue }
+                    seen.append(box)
+                    try collect(text, box.applying(transform.inverted()))
+                }
+            }
         }
     }
 

@@ -1762,6 +1762,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                  min: NSSize(width: 720, height: 515), pref: NSSize(width: 930, height: 635)) { doc, close in
             EngineeringToolboxSheet(document: doc, close: close)
         }
+        sheetCmd("Engineering Dashboard…", to: modeling, when: \.canReviewDesign,
+                 min: NSSize(width: 675, height: 470), pref: NSSize(width: 880, height: 650)) { doc, close in
+            EngineeringDashboardSheet(document: doc, close: { _ = close() })
+        }
         sheetCmd("Concept Studio…", to: modeling, when: \.canReviewDesign, extra: { !$0.part.active.isEmpty },
                  min: NSSize(width: 810, height: 570), pref: NSSize(width: 1080, height: 760)) { doc, close in
             ConceptStudioSheet(document: doc, close: { _ = close() })

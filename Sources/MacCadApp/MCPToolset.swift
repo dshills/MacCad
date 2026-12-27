@@ -16,7 +16,7 @@ extension MacCadMCP {
             })
         }
 
-        private static let common: Set<String> = ["engineering_toolbox", "changes", "check_buildability", "build_book", "drive_engineering", "precision", "stack_analysis", "engineering_review", "cutter_access", "gear_drive", "help", "examples", "tour", "assembly_lens", "engineering", "mechanical_catalog", "list_documents", "open_document", "close_document", "design_brief", "get_model", "get_requirements", "list_parameters", "list_dimension_links", "list_assembly_links", "list_components", "list_configurations"]
+        private static let common: Set<String> = ["engineering_dashboard", "engineering_toolbox", "changes", "check_buildability", "build_book", "drive_engineering", "precision", "stack_analysis", "engineering_review", "cutter_access", "gear_drive", "help", "examples", "tour", "assembly_lens", "engineering", "mechanical_catalog", "list_documents", "open_document", "close_document", "design_brief", "get_model", "get_requirements", "list_parameters", "list_dimension_links", "list_assembly_links", "list_components", "list_configurations"]
         private static let editable = common.union(["preserve_intent", "save_revision", "compare_revisions", "tolerance_studies", "set_interference", "save_document", "history", "set_view", "saved_view", "export_image"])
         private static let plans = editable.union([
             "experience", "experience_trials", "experience_bench", "experience_control", "machine_loads", "workshop", "set_design_brief", "explore_variants", "test_design", "generate_build_book",
