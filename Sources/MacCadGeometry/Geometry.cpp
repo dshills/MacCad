@@ -134,6 +134,7 @@
 #include <gp_Trsf.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Cylinder.hxx>
+#include <gp_Cone.hxx>
 #include <gp_Lin.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Vec.hxx>
@@ -638,11 +639,135 @@ bool hasCircularCap(const TopoDS_Shape &cap, const TopoDS_Edge &rim, const gp_Di
 struct CircularRuledSections {
     gp_Circ first, last;
     double height;
+    double innerFirst = 0, innerLast = 0;
+    // Integrate (outer - inner) * (outer + inner) directly, avoiding the
+    // subtraction of two nearly equal volumes on thin-walled stock.
+    double sectionWeight(double t) const {
+        const double width = (1 - t) * (first.Radius() - innerFirst) + t * (last.Radius() - innerLast);
+        const double sum = (1 - t) * (first.Radius() + innerFirst) + t * (last.Radius() + innerLast);
+        return width * sum;
+    }
     double volume() const {
-        const double a = first.Radius(), b = last.Radius();
-        return kPi * height * (a * a + a * b + b * b) / 3;
+        return kPi * height * (sectionWeight(0) + 4 * sectionWeight(0.5) + sectionWeight(1)) / 6;
     }
 };
+
+// Through-sections lofts can encode straight seams and trims as degree-one
+// Bézier or B-spline curves. Require a single affine segment.
+template <typename Curve>
+bool isStraightSegment(const Curve &curve) {
+    return curve.GetType() == GeomAbs_Line ||
+           ((curve.GetType() == GeomAbs_BezierCurve || curve.GetType() == GeomAbs_BSplineCurve) &&
+            curve.Degree() == 1 && curve.NbPoles() == 2 && !curve.IsRational() && !curve.IsPeriodic());
+}
+
+bool fullRoundWallRims(const TopoDS_Face &face, const BRepAdaptor_Surface &surface, ShapeMap &rims) {
+    // STEP stores the p-curve coordinates at decimal precision. A closed seam
+    // and the two full circular 3D rims below still establish complete coverage.
+    if (std::abs(surface.LastUParameter() - surface.FirstUParameter() - kTwoPi) > Precision::Angular()) { return false; }
+    const auto edges = mapShapes(face, TopAbs_EDGE);
+    if (shapeCount(face, TopAbs_WIRE) != 1 || edges.Extent() != 3) { return false; }
+    for (const auto &item : edges) {
+        const auto edge = TopoDS::Edge(item);
+        if (!isGeometricEdge(edge)) { return false; }
+        const BRepAdaptor_Curve curve(edge);
+        if (BRep_Tool::IsClosed(edge) && fullCircleEdge(curve, 1e-13)) { rims.Add(edge); }
+        else if (!BRep_Tool::IsClosed(edge, face) || !isStraightSegment(curve)) { return false; }
+    }
+    return rims.Extent() == 2;
+}
+
+// Complete cylindrical and conical walls have affine circular sections too.
+// Prove this from the trimmed solid, independent of feature history or placement.
+// A partial turn, extra cut, eccentric bore or intermediate step must fall back.
+std::optional<CircularRuledSections> roundStockSections(const TopoDS_Shape &solid) try {
+    if (solid.NbChildren() != 1) { return std::nullopt; }
+    const auto shell = TopoDS_Iterator(solid).Value();
+    if (shell.ShapeType() != TopAbs_SHELL || (shell.NbChildren() != 3 && shell.NbChildren() != 4)) {
+        return std::nullopt;
+    }
+    std::array<TopoDS_Face, 2> caps;
+    std::array<ShapeMap, 2> rims;
+    size_t capCount = 0, wallCount = 0;
+    for (TopoDS_Iterator faces(shell); faces.More(); faces.Next()) {
+        const auto face = TopoDS::Face(faces.Value());
+        if (!isOriented(face)) { return std::nullopt; }
+        const BRepAdaptor_Surface surface(face);
+        const auto type = surface.GetType();
+        if (type == GeomAbs_Plane && capCount < caps.size()) {
+            caps[capCount++] = face;
+            continue;
+        }
+        if ((type != GeomAbs_Cylinder && type != GeomAbs_Cone) || wallCount == rims.size()) { return std::nullopt; }
+        auto &edges = rims[wallCount++];
+        if (!fullRoundWallRims(face, surface, edges)) { return std::nullopt; }
+        if (type == GeomAbs_Cone) {
+            // A cone crossing its apex does not have an affine positive radius.
+            const auto cone = surface.Cone();
+            const auto slope = std::sin(cone.SemiAngle());
+            if (cone.RefRadius() + slope * surface.FirstVParameter() <= 0 ||
+                cone.RefRadius() + slope * surface.LastVParameter() <= 0) { return std::nullopt; }
+        }
+        const auto axis = type == GeomAbs_Cylinder ? surface.Cylinder().Axis() : surface.Cone().Axis();
+        // Match each 3D rim to a distinct end of the unbroken support.
+        bool matched[2] = {};
+        for (const auto &edge : edges) {
+            const auto ring = BRepAdaptor_Curve(TopoDS::Edge(edge)).Circle();
+            const double tol = scaledRoundoff(64, std::max({1.0, ring.Radius(), ring.Location().XYZ().Modulus(),
+                                                          axis.Location().XYZ().Modulus()}));
+            if (!ring.Axis().IsParallel(axis, 1e-13) || gp_Lin(axis).Distance(ring.Location()) > tol) { return std::nullopt; }
+            for (int j = 0; j < 2; ++j) {
+                const auto point = surface.Value(0, j ? surface.LastVParameter() : surface.FirstVParameter());
+                if (ring.Distance(point) <= tol && !matched[j]) { matched[j] = true; break; }
+            }
+        }
+        if (!matched[0] || !matched[1]) { return std::nullopt; }
+    }
+    if (capCount != 2 || BRepCheck_Shell(TopoDS::Shell(shell)).Closed(false) != BRepCheck_NoError) {
+        return std::nullopt;
+    }
+    std::array<std::array<gp_Circ, 2>, 2> rings;
+    std::array<gp_Dir, 2> normals;
+    for (size_t i = 0; i < 2; ++i) {
+        gp_Pln plane;
+        if (!supportPlane(caps[i], plane) || caps[i].NbChildren() != int(wallCount)) { return std::nullopt; }
+        normals[i] = plane.Axis().Direction();
+        bool seen[2] = {};
+        for (TopoDS_Iterator wires(caps[i]); wires.More(); wires.Next()) {
+            const auto &wire = wires.Value();
+            if (wire.ShapeType() != TopAbs_WIRE || wire.NbChildren() != 1) { return std::nullopt; }
+            const auto edge = TopoDS_Iterator(wire).Value();
+            const size_t w = rims[0].Contains(edge) ? 0 : 1;
+            if (w >= wallCount || seen[w] || !rims[w].Contains(edge)) { return std::nullopt; }
+            seen[w] = true;
+            const auto ring = BRepAdaptor_Curve(TopoDS::Edge(edge)).Circle();
+            if (!ring.Axis().IsParallel(plane.Axis(), 1e-13)
+                || plane.Distance(ring.Location()) > scaledRoundoff(64, std::max(1.0, ring.Location().XYZ().Modulus()))) {
+                return std::nullopt;
+            }
+            rings[w][i] = ring;
+        }
+    }
+    const size_t outer = wallCount == 2 && rings[1][0].Radius() > rings[0][0].Radius() ? 1 : 0;
+    const auto &ends = rings[outer];
+    const gp_Vec span(ends[0].Location(), ends[1].Location());
+    const double height = span.Dot(gp_Vec(normals[1]));
+    if (height <= 0 || !normals[0].IsOpposite(normals[1], 1e-13)) { return std::nullopt; }
+    CircularRuledSections result{ends[0], ends[1], height};
+    if (wallCount == 2) {
+        const auto &inner = rings[1 - outer];
+        for (size_t i = 0; i < 2; ++i) {
+            const double tol = scaledRoundoff(64, std::max(1.0, ends[i].Location().XYZ().Modulus()));
+            if (inner[i].Location().Distance(ends[i].Location()) > tol
+                || inner[i].Radius() >= ends[i].Radius()) { return std::nullopt; }
+        }
+        result.innerFirst = inner[0].Radius();
+        result.innerLast = inner[1].Radius();
+    }
+    return result;
+} catch (const Standard_Failure &) {
+    return std::nullopt;
+}
 
 std::optional<CircularRuledSections> circularRuledSections(const TopoDS_Shape &solid) try {
     if (solid.NbChildren() != 1) { return std::nullopt; }
@@ -861,9 +986,19 @@ struct SolidMoments {
     gp_Mat inertia;
 };
 
+// Parallel-axis tensor per unit mass. Summing the other two squares
+// avoids cancellation for long stock almost aligned to a coordinate axis.
+double parallelAxisTerm(const gp_Vec &offset, int i, int j) {
+    if (i != j) { return -offset.Coord(i) * offset.Coord(j); }
+    const double a = offset.Coord(i % 3 + 1), b = offset.Coord((i + 1) % 3 + 1);
+    return a * a + b * b;
+}
+
 SolidMoments circularRuledMoments(const CircularRuledSections &sections) {
     const double a = sections.first.Radius(), b = sections.last.Radius();
-    const double mean = (a * a + 2 * a * b + 3 * b * b) / (4 * (a * a + a * b + b * b));
+    // Simpson is exact for both the area and its first moment.
+    const double mid = sections.sectionWeight(0.5), end = sections.sectionWeight(1);
+    const double mean = (2 * mid + end) / (sections.sectionWeight(0) + 4 * mid + end);
     const gp_Vec span(sections.first.Location(), sections.last.Location());
     const gp_XYZ normal = sections.first.Axis().Direction().XYZ();
     const double offset = std::sqrt(3.0 / 5) / 2;
@@ -873,13 +1008,15 @@ SolidMoments circularRuledMoments(const CircularRuledSections &sections) {
     // Radius and center are affine in station; each tensor term has degree <= 4.
     for (size_t s = 0; s < stations.size(); ++s) {
         const double t = stations[s], radius = a + (b - a) * t;
-        const double mass = kPi * radius * radius * sections.height * weights[s], disc = mass * radius * radius / 4;
+        const double inner = sections.innerFirst + (sections.innerLast - sections.innerFirst) * t;
+        const double mass = kPi * sections.sectionWeight(t) * sections.height * weights[s];
+        const double disc = mass * (radius * radius + inner * inner) / 4;
         const gp_Vec delta = span * (t - mean);
         for (int i = 1; i <= 3; ++i) {
             for (int j = i; j <= 3; ++j) {
                 const double k = i == j ? 1 : 0;
                 const double total = inertia.Value(i, j) + disc * (k + normal.Coord(i) * normal.Coord(j))
-                    + mass * (k * delta.SquareMagnitude() - delta.Coord(i) * delta.Coord(j));
+                    + mass * parallelAxisTerm(delta, i, j);
                 inertia.SetValue(i, j, total);
                 inertia.SetValue(j, i, total);
             }
@@ -917,12 +1054,86 @@ bool hasPlanarPolygonFaces(const TopoDS_Shape &solid) try {
             double first, last;
             const auto curve = BRep_Tool::CurveOnSurface(edge, face, first, last);
             if (curve.IsNull() || !std::isfinite(first) || !std::isfinite(last) || first >= last ||
-                Geom2dAdaptor_Curve(curve, first, last).GetType() != GeomAbs_Line) { return false; }
+                !isStraightSegment(Geom2dAdaptor_Curve(curve, first, last))) { return false; }
         }
     }
     return true;
 } catch (const Standard_Failure &) {
     return false;
+}
+
+// A through-bored casting or spur gear can have hundreds of faces but a
+// constant cross-section. Require two opposite plane caps and every other
+// support parallel to the same direction. Steps, pockets, helixes, tapers
+// and cross-drilling must use the general integrator.
+std::optional<SolidMoments> prismMoments(const TopoDS_Shape &solid, const Bnd_Box &bounds,
+                                         double verifiedVolume, double &area) try {
+    if (solid.NbChildren() != 1) { return std::nullopt; }
+    const auto shell = TopoDS_Iterator(solid).Value();
+    if (shell.ShapeType() != TopAbs_SHELL || !BRep_Tool::IsClosed(shell)) { return std::nullopt; }
+    std::optional<gp_Dir> axis;
+    for (TopExp_Explorer it(solid, TopAbs_FACE); it.More(); it.Next()) {
+        if (!isOriented(it.Current())) { return std::nullopt; }
+        const BRepAdaptor_Surface surface(TopoDS::Face(it.Current()), false);
+        const auto type = surface.GetType();
+        if (type == GeomAbs_Plane) { continue; }
+        if (type != GeomAbs_Cylinder && type != GeomAbs_SurfaceOfExtrusion) { return std::nullopt; }
+        const auto direction = type == GeomAbs_Cylinder ? surface.Cylinder().Axis().Direction() : surface.Direction();
+        if (axis && !axis->IsParallel(direction, 1e-14)) { return std::nullopt; }
+        axis = direction;
+    }
+    if (!axis) { return std::nullopt; }
+    TopoDS_Face caps[2];
+    gp_Pnt ends[2];
+    for (TopExp_Explorer it(solid, TopAbs_FACE); it.More(); it.Next()) {
+        const auto &face = TopoDS::Face(it.Current());
+        const BRepAdaptor_Surface surface(face, false);
+        if (surface.GetType() != GeomAbs_Plane) { continue; }
+        gp_Pln plane;
+        if (!supportPlaneFromAdaptor(face, surface, GeomAbs_Plane, plane)) { return std::nullopt; }
+        const auto normal = plane.Axis().Direction();
+        const double dot = normal.Dot(*axis);
+        if (std::abs(dot) <= 1e-14) { continue; }
+        const int side = dot > 0 ? 1 : 0;
+        if (!caps[side].IsNull() || !normal.IsParallel(*axis, 1e-14)) { return std::nullopt; }
+        caps[side] = face;
+        ends[side] = plane.Location();
+    }
+    if (caps[0].IsNull() || caps[1].IsNull()) { return std::nullopt; }
+    const gp_Vec direction(*axis);
+    const double depth = gp_Vec(ends[0], ends[1]).Dot(direction);
+    if (!(depth > Precision::Confusion())) { return std::nullopt; }
+    double perimeter = 0;
+    for (TopExp_Explorer it(caps[0], TopAbs_EDGE); it.More(); it.Next()) {
+        const BRepAdaptor_Curve curve(TopoDS::Edge(it.Current()));
+        if (!isStraightSegment(curve) && curve.GetType() != GeomAbs_Circle &&
+            !(curve.GetType() == GeomAbs_BezierCurve && curve.Degree() <= 3 && !curve.IsRational())) {
+            return std::nullopt;
+        }
+        perimeter += GCPnts_AbscissaPoint::Length(curve, 1e-10);
+    }
+    const auto local = localCenterLocation(gp_Vec((bounds.CornerMin().XYZ() + bounds.CornerMax().XYZ()) * 0.5));
+    GProp_GProps cap;
+    const double error = BRepGProp::SurfaceProperties(caps[0].Moved(local), cap, 1e-12, true);
+    const double volume = cap.Mass() * depth;
+    if (!(error >= 0 && error <= 1e-10 && std::abs(volume - verifiedVolume) <= 1e-10 * verifiedVolume)) {
+        return std::nullopt;
+    }
+    // Integrate the centroidal tensor along the extrusion direction.
+    auto inertia = cap.MatrixOfInertia() * depth;
+    const double axial = volume * depth * depth / 12;
+    for (int i = 1; i <= 3; ++i) {
+        for (int j = 1; j <= 3; ++j) {
+            inertia.SetValue(i, j, inertia.Value(i, j) + axial * parallelAxisTerm(direction, i, j));
+        }
+    }
+    const auto start = cap.CentreOfMass().Transformed(local.Transformation().Inverted());
+    const SolidMoments result{volume, start.Translated(direction * (depth / 2)), inertia};
+    if (!validSolidMoments(result, bounds) || !std::isfinite(perimeter) || perimeter <= 0) { return std::nullopt; }
+    area = 2 * cap.Mass() + depth * perimeter;
+    return result;
+} catch (const Standard_Failure &) {
+    return std::nullopt;
 }
 
 std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, const Bnd_Box &bounds, bool polygonal, double studyVolume) {
@@ -1897,25 +2108,48 @@ static MCGStatus measureSolid(const MCGShape *shape, MCGMassProperties *out, boo
         const auto solids = shape->solid.IsNull() ? ShapeMap{} : mapShapes(shape->solid, TopAbs_SOLID);
         if (solids.Extent() != 1) { return status(MCG_INVALID_INPUT, "Select one closed solid body."); }
         const auto &solid = solids(1);
-        auto bounds = solidGeometryBounds(solid);
+        const auto *verified = shape->verified && shape->verified->shape.IsEqual(shape->solid)
+            && shape->verified->value.solidCount == 1 ? &shape->verified->value : nullptr;
+        Bnd_Box bounds;
+        if (verified) {
+            const auto &lo = verified->minimum, &hi = verified->maximum;
+            bounds.Update(lo.x, lo.y, lo.z, hi.x, hi.y, hi.z);
+        } else { bounds = solidGeometryBounds(solid); }
         if (bounds.IsVoid() || bounds.IsOpen()) {
             return status(MCG_INVALID_SHAPE, "The body's mass properties could not be measured.");
         }
         bounds.Enlarge(Precision::Confusion());
-        const auto sections = circularRuledSections(solid);
-        const bool polygonal = !sections && hasPlanarPolygonFaces(solid);
-        const double studyVolume = study && shape->verified && shape->verified->shape.IsEqual(shape->solid)
-            ? shape->verified->value.volume : 0.0;
-        const auto moments = sections ? std::optional<SolidMoments>(circularRuledMoments(*sections))
-                                      : integrateSolidMoments(solid, bounds, polygonal, studyVolume);
-        GProp_GProps area;
-        if (polygonal) { BRepGProp::SurfaceProperties(solid, area, true); }
-        else { BRepGProp::SurfaceProperties(solid, area, 1e-10, true); }
-        if (!moments || !validSolidMoments(*moments, bounds) || !std::isfinite(area.Mass()) || area.Mass() <= 0) {
+        double area = 0;
+        std::optional<SolidMoments> moments;
+        // Near-zero projected flux on an inclined wall can keep relative
+        // Kronrod refinement running for seconds per face. Recognize complete
+        // analytic solids first without changing the general error tolerance.
+        if (const auto stock = roundStockSections(solid)) {
+            moments = circularRuledMoments(*stock);
+            const double a = stock->first.Radius(), b = stock->last.Radius();
+            const double c = stock->innerFirst, d = stock->innerLast;
+            area = kPi * (stock->sectionWeight(0) + stock->sectionWeight(1)
+                + (a + b) * std::hypot(stock->height, a - b) + (c + d) * std::hypot(stock->height, c - d));
+        } else {
+            const auto sections = circularRuledSections(solid);
+            const bool polygonal = !sections && hasPlanarPolygonFaces(solid);
+            if (sections) { moments = circularRuledMoments(*sections); }
+            else if (!polygonal && verified) { moments = prismMoments(solid, bounds, verified->volume, area); }
+            if (!moments) {
+                moments = integrateSolidMoments(solid, bounds, polygonal, study && verified ? verified->volume : 0);
+            }
+            if (area == 0) {
+                GProp_GProps props;
+                if (polygonal) { BRepGProp::SurfaceProperties(solid, props, true); }
+                else { BRepGProp::SurfaceProperties(solid, props, 1e-10, true); }
+                area = props.Mass();
+            }
+        }
+        if (!moments || !validSolidMoments(*moments, bounds) || !std::isfinite(area) || area <= 0) {
             return status(MCG_INVALID_SHAPE, "The body's mass properties could not be measured.");
         }
         const auto &t = moments->inertia;
-        *out = {shape->rigidVolume.value_or(moments->volume), area.Mass(), toPoint(moments->centroid),
+        *out = {shape->rigidVolume.value_or(moments->volume), area, toPoint(moments->centroid),
                 {t.Value(1, 1), t.Value(2, 2), t.Value(3, 3)}, {t.Value(1, 2), t.Value(1, 3), t.Value(2, 3)}};
         return status();
     });
@@ -2417,21 +2651,10 @@ std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_P
 struct CylindricalTubeWall { gp_Cylinder surface; ShapeMap rims; double length = 0; };
 
 bool collectTubeWall(const TopoDS_Face &face, const BRepAdaptor_Surface &surface, CylindricalTubeWall &wall) {
-    // STEP stores the p-curve coordinates at decimal precision. A closed seam
-    // and the two full circular 3D rims below still establish complete coverage.
-    if (std::abs(surface.LastUParameter() - surface.FirstUParameter() - kTwoPi) > Precision::Angular()) { return false; }
-    const auto edges = mapShapes(face, TopAbs_EDGE);
-    if (shapeCount(face, TopAbs_WIRE) != 1 || edges.Extent() != 3) { return false; }
-    for (const auto &item : edges) {
-        const auto edge = TopoDS::Edge(item);
-        if (!isGeometricEdge(edge)) { return false; }
-        const BRepAdaptor_Curve curve(edge);
-        if (BRep_Tool::IsClosed(edge) && fullCircleEdge(curve, 1e-13)) { wall.rims.Add(edge); }
-        else if (curve.GetType() != GeomAbs_Line || !BRep_Tool::IsClosed(edge, face)) { return false; }
-    }
+    if (!fullRoundWallRims(face, surface, wall.rims)) { return false; }
     wall.surface = surface.Cylinder();
     wall.length = surface.LastVParameter() - surface.FirstVParameter();
-    return wall.rims.Extent() == 2;
+    return true;
 }
 
 std::optional<gp_Pnt> tubeEndCenter(const TopoDS_Face &cap, const CylindricalTubeWall &outer,

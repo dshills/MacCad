@@ -568,6 +568,59 @@ final class PhaseOneTests: XCTestCase {
         assertDistance(measured.inertiaOffDiagonal, stockShift.offDiagonal - boreShift.offDiagonal, accuracy: 1e-3)
     }
 
+    func testMassOfAngledFabricaStockWithAndWithoutATaperOrBore() async throws {
+        // SCR-06. Fabrica's coolant hose used to take minutes in the projected
+        // integrator. Check closed-form frustum integrals independently of the
+        // kernel's quadrature, including every signed product of inertia.
+        let origin = SIMD3<Double>(163.1, 64, 127)
+        let axis = simd_normalize(SIMD3<Double>(-1, 2, 3)), length = 11.0
+        let path = SpatialSketch([.init(origin), .init(origin + axis * length)], smooth: false)
+        func integrals(_ a: Double, _ b: Double) -> SIMD4<Double> {
+            let aa = a*a, ab = a*b, bb = b*b
+            let fourth = (aa*aa + aa*ab + aa*bb + ab*bb + bb*bb) / 5
+            return SIMD4((aa + ab + bb) / 3, (aa + 2*ab + 3*bb) / 12, (aa + 3*ab + 6*bb) / 30, fourth)
+        }
+        for (taper, wall) in [(1.0, 0.0), (0.71, 0.0), (1.0, 0.25), (1.25, 2.0)] {
+            let a = 11.0, b = a * taper
+            let design = SpatialLoft(profile: .circle, width: 2*a, height: 2*a, endScale: taper, wall: wall)
+            let body = try await geometry.spatialLoft(design, paths: [path], id: CADID())
+            let result = try await geometry.massProperties(of: body)
+            let c = wall == 0 ? 0 : a - wall, d = wall == 0 ? 0 : b - wall
+            let q = (integrals(a, b) - integrals(c, d)) * (Double.pi * length)
+            let axial = q.w / 2
+            let transverse = axial / 2 + length * length * (q.z - q.y * q.y / q.x)
+            let area = a*a + b*b - c*c - d*d + (a + b + c + d) * hypot(length, b - a)
+            let cross = SIMD3(axis.x * axis.y, axis.x * axis.z, axis.y * axis.z)
+            XCTAssertEqual(result.volume, q.x, accuracy: 1e-7)
+            XCTAssertEqual(result.surfaceArea, .pi * area, accuracy: 1e-7)
+            assertDistance(result.centroid, origin + axis * (length * q.y / q.x), accuracy: 1e-8)
+            assertDistance(result.inertiaDiagonal, SIMD3(repeating: transverse) + axis * axis * (axial - transverse), accuracy: 1e-5)
+            assertDistance(result.inertiaOffDiagonal, cross * (axial - transverse), accuracy: 1e-5)
+        }
+    }
+
+    func testEccentricAndBlindBoresKeepTheirShiftedCentroids() async throws {
+        let frame = SketchFrame(.xy)
+        func cylinder(_ x: Double, _ radius: Double, _ extra: Double) async throws -> Solid {
+            let disk = try SketchDraft.circle(center: Point2(x, 0), radius: radius, positioned: true)
+            let bodies = try await geometry.extrude(disk, frame: frame, start: -extra, distance: 10 + 2 * extra)
+            return try XCTUnwrap(bodies.first?.solid)
+        }
+        let stock = try await cylinder(0, 10, 0), drill = try await cylinder(4, 3, 1)
+        let bored = try await geometry.cut(stock, with: [drill])
+        let result = try await geometry.massProperties(of: bored)
+        assertDistance(result.centroid, SIMD3(-36.0 / 91, 0, 5), accuracy: 1e-8)
+        XCTAssertEqual(result.volume, .pi * 910, accuracy: 1e-7)
+        // A blind bore introduces a third cap. Projecting the front profile
+        // through the entire stock would remove an extra 5 mm of material.
+        let lifted = try await geometry.transform(drill, by: .init(translation: SIMD3(0, 0, 6)))
+        let blind = try await geometry.cut(stock, with: [lifted])
+        let partial = try await geometry.massProperties(of: blind)
+        let center = (1000 * SIMD3<Double>(0, 0, 5) - 45 * SIMD3<Double>(4, 0, 7.5)) / 955
+        assertDistance(partial.centroid, center, accuracy: 1e-8)
+        XCTAssertEqual(partial.volume, .pi * 955, accuracy: 1e-7)
+    }
+
     func testBodyMassPropertiesMatchTheCircularSlicesOfAnEccentricRuledLoft() async throws {
         let startRadius = 3.0, endRadius = 5.0, height = 11.0
         let start = SIMD3<Double>(2, -4, 0), end = SIMD3<Double>(9, -1, height)

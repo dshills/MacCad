@@ -17,6 +17,8 @@ Run from the repository root after building MacCad.
 python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-fabrica.py .build/DerivedData/Build/Products/Debug/MacCad.app
 ```
 
+Before editing the Toolroom model, the check times the first whole-machine mass measurement over MCP. It includes all 996 visible bodies and checks volume, area, centroid and the full inertia tensor against the original integration results. A uniform test density of 2,700 kg/m³ gives 655.58923 kg. This is a regression fixture. Estimating the real machine's weight requires the individual material densities. Start a fresh session to compare timings because subsequent measurements reuse cached body properties.
+
 On the Toolroom model the check reads the saved native feature axes. The headstock stays fixed. Both ends of the saddle move 58.9 mm. The tailstock advances 190 mm. The feed screw starts at the same X and ends 190 mm farther out. The four reference IDs survive. The 710 and 900 mm resting poses must have complete interference checks and zero overlaps.
 
 The macro exercise changes 30 × 20 × 4 mm stock to 7 mm thick and verifies 4,200 mm³. The bush study selects a 12 mm bore for minimum volume among three candidates and exports all five formats. Every detected Python interpreter must evaluate the same bush. The API and client modules are bundled. MacCad does not redistribute the Python runtime.

@@ -1,8 +1,10 @@
 """SCR-01..06. Run against a local MacCad.app. Only disposable copies are modified."""
 from pathlib import Path
 import json
+import math
 import sys
 import tempfile
+import time
 
 import maccad as cad
 from maccad_mcp import DocSession, check, expect_error, temp_client
@@ -28,6 +30,33 @@ def inspect(doc):
     print("Complete static assembly check, zero overlaps", flush=True)
 
 
+def measure_machine(doc):
+    # SCR-06. Measure before any other study can warm the per-body cache.
+    # The uniform density is a repeatable test input, not a material schedule.
+    start = time.perf_counter()
+    result = doc.edit("measure", kind="mass", visible=True, densityKgM3=2700)
+    elapsed = time.perf_counter() - start
+    check(result["bodyCount"] == len(set(result["bodyIDs"])) == 996, "Incomplete mass selection")
+    expected = {
+        "volumeMM3": 242810825.940162,
+        "surfaceAreaMM2": 23722621.701953,
+        "massKg": 655.5892300384,
+        "centroidMM": [182.712668024, 9.740404170, -306.563229045],
+        "inertiaDiagonalKgM2": [58.435524172, 166.396030792, 130.088409830],
+        "inertiaOffDiagonalKgM2": [-1.193168938, 16.250625895, -3.491144114],
+    }
+    for key, target in expected.items():
+        actual = result[key]
+        if isinstance(target, list):
+            check(len(actual) == len(target), f"Unexpected {key} length")
+            pairs = zip(actual, target)
+        else:
+            pairs = [(actual, target)]
+        check(all(math.isclose(x, y, rel_tol=1e-9, abs_tol=1e-9) for x, y in pairs),
+              f"Unexpected {key} for Fabrica: {actual}")
+    print(f"Verified all 996 bodies, uniform-density mass and inertia in {elapsed:.3f} s", flush=True)
+
+
 def exercise(client, folder):
     check("maccad_script_studio" in client.tool_names(), "Missing script catalog")
     with DocSession.new(client) as doc:
@@ -47,6 +76,7 @@ def exercise(client, folder):
         original = doc.edit(tool, action="document")
         check(original["source"] == (example.parent / "scripts/384-fabrica.py").read_text(), "Generator drift")
         print("Opened", doc.opened["activeBodyCount"], "active bodies", flush=True)
+        measure_machine(doc)
         inspect(doc)
         args = dict(action="preview", values=[dict(name="centers", value=900), dict(name="finish", value=2)])
         preview = doc.call_with_content(tool, revision=doc.revision, includeImage=True, **args)
