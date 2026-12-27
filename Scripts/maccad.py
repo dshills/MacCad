@@ -816,3 +816,57 @@ if __name__ == "__main__":
         print(json.dumps(result,allow_nan=False,separators=(",",":")))
     except Exception as exc:
         print(json.dumps(dict(error=str(exc)[:512], line=1)))
+
+# Trusted Python only. The Studio interpreter's explicit _CALLS table never
+# exposes this client, the filesystem, or any process-launching functions.
+class Document:
+    """A native MacCad document controlled through a local MCP session."""
+
+    def __init__(self, session):
+        self.session = session
+
+    def script(self, action, **options):
+        if "values" in options:
+            options["values"] = [dict(name=k, value=v) for k, v in options["values"].items()]
+        return self.session.edit("script_studio", action=action, **options)
+
+    def preview(self, source=None, **values):
+        options = {"source": source} if source is not None else {}
+        if values:
+            options["values"] = values
+        result = self.script("preview", **options)
+        if not result["canApply"]:
+            raise ValueError(f"Line {result.get('errorLine', '?')} — {result['status']}")
+        return result
+
+    def apply(self, review):
+        return self.script("apply", reviewID=review["reviewID"])
+
+    def study(self, driver, samples):
+        return self.script("study", driver=driver, samples=list(samples))["samples"]
+
+    def check_assembly(self):
+        return self.session.edit("check_assembly")
+
+    def export(self, path):
+        from pathlib import Path
+        path = Path(path).resolve()
+        return self.session.edit("export_model", format=path.suffix[1:].lower(), path=str(path))
+
+    def save(self, path):
+        from pathlib import Path
+        return self.session.save(Path(path).resolve())
+
+
+def document(path=None, *, app="/Applications/MacCad.app", mode="headless"):
+    """Start a local app process with an empty document or a disposable copy."""
+    from contextlib import contextmanager
+    from maccad_mcp import DocSession, temp_client
+
+    @contextmanager
+    def opened():
+        with temp_client(app, "--mcp-mode", mode, name="MacCad Python") as (client, folder):
+            session = DocSession.new(client) if path is None else DocSession.open_copy(client, path, folder)
+            with session:
+                yield Document(session)
+    return opened()

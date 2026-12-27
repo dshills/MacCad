@@ -1662,6 +1662,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let modeling = menu("Model")
         docCmd("Find Command…", key: "k", to: modeling, when: \.canFindCommand) { $0.showCommandSearch() }
+        sheetCmd("Script Studio…", to: modeling, when: \.canReviewDesign,
+                 min: NSSize(width: 880, height: 560), pref: NSSize(width: 1180, height: 765)) { doc, close in
+            ScriptStudioSheet(document: doc, close: { _ = close() })
+        }
         docCmd("Parameters…", to: modeling, when: \.canEditParameters) { $0.beginParameterEditing() }
         docCmd("Add Component…", to: modeling, noSheet: true, when: \.canManageComponents) { $0.requestComponentCreation() }
         docCmd("Move Component…", to: modeling, noSheet: true, when: { $0.canBeginComponentPlacement($0.activeComponentID) }) { $0.requestComponentPlacement() }

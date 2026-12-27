@@ -19,3 +19,11 @@ do
         esac
     fi
 done
+
+# Offline scripts are inert until the user explicitly previews them.
+studio="$(dirname "$dest")/ScriptStudio"
+mkdir -p "$studio"
+for source in Scripts/maccad.py Scripts/maccad_mcp.py Examples/scripts/384-fabrica.py; do
+    target="$studio/${source##*/}"
+    if ! cmp -s "$source" "$target"; then cp "$source" "$target"; fi
+done

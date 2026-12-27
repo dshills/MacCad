@@ -926,6 +926,7 @@ final class SceneDocument: ObservableObject {
     }
     func forgetIntent(_ id: CADID) throws { try revisionJournal.remove(id) }
 
+    var mcpScriptStudio: ScriptStudio?
     private let history: PartHistory, sketchSolver: SketchSolver, automaticSketchPreviewTimeout: Duration
     private var automaticSketchPreviewRequest: UUID?, automaticSketchPreviewDeadline: Task<Void, Never>?
     private var cameraTurn: Task<Void, Never>?, projectionTransition: Task<Void, Never>?, load: Task<Void, Never>?
@@ -13009,4 +13010,17 @@ extension SceneDocument {
 extension SceneDocument {
     var projectHistory: PartHistory { history }
     func didCommitProject() { closeEditor(); refresh() }
+}
+
+extension SceneDocument {
+    var scriptHistory: PartHistory { history }
+
+    func commitScript(_ candidate: PartHistory.Candidate) throws {
+        guard canReviewDesign, isIdleForEdit, modelingPlan?.isActive != true, workflowRecording == nil,
+              collaboration == nil || collaboration?.following == true else {
+            throw MCPFailure("Finish the current operation before applying a script.")
+        }
+        try history.commit(candidate)
+        refresh()
+    }
 }

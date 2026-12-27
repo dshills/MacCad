@@ -48,6 +48,8 @@ for argument in "$@"; do
     esac
 done
 if ! $focused; then
+    python3 -I -S -B Tests/MacCadHarness/test-script-api.py
+    python3 -B Scripts/build-fabrica.py
     # Hosting multiple app instances should not take over the desktop.
     export TEST_RUNNER_MACCAD_BACKGROUND_TESTS="${MACCAD_BACKGROUND_TESTS:-1}"
     if [[ "$parallel_setting" != NO ]] && ! $has_worker_count; then

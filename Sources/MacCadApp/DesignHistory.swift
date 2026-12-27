@@ -66,7 +66,7 @@ struct DesignComparison: Sendable {
         return sections
     }
 
-    static func build(_ before: PartEvaluation, _ after: PartEvaluation, _ images: Bool) async throws -> Self {
+    static func build(_ before: PartEvaluation, _ after: PartEvaluation, _ images: Bool, startingAt start: Camera = Camera()) async throws -> Self {
         let a = before.package.manifest, b = after.package.manifest
         let left = before.assembledBodies, right = after.assembledBodies
         let old = Dictionary(uniqueKeysWithValues: left.map { ($0.id, $0) })
@@ -111,7 +111,7 @@ struct DesignComparison: Sendable {
                             diagnostics: issues(before, "Snapshot") + issues(after, "Current"))
         let first = before.visibleAssembledBodies, last = after.visibleAssembledBodies
         guard images, !first.isEmpty, !last.isEmpty,
-              let camera = Camera().framedForHD(first + last, offsets: [:], section: nil, fill: 0.86) else {
+              let camera = start.framedForHD(first + last, offsets: [:], section: nil, fill: 0.86) else {
             return Self(report: report, frames: [])
         }
         return Self(report: report, frames: [
