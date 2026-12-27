@@ -1150,6 +1150,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public internal(set) var motorDrive: MotorDrive?
     var savedDefinitions: [ManufacturingDefinition]?
     public var manufacturingDefinitions: [ManufacturingDefinition] { savedDefinitions ?? [] }
+    public private(set) var scriptRecipe: ScriptRecipe?
     public internal(set) var workshop: WorkshopBrief?
     public internal(set) var designRequirements: SavedDesignChecks?
     public internal(set) var toleranceStudies: [String: AxialToleranceStudy]?
@@ -1181,7 +1182,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case scanStudy
         case storedPhotos = "photoReferences", storedMeasurements = "photoMeasurements"
         case savedDefinitions = "manufacturingDefinitions"
-        case motorDrive, workshop, designRequirements, interferenceDecisions, toleranceStudies
+        case motorDrive, scriptRecipe, workshop, designRequirements, interferenceDecisions, toleranceStudies
         case savedDimensionLinks = "dimensionLinks"
         case explodedLayout = "explodedView"
         case mechanism, suspension, compoundMotion, robotCell, factory, flexibleComponents
@@ -1316,7 +1317,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private static let allowedKeys: Set<String> = [
         "schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
         "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-        "assemblyDrawing", "shopDrawings", "motorDrive", "workshop", "designRequirements", "interferenceDecisions", "toleranceStudies", "dimensionLinks", "manufacturingDefinitions",
+        "assemblyDrawing", "shopDrawings", "motorDrive", "scriptRecipe", "workshop", "designRequirements", "interferenceDecisions", "toleranceStudies", "dimensionLinks", "manufacturingDefinitions",
         "explodedView", "mechanism", "suspension", "compoundMotion", "robotCell", "factory", "flexibleComponents",
         "assemblyJoints", "screwDrives", "parameterIdentities", "lockedParameterIds",
         "configurations", "configurationRules", "savedCameraViews", "components", "photoReferences", "photoMeasurements", "scanStudy"
@@ -1360,6 +1361,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         try scanStudy?.validate()
         storedPhotos = try bounded("photoReferences", limit: PhotoReference.maximumCount)
         storedMeasurements = try bounded("photoMeasurements", limit: PhotoMeasurement.maximumCount)
+        scriptRecipe = try o.getPresent("scriptRecipe")
         workshop = try o.getPresent("workshop")
         motorDrive = try o.getPresent("motorDrive"); designRequirements = try o.getPresent("designRequirements")
         toleranceStudies = try o.getPresent("toleranceStudies")
@@ -1775,6 +1777,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     func validateResolved() throws {
+        try scriptRecipe?.validate()
         try workshop?.validate()
         if (mechanism != nil || !assemblyJoints.isEmpty || !screwDrives.isEmpty) && features.contains(where: { !$0.projectedEdgeInputs.isEmpty }) {
             throw SketchError.invalid("Assembly joints require a part without linked solid-edge projections. Make those sketch projections independent first.")
@@ -2283,4 +2286,55 @@ public enum Provenance {
 
 extension Data {
     var sha256Hex: String { SHA256.hash(data: self).map { String(format: "%02x", $0) }.joined() }
+}
+
+/// SCR-03. Inert source and ownership metadata. Opening a package only reads the native history.
+public struct ScriptRecipe: Codable, Equatable, Sendable {
+    public let namespace: UUID
+    public let source: String
+    public let values: [String: Double]
+    public let featureIDs, bodyIDs, componentIDs, viewIDs: [CADID]
+    public let managesMotion, managesLayout: Bool
+
+    fileprivate func validate() throws {
+        let ids = featureIDs + bodyIDs + componentIDs + viewIDs
+        guard source.utf8.count <= 131072, !source.isEmpty, values.count <= 128,
+              values.allSatisfy({ $0.key.utf8.count <= 128 && $0.value.isFinite }),
+              !featureIDs.isEmpty, Set(ids).count == ids.count else {
+            throw SketchError.invalid("Invalid Script Studio recipe.")
+        }
+    }
+}
+
+extension PartManifest {
+    /// A new namespace adds a generator. The previous one becomes regular editable features.
+    public mutating func regenerate(_ model: PartManifest, namespace: UUID, source: String, values: [String: Double]) throws {
+        let old = scriptRecipe?.namespace == namespace ? scriptRecipe : nil
+        let recipe = ScriptRecipe(namespace: namespace, source: source, values: values,
+                                  featureIDs: model.features.map(\.id), bodyIDs: model.bodies.map(\.id),
+                                  componentIDs: model.components.map(\.id), viewIDs: model.savedCameraViews.map(\.id),
+                                  managesMotion: model.compoundMotion != nil, managesLayout: model.explodedView != nil)
+        try recipe.validate()
+        func replacing<T>(_ current: [T], _ ids: [CADID]?, _ replacement: [T], _ key: KeyPath<T, CADID>) -> [T] {
+            let owned = Set(ids ?? [])
+            let start = current.firstIndex { owned.contains($0[keyPath: key]) } ?? current.count
+            var remaining = current.filter { !owned.contains($0[keyPath: key]) }
+            remaining.insert(contentsOf: replacement, at: start)
+            return remaining
+        }
+        guard (!recipe.managesMotion || compoundMotion == nil || old?.managesMotion == true),
+              (!recipe.managesLayout || explodedView == nil || old?.managesLayout == true) else {
+            throw SketchError.invalid("This script needs its own motion or exploded view. Start in a new document.")
+        }
+        features = replacing(features, old?.featureIDs, model.features, \.id)
+        bodies = replacing(bodies, old?.bodyIDs, model.bodies, \.id)
+        components = replacing(components, old?.componentIDs, model.components, \.id)
+        setSavedCameraViews(replacing(savedCameraViews, old?.viewIDs, model.savedCameraViews, \.id))
+        if recipe.managesMotion || old?.managesMotion == true { compoundMotion = model.compoundMotion }
+        if recipe.managesLayout || old?.managesLayout == true { explodedView = model.explodedView }
+        let removed = Set(old?.featureIDs ?? []).subtracting(recipe.featureIDs)
+        for id in removed { sketchVisibility.removeValue(forKey: id.description) }
+        scriptRecipe = recipe
+        try validate()
+    }
 }
