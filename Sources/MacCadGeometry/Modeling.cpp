@@ -8414,7 +8414,15 @@ MCGStatus cutLeadStock(std::unique_ptr<MCGShape> &stock, const MCGShape &tool, M
                       const char *failure, const occ::handle<CancelProgress> &progress, double expected = 0) {
     if (isCancelled(progress)) { return cancelledLeadPart(); }
     BRepAlgoAPI_Cut cut;
-    const bool ok = runBoolean(cut, stock->solid, tool.solid, true, Message_ProgressIndicator::Start(progress));
+    // Parallelize the intersection work within a cut. Combining starts into
+    // one Boolean changes the history used by saved flank and rim references.
+    cut.SetArguments(NCollection_List<TopoDS_Shape>{stock->solid});
+    cut.SetTools(NCollection_List<TopoDS_Shape>{tool.solid});
+    cut.SetNonDestructive(true);
+    cut.SetToFillHistory(true);
+    cut.SetRunParallel(true);
+    cut.Build(Message_ProgressIndicator::Start(progress));
+    const bool ok = cut.IsDone() && !cut.HasErrors();
     if (isCancelled(progress)) { return cancelledLeadPart(); }
     MCGProperties after{};
     if (!ok || oneValidSolid(cut.Shape(), after).code != MCG_OK) {
@@ -8440,9 +8448,49 @@ bool leadSample(BRepClass3d_SolidClassifier &part, double radius, double z, doub
     return part.State() == expected;
 }
 
+// On a radial half-line a screw has one exit, and a nut has one
+// entrance and one exit. Intersect the actual trimmed faces at each probe
+// instead of searching for extrema against every helical edge. Require a
+// complete sequence of transverse crossings, away from edges and the probe.
+// Ambiguous cases retain the general solid classifier.
+struct LeadSection {
+    BRepClass3d_SolidClassifier classifier;
+    IntCurvesFace_ShapeIntersector ray;
+    bool nut;
+    double extent;
+
+    LeadSection(const TopoDS_Shape &solid, bool internal, const LeadShapeDimensions &d)
+        : classifier(solid), nut(internal), extent(d.nutOuter() + d.pitch) {
+        ray.Load(solid, Precision::Confusion());
+    }
+
+    std::optional<TopAbs_State> state(double radius, double z, double angle) try {
+        ray.Perform(gp_Lin(gp_Pnt(0, 0, z), gp_Dir(std::cos(angle), std::sin(angle), 0)), 0, extent);
+        const int count = nut ? 2 : 1;
+        if (!ray.IsDone() || ray.NbPnt() != count) { return std::nullopt; }
+        double previous = 0;
+        bool inside = !nut;
+        for (int i = 1; i <= count; ++i) {
+            const double r = ray.WParameter(i);
+            const double guard = 16 * std::max(Precision::Confusion(), BRep_Tool::Tolerance(ray.Face(i)));
+            if (ray.State(i) != TopAbs_IN || ray.Transition(i) != (i == count ? IntCurveSurface_Out : IntCurveSurface_In)
+                || !(r > previous + guard && std::abs(r - radius) > guard)) { return std::nullopt; }
+            if (radius > r) { inside = !inside; }
+            previous = r;
+        }
+        return inside ? TopAbs_IN : TopAbs_OUT;
+    } catch (const Standard_Failure &) { return std::nullopt; }
+};
+
+bool leadSample(LeadSection &part, double radius, double z, double angle, TopAbs_State expected) {
+    const auto state = part.state(radius, z, angle);
+    if (state && *state == expected) { return true; }
+    return leadSample(part.classifier, radius, z, angle, expected);
+}
+
 bool verifyLeadPhases(const TopoDS_Shape &shape, const LeadShapeDimensions &d, bool nut, double length,
                       double rearStart) {
-    BRepClass3d_SolidClassifier part(shape);
+    LeadSection part(shape, nut, d);
     const double radius = (d.bore() + d.major) / 2;
     for (double z : {length / 2, rearStart - 0.1 * d.pitch}) {
         for (int32_t start = 0; start < d.starts; ++start) {
@@ -8462,7 +8510,7 @@ bool verifyLeadPhases(const TopoDS_Shape &shape, const LeadShapeDimensions &d, b
 }
 
 bool verifyLeadFit(const MCGShape &screw, const MCGShape &nut, const LeadShapeDimensions &d) {
-    BRepClass3d_SolidClassifier shaft(screw.solid), sleeve(nut.solid);
+    LeadSection shaft(screw.solid, false, d), sleeve(nut.solid, true, d);
     for (double fraction : {1.0 / 3, 2.0 / 3}) {
         const double z = d.firstCenter() + (d.lastCenter(d.nutLength) - d.firstCenter()) * fraction;
         const double radius = d.bore() + (d.major - d.bore()) * fraction;
@@ -11329,7 +11377,7 @@ std::optional<RoundCutterSeam> roundHoleSeam(const MCGFrame &frame, const MCGCut
     return reorientRoundCutter(basis.Location(), patternNormal, radialAngle, circle, seamOffset);
 }
 
-bool holeCopiesNearIntersectionTolerance(const RoundCutterSeam &seam, const MCGCutCircle &circle) {
+bool copiesNearIntersectionTolerance(const RoundCutterSeam &seam, const MCGCutCircle &circle, double factor = 1) {
     const gp_Vec radial(toPnt(circle.center), seam.center);
     const gp_Dir axis(circle.normal.x, circle.normal.y, circle.normal.z);
     const double radius = radial.Crossed(gp_Vec(axis)).Magnitude();
@@ -11339,7 +11387,7 @@ bool holeCopiesNearIntersectionTolerance(const RoundCutterSeam &seam, const MCGC
     const double spacing = 2 * radius * std::sin(pitch / 2);
     // The face intersector can merge periodic boundaries within 10 times the
     // linear confusion tolerance. Include roundoff from calculating the pitch.
-    const double limit = 10 * Precision::Confusion() + scaledRoundoff(8, radius);
+    const double limit = factor * 10 * Precision::Confusion() + scaledRoundoff(8, radius);
     return spacing > 0 && spacing <= limit;
 }
 
@@ -11631,7 +11679,7 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
             } else if (tool.holeAxisFrame) {
                 auto &seam = sharedSeams[seed];
                 seam = roundHoleSeam(*tool.holeAxisFrame, *circle);
-                preferSharedSeams = preferSharedSeams || (seam && holeCopiesNearIntersectionTolerance(*seam, *circle));
+                preferSharedSeams = preferSharedSeams || (seam && copiesNearIntersectionTolerance(*seam, *circle));
             }
         }
     }
@@ -11648,7 +11696,7 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
         for (size_t seed = 0; seed < count; ++seed) {
             const auto &frame = tools[seed]->holeAxisFrame;
             auto &seam = sharedSeams[seed];
-            if (frame && seam && holeCopiesNearIntersectionTolerance(*seam, *circle)) {
+            if (frame && seam && copiesNearIntersectionTolerance(*seam, *circle)) {
                 seam = roundHoleSeam(*frame, *circle, std::copysign(kTwoPi / 16, -circle->sweep));
             }
         }
@@ -11725,11 +11773,16 @@ MCGStatus joinPattern(const MCGShape *target, const MCGShape *const *tools, size
         return sequential ? joinPatternInOrder(target, profiles, out)
             : booleanResult<BRepAlgoAPI_Fuse, BooleanPolicy::addingPattern>(target, profiles.data(), profiles.size(), out);
     };
-    const auto report = fuse(false);
+    // In a tight cluster both round walls contribute to the intersection
+    // tolerance. Joining in order avoids constructing slivers between all
+    // pairs of copies at once. Keep the other placements as fallbacks.
+    const bool orderedFirst = circle && count == 1 && seams.front() && std::abs(circle->sweep) < kPi
+        && copiesNearIntersectionTolerance(*seams.front(), *circle, 2);
+    const auto report = fuse(false, orderedFirst);
     if (report.code != MCG_OK && canShiftSeams) {
-        if (const auto r = fuse(true); r.code == MCG_OK) { return r; }
-        if (const auto r = fuse(false, true); r.code == MCG_OK) { return r; }
-        if (const auto r = fuse(true, true); r.code == MCG_OK) { return r; }
+        if (const auto r = fuse(true, orderedFirst); r.code == MCG_OK) { return r; }
+        if (const auto r = fuse(false, !orderedFirst); r.code == MCG_OK) { return r; }
+        if (const auto r = fuse(true, !orderedFirst); r.code == MCG_OK) { return r; }
     }
     return report;
 }

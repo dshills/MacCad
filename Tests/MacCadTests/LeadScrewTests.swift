@@ -19,10 +19,12 @@ final class LeadScrewTests: XCTestCase {
         let firstNut = try await service.matchingNut(nutParameters, for: repeated, screw: shaftParameters, id: nutID)
         let nextNut = try await service.matchingNut(nutParameters, for: repeated, screw: shaftParameters, id: nutID)
         XCTAssertTrue(firstNut === nextNut)
-        let invalid = try await service.box(width: 8, depth: 8, height: 18)
+        // MOD-36. Identical nominal dimensions, but a half-pitch shift puts
+        // the shaft ridges in the nut's material. Check the actual faces.
+        let invalid = try await service.transform(repeated, by: .init(rotation: SIMD3(0, 0, .pi / 4)))
         do {
             _ = try await service.matchingNut(nutParameters, for: invalid, screw: shaftParameters, id: nutID)
-            XCTFail("A cached nut must not bypass validation of a different shaft.")
+            XCTFail("A cached nut must not bypass validation of an out-of-phase shaft.")
         } catch is GeometryFailure {}
 
         XCTAssertEqual(shaftParameters.lead, 8, accuracy: 1e-12); XCTAssertEqual(history.current.bodies.count, 2)
@@ -30,11 +32,14 @@ final class LeadScrewTests: XCTestCase {
         XCTAssertEqual(history.current.active[pair.nut.id], pair.nut.version)
         XCTAssertNil(history.current.consumer(of: pair.screw.version))
         let shaft = pair.screw.scene.properties, nut = pair.nut.scene.properties
-        XCTAssertEqual(shaft.solidCount, 1); XCTAssertGreaterThan(shaft.volume, .pi * 3 * 3 * 18)
-        XCTAssertLessThan(shaft.volume, .pi * 4 * 4 * 18)
+        // Reference volumes from cutting each start independently, including
+        // the end reliefs. A missing or duplicated start must not pass.
+        XCTAssertEqual(shaft.solidCount, 1)
+        XCTAssertEqual(shaft.volume, 744.0733187454, accuracy: 1e-5)
         assertBounds(shaft, min: SIMD3(-4, -4, 0), max: SIMD3(4, 4, 18), accuracy: 1e-5)
-        XCTAssertEqual(nut.solidCount, 1); XCTAssertGreaterThan(nut.volume, 0)
-        XCTAssertLessThan(nut.volume, .pi * 6 * 6 * 10); XCTAssertGreaterThan(nut.minimum.x, shaft.maximum.x)
+        XCTAssertEqual(nut.solidCount, 1)
+        XCTAssertEqual(nut.volume, 628.4512196521, accuracy: 1e-5)
+        XCTAssertGreaterThan(nut.minimum.x, shaft.maximum.x)
         XCTAssertEqual(nut.minimum.z, 0, accuracy: 1e-5); XCTAssertEqual(nut.maximum.z, 10, accuracy: 1e-5)
         let common = try await service.overlapVolume(between: pair.screw.scene.solid, and: pair.nut.scene.solid)
         XCTAssertEqual(common, 0)
@@ -281,8 +286,8 @@ final class FinePitchLeadTests: XCTestCase {
         XCTAssertEqual(shaft.maximum.x - shaft.minimum.x, 50, accuracy: 1e-5)
         XCTAssertEqual(shaft.maximum.z, 7, accuracy: 1e-5); XCTAssertEqual(nut.maximum.z, 4, accuracy: 1e-5)
         XCTAssertEqual(nut.minimum.x - shaft.maximum.x, 0.5, accuracy: 1e-5)
-        XCTAssertLessThan(shaft.volume, .pi * 25 * 25 * 7)
-        XCTAssertLessThan(nut.volume, .pi * (25.5 * 25.5 - 24.8 * 24.8) * 4)
+        XCTAssertEqual(shaft.volume, 13636.9384173848, accuracy: 1e-5)
+        XCTAssertEqual(nut.volume, 301.7755424589, accuracy: 1e-5)
     }
 }
 
