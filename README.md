@@ -122,6 +122,7 @@ MacCad’s **Model Context Protocol (MCP)** server runs locally. [Connect your A
 | Task | Start here |
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>**Model** | [Sketching](docs/sketching.md) · [Trace a photograph](docs/photo-references.md) · [Solids and threads](docs/solid-modeling.md) · [Surfaces](docs/professional-surfaces.md) · [Direct editing](docs/solid-modeling.md#edit-a-face-on-the-model) |
+| **0.56 preview** | [Program the Fabrica lathe](docs/fabrica.md) · [Script Studio](docs/script-studio.md) · [Python API](docs/python-api.md) · [Automate with MCP](docs/mcp.md#script-studio) |
 | **0.55 preview** | [Galileo](docs/galileo-mount.md) · [Concept Studio](docs/concept-studio.md) · [Toolbox](docs/engineering-toolbox.md) · [Verify a drawing](docs/drawing-verification.md) · [Compare revisions](docs/revision-history.md) · [Run the drive](docs/galileo-motor.md) |
 | **Machine Loads** | [Balance Braccio](docs/braccio.md) · [Five bench projects](docs/braccio.md#bench-projects) · [Machine Loads in MCP](docs/braccio.md#run-the-study-through-mcp) |
 | **Control** | [Cardano stabilization](docs/cardano.md) · [Five bench builds](docs/cardano-builds.md) · [Tune a motor through MCP](docs/cardano.md#run-it-through-mcp) |

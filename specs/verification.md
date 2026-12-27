@@ -10,6 +10,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 
 | Workflow | Verification |
 | --- | --- |
+| [Script Studio and Fabrica](../Tests/Acceptance/Fabrica.md) (SCR-01–06) | Record and replay stock, rebuild at stable IDs, switch installed Python versions, test review gates and compare the lathe axes through [headless MCP](../Scripts/verify-fabrica.py). |
 | [Agent setup](../docs/mcp.md#connect-a-client) (UI-37, SCOPE-03) | Run [AgentSetupTests](../Tests/MacCadTests/AgentSetupTests.swift) in a disposable home. Check all four launch profiles, command quoting, Cursor and JSON payloads, preservation of other servers, backups and rejection of incompatible settings. Check client identification on the editor and Live Preview, including missing names and disconnect. Confirm the mode with `maccad_list_documents`. |
 | [Machine Loads](../Tests/Acceptance/Braccio.md) (MOD-156–161) | Solve analytical cases and check six native examples, including Cardano on the Braccio crane, through MCP. |
 | [Cardano](../Tests/Acceptance/Cardano.md) (MOD-150–155) | Compare mount rotation with feedback disabled, tune a carriage, recover a known damping coefficient and verify native and MCP workflows. |

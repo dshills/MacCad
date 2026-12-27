@@ -4,6 +4,8 @@
 
 ## Build and test
 
+The full runner also checks the Python API and regenerates Fabrica in memory to compare with the gallery model. After building the app, exercise the installed interpreter paths, disposable model edits, parameter study and batch exports with `python3 Scripts/with-maccad-scratch.py python3 -B Scripts/verify-fabrica.py .build/DerivedData/Build/Products/Debug/MacCad.app`. See [the Script Studio checklist](../Tests/Acceptance/Fabrica.md).
+
 Run these commands from the repository root.
 
 Install Xcode with the macOS and Metal toolchains, CMake, and Ninja. The Xcode project is checked in. XcodeGen is needed only to regenerate it after changing `project.yml`.

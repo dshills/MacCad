@@ -99,3 +99,30 @@ To evaluate a shared script as Script Studio does, call `cad.run(source, values=
 Studio interprets a bounded subset. It accepts `from maccad import *`, arithmetic, comparisons, conditionals, top-level functions, simple f-strings, lists, tuples, dictionaries, indexing, unpacking and bounded `for` loops. Helpers include `print`, `range`, `enumerate`, `len`, `sum`, `min`, `max`, `round`, `abs`, `int`, `float`, `str`, `pi`, `tau`, `sin`, `cos`, `tan`, `atan2`, `degrees`, `radians`, `sqrt`, `floor` and `ceil`.
 
 Studio has no general imports, file access, network access, arbitrary Python execution or `while` loops. Keep source within 128 KiB, use up to 128 controls, and limit sequences to 2,048 items. Each run has a work budget and a ten-second worker deadline. Running a file directly in Python bypasses Studio's restrictions. Only run trusted scripts that way.
+
+## Use the native application from trusted Python
+
+Script Studio needs Python 3.9 or later. MacCad includes the API and client modules. It uses your installed interpreter. It checks `/opt/homebrew/bin`, `/usr/local/bin`, the current system-wide Python.org installation, then Command Line Tools and Xcode. Select the Python menu under **Script Studio** to inspect paths or switch interpreters for this session. The exact Python version appears after preview. If none is available, install Python 3.9 or newer and reopen the sheet. A saved model opens as native geometry even on a Mac without Python.
+
+For a headless study from a terminal or an IDE, put the repository’s `Scripts` directory or the app’s `Contents/Resources/ScriptStudio` directory on your Python import path. The following script compares three bore sizes by native solid volume and writes a STEP file in the working directory.
+
+```python
+import maccad as cad
+
+source = """from maccad import *
+@feature("Bush")
+def bush(bore=10):
+    Cylinder(24, 20, bore=bore, name="Bush")
+bush()"""
+
+with cad.document() as doc:
+    doc.preview(source)
+    rows = doc.study("bore", [8, 10, 12])
+    valid = [row for row in rows if row["valid"]]
+    best = min(valid, key=lambda row: row["summary"]["volumeMM3"])
+    doc.apply(doc.preview(bore=best["value"]))
+    doc.export("Bush.step")
+    doc.save("Bush.maccad")
+```
+
+For an alternate app build pass `app="/path/to/MacCad.app"`. Pass a saved package as the first argument to work on a disposable copy. Choose a fresh output path to persist the result. Use `doc.script("document")` to read the saved generator, `doc.check_assembly()` for multi-body interference and `doc.session.edit(...)` for other revision-aware [MCP tools](mcp.md). Volume alone says nothing about minimum wall, strength or fit.

@@ -14,6 +14,8 @@ Open **Help → Example Gallery**, search for **384 Fabrica** and open a copy. Y
 4. Try **Pacific** under **Finish** for cobalt panels and cyan trim. Preview the change and choose **Apply**. Save under a new name to keep both machines.
 5. Recall **Fabrica** for the complete machine, **Fine feed** for the cutting end, **Controls** for the instruments or **Service** for the exploded layout.
 
+![The 900 mm Toolroom variant in Pacific blue, exported from MacCad through headless MCP](screenshots/fabrica-pacific.png)
+
 ## Change the rule behind the tool
 
 In the [script](../Examples/scripts/384-fabrica.py), find the line that places the carriage.

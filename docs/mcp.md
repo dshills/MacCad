@@ -4,6 +4,8 @@
 
 An MCP client can build and edit solids, inspect geometry, change the viewport and export files. Choose whether to work together in the editor, watch a live preview or keep the desktop clear. Each connection launches its own copy of MacCad with its own documents and undo history.
 
+**Development preview · 0.56.** [Use Script Studio](#script-studio) to review a generated model, compare sizes and export a batch through MCP.
+
 **Development preview · 0.55.** [Review Galileo through MCP](galileo-mount.md#run-the-review-through-mcp). Read manual edits, preserve a requirement, compare four designs and return a measured drawing report.
 
 **Work across two apps.** [Link Argento II to MacPoly](#link-argento-ii-to-macpoly). Adjust the palm rest and finish, extend the shade and check the returned surface before applying it.
@@ -90,6 +92,7 @@ Leave `args` as `["--mcp"]` to load the full catalog. For [structural checks and
 | `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
 | `studio` | Compare finishes, set lighting and saved views, render images and export motion or interactive 3D |
 | `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
+| `scripting` | [Script Studio](#script-studio), installed Python interpreters, model checks, compound motion and exports |
 | `printing` | Plan multi-plate 3MF exports, inspect risks, save printer settings, generate gauges and preview maker operations |
 | `plate` | Rebuild drilled STEP stock, match a revision, fit a bolt circle or design an adapter |
 | `turning` | Import a STEP turning, reconstruct an editable shaft, check fits and export a drawing |
@@ -7013,3 +7016,34 @@ Confirm the first candidate is the 60 × 38 mm plate with four holes. Repeat the
 | Correct a prototype | `record` takes positive `targetMM` and `measuredMM` for one gap. Set `useCorrection: true` on a new design or coupon to add the last target minus the reading to the clearance. `resetTrials` clears this study’s measurements. |
 
 Read the [measurement limits](scan-studio.md#interpret-the-fit) before treating a sampled result as evidence of fit. Run `python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-scan-studio.py` against a local Debug build to exercise all six stages in disposable documents.
+## Script Studio
+
+Start a full session or use `--mcp-mode headless --mcp-tools scripting`. Every `maccad_script_studio` call requires the document handle and current revision. Read [the Python API](python-api.md) for source syntax. [Fabrica](fabrica.md) is a ready-made exercise.
+
+1. Open a disposable copy of example 384 with `maccad_open_document`. Call `document` to read its saved generator. For a new, empty document use `load` with `name` set to `Fabrica`.
+2. Send this preview, replacing the document handle and revision with the ones just returned.
+
+```json
+{
+  "document": "<handle>",
+  "revision": 1,
+  "action": "preview",
+  "values": [{"name": "centers", "value": 900}, {"name": "finish", "value": 2}],
+  "includeImage": true
+}
+```
+
+3. Inspect the two images, log and change report. A blank starting document yields one image. When `canApply` is true, use `action` set to `apply` with just the document, revision and returned `reviewID`. Use `cancel` to discard it. Check the new revision with `maccad_check_assembly` and save the model separately.
+4. Try `study` with `driver` set to `centers` and `samples` set to `[600,710,900]`. Compare valid summaries by volume. The study leaves the document unchanged. Preview the chosen value again to obtain a fresh review.
+
+| Action | How to use it |
+| --- | --- |
+| `status`, `list` | Read detected interpreters, available tools, controls, log and review state. |
+| `interpreter` | Set `python` to one of the returned `interpreters` paths for this session. Preview again to see `pythonVersion`. Scripts cannot supply their own executable. |
+| `document`, `load` | Reset to the document generator or load a named tool for insertion. Read the returned source before previewing. |
+| `preview` | Optionally send new `source` or a replacement list of numeric `values`. Choice indexes start at zero. Supply `stopLine` to inspect a partial result. Review `errorLine`, `status` and the feature ID to source line map. A partial run cannot be applied. |
+| `install`, `remove` | Manage a named tool in the local library. Install uses the current source or supplied `source`. Replacing one needs explicit `replace` set to true. |
+| `record`, `stop` | Surround supported native edits with these calls. Update the revision after each edit. Stop returns editable Python. Review warnings before replaying in a fresh project. |
+| `batch` | Supply 1–32 absolute `files` paths to saved packages, an existing `destination` directory and `formats` chosen from `step`, `stl`, `pdf`, `png` and `report`. Read each result and output path. Export success is separate from the report’s interference verdict. |
+
+Use [the headless verification script](../Scripts/verify-fabrica.py) for a complete example.
