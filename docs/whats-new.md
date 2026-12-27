@@ -4,7 +4,7 @@
 
 ## MacCad 0.56.0
 
-**Build 60** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.56.0) · [Python API](python-api.md) · [Run scripts over MCP](mcp.md#script-studio)
+**Build 60** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.56.0) · [Python API](python-api.md) · [Run scripts over MCP](mcp.md#script-studio) · [Print the nine new lessons](../output/pdf/MacCad-Users-Guide.pdf#page=327)
 
 **Stretch a lathe.** In **Help → Example Gallery**, open **384 Fabrica**. Choose **Model → Script Studio…**, click **Preview** and change **Between centers** from 710 to 900 mm. In **Split**, line up the headstock and drag the divider to see what moved. Follow [the Fabrica exercise](fabrica.md) to change the rule that positions the tool.
 

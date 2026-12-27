@@ -1,12 +1,12 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.56.0 · [Printable guide (PDF, 326 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.56.0 · [Printable guide (PDF, 353 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 [Print the seven workspace lessons on pages 300–317](../output/pdf/MacCad-Users-Guide.pdf#page=300).
 
-**Build with Python.** [Stretch the bed of a Fabrica lathe](fabrica.md), [record your own modeling tool](script-studio.md#record-manual-work) or [program a fixture](python-api.md).
+**Build with Python.** [Stretch the bed of a Fabrica lathe](fabrica.md), [record your own modeling tool](script-studio.md#record-manual-work) or [program a fixture](python-api.md). [Print the scripting lessons on pages 343–353](../output/pdf/MacCad-Users-Guide.pdf#page=343).
 
-**Compare designs.** [Choose a lighter observatory mount](galileo-mount.md), check the base against its drawing and branch the design.
+**Compare designs.** [Choose a lighter observatory mount](galileo-mount.md), check the base against its drawing and branch the design. [Print the Galileo exercises on pages 327–342](../output/pdf/MacCad-Users-Guide.pdf#page=327).
 
 **Shape a camera grip in MacPoly.** [Try Live Link with Argento II](macpoly.md) and compare the proposed grip with the original before applying it in MacCad. [Print the camera exercise on pages 323–326](../output/pdf/MacCad-Users-Guide.pdf#page=323).
 
