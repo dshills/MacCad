@@ -36,7 +36,7 @@ final class LearningGalleryTests: XCTestCase {
 
     func testOfflineGalleryResourcesAndCombinedSearch() throws {
         let gallery = LearningGallery.shared
-        XCTAssertTrue(Set(1...382).isSubset(of: Set(gallery.examples.map(\.id))))
+        XCTAssertTrue(Set(1...383).isSubset(of: Set(gallery.examples.map(\.id))))
         XCTAssertEqual(gallery.search("Galileo", tag: "Photo references").map(\.id), [359])
         XCTAssertEqual(Set(gallery.search("", tag: "3D printing").map(\.id)), Set(298...307).union([361,363,365,367]))
         XCTAssertEqual(Set(gallery.search("Officina", tag: "Physics Playground").map(\.id)), [367,368])
@@ -85,6 +85,14 @@ final class LearningGalleryTests: XCTestCase {
         let gallery = LearningGallery.shared
         let directory = try TestScratch.directory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
+        // MOD-168. The offline exercise must supply the independent reference.
+        let mount = try XCTUnwrap(gallery.example(383))
+        let saved = try gallery.makeCopy(mount, in: directory).deletingLastPathComponent()
+        for path in ["drawings/383-observatory-base.pdf", "exchange/383-motor.elab"] {
+            let expected = examplesDirectory.appendingPathComponent(path)
+            XCTAssertEqual(try Data(contentsOf: saved.appendingPathComponent(expected.lastPathComponent)),
+                           try Data(contentsOf: expected))
+        }
         let regent = try XCTUnwrap(gallery.example(247)), copy = try gallery.makeCopy(regent, in: directory)
         let package = try await NativePackage.open(copy)
         XCTAssertEqual(package.manifest.bodies.count, regent.bodyCount)

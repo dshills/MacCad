@@ -4,8 +4,10 @@ import argparse
 import hashlib
 import json
 import math
+from pathlib import Path
+from runpy import run_path
 
-from maccad_mcp import (DEFAULT_APP, EXAMPLES, PDF_SIGNATURE, DocSession, check,
+from maccad_mcp import (DEFAULT_APP, EXAMPLES, PDF_SIGNATURE, DocSession, check, check_poses,
                         decode_png, expect_error, find_example, formula, near, temp_client)
 
 
@@ -20,6 +22,8 @@ def concepts(doc):
     result = comparison["structuredContent"]
     check(result["source"] == "configurations" and result["panelCount"] == 5, "Expected original and four sizes")
     check(set(result["ranking"]) == {"Expedition","Survey"}, "Expected two passing options")
+    blockers = {r["name"]: r["failed"] for r in result["alternatives"] if not r["eligible"]}
+    check(blockers == {"Deep sky": ["Assembled size"], "Meridian": ["Mass"]}, "Unexpected rejection")
     volumes = {row["name"]: row["score"] for row in result["alternatives"]}
     check(result["ranking"] == sorted({"Expedition","Survey"}, key=lambda name: (volumes[name], name)), "Wrong volume ranking")
     refined = doc.edit("concept_studio", action="refine", name="Expedition", reviewID=result["reviewID"],
@@ -32,7 +36,15 @@ def concepts(doc):
     plan = doc.preview("concept_studio", action="preview", name="Concept 1", reviewID=refined["reviewID"])
     doc.cancel(plan)
     check(doc.call("changes")["revision"] == revision, "A discarded preview modified Galileo")
-    print("Concept Studio · 5 matched views, volume ranking, Expedition refinement, stale token and cancel passed.", flush=True)
+    result = doc.edit("concept_studio", action="compare", palettes=False, includeImage=False)
+    refined = doc.edit("concept_studio", action="refine", name="Expedition", reviewID=result["reviewID"],
+                       drivers=["shield_length"], spreadPercent=15, palettes=False, includeImage=False)
+    plan = doc.preview("concept_studio", action="preview", name="Concept 1", reviewID=refined["reviewID"])
+    doc.apply(plan)
+    near(doc.edit("engineering_dashboard")["sizeMM"][1], 536 - (72 - 44.2) * .8, .01)
+    doc.undo()
+    near(doc.edit("engineering_dashboard")["sizeMM"][1], 536, .01)
+    print("Concept Studio · 5 matched views, volume ranking, Expedition refinement, stale token, cancel, apply and undo passed.", flush=True)
 
 
 def verify(doc, base, sheet, pilot, report=None):
@@ -54,6 +66,34 @@ def verify(doc, base, sheet, pilot, report=None):
     return inspection
 
 
+def motion(client, folder, model, poly):
+    """Check discrete posed solids and the optional linked scene in separate sessions."""
+    manifest = json.loads((model / "manifest.json").read_bytes())
+    with DocSession.open_copy(client, model, folder, name="Motion.maccad") as doc:
+        poses = {}
+        for angle in (90, 180, 270, 359):
+            pose = doc.edit("compound_motion", action="show", angleDegrees=angle, detail=True)
+            transforms = {x["body"]: x["transform"] for x in pose["transforms"]}
+            check(any(abs(t) > 1e-3 for v in transforms.values() for t in v["translation"]), "Still motion")
+            poses[angle] = transforms
+        doc.edit("compound_motion", action="close")
+        check_poses(client, folder, manifest, poses)
+        if poly:
+            path = str(folder / "Mount.cadlink")
+            doc.edit("macpoly", action="connect", path=path, motion=True)
+            doc.save()
+            server = run_path(str(Path(__file__).with_name("verify-macpoly.py")))["poly_server"]
+            with server(poly.resolve(), folder) as call:
+                scene = call("cad_link_load", path=path)
+                check(len(scene["parts"]) == 460 and scene["frameCount"] == 97, "Incomplete Live Link")
+                call("cad_link_studio", view="hero")
+                image = folder / "Studio.png"
+                call("render_frame", width=1440, height=960, engine="pathtracer", spp=32, bounces=6,
+                     denoise=True, outputPath=str(image), includeBase64Image=False)
+                check(image.read_bytes().startswith(b"\x89PNG"), "Missing studio image")
+                print("Live Link · 460 parts, 97 frames and native MacPoly render passed.", flush=True)
+
+
 def exercise(client, folder, model, reference):
     # Use disposable copies of both inputs, including the negative overwrite test.
     sheet = folder / reference.name
@@ -61,10 +101,17 @@ def exercise(client, folder, model, reference):
     with DocSession.open_copy(client, model, folder) as doc:
         manifest = json.loads((doc.path / "manifest.json").read_text())
         base, = [b["id"] for b in manifest["bodies"] if b["name"] == "Observatory base"]
+        toolbox = doc.call("engineering_toolbox")
+        check({e["group"] for e in toolbox["entries"]} == {"design","check","make","document"}, "Missing tools")
+        concepts(doc)
         start = doc.call("changes")
         cursor = dict(sessionID=start["sessionID"], sinceRevision=start["revision"])
-        concepts(doc)
         before = verify(doc, base, sheet, 72)
+        dashboard = doc.edit("engineering_dashboard", interference=True)
+        results = {r["title"]:r["state"] for r in dashboard["rows"]}
+        check(all(results[k] == "pass" for k in ["Mass","Tools","Assembled size","Drawing verification","Interference"]),
+              f"Unexpected dashboard result: {results}")
+        check(results["Design checks"] == "unchecked", "Missing evidence gave a false pass")
         row = next(r["row"] for r in before["rows"] if r["measurement"] == "centerZ")
         args = dict(body=base, path=str(sheet), bindings=[dict(row=row, measurement="none")])
         expect_error(lambda: doc.edit("verify_drawing", **args, sourceSHA256="0"*64), "sourceSHA256")
@@ -85,7 +132,9 @@ def exercise(client, folder, model, reference):
         check(entry["origin"] == "mcp" and any(d["kind"] == "parameter" and d["name"] == "pilot_diameter"
                                                 and "72.5" in d["after"] for d in entry["details"]), "Missing pilot edit")
         check(journal["preservationNotes"][0]["missingTarget"] is False, "Intent target was lost")
+        check(doc.edit("engineering_dashboard")["rows"][-1]["state"] == "stale", "Earlier drawing result survived edit")
         verify(doc, base, sheet, 72.5, folder / "pilot-report.pdf")
+        check(doc.edit("engineering_dashboard")["state"] == "fail", "Discrepancy absent from dashboard")
         print("Drawing verification · five passes, manual unassignment, one pilot mismatch, measured PDF and intent passed.", flush=True)
 
         saved = doc.edit("save_revision", sourceRevision=start["revision"], name="Galileo • original pilot")
@@ -120,10 +169,22 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", nargs="?", default=DEFAULT_APP)
     parser.add_argument("--example", default="383")
+    parser.add_argument("--poses", action="store_true", help="Probe four additional static poses")
+    parser.add_argument("--macpoly", type=Path, help="Optional MacPoly CLI for poses, Live Link and render")
     args = parser.parse_args()
     model = find_example(args.example)
     original = (model / "manifest.json").read_bytes()
     with temp_client(args.app, "--mcp-mode", "headless", name="Galileo review",
                      isolate_home=True, timeout=600) as (client, tmp):
+        if args.example == "383":
+            read = client.call_with_content("examples", action="read", example=383, image=True)
+            decode_png(read, strict=True)
+            package = Path(client.call("examples", action="copy", example=383, directory=str(tmp))["path"])
+            for source in (model / "manifest.json", EXAMPLES / "drawings/383-observatory-base.pdf",
+                           EXAMPLES / "exchange/383-motor.elab"):
+                root = package if source.name == "manifest.json" else package.parent
+                check((root / source.name).read_bytes() == source.read_bytes(), "Stale offline " + source.name)
         exercise(client, tmp, model, EXAMPLES / "drawings/383-observatory-base.pdf")
+        if args.poses or args.macpoly:
+            motion(client, tmp, model, args.macpoly)
     check(original == (model / "manifest.json").read_bytes(), "Original example changed")

@@ -5,6 +5,7 @@ import MacCadPersistence
 struct LearningExample: Identifiable, Codable, Hashable, Sendable {
     let id: Int; let title, difficulty, fileName, collection: String; let tags: [String]
     let keywords: [String]?
+    let projectFiles: [String]?
     let exercise: String; let bodyCount, featureCount: Int; let linkedIDs: [Int]
 }
 
@@ -100,7 +101,15 @@ struct LearningGallery: Sendable {
             return target
         }
         do {
-            return try copy(item.id)
+            let saved = try copy(item.id)
+            if let files = original.projectFiles {
+                let folder = modelURL(original).appendingPathComponent("Resources", isDirectory: true)
+                for name in files {
+                    guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { throw CocoaError(.fileReadInvalidFileName) }
+                    try manager.copyItem(at: folder.appendingPathComponent(name), to: session.appendingPathComponent(name))
+                }
+            }
+            return saved
         } catch {
             try? manager.removeItem(at: session)
             throw error
@@ -266,6 +275,10 @@ struct LearningGalleryView: View {
                     if let saveProject {
                         Button("Save Project…") { saveProject(item) }
                             .help("Save the editable model and any linked sources in a new folder.")
+                    }
+                    if let files = item.projectFiles, saveProject != nil {
+                        Text("Save Project includes " + files.joined(separator: " and ") + ".")
+                            .font(.callout).foregroundStyle(style.secondary)
                     }
                     if !item.linkedIDs.isEmpty {
                         Text("Save the project to include linked source models.")

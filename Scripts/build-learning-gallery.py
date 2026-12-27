@@ -68,6 +68,24 @@ def build(output):
               "featureCount", "linkedIDs", "collection")
     index = [{k: row[k] for k in fields} for row in rows]
     for item, row in zip(index, rows):
+        # Bundle explicit exercise inputs only. Movies and large reference sets
+        # stay in the online gallery.
+        folder = output / str(row["id"]) / "Resources"
+        names = []
+        for name in row.get("projectFiles", []):
+            src = EXAMPLES / name
+            if name not in row["media"] or src.suffix not in {".pdf", ".elab"} or src.name in names:
+                raise ValueError(f"Invalid gallery exercise file {name}")
+            folder.mkdir(exist_ok=True)
+            dest = folder / src.name
+            if not dest.exists() or dest.read_bytes() != src.read_bytes():
+                shutil.copyfile(src, dest)
+            names.append(src.name)
+        for old in folder.glob("*"):
+            if old.is_file() and old.name not in names:
+                old.unlink()
+        if names:
+            item["projectFiles"] = names
         if row.get("keywords"):
             item["keywords"] = row["keywords"]
     write_json(output / "index.json", index)

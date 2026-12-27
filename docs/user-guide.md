@@ -4,6 +4,8 @@
 
 [Print the seven workspace lessons on pages 300–317](../output/pdf/MacCad-Users-Guide.pdf#page=300).
 
+**Development preview · 0.55.** [Choose a lighter observatory mount](galileo-mount.md), check the base against its drawing and branch the design.
+
 **Shape a camera grip in MacPoly.** [Try Live Link with Argento II](macpoly.md) and compare the proposed grip with the original before applying it in MacCad. [Print the camera exercise on pages 323–326](../output/pdf/MacCad-Users-Guide.pdf#page=323).
 
 **Choose how your AI works.** [Connect a client](mcp.md#connect-a-client) in Settings → Agents. Run headlessly, watch Live Preview, review proposed changes or work together in the editor.

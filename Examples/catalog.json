@@ -4,9 +4,9 @@
     383,
     358,
     382,
-    376,
     362,
-    339
+    339,
+    338
   ],
   "collections": [
     {
@@ -10500,7 +10500,14 @@
       "collection": "products",
       "image": "screenshots/383-galileo-mount.png",
       "thumbnail": "thumbnails/383.jpg",
-      "media": [],
+      "media": [
+        "drawings/383-observatory-base.pdf",
+        "exchange/383-motor.elab"
+      ],
+      "projectFiles": [
+        "drawings/383-observatory-base.pdf",
+        "exchange/383-motor.elab"
+      ],
       "anchor": "383-galileo-observatory-mount",
       "guide": "collections/products.md#383-galileo-observatory-mount"
     }

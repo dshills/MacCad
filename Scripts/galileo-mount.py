@@ -4,7 +4,7 @@ from pathlib import Path
 from math import cos, sin, pi, atan2
 import json, sys
 from nautilus import X,Y,Z,uid,angles,add,steel,chrome,gold,black,silver
-from braccio import Machine, axis, AL, FE, WHITE, carbon, alloy, glass, graphite, rubber
+from braccio import Machine, axis, AL, WHITE, carbon, alloy, graphite, rubber
 from maccad_mcp import param
 from printable import oblong
 
@@ -14,7 +14,7 @@ P=(0,0,326)
 D=add(P,R,196)
 T=add(D,X,240)
 ICE=dict(hex="#43E1FC",metallic=.28,roughness=.16)
-BLUE,RUBY='cobaltMetallic','rossoMetallic'
+RUBY='rossoMetallic'
 OPTIC=dict(hex="#0B4662",metallic=.76,roughness=.085,texture='polished')
 TILT=-atan2(.8,.6)
 OPTIONS={'Expedition':(84,78,126,52),'Deep sky':(118,110,150,130),
@@ -34,7 +34,7 @@ class Galileo(Machine):
                       profile="polygon",polygon=[[size*.52*cos(q),size*.52*sin(q)] for q in angles(6)])
 
     def track(self,name,parent,direction,center,travel,slide=False):
-        idx=self.drive(name,parent,direction,center,(0,0,0),slide=slide)
+        idx=self.drive(name,parent,direction,center,(travel/360,0,0),slide=slide)
         return idx
 
     def wheel(self,name,o,direction,teeth,at,worm=False):
@@ -179,7 +179,7 @@ class Galileo(Machine):
             self.ring('Grip flute',-277,-256,1.1,graphite,axis=R,
                       base=add(add(T,X,27.1*cos(a)),N,27.1*sin(a)))
         knob=add(T,R,-226)
-        
+
         for sign in (-1,1):
             for low,high,r,c in [(30,40,5,steel),(40,44,19,RUBY),(44,63,19,black),(63,66,18,alloy),(66,69,11,graphite)]:
                 self.ring('Focus knob',*sorted((sign*low,sign*high)),r,c,axis=X,base=knob)
