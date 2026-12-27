@@ -395,21 +395,21 @@ public enum RemovalPlanner {
     private static func overlap(_ a: EvaluatedBody, _ sweep: Solid?, _ b: EvaluatedBody,
                                 _ delta: SIMD3<Double>, using geometry: GeometryService) async throws -> Bool? {
         let first = a.scene.solid, second = b.scene.solid
-        if delta == .zero { return try? await geometry.overlapVolume(between: first, and: second) > 0 }
-        if let sweep, let volume = try? await geometry.overlapVolume(between: sweep, and: second) {
-            return volume > 0
+        if delta == .zero { return try? await geometry.hasOverlap(between: first, and: second) }
+        if let sweep, let blocked = try? await geometry.hasOverlap(between: sweep, and: second) {
+            return blocked
         }
         try Task.checkCancellation()
         if let reverse = try? await geometry.sliderEnvelope(of: second, travel: -delta),
-           let volume = try? await geometry.overlapVolume(between: first, and: reverse) {
-            return volume > 0
+           let blocked = try? await geometry.hasOverlap(between: first, and: reverse) {
+            return blocked
         }
         let p = a.scene.properties, q = b.scene.properties
         let centers = (q.minimum + q.maximum - p.minimum - p.maximum) * 0.5
         let fraction = simd_clamp(simd_dot(centers, delta) / simd_length_squared(delta), 0, 1)
         try Task.checkCancellation()
         if let moved = try? await geometry.translatedScene(of: a.scene, by: delta * fraction),
-           let volume = try? await geometry.overlapVolume(between: moved.solid, and: second), volume > 0 { return true }
+           let blocked = try? await geometry.hasOverlap(between: moved.solid, and: second), blocked { return true }
         try Task.checkCancellation()
         return nil
     }

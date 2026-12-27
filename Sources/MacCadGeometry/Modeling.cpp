@@ -14623,6 +14623,60 @@ std::optional<MCGClearance> prismEnvelopeGap(const MCGShape &first, const MCGSha
         return std::nullopt;
     }
 }
+
+// The open annulus is connected. If no face can enter it, classifying
+// one interior point establishes containment for the entire fixture land.
+// A flush end plane may touch the cap without entering the open volume.
+bool containsLand(const TopoDS_Shape &body, const TopoDS_Shape &land) try {
+    const auto ring = rightCylinderStock(land);
+    if (!ring || !ring->bore) { return false; }
+    const gp_Ax2 frame(ring->start, ring->axis);
+    const gp_Vec axis(ring->axis);
+    gp_Trsf transform;
+    transform.SetTransformation(gp_Ax3(frame));
+    const TopLoc_Location local(transform);
+    const double guard = 100 * Precision::Confusion();
+    if (ring->radius - ring->bore <= 2 * guard || ring->length <= 2 * guard) { return false; }
+    for (TopExp_Explorer it(body, TopAbs_FACE); it.More(); it.Next()) {
+        const auto face = TopoDS::Face(it.Current());
+        const BRepAdaptor_Surface surface(face, false);
+        if (surface.GetType() == GeomAbs_Plane) {
+            const auto plane = surface.Plane();
+            const auto normal = plane.Axis().Direction();
+            if (gp_Vec(normal).Crossed(axis).SquareMagnitude() == 0) {
+                const double z = gp_Vec(ring->start, plane.Location()).Dot(axis);
+                if (z <= 0 || z >= ring->length) { continue; }
+            }
+        } else if (const auto wall = spoolWall(face); wall && gp_Vec(wall->axis).Crossed(axis).SquareMagnitude() == 0) {
+            // A countersink can flare beyond the bore above the relief.
+            // A linear wall reaches its widest radius at a clipped endpoint.
+            const auto start = gp_Vec(wall->base, ring->start);
+            const double z = start.Dot(gp_Vec(wall->axis));
+            const double end = z + ring->length * wall->axis.Dot(ring->axis);
+            const double low = std::max(std::min(z, end), 0.);
+            const double high = std::min(std::max(z, end), wall->length);
+            if (low >= high) { continue; }
+            const double r0 = wall->at(low), r1 = wall->at(high);
+            const double offset = start.Crossed(gp_Vec(wall->axis)).Magnitude();
+            if (offset + std::max(r0, r1) < ring->bore - guard ||
+                std::max(r0, r1) + ring->radius < offset - guard ||
+                std::min(r0, r1) > offset + ring->radius + guard) { continue; }
+        }
+        Bnd_Box bounds;
+        BRepBndLib::Add(face.Moved(local), bounds, false);
+        if (bounds.IsVoid() || bounds.IsOpen()) { return false; }
+        const auto lo = bounds.CornerMin(), hi = bounds.CornerMax();
+        if (lo.Z() > ring->length + guard || hi.Z() < -guard) { continue; }
+        const double x = std::max({lo.X(), -hi.X(), 0.0}), y = std::max({lo.Y(), -hi.Y(), 0.0});
+        if (std::hypot(x, y) <= ring->radius + guard) { return false; }
+    }
+    const auto point = ring->start.Translated(axis * (ring->length / 2)
+                       + gp_Vec(frame.XDirection()) * ((ring->radius + ring->bore) / 2));
+    BRepClass3d_SolidClassifier classifier(body, point, Precision::Confusion());
+    return classifier.State() == TopAbs_IN;
+} catch (const Standard_Failure &) {
+    return false;
+}
 }
 
 MCGStatus mcg_material_difference(const MCGShape *source, const MCGShape *other, MCGProperties *out, MCGShape **region) {
@@ -14634,6 +14688,7 @@ MCGStatus mcg_material_difference(const MCGShape *source, const MCGShape *other,
         MCGProperties a{}, b{};
         if (const auto check = oneValidSolid(*source, a); check.code != MCG_OK) { return check; }
         if (const auto check = oneValidSolid(*other, b); check.code != MCG_OK) { return check; }
+        if (containsLand(other->solid, source->solid)) { return status(); }
         const auto local = localCenterLocation(a);
         BRepAlgoAPI_Cut cut;
         if (!runBoolean(cut, placeLocalCopy(source->solid, local), placeLocalCopy(other->solid, local), false) || cut.Shape().IsNull()) {
@@ -15873,6 +15928,66 @@ MCGStatus screenIntersection(const MCGShape *first, const MCGShape *second, gp_V
     });
 }
 
+// A removal sweep only needs a proof of positive shared volume. Look for
+// a common interior ball, never infer separation from a missed probe. The
+// distance to an untrimmed support bounds distance to the face from below.
+struct InteriorProbe {
+    BRepClass3d_SolidClassifier classifier;
+    std::vector<gp_Pln> planes;
+    std::vector<gp_Cylinder> cylinders;
+    double margin = 1e-4;
+
+    bool load(const TopoDS_Shape &solid) {
+        for (TopExp_Explorer it(solid, TopAbs_FACE); it.More(); it.Next()) {
+            if (planes.size() + cylinders.size() >= 64) { return false; }
+            const auto face = TopoDS::Face(it.Current());
+            margin = std::max(margin, 16 * BRep_Tool::Tolerance(face));
+            const BRepAdaptor_Surface surface(face, false);
+            if (surface.GetType() == GeomAbs_Plane) { planes.push_back(surface.Plane()); }
+            else if (surface.GetType() == GeomAbs_Cylinder) { cylinders.push_back(surface.Cylinder()); }
+            else { return false; }
+        }
+        classifier.Load(solid);
+        return true;
+    }
+
+    bool contains(const gp_Pnt &point) {
+        for (const auto &plane : planes) {
+            if (plane.Distance(point) <= margin) { return false; }
+        }
+        for (const auto &wall : cylinders) {
+            if (std::abs(gp_Lin(wall.Axis()).Distance(point) - wall.Radius()) <= margin) { return false; }
+        }
+        classifier.Perform(point, margin);
+        return classifier.State() == TopAbs_IN;
+    }
+};
+
+bool sharedInterior(const MCGShape &first, const MCGShape &second) try {
+    MCGProperties a{}, b{};
+    if (oneValidSolid(first, a).code != MCG_OK || oneValidSolid(second, b).code != MCG_OK ||
+        !boxesOverlap(a, b, true)) { return false; }
+    const auto lo = toPnt(a.minimum), hi = toPnt(a.maximum);
+    const auto otherLo = toPnt(b.minimum), otherHi = toPnt(b.maximum);
+    std::array<std::array<double, 3>, 3> probes;
+    for (int i = 1; i <= 3; ++i) {
+        const double low = std::max(lo.Coord(i), otherLo.Coord(i));
+        const double high = std::min(hi.Coord(i), otherHi.Coord(i));
+        if (high - low <= 2e-4) { return false; }
+        const double inset = (high - low) / 8;
+        probes[i - 1] = {(low + high) / 2, low + inset, high - inset};
+    }
+    InteriorProbe left, right;
+    if (!left.load(first.solid) || !right.load(second.solid)) { return false; }
+    for (double x : probes[0]) for (double y : probes[1]) for (double z : probes[2]) {
+        const gp_Pnt point(x, y, z);
+        if (left.contains(point) && right.contains(point)) { return true; }
+    }
+    return false;
+} catch (const Standard_Failure &) {
+    return false;
+}
+
 MCGStatus intersect(const Intersection &job, double &volume) {
     return guarded([&] {
         std::optional<overlap::SurveyFiller> filler;
@@ -15894,6 +16009,21 @@ MCGStatus intersect(const Intersection &job, double &volume) {
         return commonSolidVolume(common.Shape(), MCG_INPUT_NONE, 0, volume);
     });
 }
+}
+
+MCGStatus mcg_has_overlap(const MCGShape *first, const MCGShape *second, int32_t *overlaps) {
+    if (!overlaps) { return status(MCG_INVALID_INPUT, "An overlap output is required."); }
+    *overlaps = 0;
+    return guarded([&] {
+        if (first && second && sharedInterior(*first, *second)) {
+            *overlaps = 1;
+            return status();
+        }
+        double volume = 0;
+        const auto check = mcg_overlap_volume(first, second, &volume);
+        if (check.code == MCG_OK) { *overlaps = volume > 0; }
+        return check;
+    });
 }
 
 MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume) {

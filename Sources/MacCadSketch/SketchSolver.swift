@@ -1873,7 +1873,10 @@ private struct Equations {
         self.rows = rows; self.columns = columns
         guard rows >= 0, columns >= 0, rows <= Int32.max, columns <= Int32.max, matrix.count == rows * columns else { return nil }
         guard rows > 0, columns > 0 else { return }
-        guard matrix.allSatisfy(\.isFinite) else { return nil }
+        guard matrix.withUnsafeBufferPointer({ buffer in
+            for i in buffer.indices where !buffer[i].isFinite { return false }
+            return true
+        }) else { return nil }
         let size = min(rows, columns)
         var m = Int32(rows), n = Int32(columns), lda = m, ldu = vectors ? m : 1, ldvt = vectors ? Int32(size) : 1
         var job = vectors ? Int8(83) : Int8(78), working = matrix // 'S' or 'N'
@@ -1906,11 +1909,29 @@ private struct Equations {
     public func step(_ residual: [Double], damping: Double) -> [Double] {
         precondition(residual.count == rows && left.count == rows * singular.count && right.count == columns * singular.count)
         var result = Array(repeating: 0.0, count: columns)
-        for (i, sigma) in singular.enumerated() {
-            let projection = (0..<rows).reduce(0.0) { $0 + left[i * rows + $1] * residual[$1] }
-            let weight = -projection * sigma / (sigma * sigma + damping)
-            for column in 0..<columns { result[column] += right[column * singular.count + i] * weight }
+        let size = singular.count
+        guard size > 0 else { return result }
+        // For small systems the extra allocation and two Accelerate calls
+        // cost more than the projection itself.
+        if rows * columns < 256 {
+            for i in singular.indices {
+                var dot = 0.0
+                for row in 0..<rows { dot += left[i * rows + row] * residual[row] }
+                let sigma = singular[i], weight = -dot * sigma / (sigma * sigma + damping)
+                for col in 0..<columns { result[col] += right[col * size + i] * weight }
+            }
+            return result
         }
+        // LAPACK returns the thin U and Vᵀ in column-major order. Project
+        // into the singular basis once, damp there, then transform back.
+        var weights = Array(repeating: 0.0, count: size)
+        let n = vDSP_Length(size)
+        vDSP_mmulD(left, 1, residual, 1, &weights, 1, n, 1, vDSP_Length(rows))
+        for i in singular.indices {
+            let sigma = singular[i]
+            weights[i] = -weights[i] * sigma / (sigma * sigma + damping)
+        }
+        vDSP_mmulD(right, 1, weights, 1, &result, 1, vDSP_Length(columns), 1, n)
         return result
     }
 }

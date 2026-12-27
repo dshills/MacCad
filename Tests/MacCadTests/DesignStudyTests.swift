@@ -347,6 +347,27 @@ final class DesignStudyPartBTests: XCTestCase {
         }
     }
 
+    // A land can be flush on both faces and still lose stock on the far side
+    // of the pin. One interior witness alone cannot establish containment.
+    func testAnnularFixtureLandDetectsAnOppositeSidePocket() async throws {
+        let service = geometry
+        let plate = try await service.box(width: 20, depth: 20, height: 10)
+        let sketch = SketchDraft(entities: [3.0, 5.0].map {
+            SketchEntity(.circle(center: Point2(10, 10), radius: $0))
+        })
+        let tools = try await service.extrude(sketch, frame: SketchFrame(.xy), distance: 10)
+        let land = try XCTUnwrap(tools.first?.solid)
+        let supported = try await service.materialDifference(land, minus: plate, includeMesh: false)
+        XCTAssertNil(supported.properties)
+
+        let cutter = try await service.box(width: 0.5, depth: 0.5, height: 3)
+        let pocket = try await service.transform(cutter, by: .init(translation: [5.75, 9.75, 8]))
+        let relieved = try await service.cut(plate, with: [pocket])
+        let missing = try await service.materialDifference(land, minus: relieved, includeMesh: true)
+        XCTAssertEqual(missing.volume, 0.5, accuracy: 1e-8)
+        XCTAssertNotNil(missing.mesh)
+    }
+
     @MainActor func testMaterialDifferenceRetainsDisconnectedRegionsAndEmptyCuts() async throws {
         let service = geometry, block = try await service.box(width: 10, depth: 6, height: 3)
         let slab = try await service.box(width: 2, depth: 6, height: 3)

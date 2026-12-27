@@ -3151,6 +3151,10 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func hasOverlap(between first: Solid, and second: Solid) async throws -> Bool {
+        try await runValue(Int32(0), { mcg_has_overlap(first.pointer, second.pointer, &$0) }, { $0 != 0 })
+    }
+
     func overlapVolume(between first: Solid, and second: Solid) async throws -> Double {
         try await runValue(0.0, { mcg_overlap_volume(first.pointer, second.pointer, &$0) }, { $0 })
     }

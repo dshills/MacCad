@@ -1,9 +1,32 @@
 import Foundation
-import MacCadSketch
+@_spi(Spatial) import MacCadSketch
 import XCTest
 
 final class SketchPointSolverTests: XCTestCase {
     private let solver = SketchSolver()
+
+    // SK-08. Independent least-squares solutions for both thin SVD layouts.
+    func testRectangularSolverStepsPreserveDampingAndMinimumNorm() throws {
+        // Zero equations and free variables preserve the same solution
+        // while exercising the scalar and Accelerate projection paths.
+        for padding in [0, 128] {
+            let zeros = Array(repeating: 0.0, count: padding)
+            let tall = try XCTUnwrap(SketchFactorization(rows: 3 + padding, columns: 2,
+                matrix: [1, 0, 1] + zeros + [0, 1, 1] + zeros))
+            let damped = tall.step([2, 3, 1] + zeros, damping: 1)
+            XCTAssertEqual(damped[0], -5.0 / 8, accuracy: 1e-12)
+            XCTAssertEqual(damped[1], -9.0 / 8, accuracy: 1e-12)
+
+            let wide = try XCTUnwrap(SketchFactorization(rows: 2, columns: 3 + padding,
+                matrix: [1, 0, 0, 1, 1, 1] + zeros + zeros))
+            let solution = wide.step([2, 3], damping: 0)
+            XCTAssertEqual(solution[0], -1.0 / 3, accuracy: 1e-12)
+            XCTAssertEqual(solution[1], -4.0 / 3, accuracy: 1e-12)
+            XCTAssertEqual(solution[2], -5.0 / 3, accuracy: 1e-12)
+            XCTAssertTrue(solution.dropFirst(3).allSatisfy { abs($0) < 1e-12 })
+        }
+        XCTAssertNil(SketchFactorization(rows: 1, columns: 2, matrix: [1, .nan]))
+    }
 
     func testClosingEdgePreservesLineAndArcIntentAndRejectsAStaleProposal() throws {
         let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: 0, sweep: .pi / 2))

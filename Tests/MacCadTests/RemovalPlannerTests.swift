@@ -4,6 +4,26 @@ import MacCadSketch
 @testable import MacCad
 
 final class RemovalPlannerTests: XCTestCase {
+    // MOD-33. Compare the blocker predicate with measured solid intersections.
+    // Even overlapping bounds and a center inside the stock can be a clear bore.
+    func testRemovalBlockersMatchMeasuredVolumeAcrossBoreAndContact() async throws {
+        let kernel = geometry
+        let stock = try await kernel.box(width: 20, depth: 20, height: 10)
+        let circle = try SketchDraft.circle(center: Point2(10, 10), radius: 5, positioned: true)
+        let tools = try await kernel.extrude(circle, frame: SketchFrame(.xy), start: -1, distance: 12)
+        let plate = try await kernel.cut(stock, with: [XCTUnwrap(tools.first?.solid)])
+        let cube = try await kernel.box(width: 2, depth: 2, height: 2)
+        for (x, blocked) in [(9.0, false), (13, true), (17, true), (19.99995, true), (20, false), (21, false)] {
+            let part = try await kernel.transform(cube, by: .init(translation: [x, 9, 4]))
+            let volume = try await kernel.overlapVolume(between: plate, and: part)
+            let forward = try await kernel.hasOverlap(between: plate, and: part)
+            let reverse = try await kernel.hasOverlap(between: part, and: plate)
+            XCTAssertEqual(volume > 0, blocked, "x = \(x)")
+            XCTAssertEqual(forward, volume > 0, "x = \(x)")
+            XCTAssertEqual(reverse, forward, "x = \(x)")
+        }
+    }
+
     @MainActor private func captureServiceEditor(at path: String) async throws {
         let (document, _) = try await openExampleDocument("357 Falco Pro II")
         defer { document.cancelOperations() }

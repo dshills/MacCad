@@ -685,6 +685,8 @@ MCGStatus mcg_rotation_invariant(const MCGShape *shape, MCGPoint origin, MCGPoin
 MCGStatus mcg_hinge_radii(const MCGShape *shape, MCGPoint origin, MCGPoint direction,
                           double *minimum, double *maximum);
 MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape **out);
+// Predicate for swept-volume blocking. No volume or intersection mesh is produced.
+MCGStatus mcg_has_overlap(const MCGShape *first, const MCGShape *second, int32_t *overlaps);
 // Returns shared solid volume in cubic millimeters. A warning or failed proof is an error.
 MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume);
 typedef struct { MCGStatus status; double volume; } MCGOverlapResult;
