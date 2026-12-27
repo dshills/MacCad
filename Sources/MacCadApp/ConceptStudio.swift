@@ -100,7 +100,8 @@ struct ConceptStudio {
         for size in model.configurations {
             // Snapshot only independent numeric sizes. Product switches, linked
             // expressions and locked cells cannot be faithfully replayed as numbers.
-            guard size.name.count <= 28, size.name.lowercased() != "original",
+            guard !size.name.isEmpty, size.name == size.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                  size.name.count <= 28, size.name.lowercased() != "original",
                   !size.name.contains(where: \.isNewline),
                   !variants.contains(where: { $0.name.lowercased() == size.name.lowercased() }),
                   let variant = try? model.resolvedConfiguration(size.id),
@@ -191,15 +192,14 @@ struct ConceptStudio {
     }
 
     static func seed(_ name: String, from review: DesignOptionReview, in part: PartEvaluation) throws -> Option {
-        try review.branch(.init(name: name, dimensionsFrom: name, finishesFrom: name,
-                                dimensions: nil, finishes: nil, onlyBodies: nil), in: part)
+        try review.passingOption(name, in: part)
     }
 }
 
 extension MacCadMCP {
     static var conceptStudioTool: Tool {
         tool("concept_studio", """
-        Compare four editable concepts with the original at matched scale. drivers lists free parameters and available size presets. compare (default) uses four saved numeric configurations when available, otherwise varies the first two drivers, or finishes alone. Supply one or two drivers to explore explicitly. spreadPercent defaults to 15 (5 for refine); scalar counts step by whole units. Set palettes:false for geometry only. Ranking minimizes visible volume, mass where density exists, or XY bounding area among eligible concepts. Refine an eligible name using reviewID to explore four neighbors without changing the document. Preview an eligible name with reviewID to stage one undoable edit. Poll plan_status, review_changes, apply_plan or cancel_plan. Keep the latest reviewID.
+        Compare four editable concepts with the original at matched scale. drivers lists free parameters and available size presets. compare (default) uses four saved numeric configurations when available, otherwise varies the first two drivers, or finishes alone. Supply one or two drivers to explore explicitly. spreadPercent defaults to 15 (5 for refine); scalar counts step by whole units. Set palettes:false for geometry only. Ranking minimizes visible volume, mass where density exists, or XY bounding area among eligible concepts. Refine an eligible name using reviewID to explore four neighbors without changing the document. Preview an eligible name with reviewID to stage one undoable edit. Poll plan_status, review_changes, apply_plan or cancel_plan. Keep the latest reviewID. An imageIssue means the measurements and checks are complete without a PNG. A tied or unscored ranking has no leader.
         """, ["action": choice(["drivers","compare","refine","preview"]), "revision": integer,
               "drivers": array(string, min: 1, max: 2, unique: true), "spreadPercent": range(1...50),
               "rankBy": choice(ConceptStudio.Goal.self), "palettes": boolean, "includeImage": boolean,
@@ -252,7 +252,7 @@ extension MacCadMCP {
         let yaw: Double = try args.optional("yawDegrees") ?? 0
         let pitch: Double = try args.optional("pitchDegrees") ?? 0
         let (data, pictures) = try await review.compare(setup.options, in: doc, preset: preset,
-            image: args.optional("includeImage") ?? true, orbit: SIMD2(yaw, pitch))
+            image: args.optional("includeImage") ?? true, orbit: SIMD2(yaw, pitch), presentation: .conceptSheet)
         var result = data
         result["source"] = setup.source
         result["drivers"] = info
@@ -260,6 +260,8 @@ extension MacCadMCP {
         result["rankBy"] = goal.rawValue
         let rows = data["alternatives"] as? [Object] ?? []
         result["ranking"] = goal.ranking(rows)
+        result["leader"] = goal.leader(rows)
+        result["eligibleCount"] = rows.filter { $0["eligible"] as? Bool == true }.count
         if let original = data["original"] as? Object, let baseline = goal.score(original) {
             result["baselineScore"] = baseline
             result["alternatives"] = rows.map { row -> Object in

@@ -72,6 +72,8 @@ final class ConceptStudioTests: XCTestCase {
         let rows = try XCTUnwrap(result["alternatives"] as? [Object])
         XCTAssertEqual(rows.compactMap { $0["eligible"] as? Bool }, [true, true, false, false])
         XCTAssertEqual(result["ranking"] as? [String], ["Midnight", "Glacier"])
+        XCTAssertEqual(result["leader"] as? String, "Midnight")
+        XCTAssertEqual(result["eligibleCount"] as? Int, 2)
         XCTAssertEqual(ConceptStudio.Goal.volume.leader(rows), "Midnight")
         XCTAssertNil(ConceptStudio.Goal.footprint.leader(rows))
         XCTAssertEqual(try XCTUnwrap(rows[0]["scoreDelta"] as? Double), -90, accuracy: 1e-6)
@@ -105,6 +107,32 @@ final class ConceptStudioTests: XCTestCase {
         XCTAssertEqual(doc.part.package.manifest.bodies, before.bodies)
         XCTAssertFalse(doc.canUndo)
         _ = await doc.discardRecovery()
+    }
+
+    // HIST-26. A matched image is all or nothing. Hitting its budget partway
+    // through must never turn a passing engineering check into a rejection.
+    @MainActor func testImageBudgetLeavesTheEntireReviewUsable() async throws {
+        typealias Object = MacCadMCP.Object
+        let (doc, _) = try await openExampleDocument("01 First Plate")
+        defer { doc.cancelOperations() }
+        let part = doc.part
+        let studio = try ConceptStudio(part.package.manifest)
+        let setup = try studio.generate(part, axes: nil, spread: 15, palettes: false)
+        let review = try DesignOptionReview(part, additional: [])
+        let vertices = part.visibleAssembledBodies.reduce(0) { $0 + $1.scene.mesh.vertices.count }
+        let (data, photos) = try await review.compare(setup.options, in: doc, preset: .cinema, image: true,
+                                                     presentation: .conceptSheet, vertexLimit: vertices * 2)
+        XCTAssertTrue(photos.isEmpty)
+        XCTAssertNotNil(data["imageIssue"])
+        XCTAssertEqual(data["panelCount"] as? Int, 0)
+        XCTAssertNil((data["original"] as? Object)?["panel"])
+        let rows = try XCTUnwrap(data["alternatives"] as? [Object])
+        XCTAssertEqual(rows.count, 4)
+        XCTAssertTrue(rows.allSatisfy { $0["eligible"] as? Bool == true && $0["panel"] == nil && $0["error"] == nil })
+        XCTAssertEqual(ConceptStudio.Goal.volume.ranking(rows).count, 4)
+        let seed = try ConceptStudio.seed("Concept 4", from: review, in: part)
+        XCTAssertEqual(seed.name, "Concept 4")
+        XCTAssertEqual(doc.part.evaluationID, part.evaluationID)
     }
 
     // HIST-26. Regenerate the guide from the actual sheet only on an explicit capture run.

@@ -162,11 +162,25 @@ import MacCadSketch
     private var gallery: [StudySheet.Panel] = []
     private var originalCamera = Camera()
 
-    func redraw(yaw: Double, pitch: Double, preset: StudioSettings.Preset) async throws -> Data {
+    private func rotated(yaw: Double, pitch: Double) -> Camera {
         var camera = originalCamera
         camera.angles += SIMD2<Float>(Float(yaw), Float(pitch)) * (.pi / 180)
         camera.angles.y = max(-.pi / 2, min(.pi / 2, camera.angles.y))
-        return try await StudySheet.render(gallery, view: camera, preset: preset)
+        return camera
+    }
+
+    func redraw(yaw: Double, pitch: Double, preset: StudioSettings.Preset) async throws -> Data {
+        try await StudySheet.render(gallery, view: rotated(yaw: yaw, pitch: pitch), preset: preset)
+    }
+
+    func conceptPhotos(orbit: SIMD2<Double>, preset: StudioSettings.Preset) async throws -> [String: CGImage] {
+        guard gallery.count > 1 else { return [:] }
+        var photos = [String: CGImage]()
+        let view = rotated(yaw: orbit.x, pitch: orbit.y)
+        try await StudySheet.renderPhotos(gallery, view: view, preset: preset) { _, panel, image in
+            photos[panel.label] = image
+        }
+        return photos
     }
     private let additional: [Object]
 
@@ -232,8 +246,10 @@ import MacCadSketch
         checks = list.isEmpty ? nil : try DesignRequirements(.init(values: ["requirements": list]))
     }
 
-    func compare(_ options: [Option], in doc: SceneDocument, preset: StudioSettings.Preset, image: Bool, orbit: SIMD2<Double> = .zero, retainPanels: Bool = false,
-                 photoSink: ((String, CGImage) -> Void)? = nil) async throws -> (Object, [Data]) {
+    enum Presentation { case sheet, interactiveSheet, conceptCards, conceptSheet }
+
+    func compare(_ options: [Option], in doc: SceneDocument, preset: StudioSettings.Preset, image: Bool, orbit: SIMD2<Double> = .zero,
+                 presentation: Presentation = .sheet, vertexLimit: Int = 6_000_000) async throws -> (Object, [Data]) {
         let base = doc.part
         var camera = doc.camera
         guard (-360...360).contains(orbit.x), (-180...180).contains(orbit.y) else { throw MCPFailure("Orbit outside allowed range.") }
@@ -253,6 +269,8 @@ import MacCadSketch
             }
         }
         var panels = [StudySheet.Panel](), vertices = 0
+        var imageIssue: String?
+        let isConcept = presentation == .conceptCards || presentation == .conceptSheet
         var results = [Object](), baseline = Object()
         var baselineVolume = 0.0
         for option in [nil] + options.map(Optional.some) {
@@ -312,11 +330,21 @@ import MacCadSketch
                 row["checks"] = report?.rows ?? []
                 row["failed"] = failed
                 row["eligible"] = failed.isEmpty && option != nil
-                if image {
-                    let meshes = ViewportPNG.comparisonBodies(bodies, records)
-                    let count = meshes.reduce(0) { $0 + $1.mesh.vertices.count }
-                    guard vertices + count <= 6_000_000 else { throw MCPFailure("Try fewer options or includeImage:false (six million displayed vertices).") }
+                if image && imageIssue == nil {
+                    let count = bodies.reduce(0) { $0 + $1.scene.mesh.vertices.count }
+                    if vertices + count > vertexLimit {
+                        if !isConcept {
+                            throw MCPFailure("Try fewer options or includeImage:false (six million displayed vertices).")
+                        }
+                        // Never let panel order determine eligibility. Drop all images
+                        // together and finish checking the remaining alternatives.
+                        imageIssue = "The comparison exceeds the image limit. Measurements and checks are still available."
+                        panels.removeAll()
+                    }
                     vertices += count
+                }
+                if image && imageIssue == nil {
+                    let meshes = ViewportPNG.comparisonBodies(bodies, records)
                     row["panel"] = panels.count
                     let size = [metrics.size.x, metrics.size.y, metrics.size.z].map(StudySheet.number).joined(separator: " × ") + " mm"
                     let counts = Dictionary(grouping: bodies.compactMap { records[$0.id]?.appearance }, by: { $0 })
@@ -343,25 +371,27 @@ import MacCadSketch
             }
             if option == nil { baseline = row } else { results.append(row) }
         }
-        if panels.count == 1 { baseline.removeValue(forKey: "panel") }
+        if panels.count <= 1 {
+            baseline.removeValue(forKey: "panel")
+            for i in results.indices { results[i].removeValue(forKey: "panel") }
+        }
         var pictures: [Data] = []
-        if panels.count > 1 {
-            if let photoSink {
-                try await StudySheet.renderPhotos(panels, view: camera, preset: preset) { _, panel, image in
-                    photoSink(panel.label, image)
-                }
-            } else {
-                pictures = [try await StudySheet.render(panels, view: camera, preset: preset)]
-            }
+        if panels.count > 1 && presentation != .conceptCards {
+            pictures = [try await StudySheet.render(panels, view: camera, preset: preset)]
         }
         try current()
-        if retainPanels { gallery = panels; originalCamera = doc.camera }
+        if presentation == .interactiveSheet || presentation == .conceptCards {
+            gallery = panels
+            originalCamera = doc.camera
+        }
         eligible = passing
         recipes = options
         let serialized = try JSONSerialization.jsonObject(with: JSONEncoder().encode(options))
-        return (["recipes": serialized, "yawDegrees": orbit.x, "pitchDegrees": orbit.y,
+        var result: Object = ["recipes": serialized, "yawDegrees": orbit.x, "pitchDegrees": orbit.y,
                  "reviewID": id.uuidString, "revision": revision, "preset": preset.rawValue, "original": baseline,
-                 "alternatives": results, "checks": checks?.names ?? [], "panelCount": panels.count > 1 ? panels.count : 0], pictures)
+                 "alternatives": results, "checks": checks?.names ?? [], "panelCount": panels.count > 1 ? panels.count : 0]
+        result["imageIssue"] = imageIssue
+        return (result, pictures)
     }
 
     static func caption(_ row: Object) -> String {
@@ -391,10 +421,14 @@ import MacCadSketch
         return data
     }
 
-    func preview(_ name: String, in doc: SceneDocument) throws {
-        guard doc.part.evaluationID == evaluation, doc.part.package.manifest.revision == revision,
+    func passingOption(_ name: String, in part: PartEvaluation) throws -> Option {
+        guard part.evaluationID == evaluation, part.package.manifest.revision == revision,
               let selected = eligible[name] else { throw MCPFailure("Choose an eligible option from a comparison of this revision.") }
-        try stage(selected, in: doc)
+        return selected
+    }
+
+    func preview(_ name: String, in doc: SceneDocument) throws {
+        try stage(passingOption(name, in: doc.part), in: doc)
     }
 
     fileprivate func stage(_ selected: Option, in doc: SceneDocument) throws {
@@ -745,7 +779,7 @@ struct CompareFinishesSheet: View {
                 }
             }
             let (result, images) = try await next.compare(options, in: document, preset: preset, image: true,
-                                                          orbit: orbit, retainPanels: true)
+                                                          orbit: orbit, presentation: .interactiveSheet)
             try Task.checkCancellation()
             guard let data = images.first, let picture = NSImage(data: data) else {
                 throw MCPFailure("No alternate finishes could be shown. Choose a visible part with a standard metal, wood or enamel finish.")

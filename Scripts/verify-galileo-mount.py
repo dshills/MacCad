@@ -26,6 +26,7 @@ def concepts(doc):
     check(blockers == {"Deep sky": ["Assembled size"], "Meridian": ["Mass"]}, "Unexpected rejection")
     volumes = {row["name"]: row["score"] for row in result["alternatives"]}
     check(result["ranking"] == sorted({"Expedition","Survey"}, key=lambda name: (volumes[name], name)), "Wrong volume ranking")
+    check(result["eligibleCount"] == 2 and result["leader"] == result["ranking"][0], "Wrong eligibility or best score")
     refined = doc.edit("concept_studio", action="refine", name="Expedition", reviewID=result["reviewID"],
                        drivers=["shield_length"], spreadPercent=15, palettes=False, includeImage=False)
     for recipe, expected in zip(refined["recipes"], (44.2, 49.4, 54.6, 59.8), strict=True):
