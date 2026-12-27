@@ -66,3 +66,9 @@ New projected sketch links shall record their entity IDs in the optional `worldP
 
 **HIST-24.** Typed MCP edits to a saved sketch shall change driving dimensions and formulas, mark construction geometry, add and remove native constraints, and delete selected entities using the native dependency cascade. Address geometry and constraints by stable ID and retain the existing feature and reference identities where their inputs remain valid. Preserve support and untouched dimension bindings. Preview shall solve the sketch, verify its downstream features, and show the calculated deletion cascade before one undoable Apply.
 **HIST-25.** A design review shall compare the original with up to three options at matched framing. Only passing recipes may supply a branch. Preserve saved checks and additional constraints, revalidate combined edits, reject stale reviews and apply as one undoable transaction.
+
+**HIST-26.** Concept Studio shall compare up to four editable alternatives with measured results, preview and undoable application.
+
+**HIST-27.** Expose recent edits with origins, selection and preservation notes. Indicate gaps in retained history.
+
+**HIST-28.** Offer a rendered comparison of revisions, saving, branching and restoring through the workspace and MCP.

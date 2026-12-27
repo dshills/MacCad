@@ -343,3 +343,7 @@ All operations shall require the inputs listed below. Normal orientation for a s
 **MOD-166.** Sample a saved motor or compound drive at 12, 24 or 30 fps, including endpoints. Report times in seconds and column-major rigid deltas from the exported assembled world pose. Preserve the live pose.
 
 **MOD-167.** Provide native and MCP connection, refresh, status, review, apply, discard and disconnect. Bind proposals to the source link, snapshot and unchanged CAD evaluation. Verify handoff with the two local MCP servers on a disposable Argento II.
+
+## Drawing verification
+
+**MOD-168.** Read PDF dimensions and compare measurements to a chosen solid. Report tolerances, mismatches and unresolved evidence in native review, MCP and an exported report.

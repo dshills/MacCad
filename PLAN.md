@@ -14,7 +14,7 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now
 
-No active release proposal.
+[0.55 · Intelligent Engineering Workspace](specs/proposals/galileo.md) · [Galileo acceptance checks](Tests/Acceptance/Galileo.md)
 
 ## Open items
 
