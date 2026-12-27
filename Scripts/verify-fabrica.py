@@ -1,7 +1,10 @@
 """SCR-01..06. Run against a local MacCad.app. Only disposable copies are modified."""
 from pathlib import Path
-import maccad as cad
+import json
 import sys
+import tempfile
+
+import maccad as cad
 from maccad_mcp import DocSession, check, expect_error, temp_client
 
 example = Path(__file__).resolve().parents[1] / "Examples/384 Fabrica.maccad"
@@ -13,6 +16,12 @@ def bush(bore=10):
 bush()"""
 
 
+def positions(package):
+    history = json.loads((package / "manifest.json").read_text())["features"]
+    return {f["name"]: (f["id"], [station["point"][0] for station in
+            f["parameters"]["path"]["_0"]["stations"]]) for f in history if f["name"].endswith(" · axis")}
+
+
 def inspect(doc):
     survey = doc.edit("check_assembly", limit=20)
     check(survey["complete"] and not survey["overlapCount"], str(survey)[:400])
@@ -21,6 +30,18 @@ def inspect(doc):
 
 def exercise(client, folder):
     check("maccad_script_studio" in client.tool_names(), "Missing script catalog")
+    with DocSession.new(client) as doc:
+        doc.edit(tool, action="record")
+        sketch = doc.edit("create_sketch", plane="XY", shape="rectangle", width=30, height=20)
+        doc.edit("extrude", sketch=sketch["feature"]["id"], distance=4)
+        macro = doc.edit(tool, action="stop")["source"]
+        doc.save(folder / "Stock.maccad")
+    with DocSession.new(client) as doc:
+        result = doc.edit(tool, action="preview", source=macro, values=[dict(name="distance_2", value=7)])
+        check(result["canApply"], result["status"])
+        check(abs(result["report"]["current"]["volumeMM3"] - 4200) < 1e-5, "Bad replay")
+        doc.edit(tool, action="cancel")
+        print("Recorded 4 mm stock and replayed at 7 mm", flush=True)
     with DocSession.open_copy(client, example, folder) as doc:
         check(not doc.opened["rebuildIssues"], "Initial rebuild failed")
         original = doc.edit(tool, action="document")
@@ -40,10 +61,26 @@ def exercise(client, folder):
         inspect(doc)
         result = doc.reopen(compact=True)
         check(not result["rebuildIssues"], "Reopen failed")
+        prior, current = positions(example), positions(doc.path)
+        for name, first, last in [("Headstock plinth", 0, 0), ("Saddle", 58.9, 58.9),
+                                  ("Tailstock foot", 190, 190), ("Trapezoidal screw core", 0, 190)]:
+            key = name + " · axis"
+            old_id, a = prior[key]
+            new_id, b = current[key]
+            check(old_id == new_id and abs(b[0]-a[0]-first) < 1e-6 and abs(b[-1]-a[-1]-last) < 1e-6,
+                  f"Unexpected {name} coordinates {a} to {b}")
+        print("Headstock fixed, saddle +58.9, tailstock +190 and screw length +190 mm", flush=True)
         saved = doc.edit(tool, action="document")
         check(saved["values"] == {"centers": 900, "finish": 2}, "Inputs lost")
         print("Reopened", result["activeBodyCount"], "active bodies with", saved["values"], flush=True)
     with DocSession.new(client) as doc:
+        paths = doc.edit(tool, action="status")["interpreters"]
+        expect_error(lambda: doc.edit(tool, action="interpreter", python="/tmp/not-an-installation"))
+        for path in reversed(paths):
+            doc.edit(tool, action="interpreter", python=path)
+            result = doc.edit(tool, action="preview", source=script_source)
+            check(result["canApply"] and result["python"] == path, result["status"])
+            print("Verified", path, result["pythonVersion"])
         script = script_source
         doc.edit(tool, action="install", name="Turning bush", source=script)
         loaded = doc.edit(tool, action="load", name="Turning bush")
@@ -71,7 +108,6 @@ def exercise(client, folder):
 if __name__ == "__main__":
     with temp_client(sys.argv[1], "--mcp-mode", "headless", name="Fabrica", isolate_home=True) as session:
         exercise(*session)
-    import tempfile
     with tempfile.TemporaryDirectory() as work, cad.document(app=sys.argv[1]) as doc:
         root = Path(work)
         doc.preview(script_source)

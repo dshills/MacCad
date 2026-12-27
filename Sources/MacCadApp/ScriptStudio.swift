@@ -4,6 +4,9 @@ import MacCadSketch
 
 @MainActor final class ScriptStudio: ObservableObject {
     typealias Object = MCPServer.Object
+    let interpreters = ScriptRuntime.installations
+    @Published private(set) var python: String
+    @Published private(set) var version: String?
     @Published var source: String
     @Published var values: [String: Double]
     @Published var status = "Review the source, then preview to build."
@@ -44,6 +47,7 @@ import MacCadSketch
     private var library: [String: String] { UserDefaults.standard.dictionary(forKey: Self.key) as? [String: String] ?? [:] }
 
     init(document: SceneDocument) {
+        python = interpreters.first ?? ""
         owner = document
         let recipe = document.part.package.manifest.scriptRecipe
         namespace = recipe?.namespace ?? UUID()
@@ -52,6 +56,15 @@ import MacCadSketch
         recording = document.workflowRecording != nil
         previewOnOpen = recipe == nil && document.workflowRecording == nil
         tools = Self.builtins + library.keys.sorted()
+        if python.isEmpty { status = ScriptRuntime.missing; previewOnOpen = false }
+    }
+
+    func selectPython(_ path: String) throws {
+        guard interpreters.contains(path) else { throw MCPFailure("Select an interpreter listed in status.") }
+        guard path != python else { return }
+        invalidate()
+        python = path
+        version = nil
     }
 
     func load(_ name: String) throws {
@@ -155,9 +168,10 @@ import MacCadSketch
                 guard token == ticket, input.source == source, input.values == values,
                       part.evaluationID == owner.part.evaluationID else { throw MCPFailure("The script or model changed. Preview again.") }
             }
-            let data = try await ScriptRuntime.evaluate(input)
+            let data = try await ScriptRuntime.evaluate(input, python: python)
             try check()
             let result = try JSONDecoder().decode(ScriptRuntime.Output.self, from: data)
+            version = result.pythonVersion
             if result.stoppedLine == nil {
                 let unknown = Set(input.values.keys).subtracting(result.controls.map(\.name))
                 if let key = unknown.sorted().first { throw MCPFailure("Unknown control ‘\(key)’.") }

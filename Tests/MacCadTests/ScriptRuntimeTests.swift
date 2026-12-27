@@ -109,6 +109,13 @@ final class ScriptRuntimeTests: XCTestCase {
             return try await api.scriptStudio(.init(values: values), in: doc).0
         }
         let first = try await call("preview")
+        let paths = try XCTUnwrap(first["interpreters"] as? [String])
+        XCTAssertTrue(paths.contains(try XCTUnwrap(first["python"] as? String)))
+        XCTAssertNotNil(first["pythonVersion"])
+        do {
+            _ = try await call("interpreter", ["python":"/tmp/executable"])
+            XCTFail("A client can choose only a discovered Python installation")
+        } catch {}
         let old = try XCTUnwrap(first["reviewID"] as? String, "\(first)")
         let stop = try await call("preview", ["stopLine":4])
         XCTAssertNil(stop["reviewID"])

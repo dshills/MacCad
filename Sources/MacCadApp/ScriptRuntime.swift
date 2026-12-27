@@ -21,6 +21,7 @@ enum ScriptRuntime {
         var errorDescription: String? { error }
     }
     struct Output: Decodable, Sendable {
+        let pythonVersion: String
         let manifest: PartManifest
         let controls: [ScriptControl]
         let log: [String]
@@ -35,16 +36,28 @@ enum ScriptRuntime {
         return url
     }
 
+    // Resolve only known local installations. The /usr/bin/python3 launcher
+    // can bring up a developer tools installation dialog on a clean Mac.
+    static var installations: [String] {
+        let paths = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3",
+                     "/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
+                     "/Library/Developer/CommandLineTools/usr/bin/python3",
+                     "/Applications/Xcode.app/Contents/Developer/usr/bin/python3"]
+        var found = Set<URL>()
+        return paths.filter { path in
+            FileManager.default.isExecutableFile(atPath: path) &&
+                found.insert(URL(fileURLWithPath: path).resolvingSymlinksInPath()).inserted
+        }
+    }
+    static let missing = "Install Python 3.9 or newer from python.org or Homebrew and reopen Script Studio. Saved geometry still works."
+
     /// SCR-01. Only the bundled interpreter is executable. User text travels as JSON data.
-    static func evaluate(_ input: Input) async throws -> Data {
+    static func evaluate(_ input: Input, python: String) async throws -> Data {
         guard input.source.utf8.count <= 131072, input.values.count <= 128 else {
             throw MCPFailure("Use at most 128 KiB of source and 128 controls.")
         }
         let fm = FileManager.default
-        let paths = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
-        guard let python = paths.first(where: { fm.isExecutableFile(atPath: $0) }) else {
-            throw MCPFailure("Install Python 3 to preview scripts.")
-        }
+        guard installations.contains(python) else { throw MCPFailure(missing) }
         let directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: directory) }

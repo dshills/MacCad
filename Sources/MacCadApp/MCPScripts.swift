@@ -4,9 +4,9 @@ import MacCadCore
 extension MacCadMCP {
     static var scriptStudioTool: Tool {
         tool("script_studio", """
-        Python Script Studio. Use status to read controls and tools, document for saved source, load with name for a new generator, or preview with source or numeric values [{name,value}] and optional stopLine. Preview evaluates a bounded Python subset with no file access. Inspect status, errorLine, log, source lines, report and optional before/after images. Apply only the current completed reviewID. Cancel discards the preview. Install/remove named local tools explicitly. Use record then stop around supported committed edits to obtain editable Python. Study a driver at several samples without committing. Batch checks and exports saved packages to a fresh folder inside an absolute destination.
-        """, ["revision": integer, "action": choice(["status","list","document","load","preview","apply","cancel","install","remove","record","stop","study","batch"]),
-              "source": string, "name": string, "reviewID": string, "replace": boolean, "includeImage": boolean,
+        Python Script Studio. Use status to read installed Python paths, controls and tools. Use interpreter with a listed python path to switch, document for saved source, load with name for a new generator, or preview with source or numeric values [{name,value}] and optional stopLine. Preview evaluates a bounded Python subset with no file access. Inspect status, errorLine, log, source lines, report and optional before/after images. Apply only the current completed reviewID. Cancel discards the preview. Install/remove named local tools explicitly. Use record then stop around supported committed edits to obtain editable Python. Study a driver at several samples without committing. Batch checks and exports saved packages to a fresh folder inside an absolute destination.
+        """, ["revision": integer, "action": choice(["status","list","interpreter","document","load","preview","apply","cancel","install","remove","record","stop","study","batch"]),
+              "source": string, "python": string, "name": string, "reviewID": string, "replace": boolean, "includeImage": boolean,
               "stopLine": intMin(1), "driver": string, "samples": array(number, min: 1, max: 12, unique: true),
               "values": array(modelingObject(["name":string, "value":number], requiring:["name","value"]), max:128),
               "files": array(string, min:1, max:32), "destination":string,
@@ -18,7 +18,7 @@ extension MacCadMCP {
         let action: String = try args.required("action")
         let fields: [String:[String]] = [
             "preview":["source","values","stopLine","includeImage"], "study":["source","values","driver","samples"],
-            "apply":["reviewID"], "load":["name"], "install":["name","source","replace"],
+            "interpreter":["python"], "apply":["reviewID"], "load":["name"], "install":["name","source","replace"],
             "remove":["name"], "batch":["files","destination","formats"]]
         try args.requireKeys(Set(["document","revision","action"] + (fields[action] ?? [])), "Unexpected argument for \(action).")
         let studio = action == "document" ? ScriptStudio(document: doc) : doc.mcpScriptStudio ?? ScriptStudio(document: doc)
@@ -39,6 +39,7 @@ extension MacCadMCP {
         var output: Object = [:], pictures: [Data] = []
         switch action {
         case "status", "document", "list": break
+        case "interpreter": try studio.selectPython(args.required("python"))
         case "load": try studio.load(args.required("name"))
         case "install": try studio.install(args.required("name"), replace: args.optional("replace") ?? false)
         case "remove": try studio.remove(args.required("name"))
@@ -86,6 +87,9 @@ extension MacCadMCP {
         if ["document","load","stop"].contains(action) { output["source"] = studio.source }
         output["revision"] = doc.part.package.manifest.revision
         output["status"] = studio.status
+        output["python"] = studio.python
+        output["pythonVersion"] = studio.version
+        output["interpreters"] = studio.interpreters
         output["tools"] = studio.tools
         output["title"] = studio.title
         output["values"] = studio.values

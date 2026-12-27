@@ -188,8 +188,11 @@ private final class ScriptRuler: NSRulerView {
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         guard let editor = clientView as? PythonText else { return }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: bounds).addClip()
         NSColor(editor.style.paper).setFill()
-        dirtyRect.fill()
+        bounds.fill()
         editor.drawNumbers(in: self)
     }
     override func mouseDown(with event: NSEvent) {
@@ -287,7 +290,7 @@ private struct ScriptTextPane: NSViewRepresentable {
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         view.textContainer?.widthTracksTextView = false
         view.textContainer?.containerSize = view.maxSize
-        view.textContainerInset = NSSize(width: 4, height: 14)
+        view.textContainerInset = NSSize(width: 50, height: 14)
         view.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 4
@@ -416,7 +419,25 @@ struct ScriptStudioSheet: View {
                 .frame(width: 36, height: 36).background(style.linear.opacity(0.12), in: .rect(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 2) {
                 Text("Script Studio").font(.title2.weight(.semibold))
-                Text("Python  ·  Local preview").foregroundStyle(style.secondary).font(.callout)
+                Menu {
+                    ForEach(studio.interpreters, id: \.self) { path in
+                        Button {
+                            pending?.cancel()
+                            perform { try studio.selectPython(path) }
+                        } label: {
+                            if path == studio.python { Label(path, systemImage: "checkmark") }
+                            else { Text(path) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(studio.python.isEmpty ? "Python unavailable" : "Python " + (studio.version ?? "3") + " · Local")
+                        Image(systemName: "chevron.down").font(.caption2)
+                    }
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().font(.callout)
+                .foregroundStyle(style.secondary).disabled(studio.busy || studio.interpreters.isEmpty)
+                .help(studio.python.isEmpty ? ScriptRuntime.missing : studio.python)
             }
             Spacer()
             library

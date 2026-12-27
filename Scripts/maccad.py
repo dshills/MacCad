@@ -165,7 +165,7 @@ class _Design:
         return part
 
     def result(self):
-        return dict(manifest=self.manifest(), controls=list(self.controls.values()), lines=self.lines,
+        return dict(pythonVersion=sys.version.split()[0], manifest=self.manifest(), controls=list(self.controls.values()), lines=self.lines,
                     title=self.title, log=self.log, stoppedLine=self.stopped, edits=self.edits, steps=self.steps)
 
 
@@ -810,6 +810,7 @@ def run(source, values=None, namespace=None, stopLine=None):
 
 if __name__ == "__main__":
     try:
+        _check(sys.version_info >= (3, 9), "Select an installed Python 3.9 or newer.")
         raw = sys.stdin.buffer.read(512*1024+1)
         _check(len(raw)<=512*1024, "Request exceeds 512 KiB.")
         result = run(**json.loads(raw))
