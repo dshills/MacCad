@@ -16,6 +16,8 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 [0.55 · Intelligent Engineering Workspace](specs/proposals/galileo.md) · [Galileo acceptance checks](Tests/Acceptance/Galileo.md)
 
+[0.56 · Script Studio and Fabrica](specs/requirements/scripting.md) · [Acceptance checks](Tests/Acceptance/Fabrica.md)
+
 ## Open items
 
 - [ ] Validate production fixtures, indexed tool motion and secondary operations before treating the Falco bench studies as machine cycles.

@@ -17,9 +17,11 @@ MacCad is an offline, native macOS application for creating and editing precise 
 | SCOPE-02 | Open native MacCad packages. Exchange solids as STEP and export binary STL. Export single-body shop drawings as PDF, SVG, and DXF and exploded assembly sheets as PDF. Import and export planar sketch geometry as bounded ASCII DXF. |
 | SCOPE-03 | Local Model Context Protocol (MCP) is MacCad's AI interface. Offer access to the MacCad feature set through native document, modeling, inspection, presentation, and exchange workflows. Reuse native validation, Preview and Apply, and Undo for equivalent model operations. The client shall start MacCad with `--mcp` and communicate through standard input and output. |
 
+[Script Studio and the Python API](specs/requirements/scripting.md) · SCR-01–06
+
 ### Out of scope
 
-Linked external parts, screw-drive and coupled assembly joints, dimensioned multi-body and multi-page drawings, custom dimension placement, sheet metal with intersecting bend axes, tapered and multi-start fastening threads, tolerance-class certification, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. Import of drawing DXF, DWG, IGES, Parasolid, 3MF, and STL is deferred.
+Linked external parts, screw-drive and coupled assembly joints, dimensioned multi-body and multi-page drawings, custom dimension placement, sheet metal with intersecting bend axes, tapered and multi-start fastening threads, tolerance-class certification, animation, simulation, arbitrary embedded executable plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. Import of drawing DXF, DWG, IGES, Parasolid, 3MF, and STL is deferred.
 
 The reference workload and response targets in [Section 11](specs/requirements/acceptance.md) define the 1.0 size envelope for interactive performance.
 
