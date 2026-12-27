@@ -548,8 +548,8 @@ struct MacCadMCP {
     ]
 
     static let tools: [Tool] = [
-        primaryTools, machineLoadTools, experienceTools, workshopTools, buildBookTools,
-        [physicsPlaygroundTool, testDesignTool, alternativesTool(explore: true), exportConfigurationDrawingsTool, macPolyTool], designStudyTools, parameterTools,
+        primaryTools, machineLoadTools, experienceTools, workshopTools, revisionTools, engineeringToolboxTools, buildBookTools,
+        [physicsPlaygroundTool, testDesignTool, alternativesTool(explore: true), exportConfigurationDrawingsTool, macPolyTool, conceptStudioTool, drawingVerificationTool], designStudyTools, parameterTools,
         dimensionLinkTools, assemblyLinkTools, projectTools, configurationTools, libraryTools,
         explodedTools, partsListTools, procurementTools, standardPartsTools, motorTools
     ].flatMap { $0 }
@@ -557,6 +557,12 @@ struct MacCadMCP {
     private static let toolsByName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
 
     func call(_ name: String, _ values: Object) async throws -> MCPServer.ToolResult {
+        try await RevisionJournal.$mcpTool.withValue(name) {
+            try await trackedCall(name, values)
+        }
+    }
+
+    private func trackedCall(_ name: String, _ values: Object) async throws -> MCPServer.ToolResult {
         let source = (values["document"] as? String).flatMap { try? openWindow(for: $0) }
         let watched = source?.sceneDocument.collaboration
         if name == "maccad_live_preview" {
@@ -728,6 +734,11 @@ struct MacCadMCP {
             }
             try await application.mcpSave(doc, to: url, overwrite: args.overwrite())
         case "maccad_merge_snapshot": return try previewSingleStep(.mergeSnapshot, args, in: doc)
+        case "maccad_changes", "maccad_preserve_intent", "maccad_compare_revisions", "maccad_save_revision":
+            return try await revisionCall(name, args, in: window, pngs: &pngs)
+        case "maccad_engineering_toolbox": return try engineeringToolbox(args, in: doc)
+        case "maccad_concept_studio": return withPNGs(try await conceptStudio(args, in: doc), into: &pngs)
+        case "maccad_verify_drawing": return try await verifyDrawing(args, in: doc)
         case "maccad_list_snapshots", "maccad_capture_snapshot", "maccad_compare_snapshot",
              "maccad_restore_snapshot_copy", "maccad_delete_snapshot":
             return withResult(try await designHistory(name, args, in: window), into: &pngs)

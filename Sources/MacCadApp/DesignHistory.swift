@@ -45,6 +45,27 @@ struct DesignComparison: Sendable {
         return simd_length_squared(offset) > 1e-14 ? .translated(offset) : .unchanged
     }
 
+    static func sections(_ a: PartManifest, _ b: PartManifest) -> [String] {
+        var sections = [String]()
+        if a.features != b.features { sections.append("Features") }
+        if a.parameters != b.parameters || a.parameterIDsByName != b.parameterIDsByName ||
+            a.parameterIDsByName.keys.contains(where: { a.isParameterLocked($0) != b.isParameterLocked($0) }) { sections.append("Parameters") }
+        if a.assemblyJoints != b.assemblyJoints || a.screwDrives != b.screwDrives || a.components != b.components ||
+            a.motorDrive != b.motorDrive { sections.append("Assembly") }
+        if a.manufacturingDefinitions != b.manufacturingDefinitions { sections.append("3D PMI") }
+        if a.workshop != b.workshop { sections.append("Workshop brief") }
+        if a.designRequirements != b.designRequirements { sections.append("Design checks") }
+        if a.shopDrawings != b.shopDrawings || a.assemblyDrawing != b.assemblyDrawing { sections.append("Drawings") }
+        if a.savedCameraViews != b.savedCameraViews || a.explodedView != b.explodedView { sections.append("Views") }
+        if a.scanStudy != b.scanStudy { sections.append("Scan Studio") }
+        if a.photoReferences != b.photoReferences || a.photoMeasurements != b.photoMeasurements { sections.append("Reference photos") }
+        if a.configurations != b.configurations || a.configurationRules != b.configurationRules { sections.append("Configurations") }
+        if a.displayLengthUnit != b.displayLengthUnit { sections.append("Units") }
+        if a.sketchVisibility != b.sketchVisibility { sections.append("Sketch visibility") }
+        if a.bodies != b.bodies { sections.append("Body settings") }
+        return sections
+    }
+
     static func build(_ before: PartEvaluation, _ after: PartEvaluation, _ images: Bool) async throws -> Self {
         let a = before.package.manifest, b = after.package.manifest
         let left = before.assembledBodies, right = after.assembledBodies
@@ -75,22 +96,7 @@ struct DesignComparison: Sendable {
             changes.append(.init(id: id, name: current[id]?.name ?? original[id]?.name ?? "Body",
                                  kind: kind, reasons: reasons, volumeChangeMM3: delta, translationMM: translation))
         }
-        var sections = [String]()
-        if a.features != b.features { sections.append("Features") }
-        if a.parameters != b.parameters || a.parameterIDsByName != b.parameterIDsByName ||
-            a.parameterIDsByName.keys.contains(where: { a.isParameterLocked($0) != b.isParameterLocked($0) }) { sections.append("Parameters") }
-        if a.assemblyJoints != b.assemblyJoints || a.screwDrives != b.screwDrives || a.components != b.components ||
-            a.motorDrive != b.motorDrive { sections.append("Assembly") }
-        if a.manufacturingDefinitions != b.manufacturingDefinitions { sections.append("3D PMI") }
-        if a.workshop != b.workshop { sections.append("Workshop brief") }
-        if a.designRequirements != b.designRequirements { sections.append("Design checks") }
-        if a.shopDrawings != b.shopDrawings || a.assemblyDrawing != b.assemblyDrawing { sections.append("Drawings") }
-        if a.savedCameraViews != b.savedCameraViews || a.explodedView != b.explodedView { sections.append("Views") }
-        if a.scanStudy != b.scanStudy { sections.append("Scan Studio") }
-        if a.photoReferences != b.photoReferences || a.photoMeasurements != b.photoMeasurements { sections.append("Reference photos") }
-        if a.configurations != b.configurations || a.configurationRules != b.configurationRules { sections.append("Configurations") }
-        if a.displayLengthUnit != b.displayLengthUnit { sections.append("Units") }
-        if a.sketchVisibility != b.sketchVisibility { sections.append("Sketch visibility") }
+        let sections = Self.sections(a, b)
         func summary(_ m: PartManifest, _ bodies: [EvaluatedBody]) -> Summary {
             .init(revision: m.revision, bodyCount: bodies.count, featureCount: m.features.count,
                   volumeMM3: bodies.reduce(0) { $0 + $1.scene.properties.volume })
@@ -323,6 +329,11 @@ struct DesignHistorySheet: View {
     typealias Entry = DesignHistoryStore.Entry
     @ObservedObject var document: SceneDocument
     let store: DesignHistoryStore; let close: (PartPackage?) -> Void
+    @State private var changes: Bool
+    init(document: SceneDocument, store: DesignHistoryStore, changes: Bool = false, close: @escaping (PartPackage?) -> Void) {
+        self.document = document; self.store = store; self.close = close
+        _changes = State(initialValue: changes)
+    }
     @State private var entries = [Entry](); @State private var selection: CADID?
     @State private var title = ""; @State private var note = ""; @State private var branch = false
     @State private var dimensions: [BranchDimension] = []; @State private var picked = Set<CADID>()
@@ -342,47 +353,60 @@ struct DesignHistorySheet: View {
                 Image(systemName: "clock.arrow.circlepath").font(.title).foregroundStyle(.tint)
                 VStack(alignment: .leading) {
                     Text("Design History").font(.title2.bold())
-                    Text("Snapshots on this Mac include unsaved edits.").font(.callout).foregroundStyle(.secondary)
+                    Text(changes ? "Session changes include unsaved edits." : "Snapshots on this Mac include unsaved edits.").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Picker("History", selection: $changes) {
+                    Text("Snapshots").tag(false)
+                    Text("Changes").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 186).disabled(busy)
                 Button("Done") { close(nil) }.keyboardShortcut(.cancelAction).disabled(busy)
             }.padding(16)
             Divider()
-            HStack(spacing: 0) {
-                sidebar.frame(width: 235)
-                Divider()
-                VStack(spacing: 12) {
-                    if let selected {
-                        comparison(selected)
-                    } else {
-                        ContentUnavailableView("Capture a design", systemImage: "square.stack.3d.up",
-                            description: Text("Name this version before your next edit. Return to compare it or open an independent copy."))
-                    }
-                    if let error {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange).font(.callout).textSelection(.enabled)
-                    }
-                }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity)
+            if changes {
+                RevisionTimeline(document: document, store: store, entries: entries, busy: $busy,
+                                 close: close, saved: { id in await refresh(select: id); changes = false })
+            } else {
+                snapshots
             }
-            Divider()
-            HStack {
-                if let selected {
-                    Button("Delete…", systemImage: "trash") { deleting = true }
-                        .confirmationDialog("Permanently delete “\(selected.name)”?", isPresented: $deleting, titleVisibility: .visible) {
-                            Button("Delete Snapshot", role: .destructive) { remove(selected) }
-                        }
-                }
-                Spacer()
-                Text("Opens a new untitled design.").foregroundStyle(.secondary).font(.callout)
-                Button("Restore as Copy", systemImage: "square.on.square") {
-                    if let selected { restore(selected) }
-                }.buttonStyle(.borderedProminent).disabled(selected == nil || !document.canReviewDesign)
-            }.padding(14).disabled(busy)
         }
         .frame(minWidth: 680, minHeight: 480).background(Color(nsColor: .windowBackgroundColor))
         .task(id: documentID) { await refresh() }
-        .task(id: ReviewKey(snapshot: selection, evaluation: document.part.evaluationID,
-                            revision: document.part.package.manifest.revision)) { await compare() }
+        .task(id: ReviewKey(snapshot: changes ? nil : selection, evaluation: document.part.evaluationID,
+                            revision: document.part.package.manifest.revision)) { if !changes { await compare() } }
+    }
+
+    @ViewBuilder private var snapshots: some View {
+        HStack(spacing: 0) {
+            sidebar.frame(width: 235)
+            Divider()
+            VStack(spacing: 12) {
+                if let selected {
+                    comparison(selected)
+                } else {
+                    ContentUnavailableView("Capture a design", systemImage: "square.stack.3d.up",
+                        description: Text("Name this version before your next edit. Return to compare it or open an independent copy."))
+                }
+                if let error {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange).font(.callout).textSelection(.enabled)
+                }
+            }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        Divider()
+        HStack {
+            if let selected {
+                Button("Delete…", systemImage: "trash") { deleting = true }
+                    .confirmationDialog("Permanently delete “\(selected.name)”?", isPresented: $deleting, titleVisibility: .visible) {
+                        Button("Delete Snapshot", role: .destructive) { remove(selected) }
+                    }
+            }
+            Spacer()
+            Text("Opens a new untitled design.").foregroundStyle(.secondary).font(.callout)
+            Button("Restore as Copy", systemImage: "square.on.square") {
+                if let selected { restore(selected) }
+            }.buttonStyle(.borderedProminent).disabled(selected == nil || !document.canReviewDesign)
+        }.padding(14).disabled(busy)
     }
 
     private var sidebar: some View {
@@ -455,13 +479,13 @@ struct DesignHistorySheet: View {
                     Button("Preview Merge") { merge() }.disabled(picked.isEmpty || picked.count > MacCadModelingPlan.maximumModeledEdits || busy)
                 }
             }
-            details(report)
+            Self.details(report)
         }
         if loading { ProgressView("Comparing designs…").controlSize(.small) }
         if report == nil { Spacer() }
     }
 
-    private func details(_ report: DesignComparison.Report) -> some View {
+    static func details(_ report: DesignComparison.Report) -> some View {
         let difference = report.current.volumeMM3 - report.snapshot.volumeMM3
         let delta = abs(difference) < 0.0005 ? 0.0 : difference
         return VStack(alignment: .leading, spacing: 8) {

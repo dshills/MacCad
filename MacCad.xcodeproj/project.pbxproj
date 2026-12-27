@@ -122,6 +122,13 @@
 		383430E220FF4165E70F0C14 /* BuildBookPDF.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0374E573F3C119003C04708 /* BuildBookPDF.swift */; };
 		BD68A5E9F29CB2F7BDAC5786 /* MCPBuildBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78B80968A63474E46A71FFA3 /* MCPBuildBook.swift */; };
 		D96CFF200A83DFE49CE57E7D /* MCPWorkshop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84729A2D5D62AB6A868A1A31 /* MCPWorkshop.swift */; };
+		0BA0B25865AA1935379403E8 /* MCPDrawingVerification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C78D86A8667B71DD66654BB /* MCPDrawingVerification.swift */; };
+		1760BF6ABE0EE7C8FBCA7CCE /* DrawingVerification.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE1967B86EA27333E7C9B4EA /* DrawingVerification.swift */; };
+		47C99B920FEC0C03AF15A676 /* ConceptStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10657FA9128594F07E4CE6B4 /* ConceptStudio.swift */; };
+		85BEDE5C879713C074B200EF /* RevisionJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30821FF09AD8A8C93CC2C212 /* RevisionJournal.swift */; };
+		AE1489D3B0302A0E0F857EC4 /* EngineeringToolbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A854221A7B407FC562F58D6C /* EngineeringToolbox.swift */; };
+		CBC1392C4B8176751EE3C4AB /* DrawingVerificationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 117362749571205B5D3D38C3 /* DrawingVerificationSheet.swift */; };
+		E694FB91C8F05306C719FB12 /* ConceptStudioSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00F4905A41B68A6B356051D7 /* ConceptStudioSheet.swift */; };
 		B01395F4AF5C480F2BB3B540 /* WorkshopSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FDA2DFBBB390903DA8B4155 /* WorkshopSheet.swift */; };
 		43E882901C6ED8A8871FB9E9 /* PhysicsPlayground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C5B5377EB93138471B9D6D4 /* PhysicsPlayground.swift */; };
 		084A39BCB8B21850380D12E0 /* ExperienceLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */; };
@@ -487,6 +494,10 @@
 		D74C4BDC73EC36DEAFAD3EEB /* EngineeringReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7FFF4A8DFCCD200E84A5EEF /* EngineeringReviewTests.swift */; };
 		3CE4D7F46E9F10512F1C6982 /* MacPolySculptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9BB604ACC78D0D503CE9EA6 /* MacPolySculptTests.swift */; };
 		CA799219F0A0657084E562A3 /* MacPolyMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD2D068A8D8362A40957E87E /* MacPolyMotionTests.swift */; };
+		1A5E179EA90BCD2D7ABED4F9 /* RevisionJournalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16E9AE52BAF283E5C0398468 /* RevisionJournalTests.swift */; };
+		5043E11BBCF1707CAAC329B4 /* DrawingVerificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64BBEF90230763ACF478FF17 /* DrawingVerificationTests.swift */; };
+		65EAC18E2BDEC7A91669A07A /* ConceptStudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56D71498CA92336B1F9A024B /* ConceptStudioTests.swift */; };
+		67480CB92AE072D467CE090E /* EngineeringToolboxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 935CBDEF08305473CB36BA2A /* EngineeringToolboxTests.swift */; };
 		6D17976164CC680A806065F0 /* MacPolyLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59AA760B62A4831BECDF373E /* MacPolyLinkTests.swift */; };
 		F110A7101C23400000000006 /* FittedPartTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000005 /* FittedPartTests.swift */; };
 		1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000003 /* LeadScrewTests.swift */; };
@@ -855,6 +866,13 @@
 		B0374E573F3C119003C04708 /* BuildBookPDF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildBookPDF.swift; sourceTree = "<group>"; };
 		78B80968A63474E46A71FFA3 /* MCPBuildBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPBuildBook.swift; sourceTree = "<group>"; };
 		84729A2D5D62AB6A868A1A31 /* MCPWorkshop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPWorkshop.swift; sourceTree = "<group>"; };
+		00F4905A41B68A6B356051D7 /* ConceptStudioSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConceptStudioSheet.swift; sourceTree = "<group>"; };
+		10657FA9128594F07E4CE6B4 /* ConceptStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConceptStudio.swift; sourceTree = "<group>"; };
+		117362749571205B5D3D38C3 /* DrawingVerificationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingVerificationSheet.swift; sourceTree = "<group>"; };
+		30821FF09AD8A8C93CC2C212 /* RevisionJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RevisionJournal.swift; sourceTree = "<group>"; };
+		8C78D86A8667B71DD66654BB /* MCPDrawingVerification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDrawingVerification.swift; sourceTree = "<group>"; };
+		A854221A7B407FC562F58D6C /* EngineeringToolbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringToolbox.swift; sourceTree = "<group>"; };
+		DE1967B86EA27333E7C9B4EA /* DrawingVerification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingVerification.swift; sourceTree = "<group>"; };
 		9FDA2DFBBB390903DA8B4155 /* WorkshopSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkshopSheet.swift; sourceTree = "<group>"; };
 		0C5B5377EB93138471B9D6D4 /* PhysicsPlayground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsPlayground.swift; sourceTree = "<group>"; };
 		23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceLab.swift; sourceTree = "<group>"; };
@@ -1269,6 +1287,10 @@
 		B7FFF4A8DFCCD200E84A5EEF /* EngineeringReviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringReviewTests.swift; sourceTree = "<group>"; };
 		C9BB604ACC78D0D503CE9EA6 /* MacPolySculptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolySculptTests.swift; sourceTree = "<group>"; };
 		FD2D068A8D8362A40957E87E /* MacPolyMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolyMotionTests.swift; sourceTree = "<group>"; };
+		16E9AE52BAF283E5C0398468 /* RevisionJournalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RevisionJournalTests.swift; sourceTree = "<group>"; };
+		56D71498CA92336B1F9A024B /* ConceptStudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConceptStudioTests.swift; sourceTree = "<group>"; };
+		64BBEF90230763ACF478FF17 /* DrawingVerificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingVerificationTests.swift; sourceTree = "<group>"; };
+		935CBDEF08305473CB36BA2A /* EngineeringToolboxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineeringToolboxTests.swift; sourceTree = "<group>"; };
 		59AA760B62A4831BECDF373E /* MacPolyLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPolyLinkTests.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000005 /* FittedPartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartTests.swift; sourceTree = "<group>"; };
 		1EAD5C4E0010000000000003 /* LeadScrewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewTests.swift; sourceTree = "<group>"; };
@@ -1530,6 +1552,10 @@
 				B7FFF4A8DFCCD200E84A5EEF /* EngineeringReviewTests.swift */,
 				C9BB604ACC78D0D503CE9EA6 /* MacPolySculptTests.swift */,
 				FD2D068A8D8362A40957E87E /* MacPolyMotionTests.swift */,
+				56D71498CA92336B1F9A024B /* ConceptStudioTests.swift */,
+				64BBEF90230763ACF478FF17 /* DrawingVerificationTests.swift */,
+				935CBDEF08305473CB36BA2A /* EngineeringToolboxTests.swift */,
+				16E9AE52BAF283E5C0398468 /* RevisionJournalTests.swift */,
 				59AA760B62A4831BECDF373E /* MacPolyLinkTests.swift */,
 				F110A7101C23400000000005 /* FittedPartTests.swift */,
 				1EAD5C4E0010000000000003 /* LeadScrewTests.swift */,
@@ -2027,6 +2053,13 @@
 				B0374E573F3C119003C04708 /* BuildBookPDF.swift */,
 				78B80968A63474E46A71FFA3 /* MCPBuildBook.swift */,
 				84729A2D5D62AB6A868A1A31 /* MCPWorkshop.swift */,
+				10657FA9128594F07E4CE6B4 /* ConceptStudio.swift */,
+				00F4905A41B68A6B356051D7 /* ConceptStudioSheet.swift */,
+				DE1967B86EA27333E7C9B4EA /* DrawingVerification.swift */,
+				117362749571205B5D3D38C3 /* DrawingVerificationSheet.swift */,
+				A854221A7B407FC562F58D6C /* EngineeringToolbox.swift */,
+				8C78D86A8667B71DD66654BB /* MCPDrawingVerification.swift */,
+				30821FF09AD8A8C93CC2C212 /* RevisionJournal.swift */,
 				9FDA2DFBBB390903DA8B4155 /* WorkshopSheet.swift */,
 				0C5B5377EB93138471B9D6D4 /* PhysicsPlayground.swift */,
 				23D8BD1F3C7DE5B872CEBE57 /* ExperienceLab.swift */,
@@ -2687,6 +2720,13 @@
 				383430E220FF4165E70F0C14 /* BuildBookPDF.swift in Sources */,
 				BD68A5E9F29CB2F7BDAC5786 /* MCPBuildBook.swift in Sources */,
 				D96CFF200A83DFE49CE57E7D /* MCPWorkshop.swift in Sources */,
+				47C99B920FEC0C03AF15A676 /* ConceptStudio.swift in Sources */,
+				E694FB91C8F05306C719FB12 /* ConceptStudioSheet.swift in Sources */,
+				1760BF6ABE0EE7C8FBCA7CCE /* DrawingVerification.swift in Sources */,
+				CBC1392C4B8176751EE3C4AB /* DrawingVerificationSheet.swift in Sources */,
+				AE1489D3B0302A0E0F857EC4 /* EngineeringToolbox.swift in Sources */,
+				0BA0B25865AA1935379403E8 /* MCPDrawingVerification.swift in Sources */,
+				85BEDE5C879713C074B200EF /* RevisionJournal.swift in Sources */,
 				B01395F4AF5C480F2BB3B540 /* WorkshopSheet.swift in Sources */,
 				43E882901C6ED8A8871FB9E9 /* PhysicsPlayground.swift in Sources */,
 				084A39BCB8B21850380D12E0 /* ExperienceLab.swift in Sources */,
@@ -3010,6 +3050,10 @@
 				D74C4BDC73EC36DEAFAD3EEB /* EngineeringReviewTests.swift in Sources */,
 				3CE4D7F46E9F10512F1C6982 /* MacPolySculptTests.swift in Sources */,
 				CA799219F0A0657084E562A3 /* MacPolyMotionTests.swift in Sources */,
+				65EAC18E2BDEC7A91669A07A /* ConceptStudioTests.swift in Sources */,
+				5043E11BBCF1707CAAC329B4 /* DrawingVerificationTests.swift in Sources */,
+				67480CB92AE072D467CE090E /* EngineeringToolboxTests.swift in Sources */,
+				1A5E179EA90BCD2D7ABED4F9 /* RevisionJournalTests.swift in Sources */,
 				6D17976164CC680A806065F0 /* MacPolyLinkTests.swift in Sources */,
 				F110A7101C23400000000006 /* FittedPartTests.swift in Sources */,
 				1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */,

@@ -39,6 +39,18 @@ public final class PartHistory {
     public private(set) var current: PartEvaluation
     private var past: [PartEvaluation] = [], future: [PartEvaluation] = []
     public var previousEvaluation: PartEvaluation? { past.last }
+
+    /// Inspect without moving the Undo cursor or retaining a second history.
+    public var availableRevisions: [UInt64] {
+        (past.map { $0.package.manifest.revision } + future.map { $0.package.manifest.revision } +
+            [current.package.manifest.revision]).sorted(by: >)
+    }
+
+    public func evaluation(atRevision revision: UInt64) -> PartEvaluation? {
+        if current.package.manifest.revision == revision { return current }
+        return past.last { $0.package.manifest.revision == revision }
+            ?? future.last { $0.package.manifest.revision == revision }
+    }
     private let evaluator: PartEvaluator; private let retainsUndoHistory: Bool
     private var generation = UUID(); private var configurationComparisonRequest: UUID?
 

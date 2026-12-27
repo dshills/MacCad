@@ -911,6 +911,20 @@ final class SceneDocument: ObservableObject {
     private var measurementTask: Task<Void, Never>?, shellOpeningTask: Task<Void, Never>?, massInputs: [MassInput]?
     private var chamferReferenceTask: Task<Void, Never>?, variableFilletEndpointTask: Task<Void, Never>?
     var previousEvaluation: PartEvaluation? { history.previousEvaluation }
+    @Published private(set) var revisionJournal = RevisionJournal()
+    var availableRevisions: [UInt64] { history.availableRevisions }
+    func retainedRevision(_ revision: UInt64) throws -> PartEvaluation {
+        guard let result = history.evaluation(atRevision: revision) else {
+            throw MCPFailure("That revision is no longer available. Choose a retained revision or a saved snapshot.")
+        }
+        return result
+    }
+
+    @discardableResult func preserveIntent(_ note: String, target: RevisionJournal.Target) throws -> CADID {
+        try revisionJournal.add(note, target: target, in: part.package.manifest)
+    }
+    func forgetIntent(_ id: CADID) throws { try revisionJournal.remove(id) }
+
     private let history: PartHistory, sketchSolver: SketchSolver, automaticSketchPreviewTimeout: Duration
     private var automaticSketchPreviewRequest: UUID?, automaticSketchPreviewDeadline: Task<Void, Never>?
     private var cameraTurn: Task<Void, Never>?, projectionTransition: Task<Void, Never>?, load: Task<Void, Never>?
@@ -4722,7 +4736,7 @@ final class SceneDocument: ObservableObject {
                 document.temporarilyHiddenBodyIDs.removeAll(); document.resetComponentView(); document.discardWorkflowRecording()
                 document.replacementToken = UUID(); document.fileGeneration = loaded.generation
                 document.savedRevision = document.history.current.package.manifest.revision
-                document.url = url; document.saveConflict = false; document.refresh()
+                document.url = url; document.saveConflict = false; document.refresh(historyAction: "open")
                 document.selectedFeature = nil; document.selectedBody = nil; document.fit()
             } catch {
                 if !(error is CancellationError) { ModelDiagnostics.failure(.open, .read, .file) }
@@ -4762,7 +4776,7 @@ final class SceneDocument: ObservableObject {
             document.recoveryClaim = claim; document.history.open(evaluated)
             if clean { document.savedRevision = package.manifest.revision }
             document.discardWorkflowRecording(); document.resetComponentView()
-            document.bodyIsolation = nil; document.resetStudio(); document.refresh(); document.fit()
+            document.bodyIsolation = nil; document.resetStudio(); document.refresh(historyAction: "open"); document.fit()
         }
     }
 
@@ -10674,12 +10688,12 @@ final class SceneDocument: ObservableObject {
     func undo() {
         guard canUndo else { return }
         if let session = sketch { restoreSketch(sketchHistory.undo(from: session)); return }
-        finishWorkflowRecordingForHistory(); history.undo(); refresh()
+        finishWorkflowRecordingForHistory(); history.undo(); refresh(historyAction: "undo")
     }
     func redo() {
         guard canRedo else { return }
         if let session = sketch { restoreSketch(sketchHistory.redo(from: session)); return }
-        finishWorkflowRecordingForHistory(); history.redo(); refresh()
+        finishWorkflowRecordingForHistory(); history.redo(); refresh(historyAction: "redo")
     }
 
     private func restoreSketch(_ session: SketchSession?) {
@@ -12559,11 +12573,16 @@ final class SceneDocument: ObservableObject {
         } catch { _ = try? stopWorkflowRecording(); workflowRecordingIssue = error.localizedDescription }
     }
 
-    private func refresh(retainingVisiblePicks: Bool = false, workflowFeature: CADID? = nil) {
+    private func refresh(retainingVisiblePicks: Bool = false, workflowFeature: CADID? = nil, historyAction: String = "edit") {
         clearEdgeInspection()
         let wasEmpty = part.visibleBodies.isEmpty && entry == nil, previous = part
         let priorMeasurementBody = measurementMode == nil ? nil : focusedBody?.version
         part = history.current; reviewDrive()
+        if historyAction == "open" || previous.package.manifest.documentId != manifest.documentId {
+            revisionJournal = RevisionJournal()
+        } else if previous.package.manifest.revision != manifest.revision {
+            revisionJournal.record(previous.package.manifest, manifest, action: historyAction)
+        }
         if let activeComponentID, !componentRows.contains(where: { $0.id == activeComponentID }) { updateComponentContext(nil) }
         if !hiddenComponentIDs.isEmpty {
             let rows = componentRows

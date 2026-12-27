@@ -232,7 +232,8 @@ import MacCadSketch
         checks = list.isEmpty ? nil : try DesignRequirements(.init(values: ["requirements": list]))
     }
 
-    func compare(_ options: [Option], in doc: SceneDocument, preset: StudioSettings.Preset, image: Bool, orbit: SIMD2<Double> = .zero, retainPanels: Bool = false) async throws -> (Object, [Data]) {
+    func compare(_ options: [Option], in doc: SceneDocument, preset: StudioSettings.Preset, image: Bool, orbit: SIMD2<Double> = .zero, retainPanels: Bool = false,
+                 photoSink: ((String, CGImage) -> Void)? = nil) async throws -> (Object, [Data]) {
         let base = doc.part
         var camera = doc.camera
         guard (-360...360).contains(orbit.x), (-180...180).contains(orbit.y) else { throw MCPFailure("Orbit outside allowed range.") }
@@ -343,7 +344,16 @@ import MacCadSketch
             if option == nil { baseline = row } else { results.append(row) }
         }
         if panels.count == 1 { baseline.removeValue(forKey: "panel") }
-        let pictures = panels.count > 1 ? [try await StudySheet.render(panels, view: camera, preset: preset)] : []
+        var pictures: [Data] = []
+        if panels.count > 1 {
+            if let photoSink {
+                try await StudySheet.renderPhotos(panels, view: camera, preset: preset) { _, panel, image in
+                    photoSink(panel.label, image)
+                }
+            } else {
+                pictures = [try await StudySheet.render(panels, view: camera, preset: preset)]
+            }
+        }
         try current()
         if retainPanels { gallery = panels; originalCamera = doc.camera }
         eligible = passing
@@ -351,7 +361,7 @@ import MacCadSketch
         let serialized = try JSONSerialization.jsonObject(with: JSONEncoder().encode(options))
         return (["recipes": serialized, "yawDegrees": orbit.x, "pitchDegrees": orbit.y,
                  "reviewID": id.uuidString, "revision": revision, "preset": preset.rawValue, "original": baseline,
-                 "alternatives": results, "checks": checks?.names ?? [], "panelCount": pictures.isEmpty ? 0 : panels.count], pictures)
+                 "alternatives": results, "checks": checks?.names ?? [], "panelCount": panels.count > 1 ? panels.count : 0], pictures)
     }
 
     static func caption(_ row: Object) -> String {

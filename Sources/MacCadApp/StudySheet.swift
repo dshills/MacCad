@@ -99,11 +99,25 @@ struct StudySheet {
         (text as NSString).draw(in: rect, withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
     }
 
-    @MainActor static func render(_ panels: [Panel], view: Camera, preset: StudioSettings.Preset, plot: Plot? = nil) async throws -> Data {
+    /// Use one camera and renderer across every alternative. Interactive cards
+    /// consume the full frames directly without composing and decoding a PNG.
+    @MainActor static func renderPhotos(_ panels: [Panel], view: Camera, preset: StudioSettings.Preset,
+                                        consume: (Int, Panel, CGImage) -> Void) async throws {
         guard (2...6).contains(panels.count),
               let camera = view.framedForHD(meshes: panels.flatMap(\.bodies).map({ ($0.mesh, $0.offset) }), fill: 0.89) else {
             throw MCPFailure("Choose two to six views with visible geometry.")
         }
+        let renderer = try ViewportRenderer()
+        for (i, panel) in panels.enumerated() {
+            let frame = ViewportPNG.comparisonFrame(panel.bodies, camera: camera, preset: preset)
+            let image = try await ViewportPNG.image(frame, resolution: .viewport, renderer: renderer)
+            try Task.checkCancellation()
+            consume(i, panel, image)
+        }
+    }
+
+    @MainActor static func render(_ panels: [Panel], view: Camera, preset: StudioSettings.Preset, plot: Plot? = nil) async throws -> Data {
+        guard (2...6).contains(panels.count) else { throw MCPFailure("Choose two to six views with visible geometry.") }
         let columns = panels.count == 4 ? 2 : min(panels.count, 3)
         let width = columns == 3 ? 720 : 864
         let photo = width * 9 / 16, height = photo + 100, gutter = 12
@@ -113,11 +127,7 @@ struct StudySheet {
         context.setFillColor(CGColor(gray: 0.035, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: w, height: h))
         context.interpolationQuality = .high
-        let renderer = try ViewportRenderer()
-        for (i, panel) in panels.enumerated() {
-            let frame = ViewportPNG.comparisonFrame(panel.bodies, camera: camera, preset: preset)
-            let image = try await ViewportPNG.image(frame, resolution: .viewport, renderer: renderer)
-            try Task.checkCancellation()
+        try await renderPhotos(panels, view: view, preset: preset) { i, panel, image in
             let x = gutter + i % columns * (width + gutter)
             let y = h - (1 + i / columns) * (height + gutter)
             context.draw(image, in: CGRect(x: x, y: y + 100, width: width, height: photo))

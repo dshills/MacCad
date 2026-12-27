@@ -66,7 +66,16 @@ def drive_parameters(doc):
 
 def run(doc, folder, args):
     assert not doc.opened["rebuildIssues"]
-    saved = doc.edit("experience", action="inspect").get("program")
+    saved = doc.edit("experience", action="inspect")["program"]
+    traces = doc.edit("experience_control", action="compare", samples=61)["study"]
+    assert abs(traces["controlled"]["frames"][-1]["states"][0]["position"] - 8) < .001
+    assert traces["uncontrolled"]["frames"][-1]["states"][0]["position"] == 0
+    half = deepcopy(saved)
+    half["axes"][0]["control"]["target"] = 4
+    test = doc.edit("experience", action="simulate", program=half, samples=61)["run"]
+    position = test["frames"][-1]["states"][0]["position"]
+    assert abs(position - 4) < .001 and abs(position * half["followers"][0]["gain"] + 240) < .001
+    print("Half target at 6 s (degrees)", position)
     program = drive_parameters(doc)
     template = folder / MOTOR.name
     copyfile(MOTOR, template)
@@ -100,11 +109,9 @@ def run(doc, folder, args):
     doc.save()
     written = json.loads((doc.path / "manifest.json").read_text())["compoundMotion"]["experience"]
     assert written == program
-    if saved is not None:
-        print("Original saved drive inertia", saved["axes"][0]["inertia"])
-        assert isclose(saved["axes"][0]["inertia"], axis["inertia"], rel_tol=1e-5)
-        saved["axes"][0]["inertia"] = axis["inertia"]
-        assert saved == program
+    assert isclose(saved["axes"][0]["inertia"], axis["inertia"], rel_tol=1e-5), "Refresh saved inertia after geometry changes."
+    saved["axes"][0]["inertia"] = axis["inertia"]
+    assert saved == program
 
 
 if __name__ == "__main__":

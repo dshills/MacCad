@@ -1616,6 +1616,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         docCmd("Export IGES…", to: file, noSheet: true, when: \.canChooseExport) { doc in doc.chooseExport(.step, iges: true) }
         docCmd("Print Studio…", to: file, noSheet: true, when: \.canChooseExport) { $0.printStudioOpen = true }
         docCmd("Export STL or 3MF…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.chooseExport(.stl) }
+        sheetCmd("Verify Drawing…", to: file, when: \.canReviewDesign,
+                 min: NSSize(width: 880, height: 575), pref: NSSize(width: 1120, height: 710)) { doc, close in
+            DrawingVerificationSheet(document: doc, close: { _ = close() })
+        }
         sheetCmd("MacPoly Live Link…", to: file, when: \.canChooseExport,
                  min: NSSize(width: 760, height: 478), pref: NSSize(width: 910, height: 565)) { doc, close in
             MacPolySheet(document: doc, link: doc.macPoly) { _ = close() }
@@ -1753,6 +1757,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         sheetCmd("My Workshop…", to: modeling, when: \.canStartFeature,
                  min: NSSize(width: 760, height: 530), pref: NSSize(width: 1000, height: 720)) { doc, close in
             WorkshopSheet(document: doc) { _ = close() }
+        }
+        sheetCmd("Engineering Toolbox…", to: modeling, when: \.canReviewDesign,
+                 min: NSSize(width: 720, height: 515), pref: NSSize(width: 930, height: 635)) { doc, close in
+            EngineeringToolboxSheet(document: doc, close: close)
+        }
+        sheetCmd("Concept Studio…", to: modeling, when: \.canReviewDesign, extra: { !$0.part.active.isEmpty },
+                 min: NSSize(width: 810, height: 570), pref: NSSize(width: 1080, height: 760)) { doc, close in
+            ConceptStudioSheet(document: doc, close: { _ = close() })
         }
         sheetCmd("Compare Finishes…", to: modeling, when: \.canReviewDesign, extra: { !$0.part.active.isEmpty },
                  min: NSSize(width: 740, height: 540), pref: NSSize(width: 1080, height: 860)) { doc, close in
