@@ -1,6 +1,24 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.54.0](#maccad-0540) · [0.53.0](#maccad-0530) · [0.52.0](#maccad-0520) · [0.51.0](#maccad-0510) · [0.50.0](#maccad-0500) · [0.48.0](#maccad-0480) · [0.47.0](#maccad-0470) · [0.46.0](#maccad-0460) · [0.45.0](#maccad-0450) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.56.0](#maccad-0560) · [0.54.0](#maccad-0540) · [0.53.0](#maccad-0530) · [0.52.0](#maccad-0520) · [0.51.0](#maccad-0510) · [0.50.0](#maccad-0500) · [0.48.0](#maccad-0480) · [0.47.0](#maccad-0470) · [0.46.0](#maccad-0460) · [0.45.0](#maccad-0450) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.56.0
+
+**Build 60** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.56.0) · [Python API](python-api.md) · [Run scripts over MCP](mcp.md#script-studio)
+
+**Stretch a lathe.** In **Help → Example Gallery**, open **384 Fabrica**. Choose **Model → Script Studio…**, click **Preview** and change **Between centers** from 710 to 900 mm. In **Split**, line up the headstock and drag the divider to see what moved. Follow [the Fabrica exercise](fabrica.md) to change the rule that positions the tool.
+
+[![Fabrica source, controls and preview in Script Studio](screenshots/fabrica-script-studio.png)](script-studio.md)
+
+**Make a reusable tool.** [Record a modeling operation](script-studio.md#record-manual-work), edit its Python source and compare variants before committing to a size. Script Studio uses [Python 3.9 or newer installed on your Mac](python-api.md#use-the-native-application-from-trusted-python). You can open saved solids without Python. Opening a document never runs its script.
+
+**Pack an observatory.** Open **383 Galileo Observatory Mount** and choose **Model → Concept Studio…**. Rank by mass, then footprint. The star moves from Expedition to Survey. Orbit the five views together and [refine a single dimension](concept-studio.md). Use **Back** to recover your earlier selection. Preview a passing design, then apply it in one undoable step.
+
+[![Compare Galileo sizes against the original](screenshots/galileo-concepts.png)](galileo-mount.md)
+
+**Follow the evidence.** Find the next operation in the [Engineering Toolbox](engineering-toolbox.md). [Compare the base drawing](drawing-verification.md) to the solid, change the pilot bore and recheck it. [Compare revisions](revision-history.md) or restore an independent copy. The [Galileo MCP walkthrough](galileo-mount.md#run-the-review-through-mcp) shows how to follow the same edits with an agent.
+
+**Faster geometry checks.** MacCad can calculate mass properties directly for round stock and constant-section prisms. Removal checks can prove a collision without constructing the intersection solid. Ambiguous cases still use the full solid calculation.
 
 ## MacCad 0.54.0
 

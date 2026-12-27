@@ -4,9 +4,9 @@
 
 An MCP client can build and edit solids, inspect geometry, change the viewport and export files. Choose whether to work together in the editor, watch a live preview or keep the desktop clear. Each connection launches its own copy of MacCad with its own documents and undo history.
 
-**Development preview · 0.56.** [Use Script Studio](#script-studio) to review a generated model, compare sizes and export a batch through MCP.
+**Build with Python.** [Use Script Studio](#script-studio) to review a generated model, compare sizes and export a batch through MCP.
 
-**Development preview · 0.55.** [Review Galileo through MCP](galileo-mount.md#run-the-review-through-mcp). Read manual edits, preserve a requirement, compare four designs and return a measured drawing report.
+**Compare designs.** [Review Galileo through MCP](galileo-mount.md#run-the-review-through-mcp). Read manual edits, preserve a requirement, compare four designs and return a measured drawing report.
 
 **Work across two apps.** [Link Argento II to MacPoly](#link-argento-ii-to-macpoly). Adjust the palm rest and finish, extend the shade and check the returned surface before applying it.
 

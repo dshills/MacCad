@@ -4,7 +4,7 @@
 
 ![Galileo’s refractor, polar and declination stages, counterweight slide and controller in MacCad](../Examples/screenshots/383-galileo-mount.png)
 
-Can you fit this telescope in a **720 × 580 × 720 mm** enclosure and keep the assembly below **42 kg**? In the v0.55 development build, open **Help → Example Gallery**, search for **383** and choose **Save Project…**. Open the saved model. The base drawing and ELab schematic are beside it in the new folder. The older Galileo reflector is a separate project.
+Can you fit this telescope in a **720 × 580 × 720 mm** enclosure and keep the assembly below **42 kg**? Open **Help → Example Gallery**, search for **383** and choose **Save Project…**. Open the saved model. The base drawing and ELab schematic are beside it in the new folder. The older Galileo reflector is a separate project.
 
 ## Compare four designs
 

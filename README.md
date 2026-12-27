@@ -16,9 +16,9 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">382 editable examples</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">384 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0540">What’s new in 0.54.0</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0560">What’s new in 0.56.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -26,21 +26,21 @@
 
 Open the [Bronica ETR from the film](Examples/collections/products.md#362-bronica-etr), built from photographs and ten caliper readings. Extend the lens hood, then restore its measured depth in [Scan Studio](docs/scan-studio.md#measure-a-bronica-etr). Try the same tools on [Forma’s mounting shoe](Examples/collections/products.md#361-forma-fit-study).
 
-## New in 0.54 · Shape the grip. Keep the fit.
+## New in 0.56 · One script, a family of lathes
 
-[![Argento II with a sculpted palm rest and teal deck, rendered in MacPoly](docs/screenshots/argento-ii-macpoly.png)](Examples/videos/358-argento-ii.mp4)
+[![Fabrica in Pacific blue with the bed extended to 900 mm](docs/screenshots/fabrica-pacific.png)](docs/fabrica.md)
 
-Sculpt the leather grip in MacPoly while you extend the lens shade in MacCad. The mount stays put. Compare the new grip against the original, check the fit and bring it back as an editable solid.
+Give [Fabrica](docs/fabrica.md) another **190 mm** between centers. The tailstock travels the full distance, the carriage moves **58.9 mm** and the chuck stays exactly where it was. Open **Script Studio** to see the Python that makes the lathe work. Change a rule, drag the split preview across the machine and apply the whole change in one step.
 
-[Watch the 56-second film](Examples/videos/358-argento-ii.mp4) · [Try Argento II](docs/macpoly.md) · [Connect both apps through MCP](docs/mcp.md#link-argento-ii-to-macpoly)
+[Record your own tool](docs/script-studio.md#record-manual-work) · [Build with Python](docs/python-api.md) · [Run a batch through MCP](docs/mcp.md#script-studio)
 
-## Balance a cinema crane
+## Which telescope would you take into the field?
 
-[![Braccio cinema crane carrying Cardano and the Argento camera](Examples/screenshots/382-braccio.png)](docs/braccio.md)
+[![Galileo Observatory Mount in Concept Studio, with two eligible designs and two over their limits](docs/screenshots/galileo-concepts.png)](docs/concept-studio.md)
 
-Add **6 kg** to the camera and the elevation motor needs twice its rated torque. Can you keep the shot without replacing the motor? Slide the counterweight back **250 mm** and watch peak demand drop from **100.79 to 23.24 N·m** in the simulation.
+**Expedition** is lighter. **Survey** takes up less room. Orbit four working designs together, see which ones miss the brief and refine your favorite. [Open Galileo](docs/galileo-mount.md) to check the mounting drawing and [drive the telescope](docs/galileo-motor.md).
 
-[Try Braccio](docs/braccio.md) · [Explore the new workspace](docs/getting-started.md#navigate-the-adaptive-workspace) · [Watch Cardano stabilize the camera](docs/assets/cardano-comparison.mp4)
+[Watch Argento II take shape in MacPoly](Examples/videos/358-argento-ii.mp4) · [Try Live Link](docs/macpoly.md) · [Balance a cinema crane](docs/braccio.md)
 
 ## Tempesta in motion
 
@@ -99,7 +99,7 @@ Follow the fork through 48 mm of travel. Watch the fairings lift and the brake d
   </tr>
 </table>
 
-All six models come with [MacCad 0.54.0](https://github.com/dshills/MacCad/releases/tag/v0.54.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
+All six models come with [MacCad 0.56.0](https://github.com/dshills/MacCad/releases/tag/v0.56.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
 
 ## Give your AI a CAD workbench
 
@@ -122,8 +122,8 @@ MacCad’s **Model Context Protocol (MCP)** server runs locally. [Connect your A
 | Task | Start here |
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>**Model** | [Sketching](docs/sketching.md) · [Trace a photograph](docs/photo-references.md) · [Solids and threads](docs/solid-modeling.md) · [Surfaces](docs/professional-surfaces.md) · [Direct editing](docs/solid-modeling.md#edit-a-face-on-the-model) |
-| **0.56 preview** | [Program the Fabrica lathe](docs/fabrica.md) · [Script Studio](docs/script-studio.md) · [Python API](docs/python-api.md) · [Automate with MCP](docs/mcp.md#script-studio) |
-| **0.55 preview** | [Galileo](docs/galileo-mount.md) · [Concept Studio](docs/concept-studio.md) · [Toolbox](docs/engineering-toolbox.md) · [Verify a drawing](docs/drawing-verification.md) · [Compare revisions](docs/revision-history.md) · [Run the drive](docs/galileo-motor.md) |
+| **Program a model** | [Program the Fabrica lathe](docs/fabrica.md) · [Script Studio](docs/script-studio.md) · [Python API](docs/python-api.md) · [Automate with MCP](docs/mcp.md#script-studio) |
+| **Compare designs** | [Galileo](docs/galileo-mount.md) · [Concept Studio](docs/concept-studio.md) · [Toolbox](docs/engineering-toolbox.md) · [Verify a drawing](docs/drawing-verification.md) · [Compare revisions](docs/revision-history.md) · [Run the drive](docs/galileo-motor.md) |
 | **Machine Loads** | [Balance Braccio](docs/braccio.md) · [Five bench projects](docs/braccio.md#bench-projects) · [Machine Loads in MCP](docs/braccio.md#run-the-study-through-mcp) |
 | **Control** | [Cardano stabilization](docs/cardano.md) · [Five bench builds](docs/cardano-builds.md) · [Tune a motor through MCP](docs/cardano.md#run-it-through-mcp) |
 | **Workshop** | [Carrello camera slider](docs/carrello.md) · [Officina](docs/officina.md) · [Physics Playground](docs/playground.md) · [My Workshop](docs/workshop.md) · [Build Books](docs/build-books.md) |

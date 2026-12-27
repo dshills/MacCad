@@ -4,6 +4,27 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## [0.56.0](https://github.com/dshills/MacCad/releases/tag/v0.56.0) · 2026-12-27
+
+This release includes the engineering workspace developed for 0.55. The previous public release was 0.54.0.
+
+### Added
+
+- [Script Studio](docs/script-studio.md) and the [Python API](docs/python-api.md) let you record tools, preview generated geometry, rebuild script-owned features and export variants through MCP. Use an installed Python 3.9 or later. Saved models open without running code.
+- [Concept Studio](docs/concept-studio.md) compares four alternatives with the original. Rank by volume, mass or footprint, rotate all five views together, refine a passing design and apply it with a single undo.
+- The [Engineering Toolbox](docs/engineering-toolbox.md), engineering dashboard, [drawing verification](docs/drawing-verification.md) and [revision history](docs/revision-history.md) connect model changes to their checks. MCP clients can follow manual edits, preserve design intent and compare revisions.
+- [Fabrica](docs/fabrica.md) and the [Galileo Observatory Mount](docs/galileo-mount.md) bring the gallery to 384 editable examples in 22 collections.
+
+### Fixed
+
+- Lighting changes keep the selected concept. The comparison now reports missing images separately from failed checks when a large model exceeds the image budget.
+- Changing a script interpreter clears the prior preview. Regenerating script-owned features preserves unrelated history.
+
+### Performance
+
+- Accelerated mass and inertia calculations for round stock and prismatic solids, tight circular joins, lead-screw fits and fixture checks.
+- Sped up removal planning and large linkage solves. Small solver systems use direct calculations to avoid the overhead of matrix operations.
+
 ## [0.54.0](https://github.com/dshills/MacCad/releases/tag/v0.54.0) · 2026-12-26
 
 ### Added

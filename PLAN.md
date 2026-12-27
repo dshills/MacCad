@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.54.0](docs/whats-new.md#maccad-0540) · MacPoly Live Link, Argento II and agent setup, build 59, December 2026.
+**Current release** · [MacCad 0.56.0](docs/whats-new.md#maccad-0560) · Script Studio, Concept Studio, Fabrica and Galileo, build 60, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -11,12 +11,6 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
-
-## Now
-
-[0.55 · Intelligent Engineering Workspace](specs/proposals/galileo.md) · [Galileo acceptance checks](Tests/Acceptance/Galileo.md)
-
-[0.56 · Script Studio and Fabrica](specs/requirements/scripting.md) · [Acceptance checks](Tests/Acceptance/Fabrica.md)
 
 ## Open items
 
