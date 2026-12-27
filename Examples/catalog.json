@@ -1,12 +1,12 @@
 {
   "version": 1,
   "featured": [
+    383,
     358,
     382,
     376,
     362,
-    339,
-    338
+    339
   ],
   "collections": [
     {
@@ -10475,6 +10475,34 @@
       "media": [],
       "anchor": "382-braccio",
       "guide": "collections/products.md#382-braccio"
+    },
+    {
+      "id": 383,
+      "title": "Galileo Observatory Mount",
+      "difficulty": "Advanced",
+      "fileName": "383 Galileo Observatory Mount.maccad",
+      "tags": [
+        "Concept Studio",
+        "Engineering Dashboard",
+        "Drawing Verification"
+      ],
+      "keywords": [
+        "telescope",
+        "equatorial",
+        "worm",
+        "observatory",
+        "revision"
+      ],
+      "exercise": "Compare the four sizes in Concept Studio. Switch to Expedition and inspect the smaller counterweight and shorter dew shield.",
+      "bodyCount": 470,
+      "featureCount": 944,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/383-galileo-mount.png",
+      "thumbnail": "thumbnails/383.jpg",
+      "media": [],
+      "anchor": "383-galileo-observatory-mount",
+      "guide": "collections/products.md#383-galileo-observatory-mount"
     }
   ]
 }

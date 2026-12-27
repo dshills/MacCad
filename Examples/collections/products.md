@@ -17,7 +17,7 @@ Explore cameras, lighting, electronics and an espresso machine.
 | [296 Argento Rangefinder](#296-argento-rangefinder) | [358 Argento II](#358-argento-ii) | [359 Galileo Ground Glass](#359-galileo-ground-glass) |
 | [360 Forma Camera Rig](#360-forma-camera-rig) | [361 Forma Fit Study](#361-forma-fit-study) | [362 Bronica ETR](#362-bronica-etr) |
 | [370 Carrello](#370-carrello) | [373 Mirino Camera Tracker](#373-mirino-camera-tracker) | [376 Cardano](#376-cardano) |
-| [379 Vela Monitor Arm](#379-vela-monitor-arm) | [382 Braccio](#382-braccio) |  |
+| [379 Vela Monitor Arm](#379-vela-monitor-arm) | [382 Braccio](#382-braccio) | [383 Galileo Observatory Mount](#383-galileo-observatory-mount) |
 
 ### 30 Eclipse Aperture Stack
 
@@ -542,3 +542,11 @@ Set the Shoulder spring rate to 0 in Setup → Motion & loads and calculate agai
 **Advanced** · [Model package](../382%20Braccio.maccad) · [Machine Loads guide](../../docs/braccio.md) · [Build notes](../../docs/braccio.md#bench-projects)
 
 Open Machine Loads. On Tilt add 6 kg, calculate and jump to the first overload. Balance the crane and compare the elevation torque.
+
+### 383 Galileo Observatory Mount
+
+[![383 Galileo Observatory Mount](../thumbnails/383.jpg)](../screenshots/383-galileo-mount.png)
+
+**Advanced** · [Model package](../383%20Galileo%20Observatory%20Mount.maccad) · [Engineering guide](../../docs/galileo-mount.md) · [Base drawing](../drawings/383-observatory-base.pdf)
+
+Compare the four sizes in **Model → Concept Studio**. Preview **Expedition**. The counterweight shrinks from 112 to 84 mm and the dew shield shortens from 72 to 52 mm.
