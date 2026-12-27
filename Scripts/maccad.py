@@ -119,6 +119,7 @@ class _Design:
         self.components, self.explode, self.joints = {}, {}, []
         self.counts = Counter()
         self.live = set()
+        self.output_mode = None
         self.budget = 500_000
 
     def charge(self, n=1):
@@ -128,7 +129,13 @@ class _Design:
     def uid(self, key):
         return str(uuid5(self.namespace, key))
 
+    def select(self, mode):
+        _check(self.output_mode in (None, mode),
+               "Use separate scripts for new geometry, model edits and recorded commands.")
+        self.output_mode = mode
+
     def feature(self, key, name, kind, parameters, inputs=(), outputs=()):
+        self.select("geometry")
         _check(len(self.features) < 6000, "Use at most 6,000 native features.")
         fid = self.uid("feature/" + key)
         item = dict(id=fid, name=name[:100], enabled=True, type=kind, parameters=parameters,
@@ -185,7 +192,8 @@ def title(name):
 def parameter(name, default, min, max, step=1, label=None):
     d = _design()
     key = _text(name)
-    _check(key.isidentifier() and not key.startswith("_"), "Parameter names must be public Python identifiers.")
+    _check(key.isidentifier() and not key.startswith("_") and len(key.encode())<=128,
+           "Use public Python identifiers of at most 128 UTF-8 bytes for parameters.")
     _check(len(d.controls) < 128 and key not in d.controls, "Use at most 128 uniquely named controls.")
     _check(_number(min) < _number(max), "The minimum must be less than the maximum.")
     _number(default, min, max)
@@ -458,12 +466,14 @@ def show(*bodies):
 
 def model_edit(name, value):
     d = _design()
+    d.select("edits")
     _check(len(d.edits)<256, "Use at most 256 edits.")
     d.edits.append(dict(parameter=_text(name), value=_number(value)))
 
 
 def finish_body(body, material):
     d = _design()
+    d.select("edits")
     _check(len(d.edits)<256, "Use at most 256 edits.")
     _check(type(material) is str and material in _MATERIALS, "Choose a MacCad finish name.")
     d.edits.append(dict(body=_text(body), finish=material))
@@ -475,6 +485,7 @@ def _data(value, depth=0):
     if type(value) in (tuple,list):
         return [_data(v,depth+1) for v in value]
     if type(value) is dict:
+        _design().charge(sum(len(_text(k,128)) for k in value))
         return {_text(k,128):_data(v,depth+1) for k,v in value.items()}
     if type(value) is str:
         _design().charge(len(value))
@@ -486,6 +497,7 @@ def _data(value, depth=0):
 
 def command(name, arguments, alias=None):
     d = _design()
+    d.select("steps")
     _check(len(d.steps)<256 and type(arguments) is dict, "Use at most 256 commands with dictionary arguments.")
     step = dict(command=_text(name), arguments=_data(arguments))
     if alias is not None:

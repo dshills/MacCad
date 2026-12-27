@@ -107,6 +107,24 @@ print("Count", 2)
         self.assertIn("error", cad.run("def again(): return again()\nagain()"))
         self.assertIn("budget", cad.run("for i in range(2048):\n    for j in range(2048): pass")["error"])
 
+    def test_mixed_operations_are_never_silently_dropped(self):
+        modes = ("Box(10,20,4)", "model_edit('pitch',3)", "command('create_sketch',{})")
+        for first in modes:
+            for second in modes:
+                if first != second:
+                    result = cad.run(first + "\n" + second)
+                    self.assertEqual(result["line"], 2)
+                    self.assertIn("separate scripts", result["error"])
+
+    def test_control_registry_and_shared_data_limits(self):
+        source = "for i in range(128): parameter(f'p{i}',5,0,10)"
+        result = self.evaluate(source, values={f"p{i}":7 for i in range(128)})
+        self.assertEqual([c["value"] for c in result["controls"]], [7]*128)
+        self.assertIn("128", cad.run(source.replace("128","129"))["error"])
+        for nested in ("v = [v,v,v,v]", "v = v+v"):
+            source = "v = 'abc'\nfor i in range(14): " + nested + "\ncommand('create_sketch',{'v':v})"
+            self.assertIn("error", cad.run(source))
+
     def test_isolated_worker_protocol(self):
         request = dict(source=PLATE, values={"width":130}, namespace=NS)
         output = subprocess.run([sys.executable, "-I", "-S", "-B", str(SCRIPTS/"maccad.py")],
