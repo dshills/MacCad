@@ -1,9 +1,9 @@
 {
   "version": 1,
   "featured": [
+    384,
     383,
     358,
-    382,
     362,
     339,
     338
@@ -10510,6 +10510,36 @@
       ],
       "anchor": "383-galileo-observatory-mount",
       "guide": "collections/products.md#383-galileo-observatory-mount"
+    },
+    {
+      "id": 384,
+      "title": "Fabrica",
+      "difficulty": "Advanced",
+      "fileName": "384 Fabrica.maccad",
+      "tags": [
+        "Script Studio",
+        "Python",
+        "Lathe"
+      ],
+      "keywords": [
+        "generator",
+        "machine tools",
+        "automation",
+        "MCP",
+        "turning"
+      ],
+      "exercise": "Preview the Toolroom lathe in Script Studio. Increase Between centers from 710 to 900 mm and compare the bed and tailstock.",
+      "bodyCount": 1006,
+      "featureCount": 2021,
+      "linkedIDs": [],
+      "collection": "machine-tools",
+      "image": "screenshots/384-fabrica.png",
+      "thumbnail": "thumbnails/384.jpg",
+      "media": [
+        "scripts/384-fabrica.py"
+      ],
+      "anchor": "384-fabrica",
+      "guide": "collections/machine-tools.md#384-fabrica"
     }
   ]
 }

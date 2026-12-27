@@ -4,7 +4,7 @@
 
 Follow the drive through a lathe, index a blank or change tools on a five-axis mill.
 
-**Start here** · [Spin the Officina flywheel](#367-officina-flywheel) · [Run Officina](#368-officina) · [Operate Torricelli](#339-torricelli) · [Explore Galvani](#294-galvani-five-axis-machining-center)
+**Start here** · [Program Fabrica](#384-fabrica) · [Spin the Officina flywheel](#367-officina-flywheel) · [Run Officina](#368-officina) · [Operate Torricelli](#339-torricelli) · [Explore Galvani](#294-galvani-five-axis-machining-center)
 
 | Model | Model | Model |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Follow the drive through a lathe, index a blank or change tools on a five-axis m
 | [238 Atlas Rotary Indexer](#238-atlas-rotary-indexer) | [245 Imperial Turret](#245-imperial-turret) | [246 Imperial Cartridge](#246-imperial-cartridge) |
 | [283 Universal Dividing Head](#283-universal-dividing-head) | [289 Leonardo Precision Tool Grinder](#289-leonardo-precision-tool-grinder) | [291 Leonardo Wheel Spindle](#291-leonardo-wheel-spindle) |
 | [292 Stradivari Automatic Tool Changer](#292-stradivari-automatic-tool-changer) | [294 Galvani Five-Axis Machining Center](#294-galvani-five-axis-machining-center) | [339 Torricelli](#339-torricelli) |
-| [367 Officina Flywheel](#367-officina-flywheel) | [368 Officina](#368-officina) | |
+| [367 Officina Flywheel](#367-officina-flywheel) | [368 Officina](#368-officina) | [384 Fabrica](#384-fabrica) |
 
 ### 19 Aster Indexer Housing
 
@@ -479,3 +479,11 @@ Choose **Model → Physics Playground…**, set gravity to zero, enable free spi
 **Advanced** · [Model package](../368%20Officina.maccad) · [Visit the workshop](../../docs/officina.md) · [Build Book](../drawings/368-build-book.pdf) · [Presentation PDF](../drawings/368-exploded.pdf) · [Drive train](../screenshots/368-drive-train.webp) · [Exploded stations](../screenshots/368-stations.webp)
 
 Recall **Drive train**, open **Model → Physics Playground…** and select **Lathe spindle**. With linked rotors on, flick at 60 rpm. The brass idler reverses the direction of rotation between the steel gears. Close the preview and recall **Tool chest** to pull out the upper tray.
+
+### 384 Fabrica
+
+[![Fabrica toolroom lathe in MacCad](../thumbnails/384.jpg)](../screenshots/384-fabrica.png)
+
+**Advanced** · [Model package](../384%20Fabrica.maccad) · [Python source](../scripts/384-fabrica.py) · [Tour the lathe](../../docs/fabrica.md) · [Script Studio](../../docs/script-studio.md)
+
+Open **Model → Script Studio…** and preview the saved source. Keep **Toolroom**, change **Between centers** from 710 to 900 mm and choose **Split**. The bed extends and the tailstock moves 190 mm while the chuck stays fixed. Apply once, then undo to return to 710 mm.
