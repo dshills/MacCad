@@ -257,6 +257,10 @@ The nominal gap is **0.10 mm**. The minimum is **0.04 mm**, with the smallest sp
 
 The **Body** chooser, **Save Layout** and **Export PDF…** stay visible as you switch tools. The export menu beside the PDF button offers other formats and the parts list. If you see **Review section position…**, click it to return to the unfinished coordinate before exporting.
 
+Try a through-hole slightly off center on **01 First Plate**. The diameter callout tells you the drill size. For the center position, choose **Locate hole → Add from left and bottom · Top**. Check both dimensions on the preview, then save the layout. If you already set one axis, the menu offers the missing offset only.
+
+**Locate holes** suggests a review when visible hole centers lack both direct edge distances or a hole table in their view. For several holes, choose **Hole Dimensions…** or **Hole Table…**. Check any spacing dimensions or pattern notes first. The suggestion is optional and does not establish that the drawing is fully dimensioned.
+
 | Tool | What you can change |
 | --- | --- |
 | Sheet | Paper, scale, detail view, title block, hidden edges and isometric view |

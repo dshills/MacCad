@@ -376,6 +376,53 @@ struct ShopDrawingBodyOption: Identifiable {
     }
 }
 
+extension ShopDrawingSheet {
+    struct LocationReview {
+        let count: Int
+        let view: ShopDrawingDimension.View
+        let additions: [ShopDrawingDimension]
+    }
+
+    // This is a suggestion for direct edge dimensions, not a constraint solver.
+    // Only offer dimensions for verified end-on entries in the current preview.
+    func locationReview(dimensions: [ShopDrawingDimension],
+                        table: ShopDrawingSettings.HoleTable?) -> LocationReview? {
+        var count = 0
+        var first: (ShopDrawingDimension.View, ShopDrawingHoleCenter, [ShopDrawingDimension.Kind])?
+        for view in ShopDrawingDimension.View.allCases where view != table?.view {
+            let visible = centers(for: view)
+            guard !visible.isEmpty else { continue }
+            let offsets = dimensions.filter { $0.view == view && !$0.kind.requiresSecondCenter }
+            for center in visible {
+                var horizontal = false, vertical = false
+                for offset in offsets where center.represents(offset.first) {
+                    switch offset.kind {
+                    case .fromLeft, .fromRight: horizontal = true
+                    case .fromTop, .fromBottom: vertical = true
+                    default: break
+                    }
+                }
+                guard !horizontal || !vertical else { continue }
+                count += 1
+                if first == nil {
+                    var missing: [ShopDrawingDimension.Kind] = []
+                    if !horizontal { missing.append(.fromLeft) }
+                    if !vertical { missing.append(.fromBottom) }
+                    first = (view, center.id, missing)
+                }
+            }
+        }
+        guard let (view, id, kinds) = first else { return nil }
+        let additions: [ShopDrawingDimension]
+        if count == 1, dimensions.count + kinds.count <= ShopDrawingSettings.maximumDimensionCount,
+           let proposed = try? kinds.map({ try ShopDrawingDimension(view: view, kind: $0, first: id) }),
+           proposed.allSatisfy({ resolve($0).value != nil }) {
+            additions = proposed
+        } else { additions = [] }
+        return LocationReview(count: count, view: view, additions: additions)
+    }
+}
+
 struct ShopDrawingPanel: View {
     private typealias PositionMode = ShopDrawingLayoutDraft.PositionMode
     private typealias Section = ShopDrawingLayoutDraft.Section
@@ -420,6 +467,7 @@ struct ShopDrawingPanel: View {
         let sheet: ShopDrawingSheet
         let pdf: ShopDrawingPDF
         let document: PDFDocument
+        let locations: ShopDrawingSheet.LocationReview?
     }
 
     @ObservedObject var document: SceneDocument
@@ -692,6 +740,8 @@ struct ShopDrawingPanel: View {
                     Text("Showing committed geometry").font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 } else if coordinatePending && toolGroup != .section {
                     Button("Review section position…") { toolGroup = .section; editingCoordinate = true }
+                } else if canExportDrawing, export == nil, let review = current?.locations {
+                    locationActions(review)
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -745,6 +795,30 @@ struct ShopDrawingPanel: View {
             .frame(minHeight: 56, alignment: .topLeading)
             .font(.callout).disabled(export != nil || selectedBounds == nil)
         }.padding(12)
+    }
+
+    private func locationActions(_ review: ShopDrawingSheet.LocationReview) -> some View {
+        let title = review.count == 1 ? "Locate hole" : "Locate \(review.count) holes"
+        let view = ShopDrawingSheet.View(dimensionView: review.view).title
+        return Menu {
+            if let first = review.additions.first {
+                let edges = review.additions.count == 2 ? "left and bottom" : first.kind == .fromLeft ? "left" : "bottom"
+                Button("Add from \(edges) · \(view)") {
+                    guard current?.locations?.additions == review.additions, canExportDrawing, export == nil else { return }
+                    draft.dimensions.append(contentsOf: review.additions)
+                    toolGroup = .dimensions
+                }
+                Divider()
+            }
+            Button("Hole Dimensions…") { dimensionEditor = .holes }
+            Button("Hole Table…") { showsHoleTable = true }.disabled(currentTableSource == nil)
+        } label: {
+            Label(title, systemImage: "scope")
+        }
+        .fixedSize().foregroundStyle(workspaceStyle.linear)
+        .help("Review visible centers without both edge distances or a hole table. Check spacing dimensions before adding offsets.")
+        .accessibilityIdentifier("shop-drawing-locate-holes")
+        .accessibilityHint("Review missing distances from the part edges before exporting.")
     }
 
     private var canExportDrawing: Bool {
@@ -992,7 +1066,8 @@ struct ShopDrawingPanel: View {
                 throw ShopDrawingError.message("MacCad couldn’t open the generated sheet.")
             }
             failure = nil
-            preview = Preview(request: key, sheet: sheet, pdf: pdf, document: rendered)
+            let locations = pdf.issues.isEmpty ? sheet.locationReview(dimensions: key.dimensions, table: key.holeTable) : nil
+            preview = Preview(request: key, sheet: sheet, pdf: pdf, document: rendered, locations: locations)
         } catch is CancellationError {
             return
         } catch {

@@ -41,6 +41,20 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(centers.count, 2)
         let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: XCTUnwrap(centers.first).id,
                                                second: XCTUnwrap(centers.last).id)
+        let prompt = try XCTUnwrap(sheet.locationReview(dimensions: [spacing], table: nil))
+        XCTAssertEqual(prompt.count, 2)
+        XCTAssertTrue(prompt.additions.isEmpty)
+        XCTAssertNil(sheet.locationReview(dimensions: [spacing], table: try .init(view: .top)))
+        let edgeX = try ShopDrawingDimension(view: .top, kind: .fromRight, first: centers[0].id)
+        let edgeY = try ShopDrawingDimension(view: .top, kind: .fromTop, first: centers[0].id)
+        let oneLeft = try XCTUnwrap(sheet.locationReview(dimensions: [edgeX, edgeY], table: nil))
+        XCTAssertEqual(oneLeft.additions.map(\.kind), [.fromLeft, .fromBottom])
+        XCTAssertEqual(oneLeft.additions.map(\.first), [centers[1].id, centers[1].id])
+        let partial = [edgeX, edgeY, try XCTUnwrap(oneLeft.additions.first)]
+        let final = try XCTUnwrap(sheet.locationReview(dimensions: partial, table: nil))
+        XCTAssertEqual(final.additions.map(\.kind), [.fromBottom])
+        XCTAssertNil(sheet.locationReview(dimensions: partial + final.additions, table: nil))
+        XCTAssertTrue(try ShopDrawingPDF.render(sheet, dimensions: partial + final.additions).issues.isEmpty)
         let title = try ShopDrawingSettings.TitleBlock(partNumber: "A&B <Fixture> Ø", drawingRevision: "B", material: "Aluminum")
         let detail = try ShopDrawingSettings.DetailView(view: .top, centerX: 0.45, centerY: 46.0 / 60, magnification: .four)
         let drawing = try ShopDrawingPDF.render(sheet, dimensions: [spacing], centerMarks: true, holeDimensionGuides: true,
