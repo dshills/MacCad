@@ -56,7 +56,7 @@ MacCad remembers your step between launches. Save the design with **⌘S** to ke
 
 ### Find commands by task
 
-In the **0.58 development build**, press **⌘K** or choose **Find Command**. Start typing a task or pick **Tools** in the navigator to browse one area. Picking an area filters commands and keeps the current camera and selection.
+Press **⌘K** or choose **Find Command**. Start typing a task or pick **Tools** in the navigator to browse one area. Picking an area filters commands and keeps the current camera and selection.
 
 ![Find Command showing the five studios and their menu locations](screenshots/command-center-studios.png)
 

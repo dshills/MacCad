@@ -1,6 +1,6 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.57.0 · [Printable guide (PDF, 357 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.58.0 · [Printable guide (PDF, 357 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 **Make a camera accessory.** [Fit a cap to the Bronica hood](field-fit.md), check its corners and use a printed gauge to compensate for your printer. [Print the Field Fit lesson on pages 354–357](../output/pdf/MacCad-Users-Guide.pdf#page=354).
 
@@ -93,7 +93,7 @@ For a first parameter edit, open **163 Almach Twin Helix** from the gallery. Cho
 
 ## Find your way around
 
-**0.58 development build** · [Browse commands by task](getting-started.md#find-commands-by-task). Try the Bronica exercise to carry a change from the script into a fit check and plan a print for just the gauge.
+**Press ⌘K** to [browse commands by task](getting-started.md#find-commands-by-task). Search for *Python* or *Field Fit*. If a command is dimmed, its row tells you what it needs. Look under **Suggested** in the navigator for actions that fit your selection.
 
 Open **209 Monarch Open Drive**. Click **Three jaw chuck** under **Assembly**. Follow the leader from the chuck to **Isolate**, **Zoom To** and **Measure**.
 

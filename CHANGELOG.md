@@ -4,6 +4,22 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## [0.58.0](https://github.com/dshills/MacCad/releases/tag/v0.58.0) · 2026-12-28
+
+### Added
+
+- [Find Command](docs/getting-started.md#find-commands-by-task) searches native tools by name or task, explains prerequisites and links to offline Help. Browse Design, Assemble, Analyze, Manufacture and Present with **⌘K**.
+- The navigator suggests actions for the selected geometry or saved study. Gallery exercises can open a working copy in the relevant studio.
+- [Field Fit](docs/field-fit.md) can read the applied Bronica kit dimensions and send a proposed correction to Script Studio for explicit preview and application. The fit check reports sampled depth and flags a single-plane check.
+- [Locate hole](docs/shop-drawings.md) offers missing edge offsets in the shop drawing preview. Save or Export also offers Print Studio for mesh work.
+- [MCP Help](docs/mcp.md#learn-with-maccad) can report matching commands, availability and suggested actions for a document, including in headless mode.
+
+### Fixed
+
+- Print Studio respects the initial body selection and separates the current plate’s findings from whole-job estimates.
+- The gallery reports two finished parts for the Bronica Field Kit instead of 41 construction records.
+- Studio commands stay with the originating document as search closes. Compact toolbars keep motion and modeling commands legible as the window changes size.
+
 ## [0.57.0](https://github.com/dshills/MacCad/releases/tag/v0.57.0) · 2026-12-28
 
 ### Added

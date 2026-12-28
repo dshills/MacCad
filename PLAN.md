@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.57.0](docs/whats-new.md#maccad-0570) · Field Fit, photo calibration and the Bronica Field Kit, build 61, December 2026.
+**Current release** · [MacCad 0.58.0](docs/whats-new.md#maccad-0580) · Connected workspace, studio handoffs and contextual commands, build 62, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -11,10 +11,6 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
-
-## Now
-
-- [x] [0.58 · A connected workspace](specs/proposals/058-workspace.md) — Command center, adaptive areas, next actions, connected studios, feedback and compact layouts. Verified locally with the Bronica Field Kit, First Plate, Galileo, Falco and Monarch.
 
 ## Open items
 
