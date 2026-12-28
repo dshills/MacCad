@@ -1517,10 +1517,13 @@ struct WorkspaceView: View {
             .contentShape(Rectangle()).accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    private var compactTools: Bool {
-        if contentWidth < 970 { return true }
+    private var hasMotionShortcut: Bool {
         let model = document.part.package.manifest
-        return contentWidth < 1080 && (document.hasMovableJoint || model.motorDrive != nil || model.explodedView != nil)
+        return model.motorDrive != nil || model.explodedView != nil || document.hasMovableJoint
+    }
+
+    private var compactTools: Bool {
+        contentWidth < 1030 || (contentWidth < 1200 && hasMotionShortcut)
     }
 
     private var toolDivider: some View {
@@ -1684,7 +1687,9 @@ struct WorkspaceView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 6) {
+        // Keep the names of the modeling tools and the saved motion at minimum width.
+        let tight = contentWidth < 1080 && hasMotionShortcut
+        return HStack(spacing: tight ? 4 : 6) {
             if document.focusMode && document.canFocusViewport {
                 Button("Exit Focus Mode", systemImage: "arrow.down.right.and.arrow.up.left") { document.focusMode = false }
                 Spacer()
@@ -1781,7 +1786,7 @@ struct WorkspaceView: View {
                     SolidOperationToolButton(tool: .chamfer, document: document,
                                              showsTitle: contentWidth >= 1380 || (compactTools && contentWidth >= 860))
                     toolDivider
-                    modifyMenu.overlay { spotlight("Modify") }
+                    modifyMenu.modifier(CompactToolLabel(compact: tight)).overlay { spotlight("Modify") }
                     measureButton
                     if contentWidth >= 900 {
                         if !compactTools { toolDivider }
@@ -1791,9 +1796,11 @@ struct WorkspaceView: View {
                     if compactTools {
                         if !document.editing && document.effectiveStudioSettings == nil &&
                             document.viewportSection == nil && document.blueprintSplit == nil {
-                            MotionControls(document: document).overlay { spotlight("Motion") }
+                            MotionControls(document: document)
+                                .modifier(CompactToolLabel(compact: tight))
+                                .overlay { spotlight("Motion") }
                         }
-                        viewsMenu.overlay { spotlight("Saved Views") }
+                        viewsMenu.modifier(CompactToolLabel(compact: tight)).overlay { spotlight("Saved Views") }
                         Button("Fit", action: document.fit)
                     } else if document.effectiveStudioSettings == nil && document.viewportSection == nil && document.blueprintSplit == nil {
                         Button("Saved Views", systemImage: "bookmark", action: document.showSavedCameraViews)
@@ -1810,7 +1817,11 @@ struct WorkspaceView: View {
                                 viewsMenu
                                 Button("Fit", action: document.fit)
                             }.fixedSize()
-                            viewsMenu
+                            HStack(spacing: 4) {
+                                if !document.editing { MotionControls(document: document).overlay { spotlight("Motion") } }
+                                viewsMenu
+                                Button("Fit", action: document.fit)
+                            }.labelStyle(.titleOnly).fixedSize()
                         }
                     } else { solidViewControls }
                 }

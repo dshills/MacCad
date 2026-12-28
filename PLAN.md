@@ -14,7 +14,7 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 ## Now
 
-- [ ] [0.58 · A connected workspace](specs/proposals/058-workspace.md) — Command center, adaptive areas, next actions, connected studios, feedback and compact layouts. Verify the Bronica, First Plate, Galileo, Falco and Monarch workflows.
+- [x] [0.58 · A connected workspace](specs/proposals/058-workspace.md) — Command center, adaptive areas, next actions, connected studios, feedback and compact layouts. Verified locally with the Bronica Field Kit, First Plate, Galileo, Falco and Monarch.
 
 ## Open items
 
