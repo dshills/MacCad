@@ -54,6 +54,26 @@ MacCad remembers your step between launches. Save the design with **⌘S** to ke
 | Imperial | Index the turret, try metallic reflections and export a Studio image. |
 | Spindle | [Ask an MCP client](mcp.md#learn-with-maccad) to check the fit before and after a bolt-circle edit. |
 
+### Find commands by task
+
+In the **0.58 development build**, press **⌘K** or choose **Find Command**. Start typing a task or pick **Tools** in the navigator to browse one area. Picking an area filters commands and keeps the current camera and selection.
+
+![Find Command showing the five studios and their menu locations](screenshots/command-center-studios.png)
+
+| Area | Try it |
+| --- | --- |
+| Design | Find **Python** to open Script Studio, or **Concept Studio** to compare designs on [Galileo](galileo-mount.md). |
+| Assemble | Choose a part in [Falco](../Examples/338%20Falco.maccad) and search for **Assembly Constraints**. |
+| Analyze | Find **Field Fit** to go straight to the rim check. Try **Measure** after selecting two faces. |
+| Manufacture | Use **Print Studio** for a gauge or **Shop Drawing** for a plate. |
+| Present | Find **Photo Studio** for lighting or **iPhone AR** to inspect a model at scale. |
+
+Select **All** to search across areas. Use **↑** and **↓** to choose an available command, **Return** to run it and **Esc** to dismiss. If a tool needs a different selection, read the condition on its row. During sketch editing the list stays on sketch tools. Finish the sketch to return to the other areas.
+
+**Try the whole path.** Open **Help → Example Gallery → 385 Bronica Field Kit → Open copy in Script Studio**. Review the Python source and select **Preview**. Set **Clearance per side** to **0.50 mm**, review both parts and choose **Apply**. Close the sheet and search for **Field Fit**. Select **Use kit values**. Expect a proposal with a **0.50 mm** gap and a **10 mm** seat. The proposed dimensions come from the last applied recipe. Check any later manual edits separately.
+
+Select **Test gauge** in the navigator. Under **Suggested**, open **Print Studio**. Verify **Test gauge only** before saving a plate. [Understand the fit check](field-fit.md) · [Plan the print](print-studio.md#print-just-the-gauge)
+
 ### Find help while you work
 
 Press **F1** (or **fn F1** on a keyboard that controls brightness) for the current tool. The **?** buttons in inspectors also open illustrated instructions. Try [**Help → MacCad Help Center**](screenshots/learning-help.png) and search for *hollow out a solid* to find Shell, or *shortcuts* to see keyboard controls. The articles and images work offline.

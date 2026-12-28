@@ -5,7 +5,7 @@ import XCTest
 @testable import MacCad
 
 final class SavedCameraViewWorkspaceTests: XCTestCase {
-    // UI-01, UI-04, UI-07. A project, body and face each suggest different
+    // UI-01, UI-04, UI-07, UI-41. A project, body and face each suggest different
     // actions. Browsing must never change the model or execute the recipe.
     @MainActor func testWorkspaceSuggestionsFollowSelectionAndAvoidEditing() async throws {
         let (kit, _) = try await openExampleDocument("385 Bronica Field Kit")

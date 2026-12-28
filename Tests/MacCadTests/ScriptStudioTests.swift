@@ -3,7 +3,7 @@ import XCTest
 @testable import MacCad
 
 final class ScriptStudioTests: XCTestCase {
-    // MOD-170, SCR-02, SCR-06. Proposals never execute a script or change a solid.
+    // UI-42, MOD-170, SCR-02, SCR-06. Proposals never execute a script or change a solid.
     @MainActor func testFieldKitReviewRequiresExplicitPreviewAndApply() async throws {
         let (doc,_) = try await openExampleDocument("385 Bronica Field Kit")
         defer { doc.cancelOperations() }

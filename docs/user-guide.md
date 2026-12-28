@@ -93,6 +93,8 @@ For a first parameter edit, open **163 Almach Twin Helix** from the gallery. Cho
 
 ## Find your way around
 
+**0.58 development build** · [Browse commands by task](getting-started.md#find-commands-by-task). Try the Bronica exercise to carry a change from the script into a fit check and plan a print for just the gauge.
+
 Open **209 Monarch Open Drive**. Click **Three jaw chuck** under **Assembly**. Follow the leader from the chuck to **Isolate**, **Zoom To** and **Measure**.
 
 ![Monarch with the chuck selected and Zoom To, Isolate and Measure beside it](screenshots/workspace-monarch.png)
