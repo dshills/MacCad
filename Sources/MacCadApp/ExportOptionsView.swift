@@ -35,7 +35,10 @@ struct SaveOrExportPanel: View {
             }
             Divider()
             outputRow("3D Printing", icon: "printer",
-                      detail: request.exchangeUnavailable ?? "Choose mesh quality and how to group bodies.") {
+                      detail: request.exchangeUnavailable ?? "Plan plates and check fit, or export a mesh.") {
+                Button("Print Studio…") { choose(.printStudio) }
+                    .disabled(!request.allows(.printStudio)).accessibilityIdentifier("file-output-print-studio")
+                    .help("Review the selected solids, check the printer bed and estimate material")
                 Button("STL or 3MF…") { choose(.stl) }.disabled(!request.allows(.stl)).accessibilityIdentifier("file-output-stl")
             }
             if request.includesRebuildIssues {

@@ -34,13 +34,14 @@ final class SaveOrExportTests: XCTestCase {
         XCTAssertNotNil(window.attachedSheet); XCTAssertTrue(request.allows(.save))
         XCTAssertTrue(request.drawings.isEmpty)
         XCTAssertTrue(request.allows(.library)); XCTAssertFalse(request.allows(.step)); XCTAssertFalse(request.allows(.iges))
-        XCTAssertFalse(request.allows(.stl)); XCTAssertFalse(request.allows(.image(.viewport)))
+        XCTAssertFalse(request.allows(.stl)); XCTAssertFalse(request.allows(.printStudio)); XCTAssertFalse(request.allows(.image(.viewport)))
         document.saveOrExportRequest = nil
         try await waitUntil(iterations: 600) { window.attachedSheet == nil }
         XCTAssertNil(window.attachedSheet); XCTAssertEqual(document.part.package.manifest, original)
         XCTAssertNil(document.exportRequest); XCTAssertNil(document.url)
     }
 
+    /// FILE-09, UI-36 · a print handoff retains the active body and never starts a mesh export.
     @MainActor func testNativeRoutesReuseVerifiedSTEPAndPrintingAndKeepLibraryTarget() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(24, 16), thickness: 5)
         let document = try await openDocument(copyOf: history.current.package), folder = try temporaryFolder()
@@ -85,6 +86,10 @@ final class SaveOrExportTests: XCTestCase {
         let properties = try await geometry.properties(of: reimported)
         XCTAssertEqual(properties.volume, 1_920, accuracy: 1e-8)
 
+        controller.completeSaveOrExport(.printStudio, request: try takeRequest(for: document))
+        XCTAssertTrue(document.printStudioOpen)
+        XCTAssertEqual(document.exportScope().initialPrintSelection, [stock.id])
+        document.printStudioOpen = false
         controller.completeSaveOrExport(.stl, request: try takeRequest(for: document))
         let stl = try XCTUnwrap(document.exportRequest)
         XCTAssertEqual(stl.format, .stl); XCTAssertEqual(stl.scope.initialSelection, [stock.id])
@@ -119,6 +124,7 @@ final class SaveOrExportTests: XCTestCase {
         let sketchID = try XCTUnwrap(document.part.package.manifest.features.first?.id)
         document.selectFeature(sketchID)
         XCTAssertFalse(document.canContinueSaveOrExport(.step, from: partRequest))
+        XCTAssertFalse(document.canContinueSaveOrExport(.printStudio, from: partRequest))
         let request = try takeRequest(for: document)
         XCTAssertEqual(request.preferredImage, .sketch); XCTAssertTrue(request.allows(.image(.sketch)))
         XCTAssertTrue(document.canContinueSaveOrExport(.image(.sketch), from: request))

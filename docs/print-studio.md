@@ -9,12 +9,16 @@ Make a desk organizer that fits your printer. Open **Help → Example Gallery �
 ## Fit the bed
 
 1. Select **Bambu Lab A1 mini**. With 5 mm margins the 180 mm square bed has 170 × 170 mm of usable space. In **Printer & material**, try changing the width to 90 mm and choose **Use once**. Inspect **Oversize**, then return to the original profile.
-2. Choose **All visible solids…** to filter the list or bring in the current selection. **Low support** compares six possible axes, bed contact, downward-facing area and slenderness. **Small footprint** favors a smaller rectangle. Both prefer a fit and a seated base. Print Studio can turn a part another 90° on the bed.
+2. Check the first menu in **Layout**. Print Studio starts with visible selected solids, or the isolated set if nothing is selected. Otherwise it plans all visible solids. Open that menu to switch to all visible solids or **Choose solids…** to filter by name. **Low support** compares six possible axes, bed contact, downward-facing area and slenderness. **Small footprint** favors a smaller rectangle. Both prefer a fit and a seated base. Print Studio can turn a part another 90° on the bed.
 3. Double-click a solid or select its name in **Plate contents**. Compare downward areas and set **This part** to lock an orientation independently. **Show plate** restores the wider view. Drag to orbit, scroll to zoom or use the grid button for a top view.
-4. Turn on **Inspect**. Select a warning to focus the affected part. **Make It Fit & Maker Tools…** can [split an oversized body and add connectors](maker-tools.md). **Manufacturing Checks…** opens the original model for its separate feature checks and correction previews. Check the new layout after applying an edit.
+4. Turn on **Inspect**. Material and cost cover the whole plan. Findings for this plate appear first. Select a warning to visit the affected plate and focus the part. **Make It Fit & Maker Tools…** can [split an oversized body and add connectors](maker-tools.md). **Manufacturing Checks…** opens the original model for its separate feature checks and correction previews. Check the new layout after applying an edit.
 5. **Save plate…** writes one 3MF. **Export print kit…** writes a ZIP with numbered 3MF plates, a printable `Assembly.html` footprint map and a `Print-plan.json` report. Review all warnings first. The guide identifies parts and locations. Follow the individual project guide for assembly order.
 
 ![A Cascata plate with track sections and gears](screenshots/cascata-plate.png)
+
+### Print just the gauge
+
+Open a copy of [385 Bronica Field Kit](field-fit.md). Select **Test gauge** in the navigator. Choose **File → Save or Export → Print Studio**. Look for **Test gauge only** under Layout. The amber ring should appear alone. Select **All 2 visible solids** to bring the cap into the plan and compare the material totals. Switch back to **Test gauge only** before saving the plate.
 
 ### Preserve a moving group
 

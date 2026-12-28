@@ -41,6 +41,7 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(centers.count, 2)
         let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: XCTUnwrap(centers.first).id,
                                                second: XCTUnwrap(centers.last).id)
+        // DRAW-05 · use visible centers, avoid duplicate offsets, and honor table coordinates.
         let prompt = try XCTUnwrap(sheet.locationReview(dimensions: [spacing], table: nil))
         XCTAssertEqual(prompt.count, 2)
         XCTAssertTrue(prompt.additions.isEmpty)
