@@ -4,7 +4,7 @@
 
 ## MacCad 0.58.0
 
-**Build 62** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.58.0) · [Try the workspace](getting-started.md#find-commands-by-task) · [Search through MCP](mcp.md#learn-with-maccad)
+**Build 62** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.58.0) · [Try the workspace](getting-started.md#find-commands-by-task) · [Search through MCP](mcp.md#learn-with-maccad) · [Print the two new lessons](../output/pdf/MacCad-Users-Guide.pdf#page=359)
 
 Press **⌘K** and type *studio*. See all five studios together, with their menu locations. Use the arrow keys and Return to open one. To browse by task, choose **Tools** in the navigator and pick **Design**, **Assemble**, **Analyze**, **Manufacture** or **Present**. Your camera and selection stay in place.
 

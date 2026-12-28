@@ -1,8 +1,10 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.58.0 · [Printable guide (PDF, 357 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.58.0 · [Printable guide (PDF, 361 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-**Make a camera accessory.** [Fit a cap to the Bronica hood](field-fit.md), check its corners and use a printed gauge to compensate for your printer. [Print the Field Fit lesson on pages 354–357](../output/pdf/MacCad-Users-Guide.pdf#page=354).
+**Find a tool.** Press **⌘K** to [search by task](getting-started.md#find-commands-by-task) or ask your [MCP client](mcp.md#learn-with-maccad) which commands are available. [Print the command and MCP lessons on pages 359–361](../output/pdf/MacCad-Users-Guide.pdf#page=359).
+
+**Make a camera accessory.** [Fit a cap to the Bronica hood](field-fit.md), check its corners and use a printed gauge to compensate for your printer. [Print the Field Fit lesson on pages 354–358](../output/pdf/MacCad-Users-Guide.pdf#page=354).
 
 [Print the seven workspace lessons on pages 300–317](../output/pdf/MacCad-Users-Guide.pdf#page=300).
 
