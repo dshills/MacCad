@@ -11,6 +11,7 @@ extension ScanStudio {
         var spanMM = 0.0, widthMM = 0.0, heightMM = 0.0, cornerMM = 0.0
         var profile = ""
         var designedMM = SIMD2<Double>.zero, actualMM = SIMD2<Double>.zero
+        var kitCorrectionMM = SIMD2<Double>.zero
         var picks: [Int] = []
         var masking = true
     }
@@ -49,6 +50,7 @@ extension ScanStudio {
         let centerMM: Point
         let readings: [Reading]
         let envelopeMM, openingMM, correctionMM: SIMD2<Double>
+        let appliedCorrectionMM: SIMD2<Double>
         let profile: String
         let coupons: Int
         let measuredGapMM: SIMD2<Double>?
@@ -65,7 +67,7 @@ extension ScanStudio {
         let center: Point
         let size, spread: SIMD2<Double>
         let samples, bandSamples: Int
-        let observedDepthMM: Double
+        let observedDepthMM, sampledDepthMM: Double
         let frontier: [Point]
 
         func matches(_ request: ScanStudio) -> Bool {
@@ -109,6 +111,7 @@ extension ScanStudio {
             // both |x| and |y|. A point dominated on both axes cannot bind.
             var first = 0, end = last, highY = -1.0, band = 0, boundary = [Point]()
             let base = top-request.depthMM
+            var deepest = top
             while first <= end {
                 if (end-first) & 16383 == 0 { try Task.checkCancellation() }
                 let left = abs(x(first)-cx) >= abs(x(end)-cx)
@@ -117,10 +120,12 @@ extension ScanStudio {
                 let p = scan.points[index]
                 guard p.z >= base else { continue }
                 band += 1
+                deepest = min(deepest,p.z)
                 let y = abs(p.y-cy)
                 if y > highY { boundary.append(p); highY = y }
             }
             frontier = boundary; bandSamples = band
+            sampledDepthMM = top-deepest
         }
     }
 
@@ -128,7 +133,7 @@ extension ScanStudio {
         let minimumMM: Double
         let pointMM, wallPointMM: Point
         let maxRadiusForGapMM: Double?
-        let radiusMM, depthMM, observedDepthMM: Double
+        let radiusMM, depthMM, observedDepthMM, sampledDepthMM: Double
         let samples: Int
         let condition: String
         let advice: String
@@ -171,6 +176,7 @@ extension ScanStudio {
             wallPointMM = point + minimum * Point(normal.x,normal.y,0)
             radiusMM = radius; depthMM = section.depth
             samples = section.bandSamples; observedDepthMM = section.observedDepthMM
+            sampledDepthMM = section.sampledDepthMM
             // Round down so the suggested value still preserves the requested gap.
             let safe = min(limit,opening.min()/2-0.001)
             maxRadiusForGapMM = safe >= 0 ? floor(safe*1000+1e-8)/1000 : nil
@@ -226,7 +232,9 @@ extension ScanStudio {
         }
         guard !useCorrection || !trials.isEmpty else { throw MCPFailure("Record a coupon for this process before compensating.") }
         let bias = SIMD2(median(0),median(1))
-        let opening = envelope + 2*clearanceMM + (useCorrection ? bias : .zero)
+        // A process correction replaces the recipe correction. Never stack them.
+        let correction = useCorrection ? bias : field.kitCorrectionMM
+        let opening = envelope + 2*clearanceMM + correction
         guard (0...100).contains(clearanceMM), (0...100).contains(uncertaintyMM), (0...100).contains(toleranceMM),
               envelope.min() > 0, opening.min() >= 0.05, opening.max() <= 10000 else {
             throw MCPFailure("Check the opening dimensions, clearance and tolerance.")
@@ -242,6 +250,7 @@ extension ScanStudio {
             else { verdict = "Uncertain · measure again" }
         }
         return .init(centerMM:section.center,readings:readings,envelopeMM:envelope,openingMM:opening,correctionMM:bias,
+                     appliedCorrectionMM:correction,
                      profile:profile,coupons:trials.count,measuredGapMM:gap,verdict:verdict,samples:section.samples,
                      clearance:try Clearance(section:section,opening:opening,radius:field.cornerMM,
                                              gap:clearanceMM,uncertainty:uncertaintyMM))

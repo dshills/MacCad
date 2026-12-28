@@ -403,3 +403,71 @@ extension ScanStudio {
         return package
     }
 }
+
+// MOD-170, SCR-02. Read only the bundled recipe's known parameter contract.
+// Matching names or geometry alone must never opt another script into a handoff.
+extension ScanStudio {
+    struct FieldKit {
+        private static let bundledSource: String? = {
+            struct Project: Decodable { let scriptRecipe: ScriptRecipe }
+            let gallery = LearningGallery.shared
+            guard let item = gallery.example(385), let data = try? gallery.manifestData(item) else { return nil }
+            return try? JSONDecoder().decode(Project.self,from:data).scriptRecipe.source
+        }()
+        enum Key: String, CaseIterable {
+            case width, height, gap, corner, seat, dx, dy
+            var spec: (label: String, initial: Double, limits: ClosedRange<Double>) {
+                switch self {
+                case .width: ("Hood outside width",95.37,85...110)
+                case .height: ("Hood outside height",81.08,70...95)
+                case .gap: ("Clearance per side",0.35,0.1...1)
+                case .corner: ("Inside radius",3,0.5...8)
+                case .seat: ("Seating length",10,6...16)
+                case .dx: ("Opening correction X",0,(-0.2)...0.8)
+                case .dy: ("Opening correction Y",0,(-0.2)...0.8)
+                }
+            }
+        }
+        private let saved: [String: Double]
+        subscript(key: Key) -> Double { saved[key.rawValue] ?? key.spec.initial }
+
+        init?(_ recipe: ScriptRecipe?) {
+            guard let recipe else { return nil }
+            self.init(source:recipe.source,values:recipe.values)
+        }
+
+        init?(source: String, values saved: [String:Double]) {
+            guard let original = Self.bundledSource, source.utf8.elementsEqual(original.utf8),
+                  saved.allSatisfy({ Key(rawValue:$0.key)?.spec.limits.contains($0.value) == true }) else { return nil }
+            self.saved = saved
+        }
+
+        func load(into request: inout ScanStudio) {
+            request.field.widthMM = self[.width]
+            request.field.heightMM = self[.height]
+            request.clearanceMM = self[.gap]
+            request.field.cornerMM = self[.corner]
+            request.depthMM = self[.seat]
+            request.field.kitCorrectionMM = [self[.dx],self[.dy]]
+            request.useCorrection = false
+        }
+
+        func proposed(_ request: ScanStudio, plan: FitPlan) throws -> [String: Double] {
+            guard request.field.widthMM > 0, request.field.heightMM > 0 else {
+                throw MCPFailure("Enter both outside readings or choose Use kit values first.")
+            }
+            guard request.depthMM.rounded() == request.depthMM else {
+                throw MCPFailure("The kit accepts whole millimeters for the seating length.")
+            }
+            let result = ["width":request.field.widthMM, "height":request.field.heightMM,
+                          "gap":request.clearanceMM, "corner":request.field.cornerMM, "seat":request.depthMM,
+                          "dx":plan.appliedCorrectionMM.x, "dy":plan.appliedCorrectionMM.y]
+            for key in Key.allCases {
+                let range = key.spec.limits
+                if let value = result[key.rawValue], range.contains(value) { continue }
+                throw MCPFailure("The kit accepts \(key.spec.label.lowercased()) from \(range.lowerBound) to \(range.upperBound) mm.")
+            }
+            return result
+        }
+    }
+}

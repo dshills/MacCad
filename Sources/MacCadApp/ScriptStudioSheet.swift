@@ -523,7 +523,7 @@ struct ScriptStudioSheet: View {
                 Button("Complete", systemImage: "text.cursor") { editor.complete() }
                     .help("Suggest API names for the current word")
                 Button(editor.marker.map { "Clear Line \($0)" } ?? "Pause Here",
-                       systemImage: editor.marker == nil ? "breakpoint.add" : "breakpoint.fill") {
+                       systemImage: editor.marker == nil ? "pause.circle" : "pause.circle.fill") {
                     editor.marker = editor.marker == nil ? editor.line : nil
                 }.help("Pause the next preview before this line")
             }.buttonStyle(.borderless).padding(.horizontal, 15).frame(height: 42)
@@ -582,7 +582,7 @@ struct ScriptStudioSheet: View {
                         Text("Current").tag(2)
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
-                Toggle("Live", isOn: $live).toggleStyle(.switch).controlSize(.small)
+                Toggle(activated ? "Live" : "Live after preview", isOn: $live).toggleStyle(.switch).controlSize(.small)
                     .help("After a manual preview, rebuild automatically when the source or controls change")
                     .onChange(of: live) { _, enabled in
                         if enabled && activated && !studio.busy { run(to: editor.marker) }
@@ -660,11 +660,25 @@ struct ScriptStudioSheet: View {
         } else if let line = studio.stoppedLine, !studio.busy {
             ContentUnavailableView("Paused before line \(line)", systemImage: "pause.circle",
                                    description: Text("Step through the script or choose Continue to build the model."))
+        } else if !studio.busy, !studio.recording, studio.errorLine == nil,
+                  let kit = ScanStudio.FieldKit(source:studio.source,values:studio.values) {
+            VStack(spacing:12) {
+                Label("Bronica Field Kit",systemImage:"camera.aperture").font(.title2.weight(.semibold))
+                Text("Review the source, then preview to adjust both parts.").foregroundStyle(style.secondary)
+                Grid(alignment:.leading,horizontalSpacing:28,verticalSpacing:10) {
+                    ForEach(ScanStudio.FieldKit.Key.allCases,id:\.self) { key in
+                        GridRow {
+                            Text(key.spec.label)
+                            Text(String(format:"%.3f mm",kit[key])).monospacedDigit()
+                        }.accessibilityElement(children:.combine)
+                    }
+                }.padding(16).background(.quaternary,in:RoundedRectangle(cornerRadius:12))
+            }
         } else if !studio.busy {
             ContentUnavailableView(
                 studio.recording ? "Recording macro" : studio.errorLine != nil ? "Check your code" : "Ready to preview",
                 systemImage: studio.recording ? "record.circle" : "cube.transparent",
-                description: Text(studio.recording ? "Stop recording to review the generated script." : "Review the source, then choose Preview."))
+                description: Text(studio.recording ? "Stop recording to review the generated script." : "Review the source, then choose Preview to see the model and adjustable parameters."))
         } else {
             Color.clear
         }

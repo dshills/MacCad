@@ -8,7 +8,8 @@ extension MacCadMCP {
         return tool("scan_studio", """
         Inspect and design around one embedded scan. All edits require revision and default to preview. Repeat with preview:false to apply. status lists scan bounds, links, trials and available bodies. load replaces the observation from absolute path (.obj, .ply, .stl, .xyz), clean processes the current scan, merge aligns another file using 3–256 corresponding sourceMM and fixedMM landmarks after scale (mm/unit). voxelMM and noiseRadiusMM default to zero. remove clears only the scan. recognize reports ranked candidates in regionMinMM…regionMaxMM along axis x/y/z (default z). Repeat settings with candidate (one-based) and reconstruct, cover (axial gap on high side), sleeve, pocket or coupon. Set depthMM (6), clearanceMM per side (0.25), wallMM and floorMM (2), couponFraction (0.25). record targetMM and measuredMM for a single gap. useCorrection adds the last target minus measured gap. resetTrials clears history. link creates or replaces a length parameter with a scan span (axis) or a saved measurementID plus offsetMM. refresh all or a named parameter after recalibration. unlink by parameter or parameterID. fit compares points against one visible bodyID, sampled from insertionMM to zero in steps. toleranceMM defaults to 0.2 and uncertaintyMM 0.05. Contact and clearance are sampled, not collision certification. includeSamples adds per-point data, includeImage returns a projected inspection PNG.
         photos accepts an absolute folder path of 6–200 overlapping images, masking defaults true. For a photo cloud first calibrate with spanMM for the full axis, or picks of two zero-based points plus an optional third to align XY. status with startPoint and pointCount returns up to 1000 point coordinates. measureRim uses an optional region on an XY rim, high Z face. widthMM/heightMM override observed spans. rim.clearance checks the proposed CAD opening against samples within depthMM. Negative minimumMM indicates overlap at pointMM. wallPointMM is its nearest point on the inside edge. maxRadiusForGapMM is omitted if even square corners cannot meet clearanceMM. The last print verdict covers spans only. fieldGauge and fieldCap use clearanceMM per side, cornerMM inside radius, depthMM, wallMM, floorMM and couponFraction for the gauge. recordRim takes profile, designedMM and actualMM [width,height] of a printed opening. Use a separate profile per interface, material, printer and orientation. useCorrection applies median XY bias. toleranceMM and uncertaintyMM are per-side gap limits. clearRim clears one profile.
-        """,["action":choice(ScanStudio.Action.self),"revision":integer,"preview":boolean,
+        On the original Bronica Field Kit recipe, measureRim with useKitValues:true starts from the saved script values. Explicit dimensions override them. Median correction replaces any recipe correction. rim.clearance.sampledDepthMM gives the depth spanned by in-band points. Zero means only one plane, even if the sampled gap is clear. To review the proposal load script_studio document, then preview with scriptValues as values. No script runs during measurement.
+        """,["action":choice(ScanStudio.Action.self),"revision":integer,"preview":boolean,"useKitValues":boolean,
               "masking":boolean,"picks":array(integer,min:2,max:3,unique:true),"spanMM":number,
               "startPoint":integer,"pointCount":integer,"widthMM":number,"heightMM":number,"cornerMM":number,
               "profile":string,"designedMM":array(number,min:2,max:2),"actualMM":array(number,min:2,max:2),
@@ -26,6 +27,12 @@ extension MacCadMCP {
         var command = ScanStudio()
         command.action = try a.required("action")
         if command.action != .status { try requireRevision(a,in:doc) }
+        if try a.optional("useKitValues") ?? false {
+            guard command.action == .measureRim, let kit = ScanStudio.FieldKit(doc.part.package.manifest.scriptRecipe) else {
+                throw MCPFailure("Use kit values with measureRim on the original Bronica Field Kit recipe.")
+            }
+            kit.load(into:&command)
+        }
         if command.action == .load || command.action == .merge { command.path = try a.path(extensions:["xyz","stl","obj","ply"]) }
         if command.action == .photos {
             let path: String = try a.required("path")
@@ -35,9 +42,9 @@ extension MacCadMCP {
         command.field.masking = try a.optional("masking") ?? true
         command.field.spanMM = try a.optional("spanMM") ?? 0
         command.field.picks = try a.optional("picks") ?? []
-        command.field.widthMM = try a.optional("widthMM") ?? 0
-        command.field.heightMM = try a.optional("heightMM") ?? 0
-        command.field.cornerMM = try a.optional("cornerMM") ?? 0
+        command.field.widthMM = try a.optional("widthMM") ?? command.field.widthMM
+        command.field.heightMM = try a.optional("heightMM") ?? command.field.heightMM
+        command.field.cornerMM = try a.optional("cornerMM") ?? command.field.cornerMM
         command.field.profile = try a.optional("profile") ?? ""
         command.field.designedMM = try a.optional("designedMM") ?? .zero
         command.field.actualMM = try a.optional("actualMM") ?? .zero
@@ -82,7 +89,15 @@ extension MacCadMCP {
             r["featureIDs"] = try json(output.features.map(\.id))
             r["bodyIDs"] = try json(output.changedBodies)
         }
-        if let plan = output.plan { r["rim"] = try json(plan) }
+        if let plan = output.plan {
+            r["rim"] = try json(plan)
+            if command.action == .measureRim, let kit = ScanStudio.FieldKit(m.scriptRecipe) {
+                do {
+                    let values = try kit.proposed(command,plan:plan)
+                    r["scriptValues"] = values.keys.sorted().map { ["name":$0,"value":values[$0]!] as Object }
+                } catch { r["scriptNotice"] = error.localizedDescription }
+            }
+        }
         if let capture = output.capture { r["capture"] = try json(capture) }
         if let rms = output.rmsMM { r["alignmentRMSMM"] = rms }
         if let volume = output.volumeMM3 { r["volumeMM3"] = volume }

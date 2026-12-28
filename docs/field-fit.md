@@ -10,11 +10,13 @@ Start with the amber gauge. It takes less material to test a 3 mm band than a wh
 
 Open **Help → Example Gallery → 385 Bronica Field Kit** and save a copy. The hood mouth measured **95.37 × 81.08 mm outside**. Its total depth of 42.34 mm is different from the proposed 10 mm seating band. The embedded outline models the two measured spans with estimated 5 mm outer corners. It contains no source photographs. The 3 mm inside radius of the accessory is a design choice.
 
-1. Open **Model → Script Studio**. Preview **Clearance per side** at 0.50 mm. Both openings grow from 96.07 × 81.78 to 96.37 × 82.08 mm. Return to 0.35 mm for the exercise below.
+1. Open **Model → Script Studio**. Review the saved dimensions, then choose **Preview** to run the recipe and reveal the controls. Change **Clearance per side** to 0.50 mm. Both openings grow from 96.07 × 81.78 to 96.37 × 82.08 mm. Close without applying to keep 0.35 mm for the exercise below.
 2. Export just **Test gauge** as STL. Print flat at 100%, in millimeters. Measure its inside width and height. Test the corners gently on the detached hood. Check the width and height again farther down the hood before deciding on a seating length.
-3. Go to **File → Scan Studio → Field Fit**. Enter the outside readings, a 0.35 mm gap, 0.10 mm gap tolerance and 0.02 mm uncertainty for this exercise. Set **Inside corner radius** to 3 mm and **Seating depth** to 10 mm. Field Fit updates as you edit. It compares the full outer span against the spread at each end of the selected samples. It prioritizes missing caliper readings on the axis with the larger spread. Sparse returns, rounded edges and noise can all increase it.
+3. Go to **File → Scan Studio → Field Fit**. Choose **Use kit values** to copy both readings, the 0.35 mm gap, 3 mm inside radius, 10 mm seat and any saved opening corrections. Set the gap tolerance to 0.10 mm and uncertainty to 0.02 mm. Field Fit updates the proposal as you edit. It compares the full outer span against the spread at each end of the selected samples. It prioritizes missing caliper readings on the axis with the larger spread. Sparse returns, rounded edges and noise can all increase it.
 4. Name a process such as **ETR hood · PETG · printer A · flat**. Enter the actual CAD opening that you printed. As a worked example, enter 96.07 × 81.78 for CAD and 95.87 × 81.68 for Actual. Click **Record**. Estimated gaps are 0.25 and 0.30 mm per side for a centered fit. The first is on the tolerance boundary, so the result is uncertain.
-5. Turn on **Apply median correction**. The proposed opening is 96.27 × 81.88 mm. Use the reported corrections of +0.20 and +0.10 as **Opening correction X** and **Y** in Script Studio for the engraved model. Print and measure the new gauge before committing to the cap.
+5. Turn on **Apply median correction**. The proposed opening is 96.27 × 81.88 mm. Choose **Review in Script Studio** to stage both corrections (+0.20 and +0.10 mm). Choose **Preview**, compare **Current** with **Proposed**, then **Apply** to rebuild both parts in one undoable edit. Close instead to discard the proposal. Print and measure the new gauge before committing to the cap.
+
+**What carries across?** Field Fit always checks a proposed opening. The kit shortcut reads the last applied recipe values, so later manual face edits are outside this check. The shortcut appears only when the Python source matches the bundled Field Kit. The transfer includes the seven recipe dimensions. The wall, closed end and gauge fraction below the proposal apply only to plain stock created in Scan Studio. Median compensation replaces any recipe corrections. Opening the review does not run Python.
 
 The sample values above are illustrative. Use your own measurements for fabrication. Each process stores its trials in the document. Its correction is the median of CAD minus actual opening on each axis, applied once to the nominal opening. Use a separate process for each interface, material, machine and print orientation. **Clear Process** removes only that name’s trials. Undo restores them.
 
@@ -28,7 +30,9 @@ The check uses every point in the selected region within the seating depth below
 
 ![Field Fit flagging an 8 mm inside corner that overlaps the modeled hood](screenshots/bronica-field-fit.png)
 
-The panel opens with a default gap of 0.25 mm. Set it to 0.35 mm to match example 385. A zero outside dimension means the span comes from the scan. The gold dimension is the first span to check.
+The panel opens with a separate 0.25 mm proposal and a 6 mm seat. **Top plane only** means just 140 of the 280 reference points fall in that band. With the 10 mm kit seat both rings participate. The depth readout measures the span of included points. It cannot guarantee coverage between them. A zero outside dimension means the span comes from the scan. The gold dimension is the first span to check.
+
+With MCP, call `maccad_scan_studio` with `action: "measureRim"`, the current revision and `useKitValues: true`. Add `clearanceMM: 0.50` to try the larger opening. Inspect `rim.clearance.sampledDepthMM` and `rim.appliedCorrectionMM`. Load `document` in `maccad_script_studio` and preview with the returned `scriptValues` as `values`. Review the changes before applying with that preview’s `reviewID`.
 
 ## Begin with photographs
 

@@ -109,6 +109,7 @@ final class ScanStudyTests: XCTestCase {
         request.regionMaxMM = [21,10,0]
         request.field.profile = "A"
         request.useCorrection = true
+        request.field.kitCorrectionMM = [0.07,0.12] // A process replaces a previous kit correction.
         XCTAssertThrowsError(try request.fitPlan(scan,study:study))
         study.coupons = [.init(profile:"B",designedMM:[20.5,10.5],actualMM:[19,9])]
         XCTAssertThrowsError(try request.fitPlan(scan,study:study))
@@ -143,6 +144,8 @@ final class ScanStudyTests: XCTestCase {
         let short = try request.fitPlan(scan,study:ScanStudy()).clearance
         XCTAssertEqual(short.condition,"clear")
         XCTAssertEqual(short.samples,4)
+        XCTAssertEqual(short.sampledDepthMM,0)
+        XCTAssertEqual(risk.sampledDepthMM,2)
         request.depthMM = 2
         request.field.cornerMM = try XCTUnwrap(risk.maxRadiusForGapMM)
         XCTAssertEqual(try request.fitPlan(scan,study:ScanStudy()).clearance.condition,"clear")

@@ -3,6 +3,55 @@ import XCTest
 @testable import MacCad
 
 final class ScriptStudioTests: XCTestCase {
+    // MOD-170, SCR-02, SCR-06. Proposals never execute a script or change a solid.
+    @MainActor func testFieldKitReviewRequiresExplicitPreviewAndApply() async throws {
+        let (doc,_) = try await openExampleDocument("385 Bronica Field Kit")
+        defer { doc.cancelOperations() }
+        let original = doc.part.package.manifest
+        let recipe = try XCTUnwrap(original.scriptRecipe)
+        let kit = try XCTUnwrap(ScanStudio.FieldKit(recipe))
+        XCTAssertNil(ScanStudio.FieldKit(source:recipe.source+"\n# other model", values:[:]))
+        XCTAssertNil(ScanStudio.FieldKit(source:recipe.source, values:["gap":0.01]))
+        let api = MacCadMCP(application:Application())
+        var images: [Data] = []
+        let answer = try await api.scanStudio(.init(values:[
+            "action":"measureRim","revision":original.revision,"useKitValues":true,"clearanceMM":0.50
+        ]),in:doc,pngs:&images)
+        let values = try XCTUnwrap(answer["scriptValues"] as? [MacCadMCP.Object])
+        XCTAssertNil(doc.mcpScriptStudio)
+        let studio = ScriptStudio(document:doc)
+        XCTAssertFalse(studio.previewOnOpen)
+        XCTAssertFalse(studio.canApply)
+        let preview = try await api.scriptStudio(.init(values:[
+            "action":"preview","revision":original.revision,"values":values
+        ]),in:doc).0
+        XCTAssertEqual(doc.part.package.manifest.revision,original.revision)
+        XCTAssertEqual(doc.part.package.manifest.scriptRecipe,recipe)
+        let review = try XCTUnwrap(preview["reviewID"] as? String)
+        let active = try XCTUnwrap(doc.mcpScriptStudio)
+        for key in ScanStudio.FieldKit.Key.allCases {
+            let control = try XCTUnwrap(active.controls.first { $0.name == key.rawValue })
+            XCTAssertEqual(control.min,key.spec.limits.lowerBound)
+            XCTAssertEqual(control.max,key.spec.limits.upperBound)
+            XCTAssertEqual(control.value,key == .gap ? 0.5 : kit[key])
+        }
+        _ = try await api.scriptStudio(.init(values:[
+            "action":"apply","revision":original.revision,"reviewID":review
+        ]),in:doc)
+        let updated = try XCTUnwrap(ScanStudio.FieldKit(doc.part.package.manifest.scriptRecipe))
+        var request = ScanStudio()
+        updated.load(into:&request)
+        let study = try XCTUnwrap(original.scanStudy)
+        let proposal = try request.fitPlan(XCTUnwrap(study.scan),study:study)
+        XCTAssertEqual(proposal.openingMM.x,96.37,accuracy:1e-8)
+        XCTAssertEqual(proposal.openingMM.y,82.08,accuracy:1e-8)
+        XCTAssertEqual(proposal.clearance.samples,280)
+        request.depthMM = 20
+        XCTAssertThrowsError(try updated.proposed(request,plan:proposal))
+        doc.undo()
+        XCTAssertEqual(doc.part.package.manifest.scriptRecipe,recipe)
+    }
+
     // SCR-02. A quoted or commented call must never override the real signature.
     func testVocabularyWithUnicodeAndCommentedCalls() {
         let source = "print('📐 # Gear(12)') # show(part)\nwidth = parameter('width', 40, 30, 80, 1)" as NSString

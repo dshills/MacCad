@@ -32,6 +32,11 @@ struct ScanStudioPanel: View {
     @State private var selection: ScanRecognition.Report?
     @State private var tolerance = 0.2
     @State private var uncertainty = 0.05
+    private struct ScriptReview: Identifiable {
+        let id = UUID()
+        let studio: ScriptStudio
+    }
+    @State private var scriptReview: ScriptReview?
     private var manifest: PartManifest { document.part.package.manifest }
     private var study: ScanStudy { manifest.scanStudy ?? ScanStudy() }
     private var scan: ScanObservation? { study.scan }
@@ -78,6 +83,9 @@ struct ScanStudioPanel: View {
             }.frame(minHeight:26)
         }.padding(20).background(Color(nsColor:.windowBackgroundColor))
         .onDisappear { job?.cancel() }
+        .sheet(item:$scriptReview) { review in
+            ScriptStudioSheet(document:document,close:{ scriptReview = nil },studio:review.studio)
+        }
         .onChange(of:stage) { _,_ in
             clear(); picking = false; options.useCorrection = false
         }
@@ -97,65 +105,16 @@ struct ScanStudioPanel: View {
     private var viewport: some View {
         ZStack {
             if let scan {
-                GeometryReader { area in
-                    Canvas { context,size in
-                        context.withCGContext { c in
-                            c.translateBy(x:0,y:size.height); c.scaleBy(x:1,y:-1)
-                            ScanStudioPlot.draw(c,size:size,scan:scan,fit:result.fit,tolerance:tolerance,uncertainty:uncertainty,
-                                yaw:yaw + drag.width/160,pitch:pitch + drag.height/160,zoom:zoom,overlay:result.overlay,rim:result.plan)
-                        }
-                        if stage == .scan {
-                            let project = ScanStudioPlot.projection(size,scan,yaw+drag.width/160,pitch+drag.height/160,zoom)
-                            var line = Path()
-                            for (n,i) in options.field.picks.enumerated() where scan.points.indices.contains(i) {
-                                let q = project(scan.points[i]), here = CGPoint(x:q.x,y:size.height-q.y)
-                                if n == 0 { line.move(to:here) } else { line.addLine(to:here) }
-                                context.fill(Path(ellipseIn:CGRect(x:here.x-6,y:here.y-6,width:12,height:12)),with:.color(.orange))
-                                context.draw(Text(["A","B","C"][n]).bold().foregroundColor(.white),at:CGPoint(x:here.x,y:here.y-18))
-                            }
-                            context.stroke(line,with:.color(.orange),lineWidth:2)
-                        }
-                    }
-                    .onTapGesture { point in
-                        guard picking, job == nil, options.field.picks.count < 3,
-                              let i = ScanStudioPlot.nearest(point,size:area.size,scan:scan,yaw:yaw,pitch:pitch,zoom:zoom),
-                              !options.field.picks.contains(i) else { return }
-                        options.field.picks.append(i)
-                        if options.field.picks.count == 3 { picking = false }
-                    }
-                    .gesture(DragGesture().updating($drag) { v,state,_ in state = v.translation }
-                        .onEnded { v in yaw += v.translation.width/160; pitch += v.translation.height/160 })
-                    .accessibilityLabel("Scan of \(scan.name), \(scan.points.count) points")
+                VStack(alignment:.leading,spacing:0) {
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(scan.name).font(.headline).lineLimit(1)
+                        Text("\(scan.points.count) points   ·   \(scan.triangles.count) faces").font(.caption)
+                    }.padding(.horizontal,16).padding(.vertical,10)
+                    scanCanvas(scan)
+                    scanLegend(scan)
                 }
-                VStack(alignment:.leading) {
-                    Text(scan.name).font(.headline).lineLimit(1)
-                    Text("\(scan.points.count) points   ·   \(scan.triangles.count) faces").font(.caption)
-                    Spacer()
-                    if result.plan != nil {
-                        Label("Dashed opening   ·   Ring marks the closest sample",systemImage:"scope")
-                            .font(.caption.weight(.medium))
-                    }
-                    if result.overlay != nil { Text("▱ CAD overlay").font(.caption.bold()).foregroundStyle(.orange) }
-                    if result.fit != nil {
-                        HStack(spacing:12) {
-                            Text("● Contact").foregroundStyle(.mint)
-                            Text("● Clear").foregroundStyle(.cyan)
-                            Text("● Uncertain").foregroundStyle(.yellow)
-                            Text("● Inside").foregroundStyle(.orange)
-                        }.font(.caption.bold())
-                    }
-                    let size = scan.maximum - scan.minimum
-                    if study.needsScale { Label("Scale unverified · Calibrate in Scan",systemImage:"ruler").foregroundStyle(.orange) }
-                    else { Text(String(format:"%.3f × %.3f × %.3f mm",size.x,size.y,size.z)).monospacedDigit() }
-                    HStack {
-                        Button("Home") { yaw = 0.47; pitch = 0.86; zoom = 1 }
-                        Button("Top") { yaw = 0; pitch = .pi/2 }
-                        Button("Front") { yaw = 0; pitch = 0 }
-                        Button("Side") { yaw = -.pi/2; pitch = 0 }
-                        Spacer()
-                        Slider(value:$zoom,in:0.2...5).accessibilityLabel("Zoom").frame(maxWidth:130)
-                    }.controlSize(.small)
-                }.padding(16).environment(\.colorScheme,.dark).foregroundStyle(.white)
+                .background(Color(red:0.042,green:0.071,blue:0.105))
+                .environment(\.colorScheme,.dark).foregroundStyle(.white)
             } else {
                 Color(red:0.042,green:0.071,blue:0.105)
                 VStack(spacing:16) {
@@ -167,6 +126,81 @@ struct ScanStudioPanel: View {
                 }.environment(\.colorScheme,.dark)
             }
         }.clipShape(RoundedRectangle(cornerRadius:14))
+    }
+
+    private func scanCanvas(_ scan: ScanObservation) -> some View {
+        GeometryReader { area in
+            Canvas { context,size in
+                context.withCGContext { c in
+                    c.translateBy(x:0,y:size.height); c.scaleBy(x:1,y:-1)
+                    ScanStudioPlot.draw(c,size:size,scan:scan,fit:result.fit,tolerance:tolerance,uncertainty:uncertainty,
+                        yaw:yaw + drag.width/160,pitch:pitch + drag.height/160,zoom:zoom,overlay:result.overlay,rim:result.plan)
+                }
+                if stage == .scan {
+                    let project = ScanStudioPlot.projection(size,scan,yaw+drag.width/160,pitch+drag.height/160,zoom)
+                    var line = Path()
+                    for (n,i) in options.field.picks.enumerated() where scan.points.indices.contains(i) {
+                        let q = project(scan.points[i]), here = CGPoint(x:q.x,y:size.height-q.y)
+                        if n == 0 { line.move(to:here) } else { line.addLine(to:here) }
+                        context.fill(Path(ellipseIn:CGRect(x:here.x-6,y:here.y-6,width:12,height:12)),with:.color(.orange))
+                        context.draw(Text(["A","B","C"][n]).bold().foregroundColor(.white),at:CGPoint(x:here.x,y:here.y-18))
+                    }
+                    context.stroke(line,with:.color(.orange),lineWidth:2)
+                }
+            }
+            .onTapGesture { point in
+                guard picking, job == nil, options.field.picks.count < 3,
+                      let i = ScanStudioPlot.nearest(point,size:area.size,scan:scan,yaw:yaw,pitch:pitch,zoom:zoom),
+                      !options.field.picks.contains(i) else { return }
+                options.field.picks.append(i)
+                if options.field.picks.count == 3 { picking = false }
+            }
+            .gesture(DragGesture().updating($drag) { v,state,_ in state = v.translation }
+                .onEnded { v in yaw += v.translation.width/160; pitch += v.translation.height/160 })
+            .accessibilityLabel("Scan of \(scan.name), \(scan.points.count) points")
+        }.clipped()
+    }
+
+    private func scanLegend(_ scan: ScanObservation) -> some View {
+        VStack(alignment:.leading) {
+            if stage == .rim {
+                if let plan = result.plan {
+                    let check = plan.clearance
+                    let span = check.sampledDepthMM < 1e-9 ? "Top plane only" :
+                        String(format:"Depth sampled %.2f of %.2f mm",check.sampledDepthMM,check.depthMM)
+                    Label("\(span)   ·   \(check.samples) of \(plan.samples) points",
+                          systemImage:check.sampledDepthMM < 1e-9 ? "exclamationmark.triangle" : "scope")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(check.sampledDepthMM < 1e-9 ? Color.orange : Color.mint)
+                        .lineLimit(2)
+                } else {
+                    Text("No sampled result").font(.callout).foregroundStyle(.secondary)
+                }
+                Label("Dashed opening   ·   Ring marks the closest sample",systemImage:"scope")
+                    .font(.caption.weight(.medium))
+                    .opacity(result.plan == nil ? 0 : 1)
+            }
+            if result.overlay != nil { Text("▱ CAD overlay").font(.caption.bold()).foregroundStyle(.orange) }
+            if result.fit != nil {
+                HStack(spacing:12) {
+                    Text("● Contact").foregroundStyle(.mint)
+                    Text("● Clear").foregroundStyle(.cyan)
+                    Text("● Uncertain").foregroundStyle(.yellow)
+                    Text("● Inside").foregroundStyle(.orange)
+                }.font(.caption.bold())
+            }
+            let size = scan.maximum - scan.minimum
+            if study.needsScale { Label("Scale unverified · Calibrate in Scan",systemImage:"ruler").foregroundStyle(.orange) }
+            else { Text(String(format:"%.3f × %.3f × %.3f mm",size.x,size.y,size.z)).monospacedDigit() }
+            HStack {
+                Button("Home") { yaw = 0.47; pitch = 0.86; zoom = 1 }
+                Button("Top") { yaw = 0; pitch = .pi/2 }
+                Button("Front") { yaw = 0; pitch = 0 }
+                Button("Side") { yaw = -.pi/2; pitch = 0 }
+                Spacer()
+                Slider(value:$zoom,in:0.2...5).accessibilityLabel("Zoom").frame(maxWidth:130)
+            }.controlSize(.small)
+        }.padding(.horizontal,16).padding(.vertical,10)
     }
 
     private func number(_ title: String, _ field: Binding<Double>) -> some View {
@@ -485,15 +519,17 @@ struct ScanStudioPanel: View {
 
     private func clearanceCard(_ plan: ScanStudio.FitPlan) -> some View {
         let check = plan.clearance
-        let color: Color = check.condition == "clear" ? .mint : check.condition == "interference" ? .red : .orange
+        let singlePlane = check.sampledDepthMM < 1e-9
+        let clear = check.condition == "clear" && !singlePlane
+        let color: Color = clear ? .mint : check.condition == "interference" ? .red : .orange
         let title = ["interference":"Overlap","tight":"Tight fit","uncertain":"Uncertain"][check.condition] ?? "Minimum gap"
         return VStack(alignment:.leading,spacing:7) {
             HStack {
-                Label(title,systemImage:check.condition == "clear" ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                Label(title,systemImage:clear ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 Spacer()
                 Text(String(format:"%.3f mm",check.condition == "interference" ? -check.minimumMM : check.minimumMM)).monospacedDigit()
             }.font(.headline).foregroundStyle(color)
-            Text("CAD opening   " + pairText(plan.openingMM)).font(.callout.weight(.medium))
+            Text("Proposed opening   " + pairText(plan.openingMM)).font(.callout.weight(.medium))
             HStack(spacing:10) {
                 fitDetail(plan,color:color)
                 VStack(alignment:.leading,spacing:5) {
@@ -505,18 +541,53 @@ struct ScanStudioPanel: View {
                     }
                 }
             }
-            Text("\(check.samples) points in seating band").font(.caption).foregroundStyle(.secondary)
+            if singlePlane {
+                Text("Only the top plane was sampled. Check farther down the seat.").font(.callout.weight(.medium))
+            }
         }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
             .background(color.opacity(0.1),in:RoundedRectangle(cornerRadius:10))
     }
 
+    private func kitControls(_ kit: ScanStudio.FieldKit) -> some View {
+        VStack(alignment:.leading,spacing:7) {
+            Text(String(format:"Kit recipe   ·   %.3f mm gap   ·   %.2f mm seat",
+                        kit[.gap],kit[.seat])).font(.callout.weight(.medium))
+            HStack {
+                Button("Use kit values") {
+                    kit.load(into:&options)
+                }.help("Copy both readings, gap, radius, seat and opening corrections into this proposal")
+                Button("Review in Script Studio") {
+                    guard let plan = result.plan else { return }
+                    do {
+                        let values = try kit.proposed(options,plan:plan)
+                        let studio = ScriptStudio(document:document)
+                        studio.values = values
+                        studio.previewOnOpen = false
+                        if !studio.python.isEmpty {
+                            studio.status = "Field Fit proposal · Preview to compare. Apply updates both parts."
+                        }
+                        scriptReview = ScriptReview(studio:studio)
+                    } catch { problem = error.localizedDescription }
+                }.disabled(result.plan == nil || !document.canReviewDesign || document.workflowRecording != nil)
+            }.controlSize(.small)
+            if options.field.kitCorrectionMM != .zero && !options.useCorrection {
+                HStack {
+                    Text("Kit correction   " + pairText(options.field.kitCorrectionMM)).font(.caption)
+                    Button("Clear") { options.field.kitCorrectionMM = .zero }.controlSize(.small)
+                }
+            }
+        }.padding(10).frame(maxWidth:.infinity,alignment:.leading)
+            .background(Color.accentColor.opacity(0.1),in:RoundedRectangle(cornerRadius:10))
+    }
+
     @ViewBuilder private var fieldControls: some View {
-        Label("Fit a rectangular rim",systemImage:"rectangle.dashed").font(.headline)
+        Label("Opening proposal · Solids unchanged",systemImage:"rectangle.dashed").font(.headline)
         if scan == nil || study.needsScale {
             Text("Load and calibrate a scan first.").foregroundStyle(.secondary)
             Button("Go to Scan") { stage = .scan }
         } else {
-            Text("Choose the seating band on the XY plane. The cap slides down from +Z. Enter caliper readings or leave zero to use scan bounds.").font(.callout).foregroundStyle(.secondary)
+            if let kit = ScanStudio.FieldKit(manifest.scriptRecipe) { kitControls(kit) }
+            Text("Seat from +Z. Use zero for the scanned width or height.").font(.callout).foregroundStyle(.secondary)
             Toggle("Limit to region",isOn:$crop).onChange(of:crop) { _,enabled in
                 if enabled, let scan { low = scan.minimum; high = scan.maximum }
             }
