@@ -719,6 +719,59 @@ enum ModificationGroup: String, CaseIterable {
     }
 }
 
+extension SceneDocument {
+    /// The Navigator and command center share one ordering. Prefer an explicit
+    /// selection over project capabilities. Never inspect file names or run a script.
+    var workspaceSuggestions: [CommandSearch.Command] {
+        guard canReviewDesign, !isExporting,
+              inlineSolidDimensionDraft == nil, measurementMode == nil, playbackDrive == nil,
+              !showsSketchCanvas, !showsStudio else { return [] }
+        typealias Tool = CommandSearch.Command
+        let model = part.package.manifest
+        var choices: [Tool] = []
+        if let pick = picks.last, pick.kind != .body {
+            let pair = Set(picks.suffix(2).map(\.kind))
+            switch pair {
+            case [.edge, .face]: choices = [.measureEdgeFaceDistance, .measureAngle]
+            case [.vertex, .face]: choices = [.measureVertexFaceDistance]
+            case [.vertex, .edge]: choices = [.measureVertexEdgeDistance]
+            case [.edge]:
+                choices = [.modeling(.fillet), .modeling(.chamfer), .measureEdgeDistance]
+            case [.face]:
+                if picks.count > 1 { choices = [.measureFaceDistance, .measureAngle] }
+                else if canSketchOnFace { choices = [.faceSketch, .modeling(.hole), .engrave] }
+                else { choices = [.measureWallThickness, .measureFaceDistance] }
+            default: choices = [.measure, .fitSelection]
+            }
+        } else if let feature = selectedRecord {
+            if case .sketch = feature.parameters {
+                choices = [.modeling(.extrude), .modeling(.revolve), .edit]
+            } else {
+                choices = [.edit, .dependencyInspector, .drawing(.shop)]
+            }
+        } else if selectedBody != nil {
+            choices = [.printStudio, .drawing(.shop), .massProperties, .saveBodyToLibrary]
+        } else if viewportSection != nil || blueprintSplit != nil {
+            choices = [.drawing(.shop), .imageExport(.viewport)]
+        } else {
+            if model.scriptRecipe != nil { choices.append(.scriptStudio) }
+            if let study = model.scanStudy, study.scan != nil {
+                if !study.needsScale && model.scriptRecipe != nil { choices.append(.fieldFit) }
+                choices.append(.scanStudio)
+            }
+            if model.assemblyDrawing != nil { choices.append(.drawing(.assembly)) }
+            if model.motorDrive != nil { choices.append(.playDrive) }
+            if !model.configurations.isEmpty { choices.append(.conceptStudio) }
+            if model.compoundMotion != nil { choices.append(.compoundMotion) }
+            if model.explodedView != nil { choices.append(.drawing(.exploded)) }
+            if part.active.count > 1 { choices += [.clearance, .mechanism, .partsList] }
+            else if !part.active.isEmpty { choices += [.drawing(.shop), .printStudio, .studio] }
+            else if choices.isEmpty { choices = [.sketchPlane, .partLibrary] }
+        }
+        return Array(choices.lazy.filter { $0.prerequisite(in: self) == nil }.prefix(4))
+    }
+}
+
 struct WorkspaceView: View {
     private enum RenameField: Hashable { case feature, body }
 
@@ -758,6 +811,7 @@ struct WorkspaceView: View {
     @State private var bodyRename = BodyRenameDraft()
     @FocusState private var renameFocus: RenameField?
     @State private var contentWidth: CGFloat = 1050
+    @State private var shortWindow = false
     @State private var navigatorHidden = false
     @State private var compactInspector = true
     @State private var showMotionInspector = false
@@ -834,6 +888,7 @@ struct WorkspaceView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { contentWidth = $0 }
+        .onGeometryChange(for: Bool.self, of: { $0.size.height < 605 }) { shortWindow = $0 }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button("Toggle Navigator", systemImage: "sidebar.left") {
@@ -973,6 +1028,7 @@ struct WorkspaceView: View {
     }
 
     private func openRequestedPartCommand() {
+        if document.finishCommandCenter() { return }
         if let action = document.studyAfterCommandSearch {
             document.studyAfterCommandSearch = nil
             NSApp.sendAction(action, to: NSApp.delegate, from: nil)
@@ -1124,6 +1180,7 @@ struct WorkspaceView: View {
                 .pickerStyle(.segmented).labelsHidden().padding(10)
                 .accessibilityIdentifier("compact-sidebar")
                 Divider()
+                if details { suggestedTools(singleRow: true) }
             }
             ZStack {
                 navigation.opacity(details ? 0 : 1).disabled(details).accessibilityHidden(details)
@@ -1142,6 +1199,82 @@ struct WorkspaceView: View {
         .onChange(of: compactInspector) { _, open in if open { navigatorFocusClear = UUID() } }
     }
 
+    private var commandEntry: some View {
+        HStack(spacing: 0) {
+            Button(action: document.showCommandSearch) {
+                HStack(spacing: 5) {
+                    Label("Find Command", systemImage: "magnifyingglass")
+                    Spacer(minLength: 0)
+                    Text("⌘K").foregroundStyle(style.secondary)
+                }.padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Search all commands (⌘K)")
+            Divider().frame(height: 16)
+            Menu("Tools") {
+                ForEach(CommandArea.allCases) { area in
+                    Button(area.title, systemImage: area.symbol) {
+                        document.showCommandCenter(area: area)
+                    }
+                }
+            }
+            .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 7)
+            .accessibilityLabel("Browse commands by task")
+            .help("Browse Design, Assemble, Analyze, Manufacture and Present")
+        }
+        .font(.callout).foregroundStyle(style.linear).lineLimit(1)
+        .background(style.linear.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+        .disabled(!document.canFindCommand)
+        .padding(.horizontal, 12).padding(.top, 10)
+    }
+
+    private func runSuggested(_ command: CommandSearch.Command) {
+        guard document.canFindCommand, document.workspaceSuggestions.contains(command) else { return }
+        command.run(in: document)
+        openRequestedPartCommand()
+    }
+
+    @ViewBuilder private func suggestedTools(singleRow: Bool) -> some View {
+        let tools = document.workspaceSuggestions
+        if let first = tools.first {
+            let displayed = singleRow ? 1 : 2
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text("Suggested").font(.callout.weight(.medium)).foregroundStyle(style.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 4)
+                    if tools.count > displayed {
+                        Menu("More") {
+                            ForEach(tools.dropFirst(displayed), id: \.self) { tool in
+                                Button(tool.title, systemImage: tool.symbol) { runSuggested(tool) }
+                            }
+                        }
+                        .menuStyle(.borderlessButton).fixedSize().controlSize(.small)
+                        .accessibilityLabel("More suggested commands")
+                    }
+                }
+                ForEach(tools.prefix(displayed), id: \.self) { tool in
+                    Button { runSuggested(tool) } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: tool.symbol).foregroundStyle(style.linear).frame(width: 17)
+                            Text(tool.title).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(style.secondary)
+                        }
+                        .frame(height: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tool.title)
+                    .accessibilityIdentifier(tool == first ? "suggested-primary" : "suggested-secondary")
+                    .help(tool.hint(in: document) ?? tool.title)
+                }
+            }
+            .disabled(!document.canFindCommand)
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            Divider()
+        }
+    }
+
     private var navigation: some View {
         VStack(spacing: 0) {
             HStack {
@@ -1156,25 +1289,16 @@ struct WorkspaceView: View {
                 }.disabled(dedicatedInspector).help("Document properties and units")
             }
             .labelStyle(.iconOnly).buttonStyle(.plain).padding(.horizontal, 14).padding(.top, 14)
-            Button(action: document.showCommandSearch) {
-                HStack {
-                    Label("Find Command", systemImage: "magnifyingglass")
-                    Spacer()
-                    Text("⌘K").font(.callout).foregroundStyle(style.secondary)
-                }.padding(.horizontal, 9).frame(height: 30)
-                    .background(style.linear.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).foregroundStyle(style.linear)
-                .disabled(!document.canFindCommand).help("Search the tools available for this selection (⌘K)")
-                .padding(.horizontal, 12).padding(.top, 10)
+            commandEntry
             NavigatorSidebarView(document: document, style: style, query: $navigatorQuery, scope: $navigatorScope,
                                  clearFocusToken: navigatorFocusClear, focusRequested: $focusNavigatorSearch,
                                  showInspector: { compactInspector = true },
                                  addComponent: openAddComponent, renameComponent: openRenameComponent)
                 .disabled(document.inlineSolidDimensionDraft != nil || dedicatedInspector)
             Divider()
+            suggestedTools(singleRow: shortWindow)
             HStack {
-                Text(document.part.bodies.count == 1 ? "1 solid" : "\(document.part.bodies.count) solids")
+                Text(document.part.active.count == 1 ? "1 solid" : "\(document.part.active.count) solids")
                 Spacer()
                 Text(document.unit.rawValue)
             }.font(.callout).foregroundStyle(.secondary).padding(12)
@@ -1502,9 +1626,10 @@ struct WorkspaceView: View {
                 .overlay { spotlight("Saved Views") }
                 .popover(isPresented: $document.showsSavedCameraViews) { SavedCameraViews(document: document) }
         }
-        Button("Shot List & Compare…", systemImage: "photo.stack") { studioShots = true }
+        Button(contentWidth < 1100 ? "Shots…" : "Shot List & Compare…", systemImage: "photo.stack") { studioShots = true }
             .disabled(!document.canStartFeature || document.isExporting)
             .modifier(CompactToolLabel(compact: contentWidth < 1100))
+            .accessibilityLabel("Shot List & Compare")
             .help("Shot List & Compare")
             .sheet(isPresented: $studioShots) { StudioShotSheet(document: document) }
         Spacer(minLength: 0)
@@ -1653,7 +1778,8 @@ struct WorkspaceView: View {
                         .help(document.canBegin(.hole) ? "Place a hole on the selection" : "Choose a flat face to place a hole")
                         .modifier(CompactToolLabel(compact: contentWidth < 970))
                     SolidOperationToolButton(tool: .fillet, document: document)
-                    SolidOperationToolButton(tool: .chamfer, document: document, showsTitle: contentWidth >= 1380 && !compactTools)
+                    SolidOperationToolButton(tool: .chamfer, document: document,
+                                             showsTitle: contentWidth >= 1380 || (compactTools && contentWidth >= 860))
                     toolDivider
                     modifyMenu.overlay { spotlight("Modify") }
                     measureButton
@@ -1696,8 +1822,10 @@ struct WorkspaceView: View {
 
     private struct CompactToolLabel: ViewModifier {
         let compact: Bool
+        // Keep the names in small windows. A ring, ruler or stack alone
+        // does not explain whether the action creates, measures or exports.
         func body(content: Content) -> some View {
-            if compact { content.labelStyle(.iconOnly) } else { content }
+            if compact { content.labelStyle(.titleOnly) } else { content }
         }
     }
 

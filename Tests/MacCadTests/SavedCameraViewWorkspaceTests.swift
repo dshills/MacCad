@@ -5,6 +5,39 @@ import XCTest
 @testable import MacCad
 
 final class SavedCameraViewWorkspaceTests: XCTestCase {
+    // UI-01, UI-04, UI-07. A project, body and face each suggest different
+    // actions. Browsing must never change the model or execute the recipe.
+    @MainActor func testWorkspaceSuggestionsFollowSelectionAndAvoidEditing() async throws {
+        let (kit, _) = try await openExampleDocument("385 Bronica Field Kit")
+        defer { kit.cancelOperations() }
+        let evaluation = kit.part.evaluationID
+        XCTAssertEqual(Array(kit.workspaceSuggestions.prefix(2)), [.scriptStudio, .fieldFit])
+        let gauge = try XCTUnwrap(kit.exportScope().visibleBodies.first { $0.label == "Test gauge" })
+        kit.selectBody(gauge.id)
+        XCTAssertEqual(kit.workspaceSuggestions.first, .printStudio)
+        XCTAssertEqual(kit.exportScope().initialSelection, [gauge.id])
+        kit.selectCurrent(nil)
+        XCTAssertEqual(kit.workspaceSuggestions.first, .scriptStudio)
+        XCTAssertEqual(kit.part.evaluationID, evaluation)
+        XCTAssertTrue(kit.recentCommands.isEmpty)
+
+        let (history, _, feature) = try await makeStockHistory(thickness: 8)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.selectFeature(feature.id)
+        XCTAssertEqual(doc.workspaceSuggestions.first, .edit)
+        let plate = try doc.firstBody()
+        let top = try await plate.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        doc.selectFace(plate, key: top)
+        XCTAssertEqual(doc.workspaceSuggestions.first, .faceSketch)
+        let hole = try XCTUnwrap(doc.workspaceSuggestions.first { $0 == .modeling(.hole) })
+        hole.run(in: doc)
+        await doc.waitUntilIdle()
+        XCTAssertEqual(doc.command?.kind, .hole)
+        XCTAssertTrue(doc.workspaceSuggestions.isEmpty)
+        doc.cancelCommand()
+    }
+
     @MainActor func testWorkspaceRecallsFramingAfterNativeReopenWithoutChangingHistory() async throws {
         let service = geometry
         let (history, _, _) = try await makeStockHistory(size: Point2(42, 19), origin: Point2(1200, -900),
