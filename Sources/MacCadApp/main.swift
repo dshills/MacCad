@@ -544,6 +544,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let documentTabIdentifier = "org.maccad.part." + UUID().uuidString
     private(set) lazy var learning = LearningCenter(application: self)
     private var workspaceSettings: WorkspaceSettingsController?
+    private var launchingEditor = false
     private var quitting = false
     private var opening: [URL: (location: NativeDocumentLocation, window: DocumentWindow)] = [:]
     private let documentRecoveryRoot: URL
@@ -678,6 +679,40 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         disconnectedWithRecovery = true
         NSApp.terminate(nil)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard Self.mcpMode == .headless else { return true }
+        openInEditor([])
+        return false
+    }
+
+    // Launch Services can promote the headless server to a regular app on a
+    // Dock click. Keep its documents and stdio private, even for Finder opens.
+    private func openInEditor(_ urls: [URL]) {
+        NSApp.setActivationPolicy(.accessory)
+        let bundle = Bundle.main.bundleURL
+        if urls.isEmpty {
+            guard !launchingEditor else { return }
+            if let editor = NSWorkspace.shared.runningApplications.first(where: {
+                $0 != .current && $0.bundleURL == bundle && $0.activationPolicy == .regular && !$0.isTerminated
+            }), editor.activate(options: []) { return }
+            launchingEditor = true
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        Task {
+            defer { if urls.isEmpty { launchingEditor = false } }
+            do {
+                if urls.isEmpty {
+                    _ = try await NSWorkspace.shared.openApplication(at: bundle, configuration: configuration)
+                } else {
+                    _ = try await NSWorkspace.shared.open(urls, withApplicationAt: bundle, configuration: configuration)
+                }
+            } catch {
+                FileHandle.standardError.write(Data("MacCad could not open the editor: \(error.localizedDescription)\n".utf8))
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -1016,7 +1051,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
-    func application(_ application: NSApplication, open urls: [URL]) { if !quitting { urls.forEach(openFile) } }
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !quitting else { return }
+        if Self.mcpMode == .headless { openInEditor(urls) }
+        else { urls.forEach(openFile) }
+    }
 
     private var stepFileTypes: [UTType] { Self.stepExtensions.compactMap { UTType(filenameExtension: $0) } }
 

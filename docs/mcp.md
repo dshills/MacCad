@@ -58,6 +58,8 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 **Want MacCad to stay out of the way?** Choose **MacCad → Settings… → Agents → Headless**, update the client and reconnect. Click **Copy Test Prompt** and paste it into the client. The reply should say `headless`. Ask for an exported image to check progress without opening a window.
 
+You can still click MacCad in the Dock to work in a separate editor. Your agent keeps running in the background. To inspect its work, ask it to save a copy and open that copy in your editor.
+
 **Who is connected?** Look for the MCP badge in the title bar of an editor, drawing or Live Preview. It shows the name supplied by the connected client, or **Unknown client** if the client sends no usable name. Hover over a shortened name to read it. The badge identifies the connection. Check the preview controls for edit permissions. Disconnecting removes the badge from any editor left open.
 
 For manual setup, set the server’s `args` before connecting. Save a profile for each way you want to work. Live Preview and pointing below require MacCad 0.32.0 or later.
