@@ -6993,7 +6993,7 @@ Check the plan and apply it. Pass up to eight IDs to `maccad_compare_configurati
 
 ### Scan Studio
 
-**Field Fit · local development.** [Try the Bronica gauge](field-fit.md). For each command below include the document ID and current revision. Edits default to preview. Repeat with `preview:false` to commit. Photo capture recomputes on each request.
+**Field Fit.** [Try the Bronica gauge](field-fit.md). For each command below include the document ID and current revision. Edits default to preview. Repeat with `preview:false` to commit. Photo capture recomputes on each request.
 
 - Check `status.objectCaptureAvailable`. Use `action:"photos"` with an absolute folder `path` and optional `masking:false`. Request `status` with `startPoint:0, pointCount:1000` to page through the positions. Units are provisional until calibration.
 - Use `action:"calibrate",spanMM:95.37,picks:[12,28,41]` with your own zero-based landmarks and reading. Supply two picks for distance only or three for the XY frame. Omit picks and specify `axis:"x"` for the full X extent.

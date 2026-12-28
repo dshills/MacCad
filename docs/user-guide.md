@@ -1,6 +1,8 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.56.0 · [Printable guide (PDF, 353 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.57.0 · [Printable guide (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+
+**Make a camera accessory.** [Fit a cap to the Bronica hood](field-fit.md), check its corners and use a printed gauge to compensate for your printer. [Print the Field Fit lesson](../output/pdf/MacCad-Users-Guide.pdf#page=354).
 
 [Print the seven workspace lessons on pages 300–317](../output/pdf/MacCad-Users-Guide.pdf#page=300).
 
@@ -21,8 +23,6 @@
 **Measure a motorcycle in motion.** [Watch Tempesta in motion](assets/tempesta-film.mp4). [Measure the suspension](tempesta.md#bank-into-a-turn), [edit a 12-second camera move](cinema.md#film-tempesta) or [print the desktop demonstrator](tempesta-workshop.md#suspension-demonstrator).
 
 **Build a desktop mechanism.** [Spin the Officina flywheel](officina.md), compare five wheel designs against your workshop limits and print an illustrated [Build Book](build-books.md).
-
-**Make a camera accessory.** [Fit a cap to the Bronica hood](field-fit.md) and measure a printed gauge in the local build.
 
 **Restore a measured part.** [Extend the Bronica ETR lens hood](scan-studio.md#measure-a-bronica-etr) by 5 mm, then use the saved caliper readings to bring it back to 42.34 mm. Print [the Scan Studio workshop on pages 252–258](../output/pdf/MacCad-Users-Guide.pdf#page=252).
 

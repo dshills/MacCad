@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.56.0](docs/whats-new.md#maccad-0560) · Script Studio, Concept Studio, Fabrica and Galileo, build 60, December 2026.
+**Current release** · [MacCad 0.57.0](docs/whats-new.md#maccad-0570) · Field Fit, photo calibration and the Bronica Field Kit, build 61, December 2026.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 

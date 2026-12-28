@@ -4,7 +4,7 @@
 
 ![The Bronica slip cap and test gauge rendered in MacCad](../Examples/screenshots/385-bronica-field-kit.png)
 
-**Local development preview.** Start with the amber gauge. It takes less material to test a 3 mm band than a whole cap. The gauge and cap share the same opening and corner controls.
+Start with the amber gauge. It takes less material to test a 3 mm band than a whole cap. The gauge and cap share the same opening and corner controls.
 
 ## Check the hood
 

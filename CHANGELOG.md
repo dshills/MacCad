@@ -4,6 +4,23 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## [0.57.0](https://github.com/dshills/MacCad/releases/tag/v0.57.0) · 2026-12-28
+
+### Added
+
+- [Field Fit](docs/field-fit.md) in Scan Studio builds a short gauge and a matching cap for a rectangular rim. Record printed openings by process and apply independent X and Y corrections.
+- [Photo capture and calibration](docs/field-fit.md#begin-with-photographs) turn overlapping local photographs into a sparse point cloud. Set scale with a known span and orient the seating plane with a third point.
+- [Bronica Field Kit](Examples/collections/products.md#385-bronica-field-kit) brings the gallery to 385 models in 22 collections. Export a floor-aligned USDZ with **Export for iPhone AR…** or keep the original coordinates with standard USDZ export.
+- [MCP](docs/mcp.md#scan-studio) exposes capture, calibration, sample coordinates, clearance checks, print trials, editable solids and tabletop export.
+
+### Fit checks
+
+- Field Fit detects a corner that binds even when both outside spans fit. It marks the limiting point, shows the nearest inside wall and suggests a smaller radius when possible. A shallow scan prompts another measurement.
+
+### Performance
+
+- Repeated gap and radius edits reuse the seating band. In a [headless Debug benchmark](docs/development.md#measure-field-fit) on 300,000 points, median request time fell from 756 ms to 0.37 ms for repeat edits and from 729 ms to 144 ms for a new crop, compared with the first development build of Field Fit.
+
 ## [0.56.0](https://github.com/dshills/MacCad/releases/tag/v0.56.0) · 2026-12-27
 
 This release includes the engineering workspace developed for 0.55. The previous public release was 0.54.0.
