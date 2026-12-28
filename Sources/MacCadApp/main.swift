@@ -888,10 +888,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return controller
     }
 
-    private func showSheet<Content: View>(_ title: String, when allowed: KeyPath<SceneDocument, Bool>,
+    private func showSheet<Content: View>(_ title: String, for source: DocumentWindow? = nil, when allowed: KeyPath<SceneDocument, Bool>,
                                           minimum: NSSize, preferred: NSSize,
                                           content: (SceneDocument, @escaping () -> NSWindow?) -> Content) {
-        guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
+        guard !quitting, let owner = source ?? current, let parent = owner.window, parent.attachedSheet == nil,
               owner.sceneDocument[keyPath: allowed] else { return }
         let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         sheet.title = title
@@ -1491,6 +1491,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private(set) var centerTitles: [String] = []
     private var centerItems: [String: NSMenuItem] = [:]
     private var centerPredicates: [String: @MainActor (SceneDocument) -> Bool] = [:]
+    private var centerSheets: [String: @MainActor (DocumentWindow) -> Void] = [:]
 
     func centerPath(_ title: String) -> String? {
         if title == "Field Fit" { return "File → Scan Studio" }
@@ -1504,35 +1505,48 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "Export Sketch DXF": return doc.sketchDXFExportName != nil
         case "Parameters": return !doc.editing
         case "Design Checks": return doc.canReviewChecks
+        case "Show Model Edges": return doc.canLightModel && doc.modelLighting != .classic && !doc.viewportShowsTangentEdges
+        case "Show Exploded View": return doc.canToggleExplodedView
         case "Export GLB", "Export STEP", "Export IGES", "Export STL or 3MF", "Export Interactive 3D",
              "Export USDZ", "Export for iPhone AR", "MacPoly Live Link": return doc.exportReady
         case "Sketch Workspace": return doc.workspace != .sketch && doc.workspaceSwitchReady
         case "Solid Workspace": return doc.workspace != .solid && doc.workspaceSwitchReady
-        default: return centerPredicates[title]?(doc) ?? true
+        default:
+            if centerPath(title) == "Model Lighting" { return doc.canLightModel }
+            return centerPredicates[title]?(doc) ?? true
         }
     }
 
     func performCenterRoute(_ title: String, for doc: SceneDocument, help: String? = nil) {
         // A tab can change, a document can close or a new sheet can open while dismissing.
-        guard !quitting, let owner = current, owner.sceneDocument === doc, hasNoSheet,
+        guard !quitting, let owner = windows.first(where: { $0.sceneDocument === doc }),
+              let window = owner.window, window.attachedSheet == nil,
+              current === owner || (NSApp.mainWindow == nil && NSApp.keyWindow == nil),
               !doc.commandSearch, !doc.editing, centerAllows(title, in: doc) else { return }
+        // AppKit can briefly have no key or main window when the palette goes away.
+        // Present directly on the originating document, never an unrelated active tab.
+        if let present = centerSheets[title] {
+            present(owner)
+            return
+        }
         if title == "MacCad Help Center", let help {
             learning.show(.help, query: help)
             return
         }
         if title == "Field Fit" {
-            showSheet("Scan Studio", when: \.canStartFeature, minimum: .init(width: 860, height: 540),
+            showSheet("Scan Studio", for: owner, when: \.canStartFeature, minimum: .init(width: 860, height: 540),
                       preferred: .init(width: 1100, height: 730)) { document, close in
                 ScanStudioPanel(document: document, close: close, stage: .rim)
             }
             return
         }
-        guard let item = centerItems[title], let action = item.action, validateMenuItem(item) else { return }
+        guard current === owner, let item = centerItems[title], let action = item.action, validateMenuItem(item) else { return }
         NSApp.sendAction(action, to: self, from: item)
     }
 
     private func buildMenus() {
         menuCommands.removeAll()
+        centerSheets.removeAll()
         var nextTag = 1
         let main = NSMenu()
         func menu(_ title: String) -> NSMenu {
@@ -1580,8 +1594,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                min: NSSize, pref: NSSize,
                                content: @escaping @MainActor (SceneDocument, @escaping () -> NSWindow?) -> V) {
             let sheetTitle = title.replacingOccurrences(of: "…", with: "")
+            centerSheets[sheetTitle] = { [weak self] owner in
+                guard extra(owner.sceneDocument) else { return }
+                self?.showSheet(sheetTitle, for: owner, when: allowed, minimum: min, preferred: pref, content: content)
+            }
             docCmd(title, to: menu, noSheet: true, when: { $0[keyPath: allowed] && extra($0) }) { [weak self] _ in
-                self?.showSheet(sheetTitle, when: allowed, minimum: min, preferred: pref, content: content)
+                guard let self, let owner = self.current else { return }
+                self.centerSheets[sheetTitle]?(owner)
             }
         }
 

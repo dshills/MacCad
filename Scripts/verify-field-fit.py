@@ -40,6 +40,13 @@ def verify(client, temp, out, photos):
             doc.call("export_image",subject="studio",resolution="hd",path=str(target),overwrite=True)
             shutil.copyfile(target,out/(view["name"].lower().replace(" ","-")+".png"))
     print("Two editable parts opened")
+    guidance = doc.call("help",action="search",query="Field Fit")
+    assert guidance["articles"][0]["id"] == "field-fit"
+    assert guidance["suggested"][:2] == ["Script Studio", "Field Fit"]
+    command = guidance["commands"][0]
+    assert command["title"] == "Field Fit" and command["area"] == "Analyze" and command["available"]
+    assert command["menu"] == "File → Scan Studio"
+    print("Headless Help matches the native command center")
     studio = "scan_studio"
     read = doc.call(studio,action="status",pointCount=4)
     assert len(read["pointsMM"])==4
@@ -71,9 +78,19 @@ def verify(client, temp, out, photos):
     if out:
         shutil.copyfile(dst,out/"Bronica-kit.usdz")
     print("Fine STL exports and AR grounding passed")
-    preview = doc.edit("script_studio",action="preview",values=[dict(name="gap",value=0.50)])
+    # UI-42. Pass the reviewed proposal across the same API boundary as the native studio.
+    revision = doc.revision
+    proposal = doc.edit(studio,action="measureRim",useKitValues=True,clearanceMM=0.50)
+    assert len(proposal["scriptValues"]) == 7 and doc.revision == revision
+    preview = doc.edit("script_studio",action="preview",values=proposal["scriptValues"])
+    assert doc.revision == revision
     assert preview["canApply"],preview.get("status")
     doc.edit("script_studio",action="apply",reviewID=preview["reviewID"])
+    assert doc.revision == revision + 1
+    applied = doc.edit(studio,action="measureRim",useKitValues=True)
+    near(applied["rim"]["openingMM"][0],96.37)
+    near(applied["rim"]["openingMM"][1],82.08)
+    near(applied["rim"]["clearance"]["minimumMM"],0.50)
     doc.save()
     model=json.loads((doc.path/"manifest.json").read_text())
     for feature in [model["features"][3],model["features"][-2]]:

@@ -53,7 +53,29 @@ final class LearningHelpTests: XCTestCase {
 }
 
 extension LearningHelpTests {
-    // UI-04, UI-05. Exercise names must be discoverable, including while the palette is presented.
+    // UI-40. A delayed sheet request must never jump to another document.
+    @MainActor func testFieldFitRouteStaysOnItsOriginatingDocument() async throws {
+        let app = try XCTUnwrap(NSApp.delegate as? Application)
+        let owner = try app.mcpNewWindow()
+        let window = try XCTUnwrap(owner.window)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            owner.close()
+        }
+        let unrelated = try makeDocument()
+        app.performCenterRoute("Field Fit", for: unrelated)
+        XCTAssertNil(window.attachedSheet)
+        let doc = owner.sceneDocument
+        let before = doc.part.evaluationID
+        app.performCenterRoute("Field Fit", for: doc)
+        let panel = try XCTUnwrap(window.attachedSheet)
+        XCTAssertEqual(panel.title, "Scan Studio")
+        app.performCenterRoute("Script Studio", for: doc)
+        XCTAssertTrue(window.attachedSheet === panel)
+        XCTAssertEqual(doc.part.evaluationID, before)
+    }
+
+    // UI-04, UI-05, UI-40. Exercise names must be discoverable, including while the palette is presented.
     @MainActor func testCenterCoversNativeMenusAndKeepsToolsInContext() async throws {
         typealias Command = CommandSearch.Command
         let app = try XCTUnwrap(NSApp.delegate as? Application)

@@ -4,6 +4,7 @@ import ImageIO
 extension MacCadMCP {
     static let helpTool = Tool("maccad_help", """
         Search offline Help using query, read an article by article ID, or get context for a document. Set image:true for a PNG.
+        Add document to search to inspect matching native commands, menu paths, prerequisites and suggested next steps. No command is executed.
         Use show with page welcome, help, gallery or tours to open the native window, close to dismiss it, preferences to read or set showOnLaunch.
         """, ["action": choice(["search", "read", "context", "show", "close", "preferences"]), "query": string, "article": string,
               "document": string, "image": boolean, "page": choice(["welcome", "help", "gallery", "tours"]), "showOnLaunch": boolean], requiring: ["action"])
@@ -63,7 +64,21 @@ extension MacCadMCP {
         switch action {
         case "search":
             let rows: [Object] = LearningHelp.search(query).map { ["id": $0.id, "title": $0.title, "category": $0.category, "summary": $0.summary] }
-            return ["articles": rows, "total": rows.count]
+            var result: Object = ["articles": rows, "total": rows.count]
+            if args.has("document") {
+                let doc = try learningWindow(args).sceneDocument
+                let matches = CommandSearch.Command.search(query, in: doc)
+                result["suggested"] = doc.workspaceSuggestions.map(\.title)
+                result["commandCount"] = matches.rows.count
+                result["commands"] = matches.rows.prefix(20).map { row -> Object in
+                    let tool = row.command
+                    var entry: Object = ["title": tool.title, "area": tool.area.title, "available": row.prerequisite == nil]
+                    if let menu = tool.menuPath { entry["menu"] = menu }
+                    if let reason = row.prerequisite { entry["prerequisite"] = reason }
+                    return entry
+                }
+            }
+            return result
         case "context":
             let window = try learningWindow(args); article = window.currentHelpArticle
             if let msg = window.sceneDocument.error ?? window.sceneDocument.inputIssue?.message { suggestion = LearningHelp.suggestion(article, for: msg) }

@@ -85,7 +85,6 @@ extension CommandSearch.Command {
         "Parameters": "dimensions formulas variables",
         "Place Fasteners": "screws bolts hardware",
         "Cinema Timeline": "animation movie camera",
-        "Model Lighting": "lights viewport",
         "Physics Playground": "gravity simulate dynamics",
         "Assembly Lens": "isolate section assembly",
         "Shape Study": "surface curves compare",
@@ -563,6 +562,11 @@ struct CommandSearch: View {
             let exactTool = document.showsSketchCanvas && SketchTools.Tool.allCases.contains {
                 $0.rawValue.lowercased() == toolName
             }
+            // For a named studio, avoid incidental substrings such as "inscription".
+            let studioName = !toolName.isEmpty && entries.contains { command in
+                if case .menu(let name) = command { return name.lowercased() == toolName + " studio" }
+                return false
+            }
             let matches = entries.enumerated().compactMap { index, command -> (row: SearchResults.Row, order: (Int, Int, Int, Int))? in
                 guard area == nil || area == command.area else { return nil }
                 let spec = command.spec
@@ -572,7 +576,7 @@ struct CommandSearch: View {
                 let isExactTitle = spec.title.localizedCaseInsensitiveCompare(titleQuery) == .orderedSame
                 let isExactInsertion = insertionTitle?.localizedCaseInsensitiveCompare(insertedTitle) == .orderedSame
                 guard isExactInsertion || terms.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { return nil }
-                if (exactTool || toolName == "script") && !isExactTitle && !isExactInsertion {
+                if (exactTool || studioName) && !isExactTitle && !isExactInsertion {
                     let tokens = text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
                     guard tokens.contains(where: { $0.hasPrefix(toolName) }) else { return nil }
                 }
@@ -753,7 +757,7 @@ struct CommandSearch: View {
                     Text("Choose an available command").foregroundStyle(style.count)
                 }
                 Spacer()
-                if !document.editing, let name = selected?.title ?? results.rows.first?.command.title {
+                if !document.editing, !query.isEmpty, let name = selected?.title ?? results.rows.first?.command.title {
                     Button("Help", systemImage: "questionmark.circle") {
                         document.helpSearchAfterCenter = name
                         document.requestCenterRoute("MacCad Help Center")
