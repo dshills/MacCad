@@ -1,8 +1,8 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.57.0 · [Printable guide (PDF)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.57.0 · [Printable guide (PDF, 357 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
-**Make a camera accessory.** [Fit a cap to the Bronica hood](field-fit.md), check its corners and use a printed gauge to compensate for your printer. [Print the Field Fit lesson](../output/pdf/MacCad-Users-Guide.pdf#page=354).
+**Make a camera accessory.** [Fit a cap to the Bronica hood](field-fit.md), check its corners and use a printed gauge to compensate for your printer. [Print the Field Fit lesson on pages 354–357](../output/pdf/MacCad-Users-Guide.pdf#page=354).
 
 [Print the seven workspace lessons on pages 300–317](../output/pdf/MacCad-Users-Guide.pdf#page=300).
 
