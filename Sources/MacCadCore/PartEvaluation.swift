@@ -3147,6 +3147,20 @@ private extension GeometryFailure {
     }
 }
 
+extension PartManifest {
+    /// Count modeled results without evaluating a gallery model or loading its BReps.
+    /// A suppressed branch can invalidate downstream features, so defer to evaluation in that case.
+    public var plannedBodyCount: Int? {
+        var ids = Set<CADID>()
+        for feature in features {
+            guard feature.enabled else { return nil }
+            for operand in feature.consumedOperands { ids.remove(operand.bodyId) }
+            for result in feature.outputs { ids.insert(result.bodyId) }
+        }
+        return ids.count
+    }
+}
+
 extension Feature {
     var consumedOperands: [BodyVersion] {
         if isScopedProfileJoin { return Array(profileJoinTargets.dropFirst()) }

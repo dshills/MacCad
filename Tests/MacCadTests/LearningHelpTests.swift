@@ -51,3 +51,51 @@ final class LearningHelpTests: XCTestCase {
         XCTAssertEqual(LearningHelp.context(document).id, "sketch"); XCTAssertNotNil(document.sketch)
     }
 }
+
+extension LearningHelpTests {
+    // UI-04, UI-05. Exercise names must be discoverable, including while the palette is presented.
+    @MainActor func testCenterCoversNativeMenusAndKeepsToolsInContext() async throws {
+        typealias Command = CommandSearch.Command
+        let app = try XCTUnwrap(NSApp.delegate as? Application)
+        let (kit, _) = try await openExampleDocument("385 Bronica Field Kit")
+        defer { kit.cancelOperations() }
+        kit.showCommandSearch()
+        XCTAssertTrue(kit.commandSearch)
+        let commands = Command.matching("", in: kit)
+        XCTAssertEqual(Set(commands).count, commands.count)
+        let titles = Set(commands.map(\.title))
+        for name in app.centerTitles { XCTAssertTrue(titles.contains(name), name) }
+        for (query, tool) in [("script", Command.scriptStudio), ("Python", .scriptStudio),
+                              ("scan", .scanStudio), ("field fit", .fieldFit), ("concept studio", .conceptStudio),
+                              ("USDZ", .menu("Export USDZ")), ("gallery", .menu("Example Gallery")),
+                              ("iPhone AR", .menu("Export for iPhone AR")), ("drawing verification", .menu("Verify Drawing")),
+                              ("compare revisions", .menu("Design History")), ("engineering toolbox", .menu("Engineering Toolbox")),
+                              ("parameters", .menu("Parameters")), ("photo references", .menu("Photo References"))] {
+            XCTAssertEqual(Command.search(query, in: kit).defaultCommand, tool, query)
+            XCTAssertNotNil(tool.menuPath, query)
+        }
+        XCTAssertEqual(Command.matching("script", in: kit), [.scriptStudio])
+        XCTAssertEqual(Command.search("Field Fit", in: kit, area: .analyze).defaultCommand, .fieldFit)
+        XCTAssertTrue(Command.search("Field Fit", in: kit, area: .present).rows.isEmpty)
+        let areas = CommandArea.allCases.map { Command.search("", in: kit, area: $0).rows.map(\.command) }
+        XCTAssertTrue(areas.allSatisfy { !$0.isEmpty })
+        XCTAssertEqual(Set(areas.flatMap { $0 }), Set(commands))
+        let blank = try makeDocument()
+        blank.showCommandCenter(area: .design)
+        XCTAssertEqual(blank.commandArea, .design)
+        let blocked = Command.search("Concept Studio", in: blank)
+        XCTAssertNil(blocked.defaultCommand)
+        XCTAssertNotNil(blocked.rows.first?.prerequisite)
+        Command.conceptStudio.run(in: blank)
+        XCTAssertTrue(blank.commandSearch)
+        XCTAssertTrue(blank.recentCommands.isEmpty)
+    }
+
+    func testStudioLessonsResolveExactNames() {
+        for (name, article) in [("Field Fit","field-fit"), ("Script Studio","script-studio"), ("python","script-studio"),
+                                ("Scan Studio","scan-studio"), ("Concept Studio","concept-studio"),
+                                ("iPhone AR","review-export"), ("USDZ","review-export"), ("gallery","command-center")] {
+            XCTAssertEqual(LearningHelp.search(name).first?.id, article, name)
+        }
+    }
+}

@@ -7,6 +7,12 @@ struct LearningExample: Identifiable, Codable, Hashable, Sendable {
     let keywords: [String]?
     let projectFiles: [String]?
     let exercise: String; let bodyCount, featureCount: Int; let linkedIDs: [Int]
+
+    var exerciseTool: String? {
+        ["Script Studio", "Concept Studio", "Scan Studio"].first {
+            tags.contains($0) && exercise.prefix(48).contains($0)
+        }
+    }
 }
 
 struct LearningGallery: Sendable {
@@ -77,6 +83,10 @@ struct LearningGallery: Sendable {
         try NativePackage.bundledExample(at: modelURL(example), manifestData: manifestData(example))
     }
 
+    @concurrent func finishedCount(_ item: LearningExample) async throws -> Int? {
+        try JSONDecoder().decode(PartManifest.self, from: manifestData(item)).plannedBodyCount
+    }
+
     /// Each session gets its own folder, including the whole chain of upstream models.
     /// Source document IDs are preserved so a linked assembly can refresh from those copies.
     func makeCopy(_ item: LearningExample, in directory: URL) throws -> URL {
@@ -125,13 +135,17 @@ struct LearningGalleryView: View {
     @State private var tag = ""
     @State private var collection = ""
     @State private var visibleID: Int?
+    @State private var finished: (id: Int, count: Int)?
+    var startExercise: ((LearningExample, String) -> Void)?
 
     private let gallery = LearningGallery.shared
     private let open, teach: (LearningExample) -> Void
     private let saveProject: ((LearningExample) -> Void)?
 
     init(initialID: Int? = nil, open: @escaping (LearningExample) -> Void, teach: @escaping (LearningExample) -> Void,
-         saveProject: ((LearningExample) -> Void)? = nil) {
+         saveProject: ((LearningExample) -> Void)? = nil,
+         startExercise: ((LearningExample, String) -> Void)? = nil) {
+        self.startExercise = startExercise
         _selection = State(initialValue: initialID); self.open = open; self.teach = teach; self.saveProject = saveProject
     }
 
@@ -141,6 +155,11 @@ struct LearningGalleryView: View {
                                    description: Text("The example catalog is missing from this copy of MacCad."))
         } else if let selection, let item = gallery.example(selection) {
             detail(item)
+                .task(id: item.id) {
+                    if let count = try? await gallery.finishedCount(item), !Task.isCancelled {
+                        finished = (item.id, count)
+                    }
+                }
         } else {
             let matches = gallery.search(query, difficulty: difficulty.isEmpty ? nil : difficulty, tag: tag.isEmpty ? nil : tag,
                                          collection: collection.isEmpty ? nil : collection)
@@ -289,8 +308,11 @@ struct LearningGalleryView: View {
                     Text(item.title).font(.title.bold())
                     HStack {
                         Text(item.difficulty)
-                        Text("·")
-                        Text(item.bodyCount == 1 ? "1 body" : "\(item.bodyCount) bodies")
+                        if let finished, finished.id == item.id {
+                            Text("·")
+                            Text(finished.count == 1 ? "1 finished body" : "\(finished.count) finished bodies")
+                                .help("\(item.bodyCount) body records in history, including consumed tools")
+                        }
                         Text("·")
                         Text(item.featureCount == 1 ? "1 feature" : "\(item.featureCount) features")
                     }.foregroundStyle(style.secondary)
@@ -300,12 +322,16 @@ struct LearningGalleryView: View {
                         Text(item.exercise).lineSpacing(3).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    if let tool = item.exerciseTool, let startExercise {
+                        Button("Open copy in \(tool)", systemImage: "arrow.up.right.square") {
+                            startExercise(item, tool)
+                        }.buttonStyle(.borderedProminent).controlSize(.large)
+                    }
                     HStack {
                         Button { teach(item) } label: { Label("Teach Me", systemImage: "graduationcap") }
-                            .buttonStyle(.borderedProminent)
                         Button("Open a Copy") { open(item) }
                     }.controlSize(.large)
-                    Text("Both options open an editable copy. The original stays in the gallery.")
+                    Text("Each option opens an editable copy. The original stays in the gallery.")
                         .font(.callout).foregroundStyle(style.secondary)
                 }.frame(minWidth: 315, maxWidth: .infinity, alignment: .leading)
             }

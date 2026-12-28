@@ -6,6 +6,21 @@ struct LearningHelpView: View {
     let openExample: (Int) -> Void
     @FocusState private var searching: Bool
 
+    /// Menu lookup works even when the Help window is frontmost and there is no
+    /// active document. Never dispatch an edit to a window behind Help.
+    private var route: String? {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let app = NSApp.delegate as? Application else { return nil }
+        let matches = app.centerTitles.filter { name in
+            name.localizedCaseInsensitiveContains(text) ||
+                CommandSearch.Command.aliases[name]?.localizedCaseInsensitiveContains(text) == true
+        }
+        guard let title = matches.first(where: { $0.caseInsensitiveCompare(text) == .orderedSame })
+                ?? (matches.count == 1 ? matches.first : nil),
+              let path = app.centerPath(title) else { return nil }
+        return path + " → " + title
+    }
+
     var body: some View {
         let results = LearningHelp.search(query)
         let current = results.first { $0.id == selection } ?? results.first
@@ -35,17 +50,27 @@ struct LearningHelpView: View {
                 }
             }.frame(width: 263)
             Divider()
-            if let current {
-                LearningArticleView(article: current, openExample: openExample).id(current.id)
-            } else {
-                ContentUnavailableView {
-                    Label("No topics found", systemImage: "magnifyingglass")
-                } description: {
-                    Text("Try a shorter phrase like “gear”, “bolt circle” or “play a drive”.")
-                } actions: {
-                    Button("Show All Topics") { query = "" }
+            VStack(alignment: .leading, spacing: 0) {
+                if let route {
+                    Label(route, systemImage: "menubar.rectangle").font(.headline)
+                        .textSelection(.enabled).padding(14)
+                    Divider()
                 }
-            }
+                if let current {
+                    LearningArticleView(article: current, openExample: openExample).id(current.id)
+                } else if route != nil {
+                    ContentUnavailableView("Open from the menu", systemImage: "command",
+                        description: Text("Use the menu path above or press ⌘K in a design to check what this command needs."))
+                } else {
+                    ContentUnavailableView {
+                        Label("No topics found", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("Try a shorter phrase like “gear”, “bolt circle” or “play a drive”.")
+                    } actions: {
+                        Button("Show All Topics") { query = "" }
+                    }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .onChange(of: query) { _, _ in
             if !query.isEmpty { selection = results.first?.id }

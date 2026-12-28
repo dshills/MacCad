@@ -117,3 +117,18 @@ final class LearningGalleryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: second.appendingPathComponent("manifest.json")), original)
     }
 }
+
+extension LearningGalleryTests {
+    @MainActor func testExerciseLinksOpenTheirNamedToolsAndReportFinishedParts() async throws {
+        let catalog = LearningGallery.shared
+        for (id, tool) in [(361,"Scan Studio"), (383,"Concept Studio"), (384,"Script Studio"), (385,"Script Studio")] {
+            let item = try XCTUnwrap(catalog.example(id))
+            XCTAssertEqual(item.exerciseTool, tool, item.title)
+            XCTAssertNotNil(CommandSearch.Command.menu(tool).menuPath)
+        }
+        let kit = try XCTUnwrap(catalog.example(385))
+        let count = try await catalog.finishedCount(kit)
+        XCTAssertEqual(count, 2)
+        XCTAssertGreaterThan(kit.bodyCount, 2)
+    }
+}

@@ -79,12 +79,20 @@ final class LearningCenter: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
-    func begin(tour: LearningTour? = nil, example: LearningExample? = nil, teach: Bool = false, resume: Bool = false) {
+    func begin(tour: LearningTour? = nil, example: LearningExample? = nil, teach: Bool = false, resume: Bool = false,
+               tool: String? = nil) {
         guard !opening, let application else { return }
         opening = true; message = nil
         Task {
             defer { opening = false }
-            do { _ = try await application.openLearning(tour: tour, example: example, teach: teach, resume: resume); close() }
+            do {
+                let owner = try await application.openLearning(tour: tour, example: example, teach: teach, resume: resume)
+                close()
+                if let tool, tool == example?.exerciseTool {
+                    owner.window?.makeKeyAndOrderFront(nil)
+                    owner.sceneDocument.requestCenterRoute(tool)
+                }
+            }
             catch { message = error.localizedDescription }
         }
     }
@@ -125,7 +133,8 @@ struct LearningCenterView: View {
                 case .gallery:
                     LearningGalleryView(initialID: center.exampleID, open: { center.begin(example: $0) },
                                         teach: { center.begin(example: $0, teach: true) },
-                                        saveProject: center.saveProject).id(center.exampleID)
+                                        saveProject: center.saveProject,
+                                        startExercise: { center.begin(example: $0, tool: $1) }).id(center.exampleID)
                 case .help:
                     LearningHelpView(query: $center.query, selection: $center.article) {
                         center.exampleID = $0; center.page = .gallery

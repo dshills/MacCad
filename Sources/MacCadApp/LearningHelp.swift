@@ -24,6 +24,34 @@ enum LearningHelp {
         .init("workspace", "Find your way around", "Getting started", "Inspect one part of a machine without losing your place in the assembly.", "workspace-monarch.png", 209, "workspace start navigation zoom orbit pan rotate camera lost view isolate sidebar", [
                 "In Assembly, select Three jaw chuck. Choose Zoom To to frame the chuck.", "Drag the background to orbit, Shift-drag to pan and scroll to zoom at the pointer. Click the orientation cube to square up the view.", "Choose Isolate to hide neighboring parts. Exit Isolation and fit the whole model again."
               ], ["In a narrow window, switch between Navigator and Inspector above the list. Press ⌃⌘S if both are hidden."], shortcuts: ["⌘0   Fit visible geometry", "⇧⌘0   Fit selection", "⌃⌘S   Toggle sidebar"]),
+        .init("field-fit", "Field Fit · check a rim", "Scan Studio", "Adjust a proposed opening against the reference before making a test gauge.", "385-bronica-field-kit.png", 385, "field fit clearance seat gauge caliper rim bronica", [
+            "Choose File → Scan Studio → Field Fit or press ⌘K and type Field Fit.",
+            "In Bronica Field Kit, choose Use kit values. Compare the opening, depth and gap with the applied part. Check how much of the seat was sampled.",
+            "Try an 8 mm inside radius. Inspect the limiting corner, then try the suggested radius. Review the proposed changes in Script Studio before applying."
+        ], ["A proposal leaves the existing model alone. Verify the corners and the depth on the physical part with a gauge."]),
+        .init("scan-studio", "Scan Studio · inspect a reference", "Part design", "Measure a point cloud or mesh, then design around the reference.", "385-bronica-field-kit.png", 385, "scan studio photogrammetry cloud mesh reference calibrate", [
+            "Choose File → Scan Studio. Import a mesh or load the example’s rim reference.",
+            "Check the units and scale against a known length. In Field Fit, compare the measured spans with the two reference rings."
+        ], ["Use the measured span between two picked points to correct scale."]),
+        .init("script-studio", "Script Studio · edit a recipe", "Part design", "Change dimensions in a saved Python design and compare the result before committing.", "384-fabrica.png", 384, "script studio python macro recipe batch", [
+            "Choose Model → Script Studio. Review the source and interpreter before running Python.",
+            "Choose Preview. In Fabrica, try increasing Between centers to 900 mm. Compare the proposed bed and tailstock with Current or Split.",
+            "Choose Apply to keep the reviewed change. Undo restores the previous design."
+        ], ["If the model changes during review, preview again before applying. Only run scripts you trust."]),
+        .init("concept-studio", "Concept Studio · compare alternatives", "Part design", "Compare size and finish variations while keeping the original in view.", "383-galileo-mount.png", 383, "concept studio alternatives rank variants galileo appearance", [
+            "Open Galileo Observatory Mount and choose Model → Concept Studio.",
+            "Rank by volume. Select Expedition and compare the dew shield and counterweight with the original.",
+            "Preview the concept and review the differences before applying."
+        ], ["Check the warning on an unavailable concept. Refine the selection or choose a different candidate."]),
+        .init("command-center", "Browse the command center", "Getting started", "Use ⌘K to find tools by task and see what they require.", "workspace-compact-search.png", nil, "find command center gallery examples guided tours workspace areas", [
+            "Press ⌘K. Choose Design, Assemble, Analyze, Manufacture or Present to narrow the list. All restores the full list for the current workspace.",
+            "Search for Python, Field Fit or a tool name. Use the arrows and Return to run a command. Escape dismisses the search.",
+            "Choose Help → Example Gallery for a working project. Teach Me opens an editable copy with instructions."
+        ], ["Finish the current sketch to return to solid modeling commands."]),
+        .init("review-export", "Share a model in 3D", "Output", "Send a model to a phone or open a review in a browser.", "383-galileo-mount.png", 383, "export usdz iphone ar glb interactive 3d html augmented reality", [
+            "Show the parts to include. Choose File → Export for iPhone AR for a tabletop view or File → Export USDZ for the model.",
+            "Choose Export Interactive 3D for a browser review or Export GLB for a 3D asset."
+        ], ["If export is unavailable, finish the current edit and show a solid."]),
         .init("shortcuts", "Keyboard shortcuts", "Getting started", "Search the design by name or find a command without hunting through menus.", "workspace-compact-search.png", nil, "keys hotkeys command palette keyboard shortcut cheat sheet keybindings", [
                 "Use ⌘F to find a body, component or history item in the navigator.", "Use ⌘K to search commands. Try Hole in Solid, PDF for drawings or Dimensioned Rectangle while sketching.", "Select a result to read what it needs. Finish the current edit before switching tools."
               ], ["If typing changes a dimension instead, finish the field or click outside it first."], shortcuts: ["F1   Help for the current tool", "⌘K   Search commands", "⌘F   Search navigator", "⌘0   Fit all", "⇧⌘0   Fit selection", "⌃⌘S   Toggle sidebar", "⌘Z   Undo", "⇧⌘Z   Redo", "⌘S   Save"]),

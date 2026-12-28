@@ -150,7 +150,7 @@ struct GettingStartedTutorial: View {
                     }
                     Divider()
                 }
-            case .exercise(_, let title, let instruction):
+            case .exercise(let id, let title, let instruction):
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "graduationcap").font(.title2).foregroundStyle(.tint)
                     VStack(alignment: .leading, spacing: 6) {
@@ -162,7 +162,13 @@ struct GettingStartedTutorial: View {
                         }.frame(maxHeight: 78)
                     }
                     Spacer()
-                    let topic = LearningHelp.context(document)
+                    let tool = LearningGallery.shared.example(id)?.exerciseTool
+                    if let tool {
+                        let command = CommandSearch.Command.menu(tool)
+                        Button(tool) { command.run(in: document) }
+                            .disabled(!document.canFindCommand || command.prerequisite(in: document) != nil)
+                    }
+                    let topic = tool.flatMap { LearningHelp.search($0).first } ?? LearningHelp.context(document)
                     Button { openHelp(topic.id) } label: { Image(systemName: "questionmark.circle") }
                         .help(topic.title).accessibilityLabel(topic.title)
                     closeButton
