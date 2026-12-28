@@ -174,6 +174,8 @@
 		08530910997D69EC478ECE7F /* ScanStudioPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B97B552C8206CF8BE0F3CF5 /* ScanStudioPanel.swift */; };
 		E42E4A3294F5B254ABC5A879 /* ScanStudioMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFF832FC0F30A662654EBD9C /* ScanStudioMCP.swift */; };
 		02EDAD185368649706D88DB8 /* ScanStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24F50184E8CDC2969004A2CB /* ScanStudio.swift */; };
+		296C78CA059A52DD4D5625BF /* FieldFit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94625FA7FE5BAC8DBBC28E97 /* FieldFit.swift */; };
+		BDBB18BB70E7B3827FEB08F5 /* PhotoCaptureCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D40993639B28DC032574B1C /* PhotoCaptureCloud.swift */; };
 		1FF7512EB6FA08738CC533D3 /* ScanRecognitionPlate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76806C79E04CBB19703AC973 /* ScanRecognitionPlate.swift */; };
 		269421EA9C3817543736951B /* ScanRecognition.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC37126832D9D48514C1B3CF /* ScanRecognition.swift */; };
 		C24ED082D1E40BEC7BABAF75 /* ScanInputFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D802D632C87479C9C8BE0B /* ScanInputFormats.swift */; };
@@ -926,6 +928,8 @@
 		7B97B552C8206CF8BE0F3CF5 /* ScanStudioPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStudioPanel.swift; sourceTree = "<group>"; };
 		DFF832FC0F30A662654EBD9C /* ScanStudioMCP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStudioMCP.swift; sourceTree = "<group>"; };
 		24F50184E8CDC2969004A2CB /* ScanStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStudio.swift; sourceTree = "<group>"; };
+		94625FA7FE5BAC8DBBC28E97 /* FieldFit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldFit.swift; sourceTree = "<group>"; };
+		4D40993639B28DC032574B1C /* PhotoCaptureCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCaptureCloud.swift; sourceTree = "<group>"; };
 		76806C79E04CBB19703AC973 /* ScanRecognitionPlate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanRecognitionPlate.swift; sourceTree = "<group>"; };
 		AC37126832D9D48514C1B3CF /* ScanRecognition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanRecognition.swift; sourceTree = "<group>"; };
 		B7D802D632C87479C9C8BE0B /* ScanInputFormats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanInputFormats.swift; sourceTree = "<group>"; };
@@ -2123,6 +2127,8 @@
 				7B97B552C8206CF8BE0F3CF5 /* ScanStudioPanel.swift */,
 				DFF832FC0F30A662654EBD9C /* ScanStudioMCP.swift */,
 				24F50184E8CDC2969004A2CB /* ScanStudio.swift */,
+				94625FA7FE5BAC8DBBC28E97 /* FieldFit.swift */,
+				4D40993639B28DC032574B1C /* PhotoCaptureCloud.swift */,
 				76806C79E04CBB19703AC973 /* ScanRecognitionPlate.swift */,
 				AC37126832D9D48514C1B3CF /* ScanRecognition.swift */,
 				B7D802D632C87479C9C8BE0B /* ScanInputFormats.swift */,
@@ -2796,6 +2802,8 @@
 				08530910997D69EC478ECE7F /* ScanStudioPanel.swift in Sources */,
 				E42E4A3294F5B254ABC5A879 /* ScanStudioMCP.swift in Sources */,
 				02EDAD185368649706D88DB8 /* ScanStudio.swift in Sources */,
+				296C78CA059A52DD4D5625BF /* FieldFit.swift in Sources */,
+				BDBB18BB70E7B3827FEB08F5 /* PhotoCaptureCloud.swift in Sources */,
 				1FF7512EB6FA08738CC533D3 /* ScanRecognitionPlate.swift in Sources */,
 				269421EA9C3817543736951B /* ScanRecognition.swift in Sources */,
 				C24ED082D1E40BEC7BABAF75 /* ScanInputFormats.swift in Sources */,

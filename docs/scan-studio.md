@@ -2,6 +2,8 @@
 
 [MacCad](../README.md) · [Bronica ETR](../Examples/collections/products.md#362-bronica-etr) · [Forma Camera Rig](../Examples/collections/products.md#360-forma-camera-rig) · [Fit Study](../Examples/collections/products.md#361-forma-fit-study) · [MCP commands](mcp.md#scan-studio)
 
+[Start from overlapping photos and make a Bronica cap](field-fit.md) in the local development build.
+
 ## Measure a Bronica ETR
 
 [![The measured shade fitted to a Bronica ETR](../Examples/screenshots/362-field.webp)](../Examples/collections/products.md#362-bronica-etr)

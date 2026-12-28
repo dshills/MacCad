@@ -347,3 +347,11 @@ All operations shall require the inputs listed below. Normal orientation for a s
 ## Drawing verification
 
 **MOD-168.** Read PDF dimensions and compare measurements to a chosen solid. Report tolerances, mismatches and unresolved evidence in native review, MCP and an exported report.
+
+## Physical references and fit
+
+**MOD-169.** Reconstruct a sparse point cloud from local overlapping photographs. Require physical calibration before using its dimensions. Support uniform scale from an extent or two landmarks, with an optional third landmark for orientation. Keep photos and paths out of the document.
+
+**MOD-170.** Rank missing outside measurements for a rectangular seating band. Live-check its sampled clearance to the rounded opening, identify a limiting point and suggest a radius that preserves the requested gap when possible. Keep CAD clearance distinct from printed spans. Invalidate results on document, region or depth changes. Expose the same evidence through MCP. Preview and create a short gauge and matching cap. Store process-specific, independent opening trials for X and Y. Report per-side clearance and uncertainty. Apply median corrections once.
+
+**MOD-171.** Offer optional centered, floor-aligned USDZ placement at model scale, retaining relative poses and ordinary export coordinates. Expose calibration, fit and export choices through MCP.

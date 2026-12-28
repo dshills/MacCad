@@ -46,7 +46,7 @@ struct ReviewExport: Sendable {
         let color: SIMD3<Float>
         let metallic, roughness, opacity: Float
 
-        init(_ part: Part, placement: StudioDecalPlacement?) throws {
+        init(_ part: Part, placement: StudioDecalPlacement?, anchor: SIMD3<Double>) throws {
             let mesh = part.mesh
             name = part.label + (placement == nil ? "" : " • Decal")
             metallic = part.metallic
@@ -68,7 +68,7 @@ struct ReviewExport: Sendable {
                     if remap[index] == .max {
                         remap[index] = UInt32(positions.count / 3)
                         let vertex = mesh.vertices[index]
-                        let world = vertex.position + mesh.origin
+                        let world = vertex.position + mesh.origin - anchor
                         let p = SIMD3<Float>(SIMD3(world.x, world.z, -world.y) * 0.001)
                         let n = normalize(vertex.normal)
                         guard p.x.isFinite, p.y.isFinite, p.z.isFinite, n.x.isFinite, n.y.isFinite, n.z.isFinite else {
@@ -92,7 +92,24 @@ struct ReviewExport: Sendable {
         }
     }
 
-    func write(to url: URL, format: String, title: String = "MacCad") throws {
+    /// MOD-171. Translate the assembly as a unit before converting to Float.
+    /// Floor contact is the lowest displayed vertex, not the construction origin.
+    func tabletopAnchor() throws -> SIMD3<Double> {
+        var lo = SIMD3<Double>(repeating:.infinity), hi = -lo
+        for part in parts {
+            try Task.checkCancellation()
+            let mesh = part.mesh
+            for i in mesh.indices {
+                let point = mesh.vertices[Int(i)].position + mesh.origin
+                lo = simd_min(lo,point); hi = simd_max(hi,point)
+            }
+        }
+        guard lo.x.isFinite, lo.y.isFinite, lo.z.isFinite else { throw SketchError.invalid("Select a visible solid for AR.") }
+        return [(lo.x+hi.x)/2,(lo.y+hi.y)/2,lo.z]
+    }
+
+    func write(to url: URL, format: String, title: String = "MacCad", tabletop: Bool = false) throws {
+        let anchor = tabletop ? try tabletopAnchor() : .zero
         let interactive = format == "html"
         if interactive && parts.count > 10_000 { throw SketchError.invalid("Choose at most 10,000 solids for interactive review.") }
         var glb = GLB(), layer = Data("""
@@ -123,7 +140,7 @@ struct ReviewExport: Sendable {
                 groups.append(placement)
             }
             for group in groups {
-                let surface = try Surface(part, placement: group)
+                let surface = try Surface(part, placement: group, anchor:anchor)
                 guard !surface.indices.isEmpty else { continue }
                 if interactive || format == "glb" {
                     glb.add(surface)

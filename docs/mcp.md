@@ -6993,6 +6993,16 @@ Check the plan and apply it. Pass up to eight IDs to `maccad_compare_configurati
 
 ### Scan Studio
 
+**Field Fit · local development.** [Try the Bronica gauge](field-fit.md). For each command below include the document ID and current revision. Edits default to preview. Repeat with `preview:false` to commit. Photo capture recomputes on each request.
+
+- Check `status.objectCaptureAvailable`. Use `action:"photos"` with an absolute folder `path` and optional `masking:false`. Request `status` with `startPoint:0, pointCount:1000` to page through the positions. Units are provisional until calibration.
+- Use `action:"calibrate",spanMM:95.37,picks:[12,28,41]` with your own zero-based landmarks and reading. Supply two picks for distance only or three for the XY frame. Omit picks and specify `axis:"x"` for the full X extent.
+- On example 385 try `action:"measureRim",widthMM:95.37,heightMM:81.08,clearanceMM:0.35`. Optional `regionMinMM` and `regionMaxMM` restrict the bounds. The `rim` report includes questions, dimensions and correction values.
+- Add `depthMM:10,cornerMM:8` to reproduce a corner collision despite matching spans. Read `rim.clearance.minimumMM` (negative means overlap), `pointMM` and the nearest inside edge `wallPointMM` in scan coordinates, `samples`, `observedDepthMM` and `condition` (`interference`, `uncertain`, `tight` or `clear`). To recover the nominal gap, repeat the request with `cornerMM` set to `maxRadiusForGapMM` when supplied. If absent, check the caliper sizes and selected region. `includeImage:true` marks the limiting point. This checks the CAD opening against sampled points over the full seat. The separate trial verdict covers the measured spans of the last print.
+- Use `recordRim` with the same settings, `profile:"ETR PETG flat",designedMM:[96.07,81.78],actualMM:[95.87,81.68]`. Repeat `measureRim` with the profile and `useCorrection:true`. The expected opening is 96.27 × 81.88 mm. Use `clearRim` with the same profile to remove its history.
+- Use `fieldGauge` or `fieldCap` with the same dimensions plus `cornerMM:3,depthMM:10,couponFraction:0.3,wallMM:2.4,floorMM:2.4`. Preview first. Commit in a separate study to avoid overlapping the existing cap.
+- For an AR copy use `maccad_export_model` with `format:"usdz",tabletop:true`, an absolute output path ending in .usdz and optional `bodies`. The lowest vertex of the assembly rests on the ground.
+
 Use `maccad_scan_studio` in the complete or `spatial` toolset. Start with `action: "status"` and the current document ID. The result lists the embedded scan, visible bodies, reading IDs, saved links and trial history. For every other action send the current `revision`. Edits preview by default. Send `preview: false` to commit and read the returned revision before the next operation.
 
 In a new document, use the [Forma shoe](../Examples/references/360-shoe.obj) to create a test ring. These are tool arguments. Replace the path, document ID and revisions with the actual values. The first call replaces the current scan.

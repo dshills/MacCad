@@ -265,6 +265,7 @@ final class SceneDocument: ObservableObject {
     private struct ManifestCache {
         let drawings = AssemblyProjectionCache()
         var photos: PhotoAnalysis?
+        var rimSection: ScanStudio.RimSection?
         var exportContents: (bodies: [ExportScope.Body], problems: [String])?
         var order: ProcurementList?
         var partsReport: MCPServer.Object?, purchaseReport: MCPServer.Object?
@@ -901,6 +902,12 @@ final class SceneDocument: ObservableObject {
         }
         manifestCache.partsReport = report
         return report
+    }
+
+    /// Part replacement also discards the previous scan's section.
+    var rimSection: ScanStudio.RimSection? {
+        get { manifestCache.rimSection }
+        set { manifestCache.rimSection = newValue }
     }
 
     var drawingProjections: AssemblyProjectionCache { manifestCache.drawings }

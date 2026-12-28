@@ -1370,18 +1370,18 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return grid
     }
 
-    private func exportReview(_ format: String) {
+    private func exportReview(_ format: String, tabletop: Bool = false) {
         guard let target = current, let window = target.window, window.attachedSheet == nil else { return }
         let revision = target.sceneDocument.part.package.manifest.revision
         MacCadSavePanel.beginSheet(for: window, name: "\(target.suggestedFileStem).\(format)",
                                    types: [UTType(filenameExtension: format) ?? .data],
-                                   message: format == "html"
+                                   message: tabletop ? "Place the assembly on a level surface at model scale. Send the USDZ to iPhone or iPad and open it in AR Quick Look." : format == "html"
                                        ? "Share a standalone 3D view of the visible solids and saved exploded layout. Opens offline in a WebGL 2 browser."
                                        : "Export visible assembled solids with body finishes and the active Studio decal.") { url in
             Task { @MainActor in
                 do {
                     _ = try await MacCadMCP(application: self).export(.init(values: [
-                        "format": format, "path": url.path, "revision": revision, "overwrite": true
+                        "format": format, "path": url.path, "revision": revision, "overwrite": true, "tabletop": tabletop
                     ]), from: target)
                 } catch { _ = await NSAlert(error: error).beginSheetModal(for: window) }
             }
@@ -1626,6 +1626,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         docCmd("Export GLB…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("glb") }
         docCmd("Export Interactive 3D…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("html") }
+        docCmd("Export for iPhone AR…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("usdz",tabletop:true) }
         docCmd("Export USDZ…", to: file, noSheet: true, when: \.canChooseExport) { [weak self] _ in self?.exportReview("usdz") }
         add("Import Sketch DXF…", #selector(importSketchDXF), to: file)
         add("Export Sketch DXF…", #selector(exportSketchDXF), to: file)

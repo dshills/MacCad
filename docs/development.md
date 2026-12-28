@@ -217,6 +217,16 @@ The baseline included the added timing loop. The updated run also included concu
 
 For preview coalescing, run `PhaseThreeTests/testLivePreviewCoalescesDraftsAndCannotApplyAnObsoleteSolid` and `PhaseThreeTests/testParameterScrubStartsProposedPreviewAndCommitsLatestLinkedValue`. They check kernel work counts and reuse of an already verified solid when a drag reverses.
 
+## Measure Field Fit
+
+Use the same build configuration and machine for both runs. Run the following against each app with no other builds running.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 -B Scripts/benchmark-field-fit.py /path/to/MacCad.app
+```
+
+Each JSON line reports nine timed headless MCP calls after one warm-up. Compare the `evidence` arrays first. They contain the center, sample count, envelope, opening, axis order and end spread for every request. Compare median times for the Bronica Field Kit, a changing crop of a reproducible 300,000-point scan, and changes to the gap and radius with a fixed crop. These timings include request handling and exclude scan import, image export and the panel’s typing delay.
+
 ## Measure assembly and model queries
 
 Use the same configuration and machine for both builds. Preserve the earlier app outside DerivedData. Run `Scripts/benchmark-assembly.py` with the executable inside each app, and `Scripts/benchmark-rebuild.py` with the two bundles. Close competing builds while measuring.

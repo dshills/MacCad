@@ -10540,6 +10540,38 @@
       ],
       "anchor": "384-fabrica",
       "guide": "collections/machine-tools.md#384-fabrica"
+    },
+    {
+      "id": 385,
+      "title": "Bronica Field Kit",
+      "difficulty": "Intermediate",
+      "fileName": "385 Bronica Field Kit.maccad",
+      "tags": [
+        "Field Fit",
+        "Scan Studio",
+        "Script Studio"
+      ],
+      "keywords": [
+        "camera",
+        "gauge",
+        "calipers",
+        "hood",
+        "physical validation",
+        "coupon",
+        "3D printing"
+      ],
+      "exercise": "In Script Studio increase Clearance per side from 0.35 to 0.50 mm. The openings of both the cap and gauge grow by 0.30 mm on each axis.",
+      "bodyCount": 41,
+      "featureCount": 121,
+      "linkedIDs": [],
+      "collection": "products",
+      "image": "screenshots/385-bronica-field-kit.png",
+      "thumbnail": "thumbnails/385.jpg",
+      "media": [
+        "scripts/385-bronica-field-kit.py"
+      ],
+      "anchor": "385-bronica-field-kit",
+      "guide": "collections/products.md#385-bronica-field-kit"
     }
   ]
 }

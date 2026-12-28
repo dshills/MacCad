@@ -18,6 +18,7 @@ Explore cameras, lighting, electronics and an espresso machine.
 | [360 Forma Camera Rig](#360-forma-camera-rig) | [361 Forma Fit Study](#361-forma-fit-study) | [362 Bronica ETR](#362-bronica-etr) |
 | [370 Carrello](#370-carrello) | [373 Mirino Camera Tracker](#373-mirino-camera-tracker) | [376 Cardano](#376-cardano) |
 | [379 Vela Monitor Arm](#379-vela-monitor-arm) | [382 Braccio](#382-braccio) | [383 Galileo Observatory Mount](#383-galileo-observatory-mount) |
+| [385 Bronica Field Kit](#385-bronica-field-kit) | | |
 
 ### 30 Eclipse Aperture Stack
 
@@ -550,3 +551,11 @@ Open Machine Loads. On Tilt add 6 kg, calculate and jump to the first overload. 
 **Advanced** · [Model package](../383%20Galileo%20Observatory%20Mount.maccad) · [Engineering guide](../../docs/galileo-mount.md) · [Base drawing](../drawings/383-observatory-base.pdf)
 
 Compare the four sizes in **Model → Concept Studio**. Preview **Expedition**. The counterweight shrinks from 112 to 84 mm and the dew shield shortens from 72 to 52 mm.
+
+### 385 Bronica Field Kit
+
+[![Blue slip cap and amber fit gauge](../thumbnails/385.jpg)](../screenshots/385-bronica-field-kit.png)
+
+**Intermediate** · [Model package](../385%20Bronica%20Field%20Kit.maccad) · [Field Fit exercise](../../docs/field-fit.md) · [Editable script](../scripts/385-bronica-field-kit.py)
+
+Open **Model → Script Studio** and increase **Clearance per side** from 0.35 to 0.50 mm. Both openings grow by 0.30 mm in width and height. In **File → Scan Studio → Field Fit**, try a 0.35 mm gap, 10 mm depth and 8 mm inside radius. The ring marks about 0.75 mm of overlap on the modeled hood. Try the suggested radius, then print the amber gauge first. The corners and seating depth are provisional.

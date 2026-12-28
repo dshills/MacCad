@@ -22,6 +22,8 @@
 
 **Build a desktop mechanism.** [Spin the Officina flywheel](officina.md), compare five wheel designs against your workshop limits and print an illustrated [Build Book](build-books.md).
 
+**Make a camera accessory.** [Fit a cap to the Bronica hood](field-fit.md) and measure a printed gauge in the local build.
+
 **Restore a measured part.** [Extend the Bronica ETR lens hood](scan-studio.md#measure-a-bronica-etr) by 5 mm, then use the saved caliper readings to bring it back to 42.34 mm. Print [the Scan Studio workshop on pages 252–258](../output/pdf/MacCad-Users-Guide.pdf#page=252).
 
 **Make a socket around a measured part.** [Open the Forma Fit Study](scan-studio.md#try-the-fit-in-two-minutes), compare contact on the shoe and receiver, then [make a test coupon](scan-studio.md#make-and-correct-a-coupon).

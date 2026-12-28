@@ -83,11 +83,44 @@ public struct ScanStudy: Codable, Sendable, Equatable {
         }
     }
 
+    /// MOD-169. Capture positions are estimates until a known span is supplied.
+    public struct Capture: Codable, Sendable, Equatable {
+        public let photos, skipped, originalCount: Int
+        public var calibratedMM: Double?
+        public init(photos: Int, skipped: Int, originalCount: Int) {
+            self.photos = photos; self.skipped = skipped; self.originalCount = originalCount
+        }
+    }
+    /// The requested opening is the actual CAD size printed on that trial,
+    /// including any prior compensation. This prevents accumulating corrections.
+    public struct Coupon: Codable, Sendable, Equatable {
+        public let profile: String
+        public let designedMM, actualMM: SIMD2<Double>
+        public init(profile: String, designedMM: SIMD2<Double>, actualMM: SIMD2<Double>) {
+            self.profile = profile; self.designedMM = designedMM; self.actualMM = actualMM
+        }
+    }
+    public var capture: Capture?
+    public var coupons: [Coupon]?
+    public var needsScale: Bool { capture != nil && capture?.calibratedMM == nil }
     public var scan: ScanObservation?
     public var links: [Link] = []
     public var trials: [Trial] = []
     public init() {}
     public func validate() throws {
+        if let capture {
+            guard scan != nil, (6...200).contains(capture.photos), (0...capture.photos).contains(capture.skipped),
+                  capture.originalCount >= 12, capture.calibratedMM.map({ (0.001...1e7).contains($0) }) ?? true
+            else { throw SketchError.invalid("Check the photo count and calibration length.") }
+        }
+        if let coupons {
+            guard coupons.count <= 128, coupons.allSatisfy({ coupon in
+                !coupon.profile.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
+                coupon.profile.utf8.count <= 120 && [coupon.designedMM,coupon.actualMM].allSatisfy {
+                    (0.05...10000).contains($0.x) && (0.05...10000).contains($0.y)
+                }
+            }) else { throw SketchError.invalid("Use a named process, positive opening dimensions and at most 128 coupons.") }
+        }
         guard links.count <= 128, trials.count <= 128, Set(links.map(\.parameterID)).count == links.count,
               links.allSatisfy({ ($0.axis == nil) != ($0.measurementID == nil) &&
                   ($0.axis.map { (0...2).contains($0) } ?? true) && abs($0.offsetMM) <= 1e7 }),
@@ -97,6 +130,7 @@ public struct ScanStudy: Codable, Sendable, Equatable {
 
     public func reading(_ link: Link, in manifest: PartManifest) throws -> Double {
         if let axis = link.axis, (0...2).contains(axis), let scan {
+            guard !needsScale else { throw SketchError.invalid("Calibrate the photo cloud before using its dimensions.") }
             return scan.maximum[axis] - scan.minimum[axis] + link.offsetMM
         }
         if let id = link.measurementID,

@@ -12,10 +12,12 @@ extension ScanObservation {
 struct ScanStudio: Sendable, Equatable {
     typealias Point = SIMD3<Double>
     enum Action: String, Codable, CaseIterable, Sendable {
+        case photos, calibrate, measureRim, recordRim, clearRim, fieldGauge, fieldCap
         case status, load, clean, merge, remove, recognize, reconstruct
         case link, refresh, unlink, cover, sleeve, pocket, fit, coupon, record, resetTrials
     }
     var action: Action = .status
+    var field = Field()
     var path: URL?
     var scale = 1.0, voxelMM = 0.0, noiseRadiusMM = 0.0
     var minNeighbors = 2
@@ -39,6 +41,8 @@ struct ScanStudio: Sendable, Equatable {
     var preview = true
 
     struct Output {
+        var capture: ScanStudy.Capture?
+        var plan: FitPlan?
         var message = ""
         var observation: ScanObservation?
         var rmsMM: Double?
@@ -200,7 +204,7 @@ extension ScanStudio {
             uncertaintyMM:uncertaintyMM,insertionMM:insertionMM,steps:steps,sampleLimit:sampleLimit)
     }
 
-    @MainActor func run(_ doc: SceneDocument) async throws -> Output {
+    @MainActor func run(_ doc: SceneDocument, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Output {
         var package = doc.part.package
         let manifest = package.manifest, revision = manifest.revision
         var study = manifest.scanStudy ?? ScanStudy()
@@ -211,19 +215,80 @@ extension ScanStudio {
                 throw MCPFailure("The design changed. Repeat the scan operation.")
             }
         }
+        func analyzeRim(_ observation: ScanObservation, _ snapshot: ScanStudy) async throws -> FitPlan {
+            let cached = doc.rimSection
+            let worker = Task.detached(priority:.userInitiated) {
+                let section: RimSection
+                if let cached, cached.matches(self) { section = cached }
+                else { section = try RimSection(observation,request:self) }
+                return (section,try fitPlan(section,study:snapshot))
+            }
+            let (section,plan) = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: { worker.cancel() }
+            try check()
+            doc.rimSection = section
+            return plan
+        }
+        output.capture = study.capture
+        if study.needsScale && ![.status,.photos,.calibrate,.clean,.load,.remove,.unlink,.resetTrials,.clearRim].contains(action) {
+            throw MCPFailure("Calibrate the photo cloud with a known span first.")
+        }
         switch action {
         case .status: return output
+        case .photos,.calibrate,.recordRim,.clearRim:
+            switch action {
+            case .photos:
+                guard let path else { throw MCPFailure("Choose a photo folder.") }
+                let capture = try await PhotoCaptureCloud.reconstruct(path,masking:field.masking,progress:progress)
+                study.scan = try ScanObservation(name:"Photo capture",points:capture.points,triangles:[])
+                study.capture = .init(photos:capture.photos,skipped:capture.skipped,originalCount:capture.originalCount)
+                output.message = "\(capture.photos) photos · \(capture.skipped) skipped · Calibrate before measuring."
+            case .calibrate:
+                guard let scan = study.scan else { throw MCPFailure("Load a scan first.") }
+                study.scan = try calibrated(scan)
+                study.capture?.calibratedMM = field.spanMM
+                output.message = "Calibrated · Review linked dimensions before refreshing."
+            case .recordRim,.clearRim:
+                let profile = field.profile.trimmingCharacters(in:.whitespacesAndNewlines)
+                guard !profile.isEmpty else { throw MCPFailure("Name this process and interface.") }
+                var coupons = study.coupons ?? []
+                if action == .clearRim {
+                    coupons.removeAll { $0.profile == profile }
+                    output.message = "Cleared the selected process."
+                } else {
+                    guard let scan = study.scan else { throw MCPFailure("Load a scan first.") }
+                    coupons.append(.init(profile:profile,designedMM:field.designedMM,actualMM:field.actualMM))
+                    study.coupons = coupons
+                    try study.validate()
+                    let assessment = try await analyzeRim(scan,study)
+                    output.plan = assessment
+                    output.message = assessment.verdict
+                }
+                study.coupons = coupons.isEmpty ? nil : coupons
+            default: break
+            }
+            try check()
+            try study.validate()
+            output.observation = study.scan
+            output.capture = study.capture
+            output.preview = preview
+            if !preview { try doc.saveScanStudy(study,revision:revision) }
+            return output
         case .load,.clean,.merge,.remove,.record,.resetTrials,.unlink:
             switch action {
             case .load,.clean,.merge:
                 let old = study.scan
                 let (new,rms) = try await Task.detached(priority:.userInitiated) { try process(old) }.value
+                if action == .load || action == .merge { study.capture = nil }
+                if action == .clean && scale != 1 { study.capture?.calibratedMM = nil }
                 study.scan = new
                 output.rmsMM = rms
                 output.message = "\(new.points.count) points · \(new.triangles.count) faces"
                 if let rms { output.message += String(format:" · %.4f mm alignment RMS",rms) }
                 if !study.links.isEmpty { output.message += " · Review links to update dimensions." }
             case .remove:
+                study.capture = nil
                 study.scan = nil
                 output.message = "Scan removed. Existing features remain editable."
             case .record:
@@ -242,6 +307,7 @@ extension ScanStudio {
             try check()
             try study.validate()
             output.observation = study.scan
+            output.capture = study.capture
             output.preview = preview
             if !preview { try doc.saveScanStudy(study, revision:revision) }
             return output
@@ -281,17 +347,28 @@ extension ScanStudio {
         }
         let active = doc.activeComponentID
         let owner = active ?? manifest.components.first?.id
-        let report = try await Task.detached(priority:.userInitiated) { try analyze(scan) }.value
-        try check()
-        output.recognition = report
-        if action == .recognize {
-            output.message = "\(report.candidates.count) candidates from \(report.sampleCount) points"
-            return output
+        let plan: PhotoTrace.Stock
+        if [.measureRim,.fieldGauge,.fieldCap].contains(action) {
+            let fit = try await analyzeRim(scan,study)
+            output.plan = fit
+            if action == .measureRim {
+                output.message = fit.clearance.condition == "clear" ? fit.readings[0].question : fit.clearance.advice
+                return output
+            }
+            plan = try fittedStock(fit,owner:owner)
+        } else {
+            let report = try await Task.detached(priority:.userInitiated) { try analyze(scan) }.value
+            try check()
+            output.recognition = report
+            if action == .recognize {
+                output.message = "\(report.candidates.count) candidates from \(report.sampleCount) points"
+                return output
+            }
+            plan = try recipe(report,owner:owner,trial:study.trials.last)
         }
         guard manifest.componentPlacement(owner).rigidPose.isIdentity else {
             throw MCPFailure("Activate an untransformed component before reconstructing in world coordinates.")
         }
-        let plan = try recipe(report,owner:owner,trial:study.trials.last)
         let selection = plan.cut == nil ? plan.features.last?.id : CADID()
         let result = try await doc.evaluateMCPModel(at:revision,selection:selection,preview:preview) { history in
             var proposed = try await history.prepare(packageWith(plan.features, in:package),editing:plan.features.last?.id)
