@@ -7,10 +7,43 @@ import MacCadPersistence
 
 /// UI-36, XCHG-11 · verified placements and physical screening.
 final class PrintStudioTests: XCTestCase {
+    @MainActor func testPrintScopeFollowsFieldKitSelectionWithoutExpandingAnEmptyChoice() async throws {
+        let (document, _) = try await openExampleDocument("385 Bronica Field Kit")
+        defer { document.cancelOperations() }
+        document.selectCurrent(nil)
+        let all = document.exportScope()
+        XCTAssertNil(all.initialPrintSelection)
+        XCTAssertEqual(all.printScopeLabel(nil), "All 2 visible solids")
+        let gauge = try XCTUnwrap(all.visibleBodies.first { $0.label == "Test gauge" })
+        document.selectBody(gauge.id)
+        let scope = document.exportScope()
+        XCTAssertEqual(scope.initialPrintSelection, [gauge.id])
+        XCTAssertEqual(scope.printScopeLabel(scope.initialPrintSelection), "Test gauge only")
+        XCTAssertEqual(scope.printScopeLabel([]), "Choose solids")
+        XCTAssertEqual(scope.selectedBodies(try XCTUnwrap(scope.initialPrintSelection)).map(\.id), [gauge.id])
+    }
+
     private func piece(_ dimensions: SIMD3<Double>, _ origin: SIMD3<Double> = .zero) async throws -> PrintStudio.Body {
         let box = try await geometry.box(width:dimensions.x,depth:dimensions.y,height:dimensions.z)
         let solid = try await geometry.transform(box,by:.init(translation:origin))
         return .init(id:CADID(),name:"Fixture",solid:solid,properties:try await geometry.properties(of:solid))
+    }
+
+    func testCurrentPlateFindingsLeadWithoutHidingOtherPlates() async throws {
+        let a = try await piece([42,42,8]), b = try await piece([42,42,8])
+        let plan = try await PrintStudio.plan([a,b], printer: .init("Fixture",62,62,30),
+                                               orientation: .upright, geometry: geometry, loadAxis: 2)
+        let report = plan.report
+        XCTAssertEqual(report.plateCount, 2)
+        for page in 1...2 {
+            let order = report.findingOrder(on: page)
+            XCTAssertEqual(order.sorted(), Array(report.findings.indices))
+            let onPage = Set(report.placements.filter { $0.plate == page }.map(\.body))
+            let flags = order.map { onPage.contains(report.findings[$0].body) }
+            XCTAssertEqual(flags.first, true)
+            XCTAssertEqual(flags.last, false)
+            XCTAssertFalse(flags.drop(while: { $0 }).contains(true))
+        }
     }
 
     func testFitRotatesVerifiedMeshAndPaginatesWithoutMovingSource() async throws {

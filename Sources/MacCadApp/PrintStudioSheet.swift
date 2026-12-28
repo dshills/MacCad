@@ -4,6 +4,36 @@ import MacCadPersistence
 import MacCadSketch
 import UniformTypeIdentifiers
 
+extension SceneDocument.ExportScope {
+    // nil follows visibility. An empty explicit set must never widen to all solids.
+    var initialPrintSelection: Set<CADID>? {
+        if !initialSelection.isEmpty {
+            return initialSelection.intersection(visibleBodies.lazy.map(\.id))
+        }
+        return isolatedBodyIDs.isEmpty ? nil : Set(isolatedBodies.map(\.id))
+    }
+
+    func printScopeLabel(_ selection: Set<CADID>?) -> String {
+        guard let selection else {
+            let count = visibleBodies.count
+            return count == 1 ? "1 visible solid" : "All \(count) visible solids"
+        }
+        let items = selectedBodies(selection)
+        guard !items.isEmpty else { return "Choose solids" }
+        if items.count == 1 { return "\(items[0].label) only" }
+        return "\(items.count) selected solids"
+    }
+}
+
+extension PrintStudio.Report {
+    /// Keep unresolved mesh failures in scope even when there is no placement.
+    func findingOrder(on page: Int) -> [Int] {
+        let here = Set(placements.lazy.filter { $0.plate == page }.map(\.body))
+        return findings.indices.filter { here.contains(findings[$0].body) }
+             + findings.indices.filter { !here.contains(findings[$0].body) }
+    }
+}
+
 struct PrintStudioSheet: View {
     @ObservedObject var document:SceneDocument
     @CurrentWorkspaceStyle private var style
@@ -19,7 +49,7 @@ struct PrintStudioSheet: View {
     @State private var top = false
     @State private var selected: Set<CADID>?
     @State private var focus: CADID?
-    @State private var review: PrintReviewSnapshot?
+    @State private var reviewed: (request: Request, snapshot: PrintReviewSnapshot)?
     @State private var notice: String?
     @State private var planning = false
     @State private var maker = false
@@ -30,6 +60,11 @@ struct PrintStudioSheet: View {
     @State private var saved = PrinterLibrary.saved
     @State private var retry = UUID()
 
+    init(document: SceneDocument) {
+        self.document = document
+        _selected = State(initialValue: document.exportScope().initialPrintSelection)
+    }
+
     private struct Request: Equatable {
         let printer:PrinterProfile, mode:PrintStudio.Orientation, assembled:Bool, quality:STLQuality
         let overrides:[CADID:PrintStudio.Orientation], load:Int, selected:Set<CADID>?, kit:Bool, revision:UInt64, evaluation:UUID, retry:UUID
@@ -39,6 +74,11 @@ struct PrintStudioSheet: View {
               kit:kit,revision:document.part.package.manifest.revision,evaluation:document.part.evaluationID,retry:retry)
     }
     private var busy:Bool { planning || document.isExporting }
+    // Hide the previous plan immediately when scope changes, before the next task starts.
+    private var review: PrintReviewSnapshot? {
+        guard let reviewed, reviewed.request == request else { return nil }
+        return reviewed.snapshot
+    }
     private var dark:Color { Color(red:0.048,green:0.076,blue:0.118) }
     private var accent:Color { Color(red:0.35,green:0.94,blue:0.79) }
     private var scope:SceneDocument.ExportScope { document.exportScope() }
@@ -134,7 +174,7 @@ struct PrintStudioSheet: View {
     private var modelControls:some View {
         VStack(alignment:.leading,spacing:10) {
             Text("LAYOUT").font(.caption.bold()).foregroundStyle(.secondary)
-            Button(selected.map { "\($0.count) selected solids…" } ?? "All visible solids…") { choose = true }
+            scopeControls
             Toggle("Print in place",isOn:$assembled)
                 .help("Keep the assembly together and check the gaps. Clear to lay each solid down separately.")
             Picker("Orientation",selection:$mode) {
@@ -160,9 +200,28 @@ struct PrintStudioSheet: View {
             }.help("Check the original model and preview supported feature corrections.").disabled(!document.canBeginManufacturingChecks || busy)
         }
     }
+    private var scopeControls: some View {
+        let model = scope
+        let label = model.printScopeLabel(selected)
+        return Menu {
+            Button(model.printScopeLabel(nil)) { selected = nil }
+            if let initial = model.initialPrintSelection, !initial.isEmpty {
+                Button(model.printScopeLabel(initial)) { selected = initial }
+            }
+            Divider()
+            Button("Choose solids…") { choose = true }
+        } label: {
+            Label(label, systemImage: "cube").lineLimit(1).truncationMode(.middle)
+        }
+        .help("Print scope · \(label). Choose which solids to place.")
+        .accessibilityLabel("Print scope").accessibilityValue(label)
+        .accessibilityIdentifier("print-scope")
+    }
+
     private func summary(_ r:PrintStudio.Report) -> some View {
         VStack(alignment:.leading,spacing:6) {
-            Text("MATERIAL ESTIMATE").font(.caption.bold()).foregroundStyle(.secondary)
+            Text("PLAN TOTAL · \(r.plateCount) \(r.plateCount == 1 ? "PLATE" : "PLATES")")
+                .font(.caption.bold()).foregroundStyle(.secondary)
             Text(String(format:"%.1f–%.1f g",r.lowGrams,r.highGrams)).font(.title2.monospacedDigit().weight(.medium))
             Text(String(format:"$%.2f–$%.2f at $%.2f/kg",r.lowCost,r.highCost,printer.pricePerKg)).monospacedDigit()
             Text("15–100% core fill. Excludes supports and waste.").font(.caption).foregroundStyle(.secondary)
@@ -222,11 +281,11 @@ struct PrintStudioSheet: View {
         VStack(alignment:.leading,spacing:0) {
             if let r = review?.plan.report {
                 VStack(alignment:.leading,spacing:6) {
-                    Text("WILL IT PRINT?").font(.caption.bold()).foregroundStyle(.secondary)
+                    Text("WHOLE PLAN").font(.caption.bold()).foregroundStyle(.secondary)
                     Label(r.blocked ? "Needs changes" : r.findings.isEmpty ? "Mesh verified" : "Review before slicing",
                           systemImage:r.blocked ? "exclamationmark.octagon.fill" : r.findings.isEmpty ? "checkmark.seal.fill":"exclamationmark.triangle.fill")
                         .font(.headline).foregroundStyle(r.blocked ? Color.red : r.findings.isEmpty ? .teal:.orange)
-                    Text("\(r.placements.count) solids · \(r.findings.count) findings").foregroundStyle(.secondary)
+                    Text("\(r.placements.count) \(r.placements.count == 1 ? "solid" : "solids") · \(r.findings.count) \(r.findings.count == 1 ? "finding" : "findings")").foregroundStyle(.secondary)
                 }.padding(14)
                 Divider()
                 ScrollView {
@@ -254,10 +313,11 @@ struct PrintStudioSheet: View {
                             }
                             Divider()
                         }
-                        ForEach(r.findings.indices,id:\.self) { i in
+                        ForEach(r.findingOrder(on: page),id:\.self) { i in
                             let finding = r.findings[i]
+                            let placement = r.placements.first { $0.body == finding.body }
                             Button {
-                                if let placed = r.placements.first(where:{$0.body==finding.body}) {
+                                if let placed = placement {
                                     page = placed.plate; focus = placed.body; inspect = true
                                 } else if !kit { document.selectBody(finding.body); document.fitSelection(); dismiss() }
                             } label: {
@@ -269,11 +329,17 @@ struct PrintStudioSheet: View {
                                             Text(mm(v)+(finding.kind == "overlap" ? " mm³" : ["overhang","adhesion"].contains(finding.kind) ? " mm²" : " mm"))
                                         }
                                     }.foregroundStyle(["oversize","mesh","overlap"].contains(finding.kind) ? Color.red : Color.orange)
-                                    Text(r.placements.first(where:{$0.body == finding.body})?.name ?? "Inspect model").fontWeight(.medium)
+                                    if let placement {
+                                        Label(placement.plate == 0 ? "Oversize" : "Plate \(placement.plate)",
+                                              systemImage: placement.plate == page ? "scope" : "arrow.up.right")
+                                            .font(.caption.bold()).foregroundStyle(.secondary)
+                                    }
+                                    Text(placement?.name ?? "Inspect model").fontWeight(.medium)
                                     Text(finding.message).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                                 }.frame(maxWidth:.infinity,alignment:.leading).padding(9)
                                     .background(.quaternary.opacity(finding.body == focus ? 1:0.35),in:RoundedRectangle(cornerRadius:9))
                             }.buttonStyle(.plain).font(.callout)
+                                .accessibilityHint(placement == nil ? "Inspect in the model" : "Show the affected part on its plate")
                         }
                         Text("PLATE CONTENTS").font(.caption.bold()).foregroundStyle(.secondary)
                         ForEach(r.placements.filter{$0.plate==page},id:\.body) { item in
@@ -290,7 +356,7 @@ struct PrintStudioSheet: View {
     private func mm(_ v:Double) -> String { v.formatted(.number.precision(.fractionLength(0...3))) }
 
     private func refresh(_ query:Request) async {
-        review = nil; planning = true; notice = nil; focus = nil
+        reviewed = nil; planning = true; notice = nil; focus = nil; confirm = nil
         defer { if !Task.isCancelled { planning = false } }
         do {
             try await Task.sleep(for:.milliseconds(140))
@@ -300,6 +366,9 @@ struct PrintStudioSheet: View {
                 let current = scope
                 let parts = query.selected.map { current.selectedBodies($0) } ?? current.visibleBodies
                 guard current.problems.isEmpty else { throw SketchError.invalid(current.problems.joined(separator:"\n")) }
+                guard !parts.isEmpty, parts.count == (query.selected?.count ?? parts.count) else {
+                    throw SketchError.invalid("Check the print scope. Choose solids in Layout to prepare a plate.")
+                }
                 printJob = try await PrintStudio.plan(parts.map(\.printingBody),printer:query.printer,orientation:query.mode,
                     assembled:query.assembled,quality:query.quality,geometry:document.geometry,loadAxis:query.load < 0 ? nil : query.load,
                     overrides:query.assembled ? [:] : query.overrides.filter { pair in parts.contains(where:{$0.id == pair.key}) })
@@ -309,14 +378,14 @@ struct PrintStudioSheet: View {
             let snapshot = PrintReviewSnapshot(printJob,revision:query.revision,evaluationID:query.evaluation,calibration:query.kit)
             try snapshot.validate(document)
             page = printJob.report.placements.contains(where:{$0.plate == 0}) ? 0 : 1
-            review = snapshot
+            reviewed = (query, snapshot)
         } catch { if !Task.isCancelled { notice = error.localizedDescription } }
     }
     private func export(_ n:Int) {
         if review?.plan.report.findings.isEmpty == true { save(n) } else { confirm = n }
     }
     private func save(_ n:Int) {
-        guard let review else { return }
+        guard canExport, let review else { return }
         let panel = NSSavePanel(), ext = n < 0 ? "zip" : "3mf"
         panel.nameFieldStringValue = (n < 0 ? "Print kit" : "Plate \(n)")+"."+ext
         panel.allowedContentTypes = [UTType(filenameExtension:ext) ?? .data]
