@@ -27,6 +27,15 @@ final class LearningGalleryTests: XCTestCase {
         let entry = try XCTUnwrap(latest.value["example"] as? MacCadMCP.Object)
         XCTAssertTrue(try XCTUnwrap(entry["exercise"] as? String).contains("pack_width"))
         XCTAssertEqual(drone.value["featured"] as? [Int], [338])
+        // MOD-170. Both Bronica projects remain discoverable offline, and
+        // the Field Kit includes its printable gauge exercise and preview.
+        let bronica = try await api.call("maccad_examples", ["action": "list", "query": "Bronica", "collection": "products"])
+        let projects = try XCTUnwrap(bronica.value["examples"] as? [MacCadMCP.Object])
+        XCTAssertEqual(Set(projects.compactMap { $0["id"] as? Int }), [362, 385])
+        let kit = try await api.call("maccad_examples", ["action": "read", "example": 385, "image": true])
+        XCTAssertEqual(kit.pngs.count, 1)
+        let kitEntry = try XCTUnwrap(kit.value["example"] as? MacCadMCP.Object)
+        XCTAssertTrue(try XCTUnwrap(kitEntry["exercise"] as? String).contains("gauge"))
         // MOD-167. Verify the linked camera lesson and offline preview in the shipped catalog.
         let camera = try await api.call("maccad_examples", ["action": "read", "example": 358, "image": true])
         XCTAssertEqual(camera.pngs.count, 1)
@@ -36,7 +45,7 @@ final class LearningGalleryTests: XCTestCase {
 
     func testOfflineGalleryResourcesAndCombinedSearch() throws {
         let gallery = LearningGallery.shared
-        XCTAssertTrue(Set(1...383).isSubset(of: Set(gallery.examples.map(\.id))))
+        XCTAssertTrue(Set(1...385).isSubset(of: Set(gallery.examples.map(\.id))))
         XCTAssertEqual(gallery.search("Galileo", tag: "Photo references").map(\.id), [359])
         XCTAssertEqual(Set(gallery.search("", tag: "3D printing").map(\.id)), Set(298...307).union([361,363,365,367]))
         XCTAssertEqual(Set(gallery.search("Officina", tag: "Physics Playground").map(\.id)), [367,368])
