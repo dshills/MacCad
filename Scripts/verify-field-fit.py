@@ -32,14 +32,8 @@ def verify(client, temp, out, photos):
     doc = DocSession.open(client,copy,compact=True)
     assert not doc.opened["rebuildIssues"],doc.opened["rebuildIssues"][:3]
     assert doc.opened["activeBodyCount"] == 2
-    if out:
-        out.mkdir(exist_ok=True,parents=True)
-        for view in doc.call("saved_view",action="list")["views"]:
-            doc.call("saved_view",action="recall",viewID=view["id"])
-            target = temp/"image.png"
-            doc.call("export_image",subject="studio",resolution="hd",path=str(target),overwrite=True)
-            shutil.copyfile(target,out/(view["name"].lower().replace(" ","-")+".png"))
     print("Two editable parts opened")
+    # UI-40, UI-41. Inspect modeling suggestions before recalling a Studio view.
     guidance = doc.call("help",action="search",query="Field Fit")
     assert guidance["articles"][0]["id"] == "field-fit"
     assert guidance["suggested"][:2] == ["Script Studio", "Field Fit"]
@@ -47,6 +41,17 @@ def verify(client, temp, out, photos):
     assert command["title"] == "Field Fit" and command["area"] == "Analyze" and command["available"]
     assert command["menu"] == "File → Scan Studio"
     print("Headless Help matches the native command center")
+    if out:
+        out.mkdir(exist_ok=True,parents=True)
+        for view in doc.call("saved_view",action="list")["views"]:
+            doc.call("saved_view",action="recall",viewID=view["id"])
+            target = temp/"image.png"
+            doc.call("export_image",subject="studio",resolution="hd",path=str(target),overwrite=True)
+            shutil.copyfile(target,out/(view["name"].lower().replace(" ","-")+".png"))
+            # Studio hides modeling suggestions, but Help still finds the command.
+            studio_help = doc.call("help",action="search",query="Field Fit")
+            assert studio_help["suggested"] == [], view["name"]
+            assert studio_help["commands"][0] == command, view["name"]
     studio = "scan_studio"
     read = doc.call(studio,action="status",pointCount=4)
     assert len(read["pointsMM"])==4
