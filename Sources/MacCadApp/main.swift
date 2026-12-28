@@ -261,6 +261,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         case .step: sceneDocument.chooseExport(.step)
         case .iges: sceneDocument.chooseExport(.step, iges: true)
         case .stl: sceneDocument.chooseExport(.stl)
+        case .printStudio: sceneDocument.printStudioOpen = true
         case .image(let subject): chooseImageExport(subject)
         case .drawing(.shop): showShopDrawing()
         case .drawing(.assembly): showAssemblyDrawing()
@@ -1485,6 +1486,51 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    // Index the actual items once, before AppKit adds window and system commands.
+    // Keep stable titles even when a toggle updates its menu label.
+    private(set) var centerTitles: [String] = []
+    private var centerItems: [String: NSMenuItem] = [:]
+    private var centerPredicates: [String: @MainActor (SceneDocument) -> Bool] = [:]
+
+    func centerPath(_ title: String) -> String? {
+        if title == "Field Fit" { return "File → Scan Studio" }
+        return centerItems[title]?.menu?.title
+    }
+
+    func centerAllows(_ title: String, in doc: SceneDocument) -> Bool {
+        // Evaluate the document condition without the palette's own sheet.
+        switch title {
+        case "Field Fit", "Import Sketch DXF": return doc.canStartFeature && !doc.editing
+        case "Export Sketch DXF": return doc.sketchDXFExportName != nil
+        case "Parameters": return !doc.editing
+        case "Design Checks": return doc.canReviewChecks
+        case "Export GLB", "Export STEP", "Export IGES", "Export STL or 3MF", "Export Interactive 3D",
+             "Export USDZ", "Export for iPhone AR", "MacPoly Live Link": return doc.exportReady
+        case "Sketch Workspace": return doc.workspace != .sketch && doc.workspaceSwitchReady
+        case "Solid Workspace": return doc.workspace != .solid && doc.workspaceSwitchReady
+        default: return centerPredicates[title]?(doc) ?? true
+        }
+    }
+
+    func performCenterRoute(_ title: String, for doc: SceneDocument, help: String? = nil) {
+        // A tab can change, a document can close or a new sheet can open while dismissing.
+        guard !quitting, let owner = current, owner.sceneDocument === doc, hasNoSheet,
+              !doc.commandSearch, !doc.editing, centerAllows(title, in: doc) else { return }
+        if title == "MacCad Help Center", let help {
+            learning.show(.help, query: help)
+            return
+        }
+        if title == "Field Fit" {
+            showSheet("Scan Studio", when: \.canStartFeature, minimum: .init(width: 860, height: 540),
+                      preferred: .init(width: 1100, height: 730)) { document, close in
+                ScanStudioPanel(document: document, close: close, stage: .rim)
+            }
+            return
+        }
+        guard let item = centerItems[title], let action = item.action, validateMenuItem(item) else { return }
+        NSApp.sendAction(action, to: self, from: item)
+    }
+
     private func buildMenus() {
         menuCommands.removeAll()
         var nextTag = 1
@@ -1510,6 +1556,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         func docCmd(_ title: String, key: String = "", modifiers: NSEvent.ModifierFlags? = nil, to menu: NSMenu,
                     noSheet: Bool = false, when pred: @escaping @MainActor (SceneDocument) -> Bool = { _ in true },
                     run: @escaping @MainActor (SceneDocument) -> Void) {
+            centerPredicates[title.replacingOccurrences(of: "…", with: "")] = pred
             cmd(title, key: key, modifiers: modifiers, to: menu, when: { [weak self] _ in
                 guard let self, let doc = self.current?.sceneDocument else { return false }
                 return (!noSheet || self.hasNoSheet) && pred(doc)
@@ -1864,6 +1911,16 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         cmd("Guided Tours", to: help) { [weak self] in self?.learning.show(.tours) }
         cmd("Example Gallery", to: help) { [weak self] in self?.learning.show(.gallery) }
         cmd("Start MacCad Tutorial", to: help) { [weak self] in if self?.quitting == false { self?.learning.begin(tour: .firstPart) } }
+        for source in [file, modeling, view, lighting, help, appMenu, edit] {
+            for item in source.items where item.action != nil && item.target === self {
+                let name = item.title.replacingOccurrences(of: "…", with: "")
+                if source === edit && name != "Find in Navigator" { continue }
+                if ["Close", "Find Command", "Revert to Saved", "Show Tangent Edges"].contains(name) { continue }
+                centerItems[name] = item
+                centerTitles.append(name)
+            }
+        }
+        centerTitles.append("Field Fit")
         NSApp.helpMenu = help
         NSApp.mainMenu = main
     }

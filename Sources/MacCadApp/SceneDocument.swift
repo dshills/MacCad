@@ -2124,8 +2124,9 @@ final class SceneDocument: ObservableObject {
 
     enum Workspace: String, CaseIterable { case sketch = "Sketch", solid = "Solid" }
     var workspace: Workspace { showsSketchCanvas ? .sketch : .solid }
-    var canSwitchWorkspace: Bool {
-        !commandSearch && !isWorking && !fileFinalizing && confirmation == nil && sketchEdgeProjection == nil
+    var canSwitchWorkspace: Bool { !commandSearch && workspaceSwitchReady }
+    var workspaceSwitchReady: Bool {
+        !isWorking && !fileFinalizing && confirmation == nil && sketchEdgeProjection == nil
             && !hasSketchPreviewCommand && (sketch != nil || canStartFeature)
     }
     var showsSketchCanvas: Bool { sketch != nil && confirmation == nil && !inspectingSolidDuringSketch }
@@ -2208,7 +2209,35 @@ final class SceneDocument: ObservableObject {
     var canFindCommand: Bool { !commandSearch && saveOrExportRequest == nil && (canStartFeature || canChooseSketchTool) }
     var canFindInNavigator: Bool { hasNavigatorEntries && canStartFeature && !commandSearch && exportRequest == nil }
     func findInNavigator() { if canFindInNavigator { navigatorSearchRequest = UUID() } }
-    func showCommandSearch() { if canFindCommand { commandSearch = true } }
+    var commandArea: CommandArea?
+    var helpSearchAfterCenter: String?
+    private var pendingCenterRoute: String?
+
+    func showCommandSearch() { showCommandCenter(area: nil) }
+    func showCommandCenter(area: CommandArea?) {
+        guard canFindCommand else { return }
+        commandArea = area
+        commandSearch = true
+    }
+
+    func requestCenterRoute(_ title: String) {
+        pendingCenterRoute = title
+        if commandSearch { commandSearch = false }
+        else { _ = finishCommandCenter() }
+    }
+
+    @discardableResult func finishCommandCenter() -> Bool {
+        guard let title = pendingCenterRoute else { return false }
+        pendingCenterRoute = nil
+        let help = helpSearchAfterCenter
+        helpSearchAfterCenter = nil
+        Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, !self.commandSearch else { return }
+            (NSApp.delegate as? Application)?.performCenterRoute(title, for: self, help: help)
+        }
+        return true
+    }
     var showsModelInputs: Bool { preview == nil && confirmation == nil }
     var viewportShowsTangentEdges: Bool {
         showsTangentEdges || measurementPickKind == .edge || additionalMeasurementViewportPickKind == .edge
@@ -3471,7 +3500,8 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    var canChooseExport: Bool { entry != nil && !editing && !isExporting && exportRequest == nil && !commandSearch }
+    var exportReady: Bool { entry != nil && !editing && !isExporting && exportRequest == nil }
+    var canChooseExport: Bool { exportReady && !commandSearch }
 
     enum DrawingDestination: String, CaseIterable, Hashable {
         case shop = "Shop Drawing", assembly = "Assembly Drawing", exploded = "Exploded Assembly Drawing"
@@ -3506,7 +3536,7 @@ final class SceneDocument: ObservableObject {
         takePending(&pendingDrawing) { $0.prerequisite(in: self) == nil }
     }
 
-    enum FileOutput: Equatable { case save, saveCopy, step, iges, stl, image(ImageExportSubject), drawing(DrawingDestination), library }
+    enum FileOutput: Equatable { case save, saveCopy, step, iges, stl, printStudio, image(ImageExportSubject), drawing(DrawingDestination), library }
 
     struct SaveOrExportRequest: Identifiable {
         struct ImageOption: Identifiable { let id: ImageExportSubject; let title, detail: String; let available: Bool }
@@ -3522,7 +3552,7 @@ final class SceneDocument: ObservableObject {
             case .save, .library: true
             case .saveCopy: hasSavedLocation
             case .drawing(let kind): drawings.contains(kind)
-            case .step, .iges, .stl: exchangeUnavailable == nil
+            case .step, .iges, .stl, .printStudio: exchangeUnavailable == nil
             case .image(let subject): imageOptions.contains { $0.id == subject && $0.available }
             }
         }
@@ -3602,7 +3632,7 @@ final class SceneDocument: ObservableObject {
         guard canShowSaveOrExport, matchesSaveOrExport(choice, from: request) else { return false }
         switch choice {
         case .save, .saveCopy: return canSave
-        case .step, .iges, .stl: return canChooseExport
+        case .step, .iges, .stl, .printStudio: return canChooseExport
         case .image(let subject): return canExportImage(subject)
         case .drawing(let kind): return kind.prerequisite(in: self) == nil
         case .library: return true

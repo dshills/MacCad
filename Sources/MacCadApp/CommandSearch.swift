@@ -39,8 +39,122 @@ enum SketchLocalRequest: Hashable {
     }
 }
 
+enum CommandArea: String, CaseIterable, Identifiable {
+    case design = "Design", assemble = "Assemble", analyze = "Analyze", manufacture = "Manufacture", present = "Present"
+    var id: Self { self }
+    var title: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .design: "pencil.and.ruler"
+        case .assemble: "cube.transparent"
+        case .analyze: "ruler"
+        case .manufacture: "wrench.and.screwdriver"
+        case .present: "camera.aperture"
+        }
+    }
+}
+
+extension CommandSearch.Command {
+    static let scriptStudio = Self.menu("Script Studio")
+    static let conceptStudio = Self.menu("Concept Studio")
+    static let scanStudio = Self.menu("Scan Studio")
+    static let fieldFit = Self.menu("Field Fit")
+
+    // The same action can be reached by an exercise, its menu name or a task.
+    static let aliases = [
+        "Script Studio": "python scripting recipe macro batch automate clearance per side",
+        "Field Fit": "scan studio rim test gauge cap clearance bronica seating depth calipers",
+        "Scan Studio": "scan mesh reverse engineer point cloud photogrammetry rebuild photos calibrate",
+        "Photo References": "calibrate trace image reference photograph",
+        "Concept Studio": "concepts alternatives variants compare designs rank galileo",
+        "Compare Finishes": "appearance color colour material texture",
+        "Verify Drawing": "drawing verification compare dimensions",
+        "Design History": "compare revisions restore changes",
+        "Engineering Toolbox": "calculator engineering tools",
+        "Engineering Dashboard": "status design review",
+        "MacCad Help Center": "help topics documentation shortcuts learn",
+        "Example Gallery": "examples sample projects tutorials browse",
+        "Settings": "preferences themes tabs mcp agents connections headless live preview",
+        "Export for iPhone AR": "augmented reality phone quick look apple",
+        "Export Interactive 3D": "html web browser",
+        "Export GLB": "gltf mesh",
+        "Linked Dimensions": "parameters relations linked parts",
+        "Machine Loads": "machine simulation dynamics",
+        "MacPoly Live Link": "sculpt return materials",
+        "3D Sketch": "spatial curves",
+        "Parameters": "dimensions formulas variables",
+        "Place Fasteners": "screws bolts hardware",
+        "Cinema Timeline": "animation movie camera",
+        "Model Lighting": "lights viewport",
+        "Physics Playground": "gravity simulate dynamics",
+        "Assembly Lens": "isolate section assembly",
+        "Shape Study": "surface curves compare",
+        "Design Checks": "verify requirements",
+        "Part Library": "parts library reusable components",
+        "My Workshop": "tools workspace"
+    ]
+
+    var area: CommandArea {
+        switch self {
+        case .addComponent, .moveComponent, .alignFaces, .alignCircularEdges, .moveBodies, .makeInstanceIndependent,
+             .partLibrary, .insertReusablePart, .saveComponentToLibrary, .saveBodyToLibrary, .assemblyMotion, .moveJoint,
+             .mechanism, .linkageStudy, .motionDesigner, .motionSequence, .motorDrive, .screwDrive, .synthesis,
+             .connectedDrive, .rightAngleDrive, .compoundMotion, .flexibleComponents, .flexibleMotion,
+             .frameDesigner, .drivePlayground, .modeling(.bodyInstance), .modeling(.fittedPart):
+            return .assemble
+        case .measure, .measureAngle, .measureFaceDistance, .measureEdgeDistance, .measureEdgeFaceDistance,
+             .measureVertexFaceDistance, .measureVertexEdgeDistance, .measureSketchPointDistance, .measureCenterDistance,
+             .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .zebraStripes, .draftAnalysis,
+             .structural, .loadOptimization, .precisionInspection, .dependencyInspector, .section, .suspension,
+             .driveEngineering, .acoustics: return .analyze
+        case .drawing, .partsList, .printStudio, .manufacturingChecks, .digitalFactory, .robotCell, .constructionPlanner,
+             .rolledSheet, .gussetPlate, .modeling(.sheetMetal), .saveOrExport: return .manufacture
+        case .fit, .fitSelection, .studio, .imageExport, .blueprint, .savedViews, .focusMode, .tangentEdges,
+             .explodedView, .playDrive, .playExplosion, .exportAnimation, .mechanicalScore: return .present
+        case .menu(let name):
+            switch name {
+            case "Place Fasteners", "Linked Assemblies", "Assembly Lens", "Linked Dimensions", "Select Body",
+                 "Isolate Selection", "Exit Isolation", "Hide All Bodies", "Show All Bodies": return .assemble
+            case "Field Fit", "Verify Drawing", "Design Checks", "Engineering Review", "Engineering Toolbox",
+                 "Engineering Dashboard", "Machine Loads", "Design History", "Shape Study", "Physics Playground",
+                 "Inspect STL Reference": return .analyze
+            case "Export STEP", "Export IGES", "Export STL or 3MF", "Build Book", "Export Sketch DXF", "My Workshop":
+                return .manufacture
+            case "Export for iPhone AR", "Export USDZ", "Export GLB", "Export Interactive 3D", "Cinema Timeline",
+                 "Compare Finishes", "Experience", "MacPoly Live Link", "Show Exploded View", "Show Model Edges",
+                 "Isometric", "Front", "Back", "Left", "Right", "Top", "Bottom": return .present
+            default: return ModelLighting.allCases.contains { $0.title == name } ? .present : .design
+            }
+        default: return .design
+        }
+    }
+
+    @MainActor var menuPath: String? {
+        (NSApp.delegate as? Application)?.centerPath(title)
+    }
+
+    @MainActor static func unavailable(_ title: String, in doc: SceneDocument) -> String? {
+        guard let app = NSApp.delegate as? Application, app.centerPath(title) != nil else { return "Open a document window" }
+        guard !doc.editing else { return "Finish the current edit" }
+        guard !app.centerAllows(title, in: doc) else { return nil }
+        switch title {
+        case "Place Fasteners": return "Create a part with holes"
+        case "Linked Dimensions": return "Define parameters to link"
+        case "Engineering Review", "Design Checks": return "Add a second part or design requirements"
+        case "Isolate Selection": return "Select a visible part"
+        case "Exit Isolation": return "Isolate a part first"
+        case "Export Sketch DXF": return "Choose a finished sketch"
+        case "Sketch Workspace", "Solid Workspace": return "Already active or unavailable"
+        case "Cinema Timeline": return "Prepare an animation first"
+        case "Show Exploded View": return "Save an exploded layout"
+        default: return doc.entry == nil ? "Create or import a solid" : "Unavailable for the current selection"
+        }
+    }
+}
+
 struct CommandSearch: View {
     enum Command: Hashable {
+        case menu(String)
         case modeling(ModelCommand.Kind)
         case drawing(SceneDocument.DrawingDestination)
         case sketchTool(SketchTools.Tool)
@@ -123,6 +237,8 @@ struct CommandSearch: View {
             let needNoSplit: @MainActor (SceneDocument) -> String? = { $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil }
             let needStudio: @MainActor (SceneDocument) -> String? = { $0.canSwitchStudio ? nil : "Show a solid in the viewport" }
             return switch self {
+            case .menu(let title):
+                Spec(title, Self.aliases[title] ?? "", { Self.unavailable(title, in: $0) }) { $0.requestCenterRoute(title) }
             case .modeling(let kind): Self.modelingSpec(kind)
             case .sketchTool(let tool): Spec(tool.rawValue, Self.toolKeywords[tool]!, needTool) { $0.sketchTools.choose(tool) }
             case .sketch: Spec("New Sketch", "draw plane profile") { $0.beginSketch(plane: $0.sketchDatum) }
@@ -290,6 +406,12 @@ struct CommandSearch: View {
             case .modeling(.pathPattern), .dimensionedArc: "point.topleft.down.to.point.bottomright.curvepath"
             case .modeling(.pointPattern): "circle.grid.3x3"
             case .modeling(.bodyMirror), .sketchMirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"
+            case .menu("Field Fit"), .menu("Scan Studio"): "viewfinder"
+            case .menu("Script Studio"): "chevron.left.forwardslash.chevron.right"
+            case .menu("Concept Studio"), .menu("Example Gallery"): "square.grid.2x2"
+            case .menu("MacCad Help Center"): "questionmark.circle"
+            case .menu("Settings"): "gearshape"
+            case .menu: area.symbol
             case .modeling, .addComponent, .insertReusablePart: "cube.transparent"
             case .studio: "camera.aperture"
             case .zebraStripes: "rectangle.split.3x1"
@@ -346,6 +468,7 @@ struct CommandSearch: View {
 
         @MainActor func hint(in document: SceneDocument) -> String? {
             switch self {
+            case .menu: menuPath
             case .modeling(.hole) where !document.faceToolReady(.hole),
                  .faceSketch where !document.faceToolReady(.sketch),
                  .engrave where !document.faceToolReady(.engrave): "Pick a flat face next"
@@ -393,7 +516,7 @@ struct CommandSearch: View {
             search(query, in: document).rows.map(\.command)
         }
 
-        @MainActor static func search(_ query: String, in document: SceneDocument) -> SearchResults {
+        @MainActor static func search(_ query: String, in document: SceneDocument, area: CommandArea? = nil) -> SearchResults {
             let entries: [Self]
             if document.showsSketchCanvas {
                 if let request = SketchLocalRequest(query) {
@@ -421,9 +544,14 @@ struct CommandSearch: View {
                        .assemblyMotion, .mechanism, .suspension, .structural, .loadOptimization, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .printStudio, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .drawing(.shop), .drawing(.assembly), .drawing(.exploded), .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
-                entries = [.sketch, .sketchPlane, .faceSketch, .engrave, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
+                var commands: [Self] = [.sketch, .sketchPlane, .faceSketch, .engrave, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve, .sketchPlaneHole, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
+                if document.featureInsertion == nil, let app = NSApp.delegate as? Application {
+                    let native = Set(commands.map(\.title))
+                    commands += app.centerTitles.filter { !native.contains($0) }.map(Self.menu)
+                }
+                entries = commands
             } else { return .init(rows: [], defaultCommand: nil) }
             let words = query.split(whereSeparator: \.isWhitespace)
             let titleQuery = words.joined(separator: " ")
@@ -436,6 +564,7 @@ struct CommandSearch: View {
                 $0.rawValue.lowercased() == toolName
             }
             let matches = entries.enumerated().compactMap { index, command -> (row: SearchResults.Row, order: (Int, Int, Int, Int))? in
+                guard area == nil || area == command.area else { return nil }
                 let spec = command.spec
                 let text = "\(spec.title) \(spec.keywords)"
                 let insertionTitle = insertionWords.isEmpty ? nil : command.insertionTitle(spec.title)
@@ -443,7 +572,7 @@ struct CommandSearch: View {
                 let isExactTitle = spec.title.localizedCaseInsensitiveCompare(titleQuery) == .orderedSame
                 let isExactInsertion = insertionTitle?.localizedCaseInsensitiveCompare(insertedTitle) == .orderedSame
                 guard isExactInsertion || terms.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { return nil }
-                if exactTool && !isExactTitle && !isExactInsertion {
+                if (exactTool || toolName == "script") && !isExactTitle && !isExactInsertion {
                     let tokens = text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
                     guard tokens.contains(where: { $0.hasPrefix(toolName) }) else { return nil }
                 }
@@ -453,11 +582,17 @@ struct CommandSearch: View {
                 return (row, (group, row.prerequisite == nil ? 0 : 1, titleMatch ? 0 : 1, index))
             }.sorted { $0.order < $1.order }
             var rows = matches.map(\.row)
-            if words.isEmpty, !document.recentCommands.isEmpty {
+            if words.isEmpty {
                 let recent = document.recentCommands.compactMap { command in
                     rows.first { $0.command == command && $0.prerequisite == nil }
                 }
-                rows = recent + rows.filter { row in !recent.contains { $0.command == row.command } }
+                let next = !document.showsSketchCanvas && document.featureInsertion == nil
+                    ? document.workspaceSuggestions : []
+                let suggested = next.compactMap { suggestion in
+                    rows.first { $0.command == suggestion && $0.prerequisite == nil && !document.recentCommands.contains(suggestion) }
+                }
+                let pinned = Set((recent + suggested).map(\.command))
+                rows = recent + suggested + rows.filter { !pinned.contains($0.command) }
             }
             // An exact unavailable command needs a prerequisite, not a different command on Return.
             let defaultCommand = !words.isEmpty && matches.first?.row.prerequisite == nil ? rows.first?.command : nil
@@ -471,6 +606,7 @@ struct CommandSearch: View {
             if case .sketchLocalRequest = self {} else {
                 document.recentCommands = [self] + document.recentCommands.filter { $0 != self }.prefix(4)
             }
+            if case .menu = self { spec.run(document); return }
             if [.saveOrExport, .addComponent, .startNamedPart, .moveComponent, .dependencyInspector].contains(self) {
                 spec.run(document); document.commandSearch = false; return
             }
@@ -485,17 +621,45 @@ struct CommandSearch: View {
 
     @ObservedObject var document: SceneDocument
     @CurrentWorkspaceStyle private var style
+    @State private var area: CommandArea?
     @State private var query = ""
+
+    init(document: SceneDocument) {
+        self.document = document
+        _area = State(initialValue: document.showsSketchCanvas ? nil : document.commandArea)
+    }
+
+    private var areaBar: some View {
+        HStack(spacing: 4) {
+            ForEach([nil] + CommandArea.allCases.map(Optional.some), id: \.self) { item in
+                Button {
+                    area = item
+                    selection = nil
+                    searchFocused = true
+                } label: {
+                    Text(item?.title ?? "All")
+                        .font(.callout.weight(area == item ? .semibold : .regular))
+                        .foregroundStyle(area == item ? style.linear : style.secondary)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(area == item ? style.linear.opacity(0.15) : .clear, in: Capsule())
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(area == item ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }.padding(.horizontal, 12).padding(.vertical, 7)
+    }
     @State private var selection: Command?
     @FocusState private var searchFocused: Bool
 
     var body: some View {
-        let results = Command.search(query, in: document)
+        let results = Command.search(query, in: document, area: area)
         let selected = results.enabled.first { $0 == selection } ?? results.defaultCommand
         VStack(spacing: 0) {
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass").foregroundStyle(style.linear)
-                TextField("Find a CAD command", text: $query)
+                TextField(document.showsSketchCanvas ? "Find a sketch tool" : "Find a command or describe a task", text: $query)
                     .textFieldStyle(.plain).font(.title3)
                     .focused($searchFocused).onSubmit {
                         selected?.run(in: document)
@@ -510,7 +674,10 @@ struct CommandSearch: View {
             }
             .padding(14)
             Divider()
-            if query.isEmpty {
+            if !document.showsSketchCanvas && document.featureInsertion == nil {
+                areaBar
+                Divider()
+            } else if query.isEmpty {
                 HStack(spacing: 8) {
                     Text("Try").font(.callout).foregroundStyle(style.secondary)
                     ForEach(document.showsSketchCanvas ? ["Circle", "Slot", "Mirror", "Pattern"] :
@@ -529,10 +696,18 @@ struct CommandSearch: View {
                             Text("No matching commands").font(.headline)
                             Text(document.showsSketchCanvas ? "Try Line, Circle or Rectangle." : "Try Sketch, Extrude or Measure.")
                                 .foregroundStyle(style.secondary)
-                            Button("Show All Commands") { query = ""; searchFocused = true }
+                            if area != nil {
+                                Button("Search All Areas") { area = nil; searchFocused = true }
+                            } else if !document.editing {
+                                Button("Search Help") {
+                                    document.helpSearchAfterCenter = query
+                                    document.requestCenterRoute("MacCad Help Center")
+                                }
+                            }
+                            Button("Show All Commands") { area = nil; query = ""; searchFocused = true }
                         }.frame(maxWidth: .infinity).padding(.top, 66)
                     } else {
-                        VStack(spacing: 3) {
+                        LazyVStack(spacing: 3) {
                             ForEach(results.rows, id: \.command) { row in
                                 let command = row.command
                                 Button { command.run(in: document) } label: {
@@ -548,7 +723,7 @@ struct CommandSearch: View {
                                         if let prerequisite = row.prerequisite {
                                             Text(prerequisite).font(.callout).foregroundStyle(.primary)
                                                 .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
-                                        } else if let hint = command.hint(in: document) {
+                                        } else if let hint = command.hint(in: document) ?? command.menuPath {
                                             Text(hint).font(.callout).foregroundStyle(style.secondary)
                                         }
                                         if selected == command {
@@ -568,6 +743,7 @@ struct CommandSearch: View {
                     }
                 }
                 .onChange(of: selected) { _, command in if let command { scroll.scrollTo(command) } }
+                .onChange(of: area) { _, _ in if let first = results.rows.first { scroll.scrollTo(first.command, anchor: .top) } }
             }
             Divider()
             HStack {
@@ -577,6 +753,12 @@ struct CommandSearch: View {
                     Text("Choose an available command").foregroundStyle(style.count)
                 }
                 Spacer()
+                if !document.editing, let name = selected?.title ?? results.rows.first?.command.title {
+                    Button("Help", systemImage: "questionmark.circle") {
+                        document.helpSearchAfterCenter = name
+                        document.requestCenterRoute("MacCad Help Center")
+                    }.buttonStyle(.plain).help("Search Help for " + name)
+                }
                 Text("Esc  Close")
             }.font(.callout).foregroundStyle(style.secondary).padding(.horizontal, 14).padding(.vertical, 8)
         }
