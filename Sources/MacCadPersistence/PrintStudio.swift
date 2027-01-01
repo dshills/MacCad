@@ -226,8 +226,15 @@ extension PrintStudio {
     private struct Slot {
         let plate:Int, x,y,w,d:Double
     }
+    /// Reuse the verified meshes and packing rules, including the final quarter
+    /// turn on the bed. A placement comparison cannot be exported as a review.
+    public func comparisonPlacements(_ direction: Orientation) throws -> [Placement] {
+        try Self.arrange(parts, report.printer, direction, report.assembled, quality, nil, [], [:],
+                         placementsOnly: true).report.placements
+    }
+
     static func arrange(_ parts:[Part], _ p:PrinterProfile, _ mode:Orientation, _ assembled:Bool, _ quality:STLQuality,
-                        _ loadAxis:Int?, _ initial:[Finding], _ overrides:[CADID:Orientation]) throws -> Self {
+                        _ loadAxis:Int?, _ initial:[Finding], _ overrides:[CADID:Orientation], placementsOnly: Bool = false) throws -> Self {
         var findings = initial
         let groups = assembled && !parts.isEmpty ? [Group(parts,p)] : parts.map { Group([$0],p) }
         let ranked = groups.map { ($0,$0.best(overrides[$0.parts[0].body.id] ?? mode)) }.sorted {
@@ -275,6 +282,7 @@ extension PrintStudio {
                 let position = Placement(body:part.body.id,name:part.body.name,plate:page,size:abs(b-a),
                     minimum:simd_min(a,b),pose:pose,options:group.options,triangleCount:part.mesh.triangleCount)
                 placements.append(position)
+                if placementsOnly { continue }
                 try inspect(part,position,p,loadAxis,&findings)
                 let v = part.mesh.volume, skin = min(v,part.triangles.reduce(0){$0+$1.area}*p.nozzle*2)
                 mass += (skin+(v-skin)*0.15)*p.density/1000
