@@ -385,6 +385,9 @@
 		C067BD3944C69C488B92F05D /* CompoundMotionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */; };
 		98AC2E30C384B7C27BF09B03 /* MCPCompoundMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */; };
 		7A3412D7BAD74294BEE48834 /* StackAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 550D973A214246E5802AC626 /* StackAnalysis.swift */; };
+		BAD5DA0AD67CC67237270800 /* ReliabilityCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D6CF05F672423315AEAAA5 /* ReliabilityCard.swift */; };
+		496A68EB66DD9E6696FB0B3E /* MCPPrintReliability.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7516975AB95D766B7D521855 /* MCPPrintReliability.swift */; };
+		6BC584E113D49B9E9D039A0A /* PrinterFingerprintSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBACC12F455B72CB515B418 /* PrinterFingerprintSheet.swift */; };
 		44BD7D95E729A35EA350474C /* PrintReliability.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DDA57AF1C08AB45043D9FC1 /* PrintReliability.swift */; };
 		52B954CBFF9A5E1EC4045EBB /* PrinterFingerprint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E38CC5F8CEB182217A586DB /* PrinterFingerprint.swift */; };
 		10DDFEE4569B4B7A7EAA3EB7 /* ProductionMeasurements.swift in Sources */ = {isa = PBXBuildFile; fileRef = A24E6CB09FAD477A5BE0D73D /* ProductionMeasurements.swift */; };
@@ -1123,6 +1126,9 @@
 		931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompoundMotionPanel.swift; sourceTree = "<group>"; };
 		36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPCompoundMotion.swift; sourceTree = "<group>"; };
 		550D973A214246E5802AC626 /* StackAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackAnalysis.swift; sourceTree = "<group>"; };
+		F0D6CF05F672423315AEAAA5 /* ReliabilityCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReliabilityCard.swift; sourceTree = "<group>"; };
+		7516975AB95D766B7D521855 /* MCPPrintReliability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPrintReliability.swift; sourceTree = "<group>"; };
+		0DBACC12F455B72CB515B418 /* PrinterFingerprintSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrinterFingerprintSheet.swift; sourceTree = "<group>"; };
 		8DDA57AF1C08AB45043D9FC1 /* PrintReliability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintReliability.swift; sourceTree = "<group>"; };
 		6E38CC5F8CEB182217A586DB /* PrinterFingerprint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrinterFingerprint.swift; sourceTree = "<group>"; };
 		A24E6CB09FAD477A5BE0D73D /* ProductionMeasurements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductionMeasurements.swift; sourceTree = "<group>"; };
@@ -2251,6 +2257,9 @@
 				931F01DFA00BBB18E967D12F /* CompoundMotionPanel.swift */,
 				36A9EAA815AA89B449EA2FC4 /* MCPCompoundMotion.swift */,
 				550D973A214246E5802AC626 /* StackAnalysis.swift */,
+				F0D6CF05F672423315AEAAA5 /* ReliabilityCard.swift */,
+				7516975AB95D766B7D521855 /* MCPPrintReliability.swift */,
+				0DBACC12F455B72CB515B418 /* PrinterFingerprintSheet.swift */,
 				8DDA57AF1C08AB45043D9FC1 /* PrintReliability.swift */,
 				6E38CC5F8CEB182217A586DB /* PrinterFingerprint.swift */,
 				A24E6CB09FAD477A5BE0D73D /* ProductionMeasurements.swift */,
@@ -2883,6 +2892,9 @@
 				C067BD3944C69C488B92F05D /* CompoundMotionPanel.swift in Sources */,
 				98AC2E30C384B7C27BF09B03 /* MCPCompoundMotion.swift in Sources */,
 				7A3412D7BAD74294BEE48834 /* StackAnalysis.swift in Sources */,
+				BAD5DA0AD67CC67237270800 /* ReliabilityCard.swift in Sources */,
+				496A68EB66DD9E6696FB0B3E /* MCPPrintReliability.swift in Sources */,
+				6BC584E113D49B9E9D039A0A /* PrinterFingerprintSheet.swift in Sources */,
 				44BD7D95E729A35EA350474C /* PrintReliability.swift in Sources */,
 				52B954CBFF9A5E1EC4045EBB /* PrinterFingerprint.swift in Sources */,
 				10DDFEE4569B4B7A7EAA3EB7 /* ProductionMeasurements.swift in Sources */,

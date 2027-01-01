@@ -51,13 +51,17 @@ final class PrintReviewSnapshot {
 }
 
 extension MacCadMCP {
-    static var printStudioTool: Tool {
-        let profile = modelingObject(["name":string,"width":number,"depth":number,"height":number,
+    static var printProfileSchema: Object {
+        modelingObject(["name":string,"width":number,"depth":number,"height":number,
             "margin":number,"gap":number,"nozzle":number,"layer":number,"material":string,
             "density":number,"pricePerKg":number,"clearance":number,"holeAllowance":number,
             "sliding":number,"snap":number,"thread":number,"bridge":number,"overhang":number,
             "calibrated":boolean],requiring:[])
-        return tool("print_studio","List profiles. Plan visible or chosen bodies at a revision. Use preset name or saved printer and material, with optional profile overrides (mm, g/cm³, price/kg, degrees). assembled preserves relative positions for print-in-place. orientations maps selected body IDs to orientation overrides. Use top and focus (body ID) for render. loadAxis 0/1/2 screens X/Y/Z tension. Inspect the returned report and use reviewID to render or write one numbered plate (.3mf), or all plates (.zip). Acknowledge findings before writing. Calibration makes a gauge plan. Estimates need slicer and physical verification.",
+    }
+
+    static var printStudioTool: Tool {
+        let profile = printProfileSchema
+        return tool("print_studio","List profiles. Plan visible or chosen bodies at a revision. Use preset name or saved printer and material, with optional profile overrides (mm, g/cm³, price/kg, degrees). assembled preserves relative positions for print-in-place. orientations maps selected body IDs to orientation overrides. Use top and focus (body ID) for render. loadAxis 0/1/2 screens X/Y/Z tension. Inspect the returned report and use reviewID to render or write one numbered plate (.3mf), or all plates (.zip). Acknowledge findings before writing. Calibration makes a gauge plan. Use printer_fingerprint for measured variation and print_reliability with the reviewID for fit simulation. Estimates need slicer and physical verification.",
             ["action":choice(["profiles","saveProfile","removeProfile","plan","calibration","render","write"]),
              "profile":profile,"preset":string,"savedPrinter":string,"savedMaterial":string,
              "revision":integer,"bodies":strings,"orientation":choice(PrintStudio.Orientation.self),

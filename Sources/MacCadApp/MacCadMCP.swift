@@ -328,7 +328,7 @@ struct MacCadMCP {
         traceDependenciesTool,
         briefTool, visualPickTool, probeStackTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        recognitionTool, topologyTool, measureGeometryTool, exportWallMapTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, exportMillTool, recoverPlateTool, matchPlateTool, designAdapterTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool, printStudioTool, makerToolsTool,
+        recognitionTool, topologyTool, measureGeometryTool, exportWallMapTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, exportMillTool, recoverPlateTool, matchPlateTool, designAdapterTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool, printStudioTool, fingerprintTool, printReliabilityTool, makerToolsTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool, fastenerPlacementTool,
         spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
@@ -957,6 +957,8 @@ struct MacCadMCP {
                 "revision": doc.part.package.manifest.revision, "bodies": bodies.count, "problems": scope.problems
             ]) { _, new in new }
         case "maccad_export_model": return try await export(args, from: window)
+        case "maccad_printer_fingerprint": return try fingerprint(args,in:doc)
+        case "maccad_print_reliability": return try await printReliability(args,in:doc,images:&pngs)
         case "maccad_print_studio": return try await printStudio(args,in:doc,images:&pngs)
         case "maccad_maker_tools": return try await makerTools(args,in:doc)
         case "maccad_export_print": return try await exportPrint(args, from: doc)
