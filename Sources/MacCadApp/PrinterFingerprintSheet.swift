@@ -10,7 +10,7 @@ struct PrinterFingerprintSheet: View {
     let direction: PrintStudio.Orientation
     let kind: String
     let context: String
-    let nominalGapMM: Double
+    let nominalGapMM: Double?
     let changed: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -61,7 +61,14 @@ struct PrinterFingerprintSheet: View {
                         }.pickerStyle(.segmented).labelsHidden()
                         switch tab {
                         case .gauge: gauge
-                        case .fit: fit
+                        case .fit:
+                            if let nominalGapMM, (0...10).contains(nominalGapMM) {
+                                fit(nominalGapMM)
+                            } else {
+                                Label("Design gap required", systemImage: "ruler").font(.headline)
+                                Text("Close this sheet and run virtual prints to measure the selected solids, or specify the design gap per side. Then return to record the actual fit.")
+                                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
                         case .csv: csv
                         }
                     }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
@@ -159,7 +166,7 @@ struct PrinterFingerprintSheet: View {
         }
     }
 
-    private var fit: some View {
+    private func fit(_ nominalGapMM: Double) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(kind.capitalized + " fit").font(.headline)
             if !context.isEmpty { Text(context).fixedSize(horizontal: false, vertical: true) }
