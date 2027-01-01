@@ -18,6 +18,8 @@ Use [Machine Loads](braccio.md#run-the-study-through-mcp) with `maccad_machine_l
 
 [Operate Carrello through MCP](carrello.md#run-it-through-mcp), change the voltage mid-shot, test reductions, import an ELab motor and export the view from the camera.
 
+**Run a virtual production lot.** In the v0.59 preview, [use `maccad_production_run` on Veloce](virtual-production.md#run-it-through-mcp) to compare measured processes, replay a failure and test proposed changes on fresh builds.
+
 ## Connect a client
 
 [Install MacCad](getting-started.md#install-maccad) in Applications. The app includes the server. Open **MacCad → Settings… → Agents** and choose [how MacCad appears](#choose-how-maccad-appears). Start with **Live Preview** to watch the model take shape, or choose **Review** to approve edits yourself. The choice applies when you set up or update a client. If your build predates the Agents pane, use [manual setup](#manual-setup).

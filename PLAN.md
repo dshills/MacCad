@@ -16,9 +16,9 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 
 [Virtual production on Veloce](specs/proposals/production-runs.md) · MOD-172 / SCOPE-03
 
-- [ ] Verify reproducible production runs, confidence bounds and paired shop measurements.
-- [ ] Compare locked and adjustable dimensions, thermal growth and sampled motion clearance.
-- [ ] Verify the native workspace, failure replay and MCP optimization on an editable high-speed spindle.
+- [x] Verify reproducible production runs, confidence bounds and paired shop measurements.
+- [x] Compare locked and adjustable dimensions, thermal growth and sampled motion clearance.
+- [x] Verify the native workspace, failure replay and MCP optimization on an editable high-speed spindle. [Reproduce the results](docs/virtual-production.md#compare-alternatives)
 
 ## Open items
 

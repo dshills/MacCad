@@ -57,6 +57,8 @@ Use a shared name only for dimensions that move together in exactly the same sta
 
 In MCP, add `processGroup` and optional `distribution` to each term. Use `maccad_tolerance_studies` with `action: "save"`, a `name`, current revision and the same stack inputs to store or replace a chain. Use `maccad_stack_analysis` with only document and revision to list definitions, or include `name` to remeasure one. Use `action: "remove"` and the name on `maccad_tolerance_studies` to delete it. Each edit supports Undo.
 
+In the local v0.59 preview, choose **Virtual Production…** from Stack to [test thermal growth, paired readings and movement](virtual-production.md) on the same face pairs.
+
 ## Check the Nautilus hub
 
 1. Open **Nautilus**. Choose **GD&T** and **Hub race 3**. Pick a **Ø70** rim, leave **Position** selected and click **Check nominal**. The model supplies the nominal center and diameter. The status stays **Unmeasured** until you enter measurements.

@@ -10,6 +10,8 @@
 
 **Build with Python.** [Stretch the bed of a Fabrica lathe](fabrica.md), [record your own modeling tool](script-studio.md#record-manual-work) or [program a fixture](python-api.md). [Print the scripting lessons on pages 343–353](../output/pdf/MacCad-Users-Guide.pdf#page=343).
 
+**Test a batch of spindles.** In the v0.59 preview, [run Veloce through Virtual Production](virtual-production.md), replay a rejected unit and compare alternative tolerances.
+
 **Compare designs.** [Choose a lighter observatory mount](galileo-mount.md), check the base against its drawing and branch the design. [Print the Galileo exercises on pages 327–342](../output/pdf/MacCad-Users-Guide.pdf#page=327).
 
 **Shape a camera grip in MacPoly.** [Try Live Link with Argento II](macpoly.md) and compare the proposed grip with the original before applying it in MacCad. [Print the camera exercise on pages 323–326](../output/pdf/MacCad-Users-Guide.pdf#page=323).
