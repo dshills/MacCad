@@ -80,6 +80,25 @@ show(main)
 """
         self.assertEqual(expected, self.evaluate(source)["manifest"])
 
+    def test_printed_drive_profiles(self):
+        # MOD-173. Preserve the screw as a referenced parent until the nut exists.
+        source = """from maccad import *
+ring = Gear(54, 2, 12, rim=10, thinning=.48, center=(0,0,6))
+screw = LeadScrew(12, 3, 24, center=(0,0,12))
+nut = MatchingNut(screw, 15, .25)
+nut.move((-18, 0, 6))
+"""
+        ring, screw, nut, move = self.evaluate(source)["manifest"]["features"]
+        self.assertEqual(ring["parameters"]["rimThickness"], 10)
+        self.assertEqual(ring["parameters"]["toothThinning"], .48)
+        self.assertEqual(nut["parameters"], {"length":15,"radialClearance":.25})
+        self.assertEqual(nut["inputs"][0]["featureId"], screw["id"])
+        self.assertEqual(move["inputs"][0]["featureId"], nut["id"])
+        for bad in ("Gear(33,2,10,rim=4)", "Gear(54,2,10,bore=3,rim=4)",
+                    "Gear(18,2,10,thinning=.51)", "MatchingNut(ring,15,.2)",
+                    "MatchingNut(screw,15,.35)", "MatchingNut(screw.move((1,0,0)),15,.2)"):
+            self.assertIn("error",cad.run(source+bad))
+
     def test_patterns_commands_and_macro_edits(self):
         source = """for i, pair in enumerate(Grid(2,2,20,10)):
     x, y = pair

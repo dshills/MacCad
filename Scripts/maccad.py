@@ -317,7 +317,8 @@ def _ref(body, role="target"):
 
 
 class _Body:
-    def __init__(self, name, material, center, axis, length, profile=None, kind="spatial", params=None):
+    def __init__(self, name, material, center, axis, length, profile=None, kind="spatial", params=None,
+                 screw=None):
         d = self.design = _design()
         _check(len(d.bodies) < 2048, "Use at most 2,048 bodies including tools.")
         self.center, self.axis, self.length = _xyz(center), _axis(axis), _number(length, .001, 1e6)
@@ -330,7 +331,10 @@ class _Body:
         self.material = material
         self.index = 0
         inputs = []
-        prefix = {"spatial":"spatial", "spurGear":"spur-gear", "leadScrew":"lead-screw"}[kind]
+        prefix = {"spatial":"spatial", "spurGear":"spur-gear", "leadScrew":"lead-screw",
+                  "matchingNut":"matching-nut"}[kind]
+        if screw is not None:
+            inputs.append(_ref(screw))
         if profile is not None:
             path = dict(smooth=False, closed=False,
                         stations=[dict(point=_add(self.center, self.axis, t*length)) for t in (-.5,.5)])
@@ -346,7 +350,7 @@ class _Body:
             d.explode[d.group]["bodyIds"].append(self.bid)
         if d.joint is not None:
             d.joints[d.joint]["bodies"].append(self.bid)
-        if not profile:
+        if not profile and screw is None:
             _plane(self.axis)
             rotation = (0,math.pi/2,0) if self.axis == X else (-math.pi/2,0,0) if self.axis == Y else _ORIGIN
             # Native screw and gear features begin on the XY plane.
@@ -440,10 +444,14 @@ def Cylinder(diameter, height, bore=0, center=_ORIGIN, axis=Z, name="Cylinder", 
     return _Body(name,material,center,axis,height,profile)
 
 
-def Gear(teeth, module, width, bore=0, center=_ORIGIN, axis=Z, name="Gear", material="groundSteel", phase=0):
-    params = dict(teeth=_integer(teeth,12,60),module=_number(module,.5,5), faceWidth=_number(width,.1,1000),
-                  boreDiameter=_number(bore,0,module*(teeth-2.5)-.2),
-                  phase=_number(phase,-tau,tau), toothThinning=.20*module)
+def Gear(teeth, module, width, bore=0, center=_ORIGIN, axis=Z, name="Gear", material="groundSteel",
+         phase=0, rim=0, thinning=None):
+    _number(rim, 0, 1000)
+    params = dict(teeth=_integer(teeth,34 if rim else 12,60),module=_number(module,.5,5), faceWidth=_number(width,.1,1000),
+                  boreDiameter=_number(bore,0,0 if rim else module*(teeth-2.5)-.2),
+                  phase=_number(phase,-tau,tau), toothThinning=.20*module if thinning is None else _number(thinning,0,.25*module))
+    if rim:
+        params["rimThickness"] = _number(rim,.1,1000)
     return _Body(name,material,center,axis,width,kind="spurGear",params=params)
 
 
@@ -455,6 +463,20 @@ def LeadScrew(diameter, pitch, length, starts=1, hand="right", family="trapezoid
     params = dict(nominalDiameter=_number(diameter,3*p,50), pitch=p, starts=n, hand=hand, family=family,
                   length=_number(length,5*p,(10 if n >= 3 else 14)*p))
     return _Body(name,material,center,axis,length,kind="leadScrew",params=params)
+
+
+def MatchingNut(screw, length, clearance, name="Matching nut", material="turnedBrass"):
+    """Build beside a native screw before it moves off its original XY plane."""
+    _ref(screw)
+    source = next(f for f in reversed(screw.design.features) if f["id"] == screw.fid)
+    _check(source["type"] == "leadScrew", "Use an unmodified Z lead screw centered at (0, 0, length/2).")
+    spec = source["parameters"]
+    pitch = spec["pitch"]
+    span = _number(length, 4.75*pitch, min(spec["length"]-pitch, (6 if spec["starts"] >= 3 else 8)*pitch))
+    gap = _number(clearance, .025*pitch, .1*pitch)
+    center = (spec["nominalDiameter"] + 2*pitch, 0, span/2)
+    return _Body(name,material,center,Z,span,kind="matchingNut",screw=screw,
+                 params=dict(length=span,radialClearance=gap))
 
 
 def show(*bodies):
@@ -546,7 +568,7 @@ def _round(value, digits=None):
 
 
 _API = {f.__name__: f for f in (
-    Box,Cylinder,Gear,LeadScrew,BoltCircle,Grid,color,group,title,joint,fixed,view,
+    Box,Cylinder,Gear,LeadScrew,MatchingNut,BoltCircle,Grid,color,group,title,joint,fixed,view,
     parameter,choice,model_edit,finish_body,command,
     sin,cos,tan,atan2,radians,degrees,floor,ceil,sqrt
 )}

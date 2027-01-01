@@ -27,8 +27,9 @@ Lengths are in millimeters. Positions use world coordinates. A shape's `center` 
 | --- | --- |
 | `Box(width, depth, height, radius=0, angle=0)` | Dimensions along X, Y and Z. The chosen axis sets the extrusion direction. Rounded corners use six straight segments per quarter turn. Angle rotates the profile in radians on XY for Z, YZ for X, or XZ for Y. |
 | `Cylinder(diameter, height, bore=0, taper=1)` | Round stock or tube. Set taper to the end diameter divided by the starting diameter. A tube keeps a constant wall thickness. |
-| `Gear(teeth, module, width, bore=0, phase=0)` | Spur gear with 12–60 teeth, 0.5–5 mm module and phase in radians. Tooth thinning is 20% of the module. |
+| `Gear(teeth, module, width, bore=0, phase=0, rim=0, thinning=None)` | Spur gear with 0.5–5 mm module and phase in radians. Use 18–60 teeth for a standard external gear. Set a 0.1–1,000 mm rim for an internal gear with 34–60 teeth and no bore. Tooth thinning in mm defaults to 20% of the module and can range from zero to 25%. |
 | `LeadScrew(diameter, pitch, length, starts=1, family="trapezoidal", hand="right")` | Threaded shaft. Also accepts `"acme"` and `"left"`. Use 1–4 starts, pitch 0.5–6 mm and diameter from three pitches to 50 mm. Length spans 5–14 pitches, up to 10 for three or four starts. |
+| `MatchingNut(screw, length, clearance)` | Start the screw at Z = 0 with `center=(0,0,length/2)` using the shaft length. Create the nut before moving either part. Its axis sits at X = diameter + 2 × pitch. Nut length spans 4.75–8 pitches (up to 6 for three or four starts), at least one pitch shorter than the screw. Radial clearance spans 2.5–10% of pitch. For an example see [Scatto](scatto.md). |
 
 Pass `name=`, `center=`, `axis=` and `material=` as keywords. All shapes default to `axis=Z`. Choose `X`, `Y` or `Z`. A cylinder can also follow an arbitrary direction vector.
 
