@@ -24,6 +24,11 @@ enum LearningHelp {
         .init("workspace", "Find your way around", "Getting started", "Inspect one part of a machine without losing your place in the assembly.", "workspace-monarch.png", 209, "workspace start navigation zoom orbit pan rotate camera lost view isolate sidebar", [
                 "In Assembly, select Three jaw chuck. Choose Zoom To to frame the chuck.", "Drag the background to orbit, Shift-drag to pan and scroll to zoom at the pointer. Click the orientation cube to square up the view.", "Choose Isolate to hide neighboring parts. Exit Isolation and fit the whole model again."
               ], ["In a narrow window, switch between Navigator and Inspector above the list. Press ⌃⌘S if both are hidden."], shortcuts: ["⌘0   Fit visible geometry", "⇧⌘0   Fit selection", "⌃⌘S   Toggle sidebar"]),
+        .init("virtual-production", "Virtual Production", "Analysis", "Replay manufacturing variation on measured faces and compare proposed tolerances.", "386-veloce.png", 386, "yield monte carlo motion clearance virtual production paired csv process spindle", [
+            "Open Veloce. Choose Model → Virtual Production and run the Matched spacers study.",
+            "Select Below minimum to see the spacer deviations. Turn on Check motion clearance and rerun to include the deflector gap.",
+            "Lock the inner spacer, enable Optimize tolerances and compare the validated alternatives."
+        ], ["Choose Edit face pairs in Stack to rebuild a missing dimension. A high simulated yield can still fail the worst-case check."]),
         .init("field-fit", "Field Fit · check a rim", "Scan Studio", "Adjust a proposed opening against the reference before making a test gauge.", "385-bronica-field-kit.png", 385, "field fit clearance seat gauge caliper rim bronica", [
             "Choose File → Scan Studio → Field Fit or press ⌘K and type Field Fit.",
             "In Bronica Field Kit, choose Use kit values. Compare the opening, depth and gap with the applied part. Check how much of the seat was sampled.",

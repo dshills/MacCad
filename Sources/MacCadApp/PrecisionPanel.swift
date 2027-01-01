@@ -140,12 +140,12 @@ struct PrecisionGraphic: View {
 }
 
 extension SceneDocument {
-    func openPrecisionInspection() {
+    func openPrecisionInspection(production: Bool = false) {
         guard canStartFeature, let window = NSApp.mainWindow,
               let initial = picks.last?.version.bodyId ?? selectedBody ?? part.bodies.first?.id else { return }
-        window.presentModalPanel(title: "Precision Inspection", size: NSSize(width: 1010, height: 645),
+        window.presentModalPanel(title: production ? "Virtual Production" : "Precision Inspection", size: production ? NSSize(width: 1100, height: 780) : NSSize(width: 1010, height: 645),
                                  minSize: NSSize(width: 825, height: 505)) { close in
-            PrecisionPanel(document: self, choice: initial, close: close)
+            PrecisionPanel(document: self, choice: initial, close: close, production: production)
         }
     }
 }
@@ -160,6 +160,7 @@ struct PrecisionPanel: View {
     @State private var faces = [UInt32:String]()
     private enum Study { case inspection, definition, access, stack }
     private var stack: Bool { study == .stack }
+    @State var production = false
     @State private var chain = StackAnalysis.Study()
     @State private var stackName = ""
     @State private var stackResult: StackAnalysis.Report?
@@ -472,6 +473,17 @@ struct PrecisionPanel: View {
     }
 
     var body: some View {
+        if production {
+            ProductionWorkspace(document: document, initial: chain, close: close) { review in
+                if chain != review { stackName = "" }
+                chain = review
+                study = .stack
+                production = false
+            }.drawingWindowBackground(style)
+        } else { inspectionPanel }
+    }
+
+    private var inspectionPanel: some View {
         VStack(spacing:0) {
             HStack(spacing:0) {
                 Form {
@@ -544,6 +556,10 @@ struct PrecisionPanel: View {
                         if let d = annotation?.definition { save(d, id: d.id) }
                     }.disabled(annotation == nil)
                 }
+                if stack {
+                    Button("Virtual Production…") { production = true }
+                        .disabled(busy || chain.terms.count < 2)
+                }
                 Button(stack ? "Analyze stack" : access ? "Check access" : pmi ? "Preview" : settings.measured ? "Compare" : "Check nominal") {
                     invalidate()
                     busy = true
@@ -553,7 +569,7 @@ struct PrecisionPanel: View {
         }
         .onAppear {
             resetSelection()
-            if tool.face != nil && document.picks.last?.kind == .face || settings.rim == nil { study = .access }
+            if !stack && ((tool.face != nil && document.picks.last?.kind == .face) || settings.rim == nil) { study = .access }
         }
         .onChange(of:document.part.evaluationID) { load(pmi ? selectedID : nil) }
         .onChange(of:settings.condition) { settings.mate = nil }

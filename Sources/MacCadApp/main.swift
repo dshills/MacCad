@@ -1019,6 +1019,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    @objc func virtualProduction() { current?.sceneDocument.openPrecisionInspection(production: true) }
     @objc func precisionInspection() { current?.sceneDocument.openPrecisionInspection() }
 
     @objc private func showWorkspaceSettings() {
@@ -1490,7 +1491,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return doc.collaboration != nil || (doc.canStartFeature && !doc.saving)
         case #selector(showDesignChecks): return doc?.canReviewChecks == true && hasNoSheet
         case #selector(rightAngleDrive), #selector(driveEngineering): return doc?.canStartFeature == true
-        case #selector(precisionInspection): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
+        case #selector(precisionInspection), #selector(virtualProduction): return doc?.canStartFeature == true && doc?.part.active.isEmpty == false
         case #selector(importSketchDXF): return hasNoSheet && doc?.canImportSketchDXF == true
         case #selector(exportSketchDXF): return hasNoSheet && doc?.sketchDXFExportName != nil
         case #selector(undo), #selector(redo):
@@ -1827,6 +1828,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Right-Angle Drive…", #selector(rightAngleDrive), to: modeling)
         add("Drive Engineering…", #selector(driveEngineering), to: modeling)
         add("Precision Inspection…", #selector(precisionInspection), to: modeling)
+        add("Virtual Production…", #selector(virtualProduction), to: modeling)
         docCmd("Digital Factory…", to: modeling, when: \.canOpenFactory) { $0.openFactory() }
         docCmd("Robot Cell…", to: modeling, when: \.canOpenRobot) { $0.openRobot() }
         docCmd("Machine Loads…", to: modeling, when: \.canOpenCompound) { $0.openDynamics() }

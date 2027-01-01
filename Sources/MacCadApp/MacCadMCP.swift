@@ -300,7 +300,7 @@ struct MacCadMCP {
     }
 
     private static let primaryTools: [Tool] = [
-        driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, factoryTool, robotCellTool, toolroomTool, fiveAxisTool, stackAnalysisTool, toleranceStudiesTool,
+        driveEngineeringTool, precisionTool, manufacturingDefinitionTool, cutterAccessTool, compoundMotionTool, factoryTool, robotCellTool, toolroomTool, fiveAxisTool, stackAnalysisTool, toleranceStudiesTool, productionTool,
         gearDriveTool, helpTool, examplesTool, tourTool,
         sketch3DTool, spatialLoftTool, mechanismTool, flexibleTool, frameTool, frameStockTool, rolledSheetTool, gussetTool, tubePatternTool, linkageTool, motionDesignerTool, camDesignerTool, motionSequenceTool, drivePlaygroundTool, constructionPlannerTool, roseEngineTool, dynamicDriveTool, acousticsTool, flexibleMotionTool, mechanicalScoreTool, ornamentalGeometryTool, connectedDriveTool, writingMachineTool, synthesisTool, suspensionTool, structuralTool, optimizeLoadsTool, simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry. includePresentation:true reports the launch mode and preview visibility.", ["compact": boolean, "includePresentation": boolean], readOnly: true),
@@ -713,6 +713,7 @@ struct MacCadMCP {
         case "maccad_manufacturing_definition": return try await manufacturingDefinition(args, in: doc, pngs: &pngs)
         case "maccad_precision", "maccad_cutter_access": return try await precisionCall(name, args: args, in: doc, pngs: &pngs)
         case "maccad_tolerance_studies": return try await toleranceStudies(args, in: doc, pngs: &pngs)
+        case "maccad_production_run": return try await productionRun(args, in: doc, pngs: &pngs)
         case "maccad_stack_analysis": return try await stackAnalysis(args, in: doc, pngs: &pngs)
         case "maccad_factory": return try await factory(args, in: window)
         case "maccad_robot_cell": return try await robotCell(args, in: doc)

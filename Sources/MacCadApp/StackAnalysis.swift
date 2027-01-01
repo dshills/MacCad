@@ -46,6 +46,11 @@ enum StackAnalysis {
     }
 
     static func resolve(_ study: Study, in part: PartEvaluation, using geometry: GeometryService) async throws -> Report {
+        let spans = try await measure(study, in: part, using: geometry)
+        return try await compute(study, spans: spans)
+    }
+
+    static func measure(_ study: Study, in part: PartEvaluation, using geometry: GeometryService) async throws -> [Span] {
         let names = BodyDisplayNames(part.package.manifest.bodies)
         try study.validate()
         var catalogs = [CADID: PrecisionInspection.Catalog](), spans = [Span]()
@@ -72,12 +77,12 @@ enum StackAnalysis {
             spans.append(Span(term: term, name: names.label(for: term.body), firstMM: first.origin,
                               secondMM: first.origin + axis * length, axis: axis, lengthMM: abs(length)))
         }
-        return try await compute(study, spans: spans)
+        return spans
     }
 
     // Seeded SplitMix64 with open-interval uniforms. The normal model treats
     // the tolerance limits as ±3σ and intentionally permits process tails.
-    private struct Generator {
+    struct Generator {
         var state: UInt64
         mutating func uniform() -> Double {
             state &+= 0x9e3779b97f4a7c15
@@ -173,7 +178,7 @@ enum StackAnalysis {
 }
 
 extension MacCadMCP {
-    private static let axialStackFields: Object = [
+    static let axialStackFields: Object = [
         "revision": integer, "name": string, "image": boolean,
         "terms": array(modelingObject([
             "body": string, "firstFace": string, "secondFace": string, "direction": choice(StackAnalysis.Direction.self),
@@ -220,7 +225,7 @@ extension MacCadMCP {
         return ["revision": doc.part.package.manifest.revision, "name": name, "report": value]
     }
 
-    private func stackDefinition(_ args: Arguments) throws -> StackAnalysis.Study {
+    func stackDefinition(_ args: Arguments) throws -> StackAnalysis.Study {
         var study = StackAnalysis.Study()
         study.terms = try args.required("terms")
         study.targetMM = try args.required("targetMM")
