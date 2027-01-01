@@ -1,10 +1,10 @@
 {
   "version": 1,
   "featured": [
+    392,
+    387,
     386,
-    385,
     362,
-    384,
     339,
     338
   ],
@@ -10608,6 +10608,219 @@
       ],
       "anchor": "386-veloce-high-speed-cnc-spindle-cartridge",
       "guide": "collections/machine-tools.md#386-veloce-high-speed-cnc-spindle-cartridge"
+    },
+    {
+      "id": 387,
+      "title": "Intelligent Calibration Plate",
+      "difficulty": "Beginner",
+      "fileName": "387 Intelligent Calibration Plate.maccad",
+      "tags": [
+        "Print Studio",
+        "Print Reliability",
+        "Printer fingerprint",
+        "Script Studio"
+      ],
+      "keywords": [
+        "3mf",
+        "FDM",
+        "filament",
+        "fit",
+        "fingerprint",
+        "virtual prints",
+        "compensation"
+      ],
+      "exercise": "In Script Studio, change Center bore allowance from 0.30 to 0.50 mm. All five bores grow by 0.20 mm while the pin stays at Ø10 mm.",
+      "bodyCount": 58,
+      "featureCount": 169,
+      "linkedIDs": [],
+      "collection": "printing",
+      "image": "screenshots/387-calibration.png",
+      "thumbnail": "thumbnails/387.jpg",
+      "media": [
+        "scripts/387-calibration.py",
+        "prints/387/calibration-1.3mf"
+      ],
+      "anchor": "387-intelligent-calibration-plate",
+      "guide": "collections/printing.md#387-intelligent-calibration-plate"
+    },
+    {
+      "id": 388,
+      "title": "Miniature Bench Vise",
+      "difficulty": "Intermediate",
+      "fileName": "388 Miniature Bench Vise.maccad",
+      "tags": [
+        "Print Studio",
+        "Print Reliability",
+        "Sliding fit",
+        "Script Studio"
+      ],
+      "keywords": [
+        "3mf",
+        "FDM",
+        "filament",
+        "fit",
+        "fingerprint",
+        "virtual prints",
+        "compensation"
+      ],
+      "exercise": "In Script Studio, increase Rail clearance per side from 0.30 to 0.50 mm. The guide spacing grows by 0.40 mm. Leave the M8 bolt and nut off the print bed.",
+      "bodyCount": 114,
+      "featureCount": 303,
+      "linkedIDs": [],
+      "collection": "printing",
+      "image": "screenshots/388-vise.png",
+      "thumbnail": "thumbnails/388.jpg",
+      "media": [
+        "scripts/388-vise.py",
+        "prints/388/vise-1.3mf"
+      ],
+      "anchor": "388-miniature-bench-vise",
+      "guide": "collections/printing.md#388-miniature-bench-vise"
+    },
+    {
+      "id": 389,
+      "title": "Print-in-Place Ratchet",
+      "difficulty": "Advanced",
+      "fileName": "389 Print-in-Place Ratchet.maccad",
+      "tags": [
+        "Print Studio",
+        "Print Reliability",
+        "Print in place",
+        "Script Studio"
+      ],
+      "keywords": [
+        "3mf",
+        "FDM",
+        "filament",
+        "fit",
+        "fingerprint",
+        "virtual prints",
+        "compensation"
+      ],
+      "exercise": "In Script Studio, raise Race radial gap from 0.50 to 0.65 mm. The wheel gains 0.15 mm of radial clearance. Print the frame and wheel together with +Z up.",
+      "bodyCount": 55,
+      "featureCount": 163,
+      "linkedIDs": [],
+      "collection": "printing",
+      "image": "screenshots/389-ratchet.png",
+      "thumbnail": "thumbnails/389.jpg",
+      "media": [
+        "scripts/389-ratchet.py",
+        "prints/389/ratchet-1.3mf"
+      ],
+      "anchor": "389-print-in-place-ratchet",
+      "guide": "collections/printing.md#389-print-in-place-ratchet"
+    },
+    {
+      "id": 390,
+      "title": "Iris Lens Cap",
+      "difficulty": "Advanced",
+      "fileName": "390 Iris Lens Cap.maccad",
+      "tags": [
+        "Print Studio",
+        "Print Reliability",
+        "Rotating fit",
+        "Script Studio"
+      ],
+      "keywords": [
+        "3mf",
+        "FDM",
+        "filament",
+        "fit",
+        "fingerprint",
+        "virtual prints",
+        "compensation"
+      ],
+      "exercise": "In Script Studio, increase Barrel radial gap from 0.35 to 0.60 mm. The opening grows from Ø58.70 to Ø59.20 mm.",
+      "bodyCount": 131,
+      "featureCount": 298,
+      "linkedIDs": [],
+      "collection": "printing",
+      "image": "screenshots/390-iris.png",
+      "thumbnail": "thumbnails/390.jpg",
+      "media": [
+        "scripts/390-iris.py",
+        "prints/390/iris-1.3mf",
+        "prints/390/iris-2.3mf",
+        "prints/390/iris-3.3mf"
+      ],
+      "anchor": "390-iris-lens-cap",
+      "guide": "collections/printing.md#390-iris-lens-cap"
+    },
+    {
+      "id": 391,
+      "title": "Quick-Release Tool Organizer",
+      "difficulty": "Intermediate",
+      "fileName": "391 Quick-Release Tool Organizer.maccad",
+      "tags": [
+        "Print Studio",
+        "Print Reliability",
+        "Sliding fit",
+        "Script Studio"
+      ],
+      "keywords": [
+        "3mf",
+        "FDM",
+        "filament",
+        "fit",
+        "fingerprint",
+        "virtual prints",
+        "compensation"
+      ],
+      "exercise": "In Script Studio, change Cassette clearance per side from 0.35 to 0.50 mm. Each bay widens by 0.30 mm and the cassette stays 40 mm wide.",
+      "bodyCount": 93,
+      "featureCount": 274,
+      "linkedIDs": [],
+      "collection": "printing",
+      "image": "screenshots/391-organizer.png",
+      "thumbnail": "thumbnails/391.jpg",
+      "media": [
+        "scripts/391-organizer.py",
+        "prints/391/organizer-1.3mf"
+      ],
+      "anchor": "391-quick-release-tool-organizer",
+      "guide": "collections/printing.md#391-quick-release-tool-organizer"
+    },
+    {
+      "id": 392,
+      "title": "Scatto Planetary Gearbox",
+      "difficulty": "Advanced",
+      "fileName": "392 Scatto Planetary Gearbox.maccad",
+      "tags": [
+        "Print Studio",
+        "Print Reliability",
+        "Planetary gears",
+        "Script Studio"
+      ],
+      "keywords": [
+        "3mf",
+        "FDM",
+        "filament",
+        "fit",
+        "fingerprint",
+        "virtual prints",
+        "compensation"
+      ],
+      "exercise": "In Script Studio, change Planet pin diameter from 9.0 to 9.2 mm. The per-side clearance at each 10 mm bore drops from 0.50 to 0.40 mm. Compare the two gear cassettes.",
+      "bodyCount": 297,
+      "featureCount": 696,
+      "linkedIDs": [],
+      "collection": "printing",
+      "image": "screenshots/392-scatto.png",
+      "thumbnail": "thumbnails/392.jpg",
+      "media": [
+        "scripts/392-scatto.py",
+        "prints/392/Cassette.3mf",
+        "prints/392/Drive.3mf",
+        "prints/392/Frame.3mf",
+        "prints/392/Handle.3mf",
+        "prints/392/Keeper.3mf",
+        "prints/392/Key.3mf",
+        "prints/392/Output.3mf",
+        "screenshots/392-scatto-exploded.png"
+      ],
+      "anchor": "392-scatto-planetary-gearbox",
+      "guide": "collections/printing.md#392-scatto-planetary-gearbox"
     }
   ]
 }

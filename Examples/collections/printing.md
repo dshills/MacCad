@@ -10,6 +10,8 @@ Print a marble machine, folding lamp or planetary gearbox.
 | [301 Maglia Cable Chain](#301-maglia-cable-chain) | [302 Fiore Iris Box](#302-fiore-iris-box) | [303 Orbita Planetary Gearbox](#303-orbita-planetary-gearbox) |
 | [304 Segreto Puzzle Box](#304-segreto-puzzle-box) | [305 Fabbro Bench Vise](#305-fabbro-bench-vise) | [306 Luce Folding Lamp](#306-luce-folding-lamp) |
 | [307 Rosone Clock](#307-rosone-clock) | [363 Tempesta Suspension Demonstrator](#363-tempesta-suspension-demonstrator) | [365 Tempesta Phone Mount](#365-tempesta-phone-mount) |
+| [387 Intelligent Calibration Plate](#387-intelligent-calibration-plate) | [388 Miniature Bench Vise](#388-miniature-bench-vise) | [389 Print-in-Place Ratchet](#389-print-in-place-ratchet) |
+| [390 Iris Lens Cap](#390-iris-lens-cap) | [391 Quick-Release Tool Organizer](#391-quick-release-tool-organizer) | [392 Scatto Planetary Gearbox](#392-scatto-planetary-gearbox) |
 
 ## Print Studio
 
@@ -130,3 +132,63 @@ Run Bump travel and watch the wheel rise. In Parameters change rim_drill from 3.
 **Intermediate** · [Model package](../365%20Tempesta%20Phone%20Mount.maccad) · [Drawing](../drawings/365-tempesta.pdf) · [Workshop guide](../../docs/tempesta-workshop.md#phone-mount) · [Exploded view](../drawings/365-parts.pdf)
 
 Change jaw_gap from 80 to 88 mm. The two jaws and four screws move out by 4 mm per side. Recall Parts to inspect the bolt stacks.
+
+### 387 Intelligent Calibration Plate
+
+[![Intelligent Calibration Plate in MacCad](../thumbnails/387.jpg)](../screenshots/387-calibration.png)
+
+**Beginner** · [Model package](../387%20Intelligent%20Calibration%20Plate.maccad) · [Python source](../scripts/387-calibration.py) · [Build notes](../../docs/print-bench.md) · [Print Reliability](../../docs/print-reliability.md)
+
+In Script Studio, change Center bore allowance from 0.30 to 0.50 mm. All five bores grow by 0.20 mm while the pin stays at Ø10 mm.
+
+[calibration-1.3mf](../prints/387/calibration-1.3mf)
+
+### 388 Miniature Bench Vise
+
+[![Miniature Bench Vise in MacCad](../thumbnails/388.jpg)](../screenshots/388-vise.png)
+
+**Intermediate** · [Model package](../388%20Miniature%20Bench%20Vise.maccad) · [Python source](../scripts/388-vise.py) · [Build notes](../../docs/print-bench.md) · [Print Reliability](../../docs/print-reliability.md)
+
+In Script Studio, increase Rail clearance per side from 0.30 to 0.50 mm. The guide spacing grows by 0.40 mm. Leave the M8 bolt and nut off the print bed.
+
+[vise-1.3mf](../prints/388/vise-1.3mf)
+
+### 389 Print-in-Place Ratchet
+
+[![Print-in-Place Ratchet in MacCad](../thumbnails/389.jpg)](../screenshots/389-ratchet.png)
+
+**Advanced** · [Model package](../389%20Print-in-Place%20Ratchet.maccad) · [Python source](../scripts/389-ratchet.py) · [Build notes](../../docs/print-bench.md) · [Print Reliability](../../docs/print-reliability.md)
+
+In Script Studio, raise Race radial gap from 0.50 to 0.65 mm. The wheel gains 0.15 mm of radial clearance. Print the frame and wheel together with +Z up.
+
+[ratchet-1.3mf](../prints/389/ratchet-1.3mf)
+
+### 390 Iris Lens Cap
+
+[![Iris Lens Cap in MacCad](../thumbnails/390.jpg)](../screenshots/390-iris.png)
+
+**Advanced** · [Model package](../390%20Iris%20Lens%20Cap.maccad) · [Python source](../scripts/390-iris.py) · [Build notes](../../docs/print-bench.md) · [Print Reliability](../../docs/print-reliability.md)
+
+In Script Studio, increase Barrel radial gap from 0.35 to 0.60 mm. The opening grows from Ø58.70 to Ø59.20 mm.
+
+[iris-1.3mf](../prints/390/iris-1.3mf) · [iris-2.3mf](../prints/390/iris-2.3mf) · [iris-3.3mf](../prints/390/iris-3.3mf)
+
+### 391 Quick-Release Tool Organizer
+
+[![Quick-Release Tool Organizer in MacCad](../thumbnails/391.jpg)](../screenshots/391-organizer.png)
+
+**Intermediate** · [Model package](../391%20Quick-Release%20Tool%20Organizer.maccad) · [Python source](../scripts/391-organizer.py) · [Build notes](../../docs/print-bench.md) · [Print Reliability](../../docs/print-reliability.md)
+
+In Script Studio, change Cassette clearance per side from 0.35 to 0.50 mm. Each bay widens by 0.30 mm and the cassette stays 40 mm wide.
+
+[organizer-1.3mf](../prints/391/organizer-1.3mf)
+
+### 392 Scatto Planetary Gearbox
+
+[![Scatto Planetary Gearbox in MacCad](../thumbnails/392.jpg)](../screenshots/392-scatto.png)
+
+**Advanced** · [Model package](../392%20Scatto%20Planetary%20Gearbox.maccad) · [Python source](../scripts/392-scatto.py) · [Build notes](../../docs/scatto.md) · [Print Reliability](../../docs/print-reliability.md)
+
+In Script Studio, change Planet pin diameter from 9.0 to 9.2 mm. The per-side clearance at each 10 mm bore drops from 0.50 to 0.40 mm. Compare the two gear cassettes.
+
+[Cassette.3mf](../prints/392/Cassette.3mf) · [Drive.3mf](../prints/392/Drive.3mf) · [Frame.3mf](../prints/392/Frame.3mf) · [Handle.3mf](../prints/392/Handle.3mf) · [Keeper.3mf](../prints/392/Keeper.3mf) · [Key.3mf](../prints/392/Key.3mf) · [Output.3mf](../prints/392/Output.3mf)
