@@ -1,6 +1,6 @@
 # Will the printed parts fit?
 
-**Local preview · v0.60** · [Print Studio](print-studio.md) · [Five bench projects](print-bench.md) · [Build Scatto](scatto.md) · [MCP](#run-it-through-mcp)
+[Print Studio](print-studio.md) · [Five bench projects](print-bench.md) · [Build Scatto](scatto.md) · [MCP](#run-it-through-mcp)
 
 The planet gears in [Scatto](../Examples/392%20Scatto%20Planetary%20Gearbox.maccad) have 10 mm bores and ride on 9 mm pins. On screen the 0.50 mm radial gap looks generous. How much survives if a particular machine prints holes small and pins large?
 

@@ -4,6 +4,22 @@
 
 Dates follow the local release tags. The backfill starts with 0.38.0 and covers changes documented in the release notes and tagged commits.
 
+## [0.60.0](https://github.com/dshills/MacCad/releases/tag/v0.60.0) · 2027-01-01
+
+This release includes the Virtual Production work developed under 0.59.0.
+
+### Added
+
+- [Print Reliability](docs/print-reliability.md) records a printer fingerprint from gauge readings, imports CSV data and keeps physical fit results by setup and print direction. Run seeded virtual prints, replay a tight or loose fit and compare six orientations.
+- Preview a local pin, bore or clearance adjustment in Script Studio. Replan after an edit to check the rebuilt solids.
+- [Virtual Production](docs/virtual-production.md) combines measured faces, paired shop readings, thermal changes and sampled motion clearances. Replay a rejected unit and compare costed alternatives.
+- [Scatto](docs/scatto.md), [five print bench projects](docs/print-bench.md) and Veloce bring the gallery to 392 editable examples. The print guides link to 14 3MF plates.
+- MCP supports printer measurements, fit studies, production recipes, replay and correction previews. Python recipes can create internal gears, adjust tooth thinning and build a matching lead screw nut.
+
+### Fixed
+
+- Opening MacCad from the Dock or Finder while a headless MCP session is running now opens a visible editor without interrupting the session.
+
 ## [0.58.0](https://github.com/dshills/MacCad/releases/tag/v0.58.0) · 2026-12-28
 
 ### Added

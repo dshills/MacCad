@@ -1,6 +1,6 @@
 # Virtual Production · Veloce
 
-**Local preview for 0.59** · [Editable spindle](../Examples/386%20Veloce%20High-Speed%20CNC%20Spindle%20Cartridge.maccad) · [Drawing the stack](precision-inspection.md#predict-endplay-from-actual-faces) · [MCP](#run-it-through-mcp)
+[Editable spindle](../Examples/386%20Veloce%20High-Speed%20CNC%20Spindle%20Cartridge.maccad) · [Drawing the stack](precision-inspection.md#predict-endplay-from-actual-faces) · [MCP](#run-it-through-mcp)
 
 ![Veloce with the bearing pair and spindle exposed](../Examples/screenshots/386-veloce.png)
 

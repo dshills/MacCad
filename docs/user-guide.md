@@ -1,6 +1,6 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.58.0 · [Printable guide (PDF, 361 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.60.0 · [Printable guide (PDF, 361 pages)](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 **Find a tool.** Press **⌘K** to [search by task](getting-started.md#find-commands-by-task) or ask your [MCP client](mcp.md#learn-with-maccad) which commands are available. [Print the command and MCP lessons on pages 359–361](../output/pdf/MacCad-Users-Guide.pdf#page=359).
 
@@ -10,9 +10,9 @@
 
 **Build with Python.** [Stretch the bed of a Fabrica lathe](fabrica.md), [record your own modeling tool](script-studio.md#record-manual-work) or [program a fixture](python-api.md). [Print the scripting lessons on pages 343–353](../output/pdf/MacCad-Users-Guide.pdf#page=343).
 
-**Print a working gearbox.** In the v0.60 preview, [measure your printer](print-bench.md), [replay a tight fit](print-reliability.md) and [swap Scatto’s gear cassette](scatto.md).
+**Print a working gearbox.** [Measure your printer](print-bench.md), [replay a tight fit](print-reliability.md) and [swap Scatto’s gear cassette](scatto.md).
 
-**Test a batch of spindles.** In the v0.59 preview, [run Veloce through Virtual Production](virtual-production.md), replay a rejected unit and compare alternative tolerances.
+**Test a batch of spindles.** [Run Veloce through Virtual Production](virtual-production.md), replay a rejected unit and compare alternative tolerances.
 
 **Compare designs.** [Choose a lighter observatory mount](galileo-mount.md), check the base against its drawing and branch the design. [Print the Galileo exercises on pages 327–342](../output/pdf/MacCad-Users-Guide.pdf#page=327).
 

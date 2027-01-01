@@ -18,13 +18,23 @@
   <a href="docs/user-guide.md">User’s guide</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">392 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect your AI</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0580">What’s new in 0.58.0</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md#maccad-0600">What’s new in 0.60.0</a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Shape a hull, cut a gear or build a five-axis mill. Drive the assembly, check what clears and take the same model into a dimensioned shop drawing. Work by hand or ask your AI to try a change through the built-in MCP server.
 
-## New in 0.58 · From a camera to a part you can print
+## Will it turn on the first print?
+
+[![Scatto’s planetary gearbox pulled apart to show the crank, gear train, carrier and output shaft](Examples/screenshots/392-scatto-exploded.png)](docs/scatto.md)
+
+[Build Scatto](docs/scatto.md). Turn the crank, follow the three planets around the sun and swap the gear cassette to change the reduction from 4:1 to 3.5:1.
+
+**Try 10,000 fits before you print the gears.** In [Print Reliability](docs/print-reliability.md), replay a tight fit and see what happens when you take 0.08 mm off the pin diameter. Start with practice data or [measure your own printer](docs/print-bench.md).
+
+Machining instead? [Put Veloce through Virtual Production](docs/virtual-production.md). Watch a rotating spindle lose clearance and find the change that recovers it.
+
+## From a camera to a part you can print
 
 The [Bronica ETR in the film](Examples/collections/products.md#362-bronica-etr) started with photos and ten caliper readings. Open the matching **Field Kit** and make a cap for its lens hood.
 
@@ -33,10 +43,6 @@ The [Bronica ETR in the film](Examples/collections/products.md#362-bronica-etr) 
 **Press ⌘K and type what you want to do.** Search for *Python* to change the clearance on both parts. Find *Field Fit* to see where the cap catches. Select the amber gauge and MacCad suggests printing just that piece. Measure it before you spend the filament on the blue cap.
 
 [Open the Bronica Field Kit](Examples/collections/products.md#385-bronica-field-kit) · [Try the new workspace](docs/getting-started.md#find-commands-by-task) · [Check the fit through MCP](docs/mcp.md#scan-studio)
-
-**Local preview · v0.60** — [Build Scatto](docs/scatto.md), a hand-cranked planetary gearbox. [Try 10,000 virtual fits](docs/print-reliability.md) before you print the gears, or [start with five smaller projects](docs/print-bench.md).
-
-**Local preview · v0.59** — [Run 10,000 virtual builds of the Veloce CNC spindle](docs/virtual-production.md). See which spacer pairs miss the target and how much clearance survives a turn of the shaft.
 
 ## One script, a family of lathes
 
@@ -111,7 +117,7 @@ Follow the fork through 48 mm of travel. Watch the fairings lift and the brake d
   </tr>
 </table>
 
-All six models come with [MacCad 0.58.0](https://github.com/dshills/MacCad/releases/tag/v0.58.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
+All six models come with [MacCad 0.60.0](https://github.com/dshills/MacCad/releases/tag/v0.60.0). Choose **Help → Example Gallery** to open an editable copy or [browse the collections online](https://maccad.org/examples/).
 
 ## Give your AI a CAD workbench
 

@@ -1,6 +1,6 @@
 # MacCad roadmap
 
-**Current release** · [MacCad 0.58.0](docs/whats-new.md#maccad-0580) · Connected workspace, studio handoffs and contextual commands, build 62, December 2026.
+**Current release** · [MacCad 0.60.0](docs/whats-new.md#maccad-0600) · Print Reliability and Virtual Production, build 63, January 2027.
 
 This file is the short list of what is in flight and what comes next. Keep it short. Detail lives in the files below.
 
@@ -11,22 +11,6 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | Proposals for future releases | [specs/proposals](specs/proposals/) |
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
-
-## Local · v0.60.0
-
-[Print Reliability and Scatto](specs/proposals/print-reliability.md) · MOD-173 / SCOPE-03
-
-- [x] Calibrate by process and orientation, import observations and verify feedback.
-- [x] Simulate fits, replay failures, compare orientations and stage local compensation.
-- [x] Verify all six projects in the gallery, native Print Studio and headless MCP. [Reproduce the fit study](docs/print-reliability.md)
-
-## Local · v0.59.0
-
-[Virtual production on Veloce](specs/proposals/production-runs.md) · MOD-172 / SCOPE-03
-
-- [x] Verify reproducible production runs, confidence bounds and paired shop measurements.
-- [x] Compare locked and adjustable dimensions, thermal growth and sampled motion clearance.
-- [x] Verify the native workspace, failure replay and MCP optimization on an editable high-speed spindle. [Reproduce the results](docs/virtual-production.md#compare-alternatives)
 
 ## Open items
 

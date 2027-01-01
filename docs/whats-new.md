@@ -1,6 +1,26 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.58.0](#maccad-0580) · [0.57.0](#maccad-0570) · [0.56.0](#maccad-0560) · [0.54.0](#maccad-0540) · [0.53.0](#maccad-0530) · [0.52.0](#maccad-0520) · [0.51.0](#maccad-0510) · [0.50.0](#maccad-0500) · [0.48.0](#maccad-0480) · [0.47.0](#maccad-0470) · [0.46.0](#maccad-0460) · [0.45.0](#maccad-0450) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [Changelog](../CHANGELOG.md) · [0.60.0](#maccad-0600) · [0.58.0](#maccad-0580) · [0.57.0](#maccad-0570) · [0.56.0](#maccad-0560) · [0.54.0](#maccad-0540) · [0.53.0](#maccad-0530) · [0.52.0](#maccad-0520) · [0.51.0](#maccad-0510) · [0.50.0](#maccad-0500) · [0.48.0](#maccad-0480) · [0.47.0](#maccad-0470) · [0.46.0](#maccad-0460) · [0.45.0](#maccad-0450) · [0.44.0](#maccad-0440) · [0.43.0](#maccad-0430) · [0.42.0](#maccad-0420) · [0.41.0](#maccad-0410) · [0.40.0](#maccad-0400) · [0.39.0](#maccad-0390) · [0.38.0](#maccad-0380) · [0.37.0](#maccad-0370) · [0.36.0](#maccad-0360) · [0.35.0](#maccad-0350) · [0.34.0](#maccad-0340) · [0.33.0](#maccad-0330) · [0.32.0](#maccad-0320) · [0.31.0](#maccad-0310) · [0.30.0](#maccad-0300) · [0.29.0](#maccad-0290) · [0.28.0](#maccad-0280) · [0.27.0](#maccad-0270) · [0.26.0](#maccad-0260) · [0.25.0](#maccad-0250) · [0.24.0](#maccad-0240) · [0.23.0](#maccad-0230) · [0.22.0](#maccad-0220) · [0.21.0](#maccad-0210) · [0.20.0](#maccad-0200) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.60.0
+
+**Build 63** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.60.0) · [Build Scatto](scatto.md) · [Study a spindle](virtual-production.md)
+
+### Find the fit that stops the gearbox
+
+[![Scatto with a hand crank and three planetary gears](../Examples/screenshots/392-scatto.png)](scatto.md)
+
+1. In **Help → Example Gallery**, open **392 Scatto Planetary Gearbox**. Choose **File → Print Studio… → Print Reliability…**. Select **Planet 1** and **Carrier**.
+2. Use **As modeled (+Z)** and enable **Practice · synthetic readings**. Choose **Run virtual prints**. Replay unit 3 to see how a 0.50 mm gap falls below 0.38 mm.
+3. [Review the 8.92 mm pin](print-reliability.md) in Script Studio. After applying the change to a copy, replan and measure again. The gap grows to 0.54 mm. All 10,000 practice fits now pass. Test a physical sample before committing to the full print.
+
+[Five smaller projects](print-bench.md) start with a calibration plate. Measure the frame, pin, bore and first-layer spread to build a fingerprint for your printer. Try the vise, ratchet, iris lens cap or tool organizer. The six new printable projects include 14 downloadable 3MF plates.
+
+### Check a batch of machined parts
+
+Open **386 Veloce High-Speed CNC Spindle Cartridge** and choose **Model → Virtual Production…**. Run **Matched spacers**, then [add the moving deflector](virtual-production.md#watch-a-clearance-disappear). The practice lot has 578 spacer rejects. A further 1,423 builds miss the sampled clearance requirement. Increase the deflector gap from 0.025 to 0.050 mm to see which rejects disappear.
+
+Use [MCP for Virtual Production](virtual-production.md#run-it-through-mcp) or [run a print study](print-reliability.md#run-it-through-mcp) in a headless session. Clicking MacCad in the Dock opens a separate workspace while that session keeps running.
 
 ## MacCad 0.58.0
 

@@ -18,7 +18,7 @@ Use [Machine Loads](braccio.md#run-the-study-through-mcp) with `maccad_machine_l
 
 [Operate Carrello through MCP](carrello.md#run-it-through-mcp), change the voltage mid-shot, test reductions, import an ELab motor and export the view from the camera.
 
-**Run a virtual production lot.** In the v0.59 preview, [use `maccad_production_run` on Veloce](virtual-production.md#run-it-through-mcp) to compare measured processes, replay a failure and test proposed changes on fresh builds.
+**Run a virtual production lot.** [Use `maccad_production_run` on Veloce](virtual-production.md#run-it-through-mcp) to compare measured processes, replay a failure and test proposed changes on fresh builds.
 
 ## Connect a client
 
@@ -2500,7 +2500,7 @@ Omit `bodies` to export all visible bodies together. Use `overwrite: true` to re
 
 ### Plan a print in Print Studio
 
-**Local preview · v0.60** · [Study Scatto through MCP](print-reliability.md#run-it-through-mcp). Use `maccad_printer_fingerprint` for local measurements and outcomes. Pass a plan’s review ID to `maccad_print_reliability` for six directions, a fit replay and proposed Script Studio inputs.
+[Study Scatto through MCP](print-reliability.md#run-it-through-mcp). Use `maccad_printer_fingerprint` for local measurements and outcomes. Pass a plan’s review ID to `maccad_print_reliability` for six directions, a fit replay and proposed Script Studio inputs.
 
 Open a copy of **06 Modular Pin Fixture** with the full catalog or `--mcp-tools printing`. Every example below uses `maccad_print_studio`. Use the document handle and current revision returned by the client. [Printer choices, gauges and inspection limits](print-studio.md) are shared with the app.
 

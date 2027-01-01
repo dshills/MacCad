@@ -2,7 +2,7 @@
 
 [MacCad](../README.md) · [Maker Tools](maker-tools.md) · [Nine starter projects](printable-examples.md) · [Cascata](cascata.md) · [MCP](mcp.md#plan-a-print-in-print-studio)
 
-**Local preview · v0.60** · [Calibrate with a printed gauge](print-bench.md) and [compare six directions](print-reliability.md) before making [Scatto](scatto.md).
+[Calibrate with a printed gauge](print-bench.md) and [compare six directions](print-reliability.md) before making [Scatto](scatto.md).
 
 Make a desk organizer that fits your printer. Open **Help → Example Gallery → 300 Banco Tool Organizer**. Choose **File → Print Studio** or search for **Print Studio** with Command-K. The model stays editable at its original size and position.
 
