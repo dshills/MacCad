@@ -12,6 +12,14 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
+## Now · v0.59.0
+
+[Virtual production on Veloce](specs/proposals/production-runs.md) · MOD-172 / SCOPE-03
+
+- [ ] Verify reproducible production runs, confidence bounds and paired shop measurements.
+- [ ] Compare locked and adjustable dimensions, thermal growth and sampled motion clearance.
+- [ ] Verify the native workspace, failure replay and MCP optimization on an editable high-speed spindle.
+
 ## Open items
 
 - [ ] Validate production fixtures, indexed tool motion and secondary operations before treating the Falco bench studies as machine cycles.
