@@ -263,7 +263,9 @@ extension ProductionRun {
             if change == original || candidates.contains(where: { $0.change == change }) { return }
             var cost = 0.0
             for i in spans.indices {
-                if spans[i].lengthMM + change.shiftMM[i] + spans[i].term.deviationsMM.x * change.scale[i] <= 0 { return }
+                let limits = spans[i].term.deviationsMM * change.scale[i]
+                guard spans[i].lengthMM + change.shiftMM[i] + limits.x > 0,
+                      limits.x >= -1e6, limits.y <= 1e6 else { return }
                 cost += weights[i] / change.scale[i]
             }
             var hits = 0

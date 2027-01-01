@@ -360,11 +360,8 @@ struct ProductionWorkspace: View {
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
                 let handle = try FileHandle(forReadingFrom:url)
                 defer { try? handle.close() }
-                guard let data = try handle.read(upToCount: 4194305), data.count <= 4194304 else { throw MCPFailure("Use a recipe up to 4 MiB.") }
-                let decoded = try JSONDecoder().decode(ProductionStudy.self, from:data)
-                try decoded.chain.validate()
-                guard decoded.chain.terms.count == decoded.settings.processes.count,
-                      decoded.motion.map({ $0.bodyIDs.count == 2 }) ?? true else { throw MCPFailure("Check the recipe dimensions and motion.") }
+                let data = try handle.read(upToCount: ProductionStudy.recipeLimit + 1) ?? Data()
+                let decoded = try ProductionStudy.recipe(from: data)
                 source = url.deletingPathExtension().lastPathComponent
                 recipe = decoded
                 clear()

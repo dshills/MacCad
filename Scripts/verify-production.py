@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 
+import maccad
 from maccad_mcp import DocSession, check, decode_png, expect_error, find_example, near, temp_client
 
 
@@ -63,7 +64,12 @@ def exercise(doc):
     # Paired rows always cancel although neither column has zero variance.
     csv = "Outer,Inner\n0.003,0.003\n-0.002,-0.002\n0.002,0.002\n"
     measured = dict(measurementsCSV=csv, processes=[dict(column="Outer"), dict(column="Inner")])
-    report = run(precisionPP=.4, optimize=True, **measured)
+    export = doc.edit("production_run", name=name, precisionPP=.4, optimize=True, includeRecipe=True, **measured)
+    report = export["report"]
+    recipe = export["recipeJSON"]
+    restored = doc.edit("production_run", recipeJSON=recipe)
+    check(restored["report"] == report and "recipeJSON" not in restored, "Native recipe round trip changed the study")
+    expect_error(lambda: run(recipeJSON=recipe))
     check(not report["options"], "Measured terms should stay fixed")
     paired = report["baseline"]
     check(report["rowCount"] == 3 and report["measurements"][0]["sampleSigmaMM"] > 0, "Missing shop measurements")
@@ -103,8 +109,22 @@ def exercise(doc):
                     dict(motion=motion | {"end": 2}), dict(motion=motion | {"bodyIDs": [ids["Outer spacer"]] * 2})]:
         expect_error(lambda: run(**invalid))
     check(doc.manifest() == manifest and doc.revision == revision, "Production analysis modified Veloce")
+    editor = maccad.Document(doc)
+    editor.apply(editor.preview(gap=.050))
+    revised = doc.edit("production_run", name=name, motion=motion, optimize=True,
+                       processes=[dict(weight=3), dict(locked=True)], targetYield=99)["report"]
+    near(revised["motion"]["minimumGapMM"], .050, 1e-6)
+    check(revised["baseline"]["passed"] == base["passed"], "Wider gap should recover all motion rejects")
+    plan = revised["options"][0]
+    check(plan["meetsTarget"] and plan["change"]["scale"] == [.5, 1], "Unexpected precision budget")
+    check(not plan["validation"]["worstCasePass"], "Validated sample must still show the dimensional risk")
+    doc.undo()
+    doc.reopen(compact=True)
+    restored = doc.edit("production_run", name=name, motion=motion)["report"]
+    check(restored["baseline"] == moving, "Undo did not restore the original lot")
     print(f"Veloce · {base['yieldPercent']:.2f}% predicted yield · {moving['counts']['clearance']} extra rejects "
-          f"at 20 μm · replay #{failure['index']} · revision {revision} unchanged")
+          f"at 20 μm · replay #{failure['index']} · analysis read-only · 50 μm gap recovered all extra rejects · "
+          f"outer ±7.5 μm validated {plan['validation']['passed']} of {plan['validation']['samples']} · Undo and reopen verified")
     return png
 
 

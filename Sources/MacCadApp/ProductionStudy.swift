@@ -14,6 +14,19 @@ struct ProductionStudy: Codable, Equatable, Sendable {
         settings = .init(processes: .init(repeating: .init(), count: chain.terms.count))
     }
 
+    static let recipeLimit = 4 * 1024 * 1024
+
+    static func recipe(from data: Data) throws -> Self {
+        guard data.count <= recipeLimit else { throw MCPFailure("Use a recipe up to 4 MiB.") }
+        let decoded = try JSONDecoder().decode(Self.self, from: data)
+        try decoded.chain.validate()
+        guard decoded.chain.terms.count == decoded.settings.processes.count,
+              decoded.motion.map({ $0.bodyIDs.count == 2 }) ?? true else {
+            throw MCPFailure("Check the recipe dimensions and motion.")
+        }
+        return decoded
+    }
+
     struct Evidence: Encodable, Sendable {
         let spans: [StackAnalysis.Span]
         let measurements: [ProductionMeasurements.Summary]?
@@ -68,8 +81,11 @@ extension MacCadMCP {
         adding the signed stack delta to each gap. optimize compares up to three proposals on fresh draws.
         locked and measured terms are fixed. weight sets relative precision cost. shiftLimitMM permits one
         nominal change. replay selects a 1-based baseline unit. image shows that unit or a representative
-        failure. option (1–3) selects a validated plan image instead, with optional exaggeration and hot display. This is a read-only estimate, not certification.
+        failure. option (1–3) selects a validated plan image instead, with optional exaggeration and hot display.
+        includeRecipe returns native recipeJSON including readings. Supply recipeJSON alone with document,
+        revision and optional display controls to rerun. This is a read-only estimate, not certification.
         """, axialStackFields.merging([
+            "includeRecipe": boolean, "recipeJSON": string,
             "processes": array(modelingObject(["column": string, "triangular": boolean,
                 "ppmPerC": range(-1000...1000), "weight": range(0.001...1000000), "locked": boolean], requiring: []), min: 2, max: 32),
             "measurementsCSV": string, "temperatureChangeC": range(-500...500), "motion": productionMotionSchema,
@@ -77,8 +93,12 @@ extension MacCadMCP {
             "option": intRange(1...3), "replay": intRange(1...100000), "exaggeration": range(1...1000), "hot": boolean
         ]) { _, v in v }, requiring: ["revision"], readOnly: true)
 
-    func productionRun(_ args: Arguments, in doc: SceneDocument, pngs: inout [Data]) async throws -> Object {
-        try requireRevision(args, in: doc)
+    private func productionInput(_ args: Arguments, in doc: SceneDocument) throws -> ProductionStudy {
+        if let recipe: String = try args.optional("recipeJSON") {
+            try args.requireKeys(["document", "revision", "recipeJSON", "includeRecipe", "image", "hot",
+                                  "exaggeration", "replay", "option"], "Use a recipe without other study settings.")
+            return try ProductionStudy.recipe(from: Data(recipe.utf8))
+        }
         var chain: StackAnalysis.Study
         if let name: String = try args.optional("name") {
             guard !args.has("terms"), var saved = doc.part.package.manifest.toleranceStudies?[name] else {
@@ -98,6 +118,13 @@ extension MacCadMCP {
         input.settings.optimize = try args.optional("optimize") ?? false
         try args.update(&input.settings, ("precisionPP", \.precisionPP), ("temperatureChangeC", \.temperatureChangeC),
                         ("targetYield", \.targetYield), ("shiftLimitMM", \.shiftLimitMM))
+        return input
+    }
+
+    func productionRun(_ args: Arguments, in doc: SceneDocument, pngs: inout [Data]) async throws -> Object {
+        try requireRevision(args, in: doc)
+        let input = try productionInput(args, in: doc)
+        let chain = input.chain
         let replay: Int? = try args.optional("replay")
         let report = try await input.evaluate(in: doc, replay: replay)
         try requireRevision(args, in: doc)
@@ -114,8 +141,12 @@ extension MacCadMCP {
             pngs.append(try ProductionPlate(part: doc.part, spans: report.spans, summary: summary, unit: unit,
                 target: chain.targetMM, hot: hot, scale: scale).png())
         }
-        return ["revision": doc.part.package.manifest.revision, "study": try json(chain), "settings": try json(input.settings),
-                "report": try json(report)]
+        var result: Object = ["revision": doc.part.package.manifest.revision, "study": try json(chain),
+                              "settings": try json(input.settings), "report": try json(report)]
+        if try args.optional("includeRecipe") ?? false {
+            result["recipeJSON"] = String(decoding: try JSONEncoder().encode(input), as: UTF8.self)
+        }
+        return result
     }
 }
 
