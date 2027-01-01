@@ -31,7 +31,7 @@ Lengths are in millimeters. Positions use world coordinates. A shape's `center` 
 | `LeadScrew(diameter, pitch, length, starts=1, family="trapezoidal", hand="right")` | Threaded shaft. Also accepts `"acme"` and `"left"`. Use 1–4 starts, pitch 0.5–6 mm and diameter from three pitches to 50 mm. Length spans 5–14 pitches, up to 10 for three or four starts. |
 | `MatchingNut(screw, length, clearance)` | Start the screw at Z = 0 with `center=(0,0,length/2)` using the shaft length. Create the nut before moving either part. Its axis sits at X = diameter + 2 × pitch. Nut length spans 4.75–8 pitches (up to 6 for three or four starts), at least one pitch shorter than the screw. Radial clearance spans 2.5–10% of pitch. For an example see [Scatto](scatto.md). |
 
-Pass `name=`, `center=`, `axis=` and `material=` as keywords. All shapes default to `axis=Z`. Choose `X`, `Y` or `Z`. A cylinder can also follow an arbitrary direction vector.
+Pass `name=` and `material=` as keywords. Except for the matching nut, shapes also accept `center=` and `axis=` and default to `axis=Z`. Choose `X`, `Y` or `Z`. A cylinder can also follow an arbitrary direction vector.
 
 - `plate.hole(8, at=(15, 0), depth=5)` drills from the positive end toward the negative end. Omit depth for a through hole. Add `counterbore=(diameter, depth)` for a wider, shallower recess.
 - `plate.holes(Grid(3, 2, 25, 20), 5)` drills two rows of three holes. Both `Grid(columns, rows, dx, dy)` and `BoltCircle(count, diameter, phase=0)` return pairs of offsets from the body's center in its axis plane. Phase is in radians. You can supply your own list of pairs. Holes use the original stock length and world-aligned profile axes, independent of the box angle.
