@@ -45,7 +45,7 @@ enum PrintReliability {
         func validate() throws {
             guard (1...2).contains(bodies.count), Set(bodies).count == bodies.count,
                   nominalGapMM.map({ (0...10).contains($0) }) ?? (bodies.count == 2),
-                  (0.01...10000).contains(spanMM), (0...2).contains(axis), (0...2).contains(firstLayerSides),
+                  (0.01...10000).contains(spanMM), (0...2).contains(axis), (0...bodies.count).contains(firstLayerSides),
                   minimumMM >= 0, maximumMM > minimumMM, maximumMM <= 10,
                   (1...100).contains(targetPercent), (0...2).contains(limitMM),
                   (1000...100000).contains(samples), (0...2147483647).contains(seed),
@@ -101,6 +101,7 @@ enum PrintReliability {
         let assumptions = [
             "One static fit, in mm per side. A specified design gap can differ from the closest solid pair.",
             "Coupon errors move with the packed axes. Residual widths transfer from the reference coupon. First-layer spread uses the number of affected boundaries you select.",
+            "One solid assumes a fixed external mate. Two printed parts share a coupon row. A gear pair uses two outside flanks.",
             "Matching actual gaps replace synthetic errors for their rows. Outcomes are shown separately. A failed observation prevents a favorable rating.",
             "95% simulation bounds cover random draws from these rows only. Additional virtual trials cannot establish printer capability.",
             "Support proxy assumes 15% fill under projected overhangs at half height. Validate the proposed orientation in Print Studio and the slicer.",
@@ -120,8 +121,11 @@ enum PrintReliability {
         let first = axes[0], second = axes.last ?? first
         let projected = readings.map { r -> ErrorRow in
             let f = SIMD3(r.xPercent,r.yPercent,r.zPercent) * 0.01
-            let scale = (request.spanMM/2 + nominal)*f[first] - request.spanMM/2*f[second]
-            let feature = request.kind == .gear ? -r.outsideMM : (r.holeMM-r.outsideMM)/2
+            let external = request.bodies.count == 1
+            let mateScale = external ? 0 : request.spanMM/2*f[second]
+            let scale = (request.spanMM/2 + nominal)*f[first] - mateScale
+            let firstEdge = request.kind == .gear ? -r.outsideMM : r.holeMM
+            let feature = (firstEdge - (external ? 0 : r.outsideMM))/2
             return ErrorRow(scale:scale, feature:feature, spread:r.footMM*Double(request.firstLayerSides), actual:false)
         }
         return projected + feedback.map {
@@ -133,6 +137,7 @@ enum PrintReliability {
         guard !rows.isEmpty else { throw MCPFailure("Import calibration readings or record a fit first.") }
         var rng = StackAnalysis.Generator(state: UInt64(seed))
         var gaps = [Double](), tight = 0, loose = 0, selected: Draw?
+        let couponCount = rows.firstIndex(where: \.actual) ?? rows.count
         gaps.reserveCapacity(q.samples)
         for index in 1...q.samples {
             if index.isMultiple(of: 512) { try Task.checkCancellation() }
@@ -143,7 +148,7 @@ enum PrintReliability {
             if small { tight += 1 }
             if large { loose += 1 }
             if index == q.replay || (q.replay == nil && (selected == nil || (selected?.outcome == "pass" && (small || large)))) {
-                selected = Draw(index:index,row:i+1,source:error.actual ? "feedback" : "coupon",
+                selected = Draw(index:index,row:i+1-(error.actual ? couponCount : 0),source:error.actual ? "feedback" : "coupon",
                                 gapMM:gap,scaleMM:error.scale,featureMM:error.feature,spreadMM:error.spread,
                                 outcome:small ? "tight" : large ? "loose" : "pass")
             }

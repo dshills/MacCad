@@ -8,7 +8,7 @@ import MacCadSketch
 final class PrintReliabilityTests: XCTestCase {
     typealias Study = PrintReliability
     func testSharedScaleCancelsAndFeedbackDoesNotApplyCouponTwice() throws {
-        var q = Study.Request(bodies:[CADID()], nominalGapMM:0.4, firstLayerSides:2)
+        var q = Study.Request(bodies:[CADID(),CADID()], nominalGapMM:0.4, firstLayerSides:2)
         let sample = PrinterFingerprint.Reading(outsideMM:0.04,holeMM:-0.12,footMM:0.02,xPercent:-1,yPercent:1,zPercent:0)
         let trial = PrinterFingerprint.Feedback(kind:"rotating",nominalGapMM:0.4,measuredGapMM:0.32,passed:true)
         let rows = Study.errors(q,nominal:0.4,axes:[0,0],readings:[sample],feedback:[trial])
@@ -19,6 +19,14 @@ final class PrintReliabilityTests: XCTestCase {
         q.kind = .gear
         let gear = Study.errors(q,nominal:0.4,axes:[2,2],readings:[sample],feedback:[])
         XCTAssertEqual(gear[0].total,-0.08,accuracy:1e-10)
+        q.bodies.removeLast()
+        XCTAssertThrowsError(try q.validate())
+        q.firstLayerSides = 0
+        q.kind = .sliding
+        q.spanMM = 58
+        // A purchased 58 mm lens barrel cannot shrink along with the printed cap.
+        let cap = Study.errors(q,nominal:0.4,axes:[0],readings:[sample],feedback:[])
+        XCTAssertEqual(cap[0].total,-0.354,accuracy:1e-10)
         q.replay = 10001
         XCTAssertThrowsError(try q.validate())
     }

@@ -52,6 +52,7 @@ struct PrintStudioSheet: View {
     @State private var reviewed: (request: Request, snapshot: PrintReviewSnapshot)?
     @State private var notice: String?
     @State private var planning = false
+    @State private var reliability = false
     @State private var maker = false
     @State private var settings = false
     @State private var choose = false
@@ -89,6 +90,9 @@ struct PrintStudioSheet: View {
                 Image(systemName:"printer.fill").font(.title2).foregroundStyle(.teal)
                 Text("Print Studio").font(.title2.weight(.semibold))
                 Spacer()
+                Button("Print Reliability…",systemImage:"touchid") { reliability = true }
+                    .help("Record a printer fingerprint and compare virtual prints across six directions.")
+                    .disabled(busy || review?.plan.report.placements.isEmpty != false)
                 Picker("Project",selection:$kit) {
                     Text("Model").tag(false)
                     Text("Calibration kit").tag(true)
@@ -131,8 +135,19 @@ struct PrintStudioSheet: View {
         }
         .frame(minWidth:940,idealWidth:1100,minHeight:610,idealHeight:710)
         .drawingWindowBackground(style)
-        .onChange(of:document.part.evaluationID) { _,_ in overrides.removeAll() }
+        .onChange(of:document.part.evaluationID) { _,_ in reliability = false; overrides.removeAll() }
         .task(id:request) { await refresh(request) }
+        .sheet(isPresented:$reliability) {
+            if let review {
+                PrintReliabilitySheet(document:document,snapshot:review,focus:focus) { direction in
+                    mode = direction
+                    overrides.removeAll()
+                    reliability = false
+                }
+            } else {
+                Button("Print plan changed · Close") { reliability = false }.padding(32)
+            }
+        }
         .sheet(isPresented:$maker) {
             MakerToolsSheet(document:document,widthMM:printer.width,depthMM:printer.depth,heightMM:printer.height,
                 marginMM:printer.margin,clearanceMM:printer.clearance,holeAllowanceMM:printer.holeAllowance,
