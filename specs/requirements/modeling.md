@@ -359,3 +359,7 @@ All operations shall require the inputs listed below. Normal orientation for a s
 ## Virtual production
 
 **MOD-172.** Recompute a signed axial tolerance chain from current assembly faces and simulate a reproducible lot. Support synthetic variation and paired measured deviations, linear thermal growth and sampled motor or joint clearance under an explicit transfer assumption. Separate dimensional worst case, predicted yield and simulation uncertainty. Bound adaptive stopping and report unmet precision. Replay an individual unit on the measured geometry. Compare up to three independently validated alternatives respecting fixed terms, cost weights and a bounded nominal correction. Keep analysis read-only and require an explicit edit to adopt a proposal. Support the same recipes, evidence and image exports in the workspace and through MCP.
+
+## Print Reliability
+
+**MOD-173.** In Print Studio and MCP, keep paired gauge observations and physical fit outcomes locally by printer, material, nozzle, layer and build direction. Separate practice data from measurements. For a selected interface, recheck the print review, reject overlaps, use solid distance or a specified design gap and replay seeded virtual prints with per-side limits. Compare six packed directions, show missing evidence, distinguish simulation bounds from actual trial outcomes and replan before export. Offer bounded gap, bore or pin corrections for review, preserving other recipe inputs. Require a fresh review after model changes. Keep slicing and machine control outside this workflow.

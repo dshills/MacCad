@@ -4,6 +4,8 @@
 
 ![Veloce with the bearing pair and spindle exposed](../Examples/screenshots/386-veloce.png)
 
+For printed assemblies, [study Scatto with measurements from your own printer](print-reliability.md).
+
 Veloce’s two 24 mm spacers are nominally identical. One can vary by 15 µm, the other by 5 µm. How many pairs will stay within 10 µm of each other? What happens if you also need the nose deflector to clear its gland by 20 µm?
 
 ## Find a bad build

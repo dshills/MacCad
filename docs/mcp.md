@@ -2500,6 +2500,8 @@ Omit `bodies` to export all visible bodies together. Use `overwrite: true` to re
 
 ### Plan a print in Print Studio
 
+**Local preview · v0.60** · [Study Scatto through MCP](print-reliability.md#run-it-through-mcp). Use `maccad_printer_fingerprint` for local measurements and outcomes. Pass a plan’s review ID to `maccad_print_reliability` for six directions, a fit replay and proposed Script Studio inputs.
+
 Open a copy of **06 Modular Pin Fixture** with the full catalog or `--mcp-tools printing`. Every example below uses `maccad_print_studio`. Use the document handle and current revision returned by the client. [Printer choices, gauges and inspection limits](print-studio.md) are shared with the app.
 
 1. Ask for `action: "profiles"` with the document handle. Choose a preset by exact name, or pass both `savedPrinter` and `savedMaterial`. An optional partial `profile` overrides those defaults. Measurements are millimeters, density is g/cm³, price is dollars per kg and overhang is measured in degrees above horizontal.

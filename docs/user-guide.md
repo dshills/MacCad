@@ -10,6 +10,8 @@
 
 **Build with Python.** [Stretch the bed of a Fabrica lathe](fabrica.md), [record your own modeling tool](script-studio.md#record-manual-work) or [program a fixture](python-api.md). [Print the scripting lessons on pages 343–353](../output/pdf/MacCad-Users-Guide.pdf#page=343).
 
+**Print a working gearbox.** In the v0.60 preview, [measure your printer](print-bench.md), [replay a tight fit](print-reliability.md) and [swap Scatto’s gear cassette](scatto.md).
+
 **Test a batch of spindles.** In the v0.59 preview, [run Veloce through Virtual Production](virtual-production.md), replay a rejected unit and compare alternative tolerances.
 
 **Compare designs.** [Choose a lighter observatory mount](galileo-mount.md), check the base against its drawing and branch the design. [Print the Galileo exercises on pages 327–342](../output/pdf/MacCad-Users-Guide.pdf#page=327).
