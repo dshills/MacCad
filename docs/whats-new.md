@@ -4,7 +4,7 @@
 
 ## MacCad 0.60.0
 
-**Build 63** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.60.0) · [Build Scatto](scatto.md) · [Study a spindle](virtual-production.md)
+**Build 63** · [Download MacCad](https://github.com/dshills/MacCad/releases/tag/v0.60.0) · [Build Scatto](scatto.md) · [Study a spindle](virtual-production.md) · [Print the four new lessons](../output/pdf/MacCad-Users-Guide.pdf#page=362)
 
 ### Find the fit that stops the gearbox
 
