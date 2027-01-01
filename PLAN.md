@@ -12,7 +12,15 @@ This file is the short list of what is in flight and what comes next. Keep it sh
 | What shipped in each release | [Changelog](CHANGELOG.md) · [What’s new](docs/whats-new.md) |
 | Finished plans and logs | [1.0 build plan](specs/history/1.0-build-plan.md) · [Parity and milestone log](specs/history/parity-and-milestones.md) · [0.22–0.25 release checks](specs/history/release-checks.md) |
 
-## Now · v0.59.0
+## Now · v0.60.0
+
+[Print Reliability and Scatto](specs/proposals/print-reliability.md) · MOD-173 / SCOPE-03
+
+- [ ] Calibrate by process and orientation, import observations and verify feedback.
+- [ ] Simulate fits, replay failures, compare orientations and stage local compensation.
+- [ ] Verify all six projects in the gallery, native Print Studio and headless MCP.
+
+## Local · v0.59.0
 
 [Virtual production on Veloce](specs/proposals/production-runs.md) · MOD-172 / SCOPE-03
 
