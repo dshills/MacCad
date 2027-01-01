@@ -4,7 +4,7 @@
 
 Follow the drive through a lathe, index a blank or change tools on a five-axis mill.
 
-**Start here** · [Program Fabrica](#384-fabrica) · [Spin the Officina flywheel](#367-officina-flywheel) · [Run Officina](#368-officina) · [Operate Torricelli](#339-torricelli) · [Explore Galvani](#294-galvani-five-axis-machining-center)
+**Start here** · [Inspect Veloce](#386-veloce-high-speed-cnc-spindle-cartridge) · [Program Fabrica](#384-fabrica) · [Spin the Officina flywheel](#367-officina-flywheel) · [Run Officina](#368-officina) · [Operate Torricelli](#339-torricelli) · [Explore Galvani](#294-galvani-five-axis-machining-center)
 
 | Model | Model | Model |
 | --- | --- | --- |
@@ -16,6 +16,7 @@ Follow the drive through a lathe, index a blank or change tools on a five-axis m
 | [283 Universal Dividing Head](#283-universal-dividing-head) | [289 Leonardo Precision Tool Grinder](#289-leonardo-precision-tool-grinder) | [291 Leonardo Wheel Spindle](#291-leonardo-wheel-spindle) |
 | [292 Stradivari Automatic Tool Changer](#292-stradivari-automatic-tool-changer) | [294 Galvani Five-Axis Machining Center](#294-galvani-five-axis-machining-center) | [339 Torricelli](#339-torricelli) |
 | [367 Officina Flywheel](#367-officina-flywheel) | [368 Officina](#368-officina) | [384 Fabrica](#384-fabrica) |
+| [386 Veloce High-Speed CNC Spindle Cartridge](#386-veloce-high-speed-cnc-spindle-cartridge) | | |
 
 ### 19 Aster Indexer Housing
 
@@ -487,3 +488,17 @@ Recall **Drive train**, open **Model → Physics Playground…** and select **La
 **Advanced** · [Model package](../384%20Fabrica.maccad) · [Python source](../scripts/384-fabrica.py) · [Tour the lathe](../../docs/fabrica.md) · [Script Studio](../../docs/script-studio.md)
 
 Open **Model → Script Studio…** and preview the saved source. Keep **Toolroom**, change **Between centers** from 710 to 900 mm and choose **Split**. The bed extends and the tailstock moves 190 mm while the chuck stays fixed. Apply once, then undo to return to 710 mm.
+
+### 386 Veloce High-Speed CNC Spindle Cartridge
+
+[![Native cutaway of Veloce with its copper stator, paired bearings and ER collet](../thumbnails/386.jpg)](../screenshots/386-veloce.png)
+
+**Advanced** · [Model package](../386%20Veloce%20High-Speed%20CNC%20Spindle%20Cartridge.maccad) · [Python source](../scripts/386-veloce.py) · [Virtual production](../../docs/virtual-production.md) · [Face measurements](../../docs/precision-inspection.md#predict-endplay-from-actual-faces)
+
+Recall **Veloce** for the cutaway. Follow the copper windings past the mounting flange to two rows of balls with opposed 20° contact bands. Recall **Exploded** to see the 7:24 taper and the drawbar’s disc springs.
+
+1. Open **Model → Script Studio…** on a copy. Preview the saved recipe and change **Deflector gap** from 0.025 to 0.050 mm. Apply, then measure clearance between **Nose deflector** and **Labyrinth gland**. The axial gap doubles. Undo before comparing simulated production runs.
+2. Recall **Matched spacers** and load the stack of the same name in **Precision Inspection**. The two 24 mm spacers leave a nominal difference of zero. Their combined limits permit ±0.020 mm against an allowance of ±0.010 mm. Compare **Bearing seat** to include both outer races and their sleeve.
+3. For a second exterior, switch **Housing** to **Closed cartridge** and **Jacket finish** to **Corsa** in Script Studio. The windows close over the bearing cages and the jacket changes to red. Both saved studies still resolve their faces.
+
+The saved motor turns the shaft at 12 rpm for inspection. The ball and roller positions are illustrative. The model omits rolling contact dynamics and the release actuator’s working cycle. A passing fit study cannot establish a safe spindle speed.

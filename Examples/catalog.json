@@ -1,10 +1,10 @@
 {
   "version": 1,
   "featured": [
+    386,
     385,
     362,
     384,
-    383,
     339,
     338
   ],
@@ -10572,6 +10572,42 @@
       ],
       "anchor": "385-bronica-field-kit",
       "guide": "collections/products.md#385-bronica-field-kit"
+    },
+    {
+      "id": 386,
+      "title": "Veloce High-Speed CNC Spindle Cartridge",
+      "difficulty": "Advanced",
+      "fileName": "386 Veloce High-Speed CNC Spindle Cartridge.maccad",
+      "tags": [
+        "Virtual production",
+        "Tolerance stack",
+        "Script Studio",
+        "Motor"
+      ],
+      "keywords": [
+        "angular contact",
+        "spacer",
+        "machine tool",
+        "preload",
+        "Monte Carlo",
+        "thermal",
+        "clearance",
+        "yield",
+        "cutaway",
+        "drawbar"
+      ],
+      "exercise": "In Script Studio change Deflector gap from 0.025 to 0.050 mm. The clearance between the nose deflector and the stationary gland doubles. Both spacer widths stay at 24 mm.",
+      "bodyCount": 634,
+      "featureCount": 1389,
+      "linkedIDs": [],
+      "collection": "machine-tools",
+      "image": "screenshots/386-veloce.png",
+      "thumbnail": "thumbnails/386.jpg",
+      "media": [
+        "scripts/386-veloce.py"
+      ],
+      "anchor": "386-veloce-high-speed-cnc-spindle-cartridge",
+      "guide": "collections/machine-tools.md#386-veloce-high-speed-cnc-spindle-cartridge"
     }
   ]
 }
